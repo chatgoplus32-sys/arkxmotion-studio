@@ -21,13 +21,19 @@ import { fetchNexabotWallet, chargeNexabotWallet, refundNexabotWallet, nexabotPr
 import { nexabotPriceForModel } from '../../shared/pricing'
 import {
   ADVANCED_DEFAULTS,
+  CLONE_LIMITS,
   DESIGN_PRESETS_KEY,
+  ELEVENLABS_MODEL_LABELS,
+  EMPTY_FACET_FILTER,
+  VOICE_LIBRARY_PAGE,
+  VOICE_PROVIDERS,
   EXPRESSION_CHIPS,
   SCRIPT_TAGS,
   VOICE_LIBRARY_TABS,
   buildAdvancedParams,
   designPresetToVoice,
   filterVoiceLibrary,
+  filterVoiceLibraryFacets,
   hasExpressionChip,
   insertScriptTag,
   isDeletableCloneVoice,
@@ -41,11 +47,15 @@ import {
   voiceLanguageName,
   voiceLanguagesLabel,
   voiceSampleUrl,
+  voiceFacetOptions,
   voiceTraits,
   type DesignPreset,
+  type VoiceFacetFilter,
+  type VoiceProviderId,
   type LibraryVoice,
   type VoiceLibraryTab,
 } from '@/lib/voiceLibrary'
+import { VOICE_MODELS, languageForModel, voiceLanguageLabel } from '@/lib/voiceGenerator'
 import { uploadBlobToCdn } from '@/lib/cdn'
 import { logGenerationStart, logGenerationComplete, logGenerationFailed } from '@/lib/generationLog'
 import { addResult, startGenerationTask, removeActiveTask } from '@/lib/backgroundTasks'
@@ -84,7 +94,7 @@ const LANGUAGE_CODES: Record<string, string> = {
 }
 
 const MAX_CHARS = 5000
-const CLONE_MAX_BYTES = 25 * 1024 * 1024
+const CLONE_MAX_BYTES = CLONE_LIMITS.maxBytes
 const CLONED_KEY = 'arkxmotion.nexabot.clonedVoices'
 
 interface HistoryItem {
@@ -157,6 +167,13 @@ export default function VoiceOverPage() {
   const { token: authToken, user } = useAuthStore()
 
   const [prompt, setPrompt] = useState('')
+  const [provider, setProvider] = useState<VoiceProviderId>('elevenlabs')
+  const [elevenVoices, setElevenVoices] = useState<NexabotVoiceOption[]>([])
+  const [elevenVoiceId, setElevenVoiceId] = useState('')
+  const [elevenModel, setElevenModel] = useState('eleven_v4')
+  const [elevenLang, setElevenLang] = useState('id-id')
+  const [elevenLangQuery, setElevenLangQuery] = useState('')
+  const [modelPanelOpen, setModelPanelOpen] = useState(false)
   const [voices, setVoices] = useState<NexabotVoiceOption[]>([DEMO_VOICE])
   const [voiceId, setVoiceId] = useState(DEMO_VOICE.id)
   const [voicesLoading, setVoicesLoading] = useState(false)
@@ -180,6 +197,8 @@ export default function VoiceOverPage() {
   const [libraryOpen, setLibraryOpen] = useState(false)
   const [libraryTab, setLibraryTab] = useState<VoiceLibraryTab>('all')
   const [libraryQuery, setLibraryQuery] = useState('')
+  const [facetFilter, setFacetFilter] = useState<VoiceFacetFilter>(EMPTY_FACET_FILTER)
+  const [libraryLimit, setLibraryLimit] = useState(VOICE_LIBRARY_PAGE)
   const [designPresets, setDesignPresets] = useState<DesignPreset[]>(() =>
     parseDesignPresets(typeof localStorage !== 'undefined' ? localStorage.getItem(DESIGN_PRESETS_KEY) : null))
   const [activeDesignId, setActiveDesignId] = useState<string | null>(null)
@@ -220,20 +239,31 @@ export default function VoiceOverPage() {
   // Harga tampil = tarif tagih: generate model 'elevenlabs', clone model 'tts'.
   const price = nexabotPriceForModel('elevenlabs', wallet?.price ?? NEXABOT_PRICE_FALLBACK)
   const clonePrice = nexabotPriceForModel('tts', wallet?.price ?? NEXABOT_PRICE_FALLBACK)
-  const canRun = !!prompt.trim() && prompt.trim().length <= MAX_CHARS && !!voiceId && !!authToken && !loading &&
-    (isAdmin || !!wallet?.unlimited.active || (wallet?.balance ?? 0) >= price)
 
-  const selectedVoice = voices.find((v) => v.id === voiceId) || DEMO_VOICE
-  const activeDesign = designPresets.find((p) => p.id === activeDesignId) || null
+  const isEleven = provider === 'elevenlabs'
+  const naturalVoice = voices.find((v) => v.id === voiceId) || DEMO_VOICE
+  const elevenVoice = elevenVoices.find((v) => v.id === elevenVoiceId) || elevenVoices[0] || null
+  const selectedVoice = isEleven ? (elevenVoice || DEMO_VOICE) : naturalVoice
+  const activeVoiceId = isEleven ? (elevenVoice?.id || '') : voiceId
+  const activeDesign = !isEleven ? (designPresets.find((p) => p.id === activeDesignId) || null) : null
   const libraryItems = useMemo<LibraryVoice[]>(
-    () => [...voices, ...designPresets.map(designPresetToVoice)],
-    [voices, designPresets],
+    () => isEleven ? elevenVoices : [...voices, ...designPresets.map(designPresetToVoice)],
+    [isEleven, elevenVoices, voices, designPresets],
   )
   const libraryFiltered = useMemo(
-    () => filterVoiceLibrary(libraryItems, libraryTab, libraryQuery),
-    [libraryItems, libraryTab, libraryQuery],
+    () => filterVoiceLibraryFacets(libraryItems, libraryTab, libraryQuery, facetFilter),
+    [libraryItems, libraryTab, libraryQuery, facetFilter],
   )
+  const libraryVisible = libraryFiltered.slice(0, libraryLimit)
+  const facetOptions = useMemo(() => voiceFacetOptions(libraryItems), [libraryItems])
+  const elevenModelInfo = VOICE_MODELS.find((m) => m.id === elevenModel) || VOICE_MODELS[0]
+  const elevenLangOptions = elevenModelInfo.languages.filter((code) => {
+    const q = elevenLangQuery.trim().toLowerCase()
+    return !q || code.includes(q) || voiceLanguageLabel(code).toLowerCase().includes(q)
+  })
   const languageOptions = useMemo(() => searchVoiceLanguages(langQuery), [langQuery])
+  const canRun = !!prompt.trim() && prompt.trim().length <= MAX_CHARS && !!activeVoiceId && !!authToken && !loading &&
+    (isAdmin || !!wallet?.unlimited.active || (wallet?.balance ?? 0) >= price)
 
   // Auth mengikuti halaman Clone Voice: kunci server bila paket menanggung
   // atau tidak ada kredensial sendiri; tiket = potongan saldo sesi ini.
@@ -286,10 +316,28 @@ export default function VoiceOverPage() {
     }
   }
 
+  const loadElevenVoices = async () => {
+    if (!authToken) return
+    setVoicesLoading(true)
+    try {
+      const auth = await buildAuth()
+      const { voices: list } = await fetchNexabotVoiceLibrary(auth)
+      const stok = list.filter((v) => v.source !== 'elevenlabs')
+      setElevenVoices(stok)
+      setElevenVoiceId((prev) => (stok.some((v) => v.id === prev) ? prev : (stok.find((v) => !v.isCloned)?.id || stok[0]?.id || '')))
+      addLog(`🎙️ ${stok.length} suara ElevenLabs dimuat dari library upstream`, 'success')
+    } catch (err: any) {
+      addLog(`⚠️ Daftar suara ElevenLabs gagal dimuat (${err?.message || 'error'})`, 'warn')
+    } finally {
+      setVoicesLoading(false)
+    }
+  }
+
   useEffect(() => {
     if (!authToken) return
     fetchNexabotWallet(authToken).then((w) => { if (w) setWallet(w) }).catch(() => {})
     void loadVoices()
+    void loadElevenVoices()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [authToken])
 
@@ -315,6 +363,14 @@ export default function VoiceOverPage() {
       if (preset.effectPreset) setEffectPreset(preset.effectPreset)
       if (preset.speed) setSpeed(preset.speed)
       addToast(`🎨 Preset desain "${preset.name}" dipakai (preset ekspresi lokal)`)
+    } else if (isEleven) {
+      setElevenVoiceId(item.id)
+      const dm = (item as NexabotVoiceOption).defaultModel
+      if (dm && VOICE_MODELS.some((m) => m.id === dm)) {
+        setElevenModel(dm)
+        setElevenLang((prev) => languageForModel(dm, prev))
+      }
+      addToast(`🗣️ Suara "${item.name}" dipilih`)
     } else {
       setActiveDesignId(null)
       setVoiceId(item.id)
@@ -358,7 +414,9 @@ export default function VoiceOverPage() {
       await deleteNexabotVoice(item.id, auth)
       hapusCloneLokal(item.id)
       setVoices((prev) => prev.filter((v) => v.id !== item.id))
+      setElevenVoices((prev) => prev.filter((v) => v.id !== item.id))
       if (voiceId === item.id) setVoiceId(DEMO_VOICE.id)
+      if (elevenVoiceId === item.id) setElevenVoiceId('')
       setConfirmDeleteId(null)
       addToast(`🗑️ Suara clone "${item.name}" dihapus`)
       addLog(`🗑️ Suara clone ${item.name} dihapus dari akun ARKX Nxbot yang dipakai relay`, 'success')
@@ -499,7 +557,7 @@ export default function VoiceOverPage() {
       addToast(`⚠️ Teks maksimal ${MAX_CHARS} karakter.`, 'warning')
       return
     }
-    if (!voiceId) {
+    if (!activeVoiceId) {
       addToast('⚠️ Pilih suara dulu.', 'warning')
       return
     }
@@ -515,7 +573,7 @@ export default function VoiceOverPage() {
     coveredRef.current = false
     const trackId = startGenerationTask({
       page: 'voice-over',
-      model: `Voice Over · ${voiceId}`,
+      model: `Voice Over · ${provider} · ${activeVoiceId}`,
       prompt: text.slice(0, 500),
       provider: 'nexabot',
     })
@@ -523,12 +581,12 @@ export default function VoiceOverPage() {
     const startTime = Date.now()
     const voiceName = activeDesign ? `${activeDesign.name} (desain lokal · ${selectedVoice.name})` : selectedVoice.name
     const advanced = buildAdvancedParams({ guidanceScale, numStep, tShift, seed, duration: durationTarget })
-    addLog(`🎙️ NexaVoice 2.0 — voice: ${voiceName}, bahasa: ${language}, ${text.length} karakter`)
+    addLog(isEleven ? `🎙️ ElevenLabs ${ELEVENLABS_MODEL_LABELS[elevenModel]} — voice: ${voiceName}, bahasa: ${elevenLang}, ${text.length} karakter` : `🎙️ NexaVoice 2.0 — voice: ${voiceName}, bahasa: ${language}, ${text.length} karakter`)
 
     const logId = await logGenerationStart({
       page: 'voice-over',
       provider: 'nexabot',
-      model: `nexavoice · ${voiceId}`,
+      model: `${provider} · ${activeVoiceId}`,
       prompt: text.slice(0, 500),
       credits: 0,
       slot_count: 1,
@@ -552,11 +610,18 @@ export default function VoiceOverPage() {
 
       // [2/3] Generate sinkron lewat relay (NexaVoice 2.0 / web generator).
       setTaskStatus('running')
-      setStatusText('Membuat suara di ARKX Nxbot (NexaVoice 2.0)...')
+      setStatusText(isEleven ? 'Membuat suara ElevenLabs di ARKX Nxbot...' : 'Membuat suara di ARKX Nxbot (NexaVoice 2.0)...')
       addLog(`[2/3] 🚀 Generate suara...`, 'info')
       const auth = await buildAuth()
       if (auth.master) addLog('🏦 Memakai kunci ARKX Nxbot milik server', 'info')
-      const hasil = await submitNexabotElevenLabsResult({
+      const hasil = await submitNexabotElevenLabsResult(isEleven ? {
+        provider: 'elevenlabs',
+        text,
+        speakerId: activeVoiceId,
+        languageCode: elevenLang,
+        model: elevenModel,
+      } : {
+        provider: 'natural',
         text,
         speakerId: voiceId,
         languageCode: LANGUAGE_CODES[language] || 'id-id',
@@ -696,22 +761,24 @@ export default function VoiceOverPage() {
     <PageContent>
       <PageHeader
         title="🎙️ Voice Over"
-        desc="Ubah teks menjadi suara natural dengan NexaVoice 2.0 (ARKX Nxbot). Pilih suara dari library, clone suara sendiri, atau desain karakter vokal — lalu generate. Hasil WAV siap dipakai untuk voiceover video."
+        desc="Ubah teks menjadi suara dengan ElevenLabs atau Natural TTS (NexaVoice 2.0) di ARKX Nxbot. Urutannya jelas: pilih layanan, pilih suara, atur model & bahasa, tulis skrip, periksa biaya, lalu generate."
         actions={(
           <div className="flex gap-2">
             <Button size="lg" onClick={() => setCloneOpen(true)} disabled={!authToken || loading}>
               <Mic className="h-4 w-4 mr-2" /> CLONE
             </Button>
-            <Button size="lg" variant="outline" onClick={bukaDesign} disabled={loading}>
-              <Wand2 className="h-4 w-4 mr-2" /> DESIGN
-            </Button>
+            {provider === 'natural' && (
+              <Button size="lg" variant="outline" onClick={bukaDesign} disabled={loading}>
+                <Wand2 className="h-4 w-4 mr-2" /> PRESET DESAIN
+              </Button>
+            )}
           </div>
         )}
       />
 
       {/* Feature badges */}
       <div className="flex flex-wrap gap-2 mb-6">
-        {['🗣️ NexaVoice 2.0 · 658 Bahasa', '🧬 Clone + Desain + Library', '🎚️ Speed · Efek · Ekspresi', `💠 ${formatRp(price)}/generate`].map((badge) => (
+        {['🎙️ ElevenLabs v4–turbo', '🗣️ Natural TTS · NexaVoice 2.0', '🧬 Clone + Library ratusan suara', `💠 ${formatRp(price)}/generate`].map((badge) => (
           <span key={badge} className="px-3 py-1 rounded-full bg-primary/10 text-primary text-xs font-medium">{badge}</span>
         ))}
       </div>
@@ -729,14 +796,38 @@ export default function VoiceOverPage() {
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Left: Input */}
-        <Section title="📝 Input" className="!p-6">
-          {/* Kartu suara terpilih */}
+        <Section title="🎙️ Buat Voice Over" className="!p-6">
+          {/* 1 · Layanan */}
+          <div className="mb-5">
+            <Label className="mb-2 block">1 · Pilih Layanan Suara</Label>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {VOICE_PROVIDERS.map((pr) => (
+                <button
+                  key={pr.id}
+                  type="button"
+                  disabled={loading}
+                  onClick={() => { setProvider(pr.id); setLibraryTab('all'); setFacetFilter(EMPTY_FACET_FILTER); setLibraryLimit(VOICE_LIBRARY_PAGE) }}
+                  className={`rounded-xl border p-4 text-left transition-colors ${provider === pr.id ? 'border-primary bg-primary/10' : 'border-border bg-surface-secondary/50 hover:border-primary/50'}`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold text-foreground">{pr.id === 'elevenlabs' ? '◆ ' : '🎬 '}{pr.label}</span>
+                    <span className="px-2 py-0.5 rounded-full bg-primary/15 text-primary text-[11px] font-semibold">
+                      {wallet?.unlimited.active ? 'Gratis Unlimited' : `${formatRp(price)}/generate`}
+                    </span>
+                  </div>
+                  <div className="mt-1 text-xs text-muted-foreground">{pr.desc}</div>
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* 2 · Kartu suara terpilih */}
           <div className="mb-4">
             <div className="flex items-center justify-between mb-2">
-              <Label>🗣️ Suara Terpilih</Label>
+              <Label>2 · Suara Terpilih</Label>
               <button
                 type="button"
-                onClick={() => void loadVoices()}
+                onClick={() => void (isEleven ? loadElevenVoices() : loadVoices())}
                 disabled={voicesLoading || loading}
                 className="inline-flex items-center gap-1 text-[11px] text-primary hover:underline disabled:opacity-40"
               >
@@ -750,7 +841,7 @@ export default function VoiceOverPage() {
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="font-semibold text-foreground truncate">
-                    {activeDesign ? activeDesign.name : selectedVoice.name}
+                    {isEleven && !elevenVoice ? (voicesLoading ? 'Memuat suara…' : 'Belum ada suara ElevenLabs') : activeDesign ? activeDesign.name : selectedVoice.name}
                   </span>
                   <span className="px-2 py-0.5 rounded-full bg-primary/15 text-primary text-[10px] font-semibold uppercase tracking-wide">
                     {activeDesign ? 'Desain lokal' : voiceKindLabel(selectedVoice)}
@@ -767,10 +858,49 @@ export default function VoiceOverPage() {
               </Button>
             </div>
             <div className="mt-1 text-[11px] text-muted-foreground">
-              Clone lewat kunci server tersimpan di akun ARKX Nxbot server. Desain = preset ekspresi lokal di browser ini, bukan voice_id upstream.
+              {isEleven
+                ? 'Suara dari library ElevenLabs upstream. Clone lewat kunci server tersimpan di akun ARKX Nxbot server dan bisa tampil ke member lain.'
+                : 'Clone lewat kunci server tersimpan di akun ARKX Nxbot server. Preset desain = ekspresi lokal di browser ini, bukan voice_id upstream.'}
             </div>
           </div>
 
+          {/* 3 · Model & bahasa */}
+          {isEleven && (
+            <div className="mb-4 rounded-xl border border-border">
+              <button type="button" onClick={() => setModelPanelOpen((o) => !o)} className="flex w-full items-center justify-between px-4 py-3 text-sm font-medium text-foreground">
+                <span>3 · Model &amp; Bahasa <span className="text-[11px] font-normal text-muted-foreground">({ELEVENLABS_MODEL_LABELS[elevenModel]} · {voiceLanguageLabel(elevenLang)})</span></span>
+                <ChevronDown className={`h-4 w-4 transition-transform ${modelPanelOpen ? 'rotate-180' : ''}`} />
+              </button>
+              {modelPanelOpen && (
+                <div className="space-y-4 px-4 pb-4">
+                  <div>
+                    <Label className="mb-2 block">Model ElevenLabs</Label>
+                    <select value={elevenModel} disabled={loading} className={selectCls}
+                      onChange={(e) => { setElevenModel(e.target.value); setElevenLang((prev) => languageForModel(e.target.value, prev)) }}>
+                      {VOICE_MODELS.map((m) => (
+                        <option key={m.id} value={m.id}>{ELEVENLABS_MODEL_LABELS[m.id] || m.label}</option>
+                      ))}
+                    </select>
+                    <div className="mt-1 text-[11px] text-muted-foreground">{elevenModelInfo.hint} · harga sama untuk semua sub-model: {formatRp(price)}/generate.</div>
+                  </div>
+                  <div>
+                    <Label className="mb-2 block">Bahasa Output ({elevenModelInfo.languages.length} pilihan model ini)</Label>
+                    <input type="text" value={elevenLangQuery} disabled={loading} className={`${inputCls} mb-2`}
+                      placeholder="Cari bahasa… (mis. Indonesia / id-id)" onChange={(e) => setElevenLangQuery(e.target.value)} />
+                    <select value={elevenLang} disabled={loading} className={selectCls} onChange={(e) => setElevenLang(e.target.value)}>
+                      {elevenLangOptions.map((code) => (
+                        <option key={code} value={code}>{voiceLanguageLabel(code)} ({code})</option>
+                      ))}
+                    </select>
+                    <div className="mt-1 text-[11px] text-muted-foreground">Sebagian suara bisa mengabaikan bahasa yang tidak didukungnya.</div>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {!isEleven && (<>
+          <Label className="mb-2 block">3 · Bahasa, Efek &amp; Ekspresi (Natural TTS)</Label>
           {/* Bahasa searchable + effect */}
           <div className="grid grid-cols-2 gap-3 mb-4">
             <div className="relative">
@@ -864,9 +994,11 @@ export default function VoiceOverPage() {
             />
           </div>
 
-          {/* Prompt + tag skrip */}
+          </>)}
+
+          {/* 4 · Prompt + tag skrip */}
           <div className="mb-4">
-            <Label className="mb-2 block">✏️ Teks yang Dibacakan</Label>
+            <Label className="mb-2 block">4 · Tulis Skrip yang Dibacakan</Label>
             <textarea
               ref={promptRef}
               value={prompt}
@@ -875,6 +1007,7 @@ export default function VoiceOverPage() {
               placeholder="Tulis atau tempel teks di sini (maks 5000 karakter). Contoh: Halo, selamat datang di channel kami!"
               disabled={loading}
             />
+            {!isEleven && (
             <div className="mt-2 flex flex-wrap items-center gap-1.5">
               <span className="text-[11px] text-muted-foreground mr-1">Sisipkan tag ekspresi:</span>
               {SCRIPT_TAGS.map((t) => (
@@ -890,12 +1023,14 @@ export default function VoiceOverPage() {
                 </button>
               ))}
             </div>
+            )}
             <div className={`mt-1 text-[11px] ${prompt.trim().length > MAX_CHARS ? 'text-red-400' : 'text-muted-foreground'}`}>
               {prompt.trim().length} / {MAX_CHARS} karakter
             </div>
           </div>
 
-          {/* Parameter lanjutan */}
+          {/* Parameter lanjutan Natural TTS */}
+          {!isEleven && (
           <div className="mb-4 rounded-xl border border-border">
             <button
               type="button"
@@ -949,6 +1084,23 @@ export default function VoiceOverPage() {
             )}
           </div>
 
+          )}
+
+          {/* 5 · Periksa biaya */}
+          <div className="mb-4 rounded-xl border border-primary/30 bg-primary/5 p-4 text-sm">
+            <div className="font-medium text-foreground mb-1">5 · Periksa Biaya</div>
+            <div className="text-muted-foreground">
+              {isEleven ? `ElevenLabs ${ELEVENLABS_MODEL_LABELS[elevenModel]}` : 'Natural TTS (NexaVoice 2.0)'} · {selectedVoice.name} · {prompt.trim().length} karakter
+            </div>
+            <div className="mt-1 text-foreground">
+              {isAdmin ? 'Mode admin — tanpa potong saldo.'
+                : wallet?.unlimited.active ? 'Gratis — Paket Unlimited aktif.'
+                : <>Biaya <strong>{formatRp(price)}</strong>{wallet ? <> · saldo {formatRp(wallet.balance)} · sisa setelah generate {formatRp(Math.max(0, wallet.balance - price))}</> : ''}. Gagal = saldo kembali.</>}
+            </div>
+            {!activeVoiceId && <div className="mt-1 text-red-400">Pilih suara dulu di langkah 2.</div>}
+            {!prompt.trim() && <div className="mt-1 text-amber-400">Tulis skrip dulu di langkah 4.</div>}
+          </div>
+
           <Button
             onClick={runTts}
             disabled={!canRun}
@@ -957,7 +1109,7 @@ export default function VoiceOverPage() {
             title="Ctrl+Enter untuk jalankan"
           >
             {loading ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <Sparkles className="h-4 w-4 mr-2" />}
-            {taskStatus === 'submitting' ? '🚀 Menyiapkan...' : taskStatus === 'running' ? `⏳ ${statusText || 'Membuat suara...'}` : `🚀 Buat Voice Over · ${formatRp(price)}`}
+            {taskStatus === 'submitting' ? '🚀 Menyiapkan...' : taskStatus === 'running' ? `⏳ ${statusText || 'Membuat suara...'}` : `🚀 Generate ${isEleven ? 'ElevenLabs' : 'Natural TTS'} · ${wallet?.unlimited.active && !isAdmin ? 'Gratis Unlimited' : formatRp(price)}`}
           </Button>
           <div className="mt-2 text-[11px] text-muted-foreground text-center">Generate menunggu sampai suara jadi di upstream (biasanya beberapa detik, maks ±3 menit) — jangan tutup halaman ini.</div>
         </Section>
@@ -1079,11 +1231,11 @@ export default function VoiceOverPage() {
         <div>
           <audio ref={previewRef} onEnded={() => setPlayingId(null)} className="hidden" />
           <div className="mb-3 flex flex-wrap gap-2">
-            {VOICE_LIBRARY_TABS.map((tab) => (
+            {VOICE_LIBRARY_TABS.filter((tab) => !isEleven || tab.value !== 'design').map((tab) => (
               <button
                 key={tab.value}
                 type="button"
-                onClick={() => { setLibraryTab(tab.value); setConfirmDeleteId(null) }}
+                onClick={() => { setLibraryTab(tab.value); setConfirmDeleteId(null); setLibraryLimit(VOICE_LIBRARY_PAGE) }}
                 className={`px-4 py-2 rounded-full text-sm font-medium border transition-colors ${
                   libraryTab === tab.value
                     ? 'bg-primary text-primary-foreground border-primary'
@@ -1098,7 +1250,7 @@ export default function VoiceOverPage() {
             ))}
             <button
               type="button"
-              onClick={() => void loadVoices()}
+              onClick={() => void (isEleven ? loadElevenVoices() : loadVoices())}
               disabled={voicesLoading}
               className="ml-auto inline-flex items-center gap-1 px-3 py-2 text-xs text-primary hover:underline disabled:opacity-40"
             >
@@ -1110,10 +1262,33 @@ export default function VoiceOverPage() {
             <input
               type="text"
               value={libraryQuery}
-              onChange={(e) => setLibraryQuery(e.target.value)}
+              onChange={(e) => { setLibraryQuery(e.target.value); setLibraryLimit(VOICE_LIBRARY_PAGE) }}
               className={`${inputCls} pl-10 py-2.5`}
-              placeholder="Cari nama, sifat, atau bahasa suara…"
+              placeholder="Cari nama, bahasa, aksen…"
             />
+          </div>
+          <div className="mb-3 grid grid-cols-2 lg:grid-cols-4 gap-2">
+            {([
+              ['gender', 'Gender', facetOptions.gender],
+              ['age', 'Usia', facetOptions.age],
+              ['character', 'Karakter', facetOptions.character],
+              ['scenario', 'Skenario', facetOptions.scenario],
+            ] as const).map(([key, label, options]) => (
+              <select key={key} value={facetFilter[key]} className={selectCls} aria-label={`Filter ${label}`}
+                onChange={(e) => { setFacetFilter((f) => ({ ...f, [key]: e.target.value })); setLibraryLimit(VOICE_LIBRARY_PAGE) }}>
+                <option value="">{label}: Semua</option>
+                {options.map((o) => <option key={o} value={o}>{o}</option>)}
+              </select>
+            ))}
+          </div>
+          <div className="mb-3 text-xs text-muted-foreground">
+            {libraryFiltered.length} suara cocok · menampilkan {libraryVisible.length}
+            {(facetFilter.gender || facetFilter.age || facetFilter.character || facetFilter.scenario || libraryQuery) && (
+              <button type="button" className="ml-2 text-primary hover:underline"
+                onClick={() => { setFacetFilter(EMPTY_FACET_FILTER); setLibraryQuery(''); setLibraryLimit(VOICE_LIBRARY_PAGE) }}>
+                Reset filter
+              </button>
+            )}
           </div>
           {libraryTab === 'design' && (
             <p className="mb-3 text-xs text-muted-foreground">
@@ -1130,11 +1305,11 @@ export default function VoiceOverPage() {
             </div>
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              {libraryFiltered.map((item) => {
+              {libraryVisible.map((item) => {
                 const sample = voiceSampleUrl(item)
                 const terpilih = isLocalDesignVoice(item)
                   ? activeDesignId === item.id.replace(/^design:/, '')
-                  : !activeDesignId && voiceId === item.id
+                  : isEleven ? elevenVoiceId === item.id : !activeDesignId && voiceId === item.id
                 const bisaHapus = isLocalDesignVoice(item) || isDeletableCloneVoice(item)
                 return (
                   <div key={item.id} className={`rounded-xl border p-4 ${terpilih ? 'border-primary bg-primary/5' : 'border-border bg-surface-secondary/50'}`}>
@@ -1211,6 +1386,14 @@ export default function VoiceOverPage() {
               })}
             </div>
           )}
+          {libraryFiltered.length > libraryVisible.length && (
+            <Button variant="outline" className="w-full mt-4" onClick={() => setLibraryLimit((n) => n + VOICE_LIBRARY_PAGE)}>
+              Tampilkan {Math.min(VOICE_LIBRARY_PAGE, libraryFiltered.length - libraryVisible.length)} Lagi
+            </Button>
+          )}
+          <Button className="w-full mt-3" onClick={() => { setLibraryOpen(false); setCloneOpen(true) }} disabled={!authToken}>
+            <Mic className="h-4 w-4 mr-2" /> CLONE SUARA
+          </Button>
         </div>
       ))}
 
@@ -1221,6 +1404,7 @@ export default function VoiceOverPage() {
             Upload sample suara <strong>5–20 detik, satu pembicara</strong>, tanpa musik dan minim noise
             (WAV/MP3/M4A/WEBM/OGG, maks 25 MB). Suara hasil clone langsung bisa dipakai di Voice Over.
             Biaya clone <strong>{formatRp(clonePrice)}</strong>{wallet?.unlimited.active ? ' — gratis dengan Paket Unlimited aktif' : ''}, gagal = saldo kembali.
+            Batas ini yang divalidasi relay kami (API NexaVoice); halaman Nexabot menampilkan saran berbeda (maks 10 MB, 30 detik+).
           </p>
           <div>
             <Label className="mb-2 block">🎧 File Sample Audio</Label>

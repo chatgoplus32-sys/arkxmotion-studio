@@ -1477,8 +1477,17 @@ router.post('/elevenlabs', async (req: Request, res: Response) => {
   const adaParamNexaVoice = ['language', 'instruct', 'effect_preset', 'effectPreset',
     'num_step', 'numStep', 'guidance_scale', 'guidanceScale', 't_shift', 'tShift',
     'seed', 'duration'].some((k) => body[k] !== undefined && body[k] !== '')
-  const poolVoice = adaParamNexaVoice && auth.credential?.source === 'master'
-    ? (['api-key', 'cookie'] as const).flatMap((kind) =>
+  // Provider eksplisit dari halaman Voice Over: elevenlabs WAJIB jalur web
+  // cookie (/api/generators/voice, model eleven_* + speakerId library),
+  // natural WAJIB jalur API NexaVoice. Tanpa provider, perilaku lama.
+  const providerVoice = String(body.provider || '')
+  // ElevenLabs hanya cookie: voice_id library web tidak dikenal API NexaVoice.
+  const urutanKind: ('cookie' | 'api-key')[] = providerVoice === 'elevenlabs'
+    ? ['cookie']
+    : ['api-key', 'cookie']
+  const paksaJalur = providerVoice === 'elevenlabs' || providerVoice === 'natural'
+  const poolVoice = (adaParamNexaVoice || paksaJalur) && auth.credential?.source === 'master'
+    ? urutanKind.flatMap((kind) =>
         serverAccounts().flatMap((akun) => {
           const secret = kind === 'api-key' ? akun.apiKey : akun.cookie
           if (!secret) return []
@@ -1511,8 +1520,8 @@ router.post('/elevenlabs', async (req: Request, res: Response) => {
           ...auth.cadangan,
           ...jalurVoice(auth.cadangan.credential.kind),
         },
-    cobaCadanganSaatBelumDikonfigurasi: adaParamNexaVoice,
-    ringkasPercobaanGagal: adaParamNexaVoice,
+    cobaCadanganSaatBelumDikonfigurasi: adaParamNexaVoice || paksaJalur,
+    ringkasPercobaanGagal: adaParamNexaVoice || paksaJalur,
   })
   lepasReservasi(auth.accountId)
   if (hasil) {

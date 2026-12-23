@@ -2900,6 +2900,8 @@ export function nexabotTimestampsToSrt(timestamps: NexabotVoiceTimestamp[]): str
 }
 
 export interface NexabotElevenLabsParams {
+  /** Layanan: elevenlabs = jalur web ElevenLabs, natural = NexaVoice 2.0 API. */
+  provider?: 'elevenlabs' | 'natural'
   text: string
   /** Id voice upstream (hasil clone atau dari daftar /voices). */
   speakerId: string
@@ -2963,6 +2965,7 @@ export async function submitNexabotElevenLabsResult(
           pitch: params.pitch ?? DEFAULT_VOICE_SETTINGS.pitch,
         },
       })
+      if (params.provider) payload.provider = params.provider
       // Parameter NexaVoice 2.0 — hanya jalur API key di relay yang memakainya.
       if (params.language) payload.language = params.language
       if (params.instruct) payload.instruct = params.instruct

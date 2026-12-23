@@ -1,9 +1,18 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import {
+  CLONE_LIMITS,
+  ELEVENLABS_MODEL_LABELS,
+  EMPTY_FACET_FILTER,
+  VOICE_LIBRARY_PAGE,
+  VOICE_LIBRARY_TABS,
+  VOICE_PROVIDERS,
   buildAdvancedParams,
   designPresetToVoice,
   filterVoiceLibrary,
+  filterVoiceLibraryFacets,
+  voiceFacetOptions,
   hasExpressionChip,
   insertScriptTag,
   isDeletableCloneVoice,
@@ -136,4 +145,59 @@ test('preset desain lokal: parse, upsert, hapus, jadi kartu library', () => {
   assert.equal(kartu.id, 'design:x1')
   assert.equal(kartu.kind, 'design-local')
   assert.match(kartu.description || '', /Demo Voice/)
+})
+
+test('provider ElevenLabs/Natural + label sub-model persis Nexabot terbaru', () => {
+  assert.deepEqual(VOICE_PROVIDERS.map((p) => p.id), ['elevenlabs', 'natural'])
+  assert.deepEqual(VOICE_PROVIDERS.map((p) => p.label), ['ElevenLabs', 'Natural TTS'])
+  assert.deepEqual(Object.values(ELEVENLABS_MODEL_LABELS), [
+    'v4 · paling ekspresif',
+    'v3 · ekspresif & natural',
+    'v2 · multilingual stabil',
+    'turbo 2.5 · cepat & hemat',
+    'turbo 2 · tercepat',
+  ])
+  assert.deepEqual(VOICE_LIBRARY_TABS.map((t) => t.label), ['Semua Suara', 'Suara Saya', 'Desain'])
+  assert.equal(VOICE_LIBRARY_PAGE, 120)
+  assert.deepEqual({ ...CLONE_LIMITS }, { maxBytes: 25 * 1024 * 1024, minSeconds: 5, maxSeconds: 20 })
+})
+
+test('filter facet library: gender/usia/karakter/skenario dari metadata', () => {
+  const daftar: LibraryVoice[] = [
+    { id: 'a', name: 'Marco', gender: 'male', ages: ['Young Adult'], characters: ['Natural'], scenarios: ['Narration'] },
+    { id: 'b', name: 'Sari', gender: 'female', ages: ['Young Adult'], characters: ['Warm'], scenarios: ['Podcast'] },
+    { id: 'c', name: 'Clone Saya', isCloned: true, gender: 'male', ages: ['Middle Aged'], characters: ['Deep'], scenarios: ['Narration'] },
+  ]
+  assert.deepEqual(voiceFacetOptions(daftar).gender, ['female', 'male'])
+  assert.deepEqual(
+    filterVoiceLibraryFacets(daftar, 'all', '', { ...EMPTY_FACET_FILTER, gender: 'male', scenario: 'Narration' }).map((v) => v.id),
+    ['a', 'c'],
+  )
+  assert.deepEqual(
+    filterVoiceLibraryFacets(daftar, 'clone', '', { ...EMPTY_FACET_FILTER, character: 'Deep' }).map((v) => v.id),
+    ['c'],
+  )
+  assert.deepEqual(
+    filterVoiceLibraryFacets(daftar, 'all', 'sari', { ...EMPTY_FACET_FILTER, age: 'Young Adult' }).map((v) => v.id),
+    ['b'],
+  )
+})
+
+test('halaman Voice Over: ritme 1-5, provider diteruskan, tanpa kontrol palsu ElevenLabs', () => {
+  const page = readFileSync(new URL('../src/pages/VoiceOver.tsx', import.meta.url), 'utf8')
+  const urutan = ['1 · Pilih Layanan Suara', '2 · Suara Terpilih', '3 · Model', '4 · Tulis Skrip', '5 · Periksa Biaya']
+  let pos = -1
+  for (const label of urutan) {
+    const next = page.indexOf(label)
+    assert.ok(next > pos, `${label} harus berurutan`)
+    pos = next
+  }
+  assert.match(page, /provider: 'elevenlabs'/)
+  assert.match(page, /provider: 'natural'/)
+  assert.match(page, /Tampilkan \{Math\.min\(VOICE_LIBRARY_PAGE/)
+  // Stability/similarity tidak ditampilkan sebagai kontrol ElevenLabs.
+  assert.doesNotMatch(page, /Stability|Similarity|Speaker Boost/)
+  const relay = readFileSync(new URL('../server/routes/nexabot.ts', import.meta.url), 'utf8')
+  assert.match(relay, /providerVoice === 'elevenlabs'/)
+  assert.match(relay, /\['cookie'\]/)
 })

@@ -33,10 +33,80 @@ export interface LibraryVoice {
 export type VoiceLibraryTab = 'all' | 'clone' | 'design'
 
 export const VOICE_LIBRARY_TABS: { value: VoiceLibraryTab; label: string }[] = [
-  { value: 'all', label: 'Semua' },
-  { value: 'clone', label: 'Clone' },
+  { value: 'all', label: 'Semua Suara' },
+  { value: 'clone', label: 'Suara Saya' },
   { value: 'design', label: 'Desain' },
 ]
+
+// ── Layanan suara (pemetaan Nexabot 2026-12-23) ──────────────────────
+// Dua provider di satu kartu: ElevenLabs (jalur web /api/generators/voice,
+// daftar suara kaya metadata) dan Natural TTS (NexaVoice 2.0, API resmi
+// POST /api/v1/voice). Keduanya terbukti di relay studio; tarif member
+// keduanya model katalog 'elevenlabs' Rp30 (harga tampil = tagih wallet).
+export type VoiceProviderId = 'elevenlabs' | 'natural'
+
+export const VOICE_PROVIDERS: { id: VoiceProviderId; label: string; desc: string }[] = [
+  {
+    id: 'elevenlabs',
+    label: 'ElevenLabs',
+    desc: 'Ratusan suara siap pakai, 5 sub-model v4–turbo, bahasa output bisa dipilih.',
+  },
+  {
+    id: 'natural',
+    label: 'Natural TTS',
+    desc: 'NexaVoice 2.0: clone & preset desain, chip ekspresi, speed, efek, parameter lanjutan.',
+  },
+]
+
+/** Label sub-model ElevenLabs persis UI Nexabot terbaru; id dari bundle web. */
+export const ELEVENLABS_MODEL_LABELS: Record<string, string> = {
+  eleven_v4: 'v4 · paling ekspresif',
+  eleven_v3: 'v3 · ekspresif & natural',
+  eleven_multilingual_v2: 'v2 · multilingual stabil',
+  eleven_turbo_v2_5: 'turbo 2.5 · cepat & hemat',
+  eleven_turbo_v2: 'turbo 2 · tercepat',
+}
+
+/** Batas clone yang benar-benar divalidasi relay/API NexaVoice kita. */
+export const CLONE_LIMITS = { maxBytes: 25 * 1024 * 1024, minSeconds: 5, maxSeconds: 20 } as const
+
+export const VOICE_LIBRARY_PAGE = 120
+
+export interface VoiceFacetFilter {
+  gender: string
+  age: string
+  character: string
+  scenario: string
+}
+
+export const EMPTY_FACET_FILTER: VoiceFacetFilter = { gender: '', age: '', character: '', scenario: '' }
+
+/** Opsi filter library dari metadata suara yang benar-benar ada. */
+export function voiceFacetOptions(voices: LibraryVoice[]): Record<keyof VoiceFacetFilter, string[]> {
+  const uniq = (xs: string[]) => [...new Set(xs.filter(Boolean))].sort()
+  return {
+    gender: uniq(voices.map((v) => v.gender || '')),
+    age: uniq(voices.flatMap((v) => v.ages || [])),
+    character: uniq(voices.flatMap((v) => v.characters || [])),
+    scenario: uniq(voices.flatMap((v) => v.scenarios || [])),
+  }
+}
+
+/** Filter tab + pencarian + facet (Gender/Usia/Karakter/Skenario). */
+export function filterVoiceLibraryFacets(
+  voices: LibraryVoice[],
+  tab: VoiceLibraryTab,
+  query: string,
+  facets: VoiceFacetFilter,
+): LibraryVoice[] {
+  return filterVoiceLibrary(voices, tab, query).filter((v) => {
+    if (facets.gender && v.gender !== facets.gender) return false
+    if (facets.age && !(v.ages || []).includes(facets.age)) return false
+    if (facets.character && !(v.characters || []).includes(facets.character)) return false
+    if (facets.scenario && !(v.scenarios || []).includes(facets.scenario)) return false
+    return true
+  })
+}
 
 const KIND_CLONE = new Set(['clone', 'cloned', 'custom'])
 const KIND_DESIGN = new Set(['design', 'designed', 'design-local'])
