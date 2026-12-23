@@ -93,9 +93,7 @@ router.post('/jobs', authenticateToken, (req: AuthRequest, res: Response) => {
   const orientation = SHORTS_ORIENTATION_API.has(String(req.body?.orientation || '')) ? String(req.body.orientation) : 'portrait'
   const subColor = SHORTS_SUB_COLORS.includes(String(req.body?.subColor || '') as any) ? String(req.body.subColor) : '#FFD400'
   const musicVolume = Math.min(0.4, Math.max(0.05, Number(req.body?.musicVolume) || 0.16))
-  // Bawaan VIDEO (Omni Flash 1.2 per scene) sesuai permintaan operator
-  // 23 Des 2026; 'image' hanya bila klien memintanya eksplisit.
-  const visual = req.body?.visual === 'image' ? 'image' : 'video'
+  const visual = req.body?.visual === 'video' ? 'video' : 'image'
 
   const aktif = db.prepare("SELECT id FROM shorts_job WHERE user_id = ? AND status IN ('queued','running') LIMIT 1").get(userId)
   if (aktif) return res.status(429).json({ error: 'Masih ada short yang sedang diproses — tunggu selesai dulu' })
