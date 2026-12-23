@@ -727,3 +727,31 @@ export function promptSheetKarakterDracin(tokoh: DracinTokoh, cerita: DracinCeri
     `NEGATIVE PROMPT: text, letters, numbers, labels, captions, watermark, logo, signature, border, frame, extra people, second character, extra fingers, deformed hands, extra limbs, different face between views, non-Indonesian features, clothing that does not fit the era, cartoon, anime, illustration, 3D render, blur, low quality.`,
   ].join('\n\n')
 }
+
+/**
+ * Pesan error generate character sheet untuk member. Error jaringan mentah
+ * browser ("Failed to fetch" / "Load failed" / abort / timeout) dan 502/503
+ * saat server restart TIDAK boleh tampil apa adanya. Retry otomatis setelah
+ * charge tidak aman (charge tanpa batch_id idempoten bisa dobel potong),
+ * jadi pesan mengarahkan member menekan "Coba lagi" manual setelah refund.
+ */
+export function pesanErrorSheetDracin(
+  err: unknown,
+  opts: { tiketTerpotong: boolean; refundBerhasil: boolean | null },
+): string {
+  const name = (err as { name?: string } | null)?.name || ''
+  const msg = err instanceof Error ? err.message : String((err as { message?: string } | null)?.message || err || '')
+  const jaringan = name === 'AbortError' || name === 'TimeoutError'
+    || /failed to fetch|load failed|networkerror|network error|fetch failed|terminated|socket|timed?\s*out|signal timed out/i.test(msg)
+    || /HTTP (502|503|504|522|524)\b/.test(msg)
+  const saldo = opts.tiketTerpotong
+    ? (opts.refundBerhasil
+      ? ' Saldo yang terpotong sudah dikembalikan.'
+      : ' Bila saldo sempat terpotong, pengembaliannya diproses otomatis — cek saldo sebelum mencoba lagi.')
+    : ' Saldo tidak terpotong untuk percobaan ini.'
+  if (jaringan) {
+    return `Koneksi ke server terputus (server mungkin lagi restart/update atau jaringanmu terganggu).${saldo} Tunggu sebentar lalu tekan "Coba lagi".`
+  }
+  const bersih = msg.replace(/failed to fetch|load failed/gi, 'koneksi terputus').trim()
+  return `${bersih || 'Gagal membuat character sheet.'}${opts.tiketTerpotong ? saldo : ''}`
+}

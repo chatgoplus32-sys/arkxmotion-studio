@@ -44,6 +44,7 @@ import {
   promptRencanaDracin,
   promptSceneDracin,
   promptSheetKarakterDracin,
+  pesanErrorSheetDracin,
   type DracinCerita,
   type DracinTokoh,
   type DracinLokasi,
@@ -683,8 +684,15 @@ export default function DracinPage() {
       persistResultToR2(`dracin-sheet-${tokoh.id}`, finalUrl);
       setDracinSheetImages((prev) => ({ ...prev, [tokoh.id]: { url: finalUrl, loading: false } }));
     } catch (e: any) {
-      if (tiket != null && !admin) await refundNexabotWallet(authToken, tiket).catch(() => null);
-      setDracinSheetImages((prev) => ({ ...prev, [tokoh.id]: { url: prev[tokoh.id]?.url || '', loading: false, error: e?.message || 'Gagal membuat sheet' } }));
+      // Refund dulu, baru member boleh "Coba lagi" manual. Tanpa retry
+      // otomatis: charge sheet tanpa batch_id idempoten, mengulang otomatis
+      // setelah koneksi putus bisa memotong saldo dua kali.
+      let refundBerhasil: boolean | null = null;
+      if (tiket != null && !admin) {
+        refundBerhasil = (await refundNexabotWallet(authToken, tiket).catch(() => null)) != null;
+      }
+      const pesan = pesanErrorSheetDracin(e, { tiketTerpotong: tiket != null && !admin, refundBerhasil });
+      setDracinSheetImages((prev) => ({ ...prev, [tokoh.id]: { url: prev[tokoh.id]?.url || '', loading: false, error: pesan } }));
     }
   };
 
@@ -1433,7 +1441,11 @@ export default function DracinPage() {
                         <CopyButton text={prompt} label={`Copy prompt ${tokoh.nama}`} className="inline-flex items-center justify-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs px-4 py-2 rounded-xl" />
                         <button type="button" onClick={() => void buatGambarSheetDracin(tokoh, prompt)} disabled={dracinSheetImages[tokoh.id]?.loading || !authToken} className="inline-flex items-center gap-2 rounded-xl border border-indigo-300 bg-white hover:bg-indigo-50 disabled:opacity-50 text-indigo-700 text-xs font-bold px-4 py-2">
                           {dracinSheetImages[tokoh.id]?.loading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <ImageIcon className="w-3.5 h-3.5" />}
-                          {dracinSheetImages[tokoh.id]?.url ? 'Buat ulang gambar' : 'Generate sheet (ARKX Nxbot)'}
+                          {dracinSheetImages[tokoh.id]?.loading
+                            ? `Membuat sheet ${tokoh.nama}…`
+                            : dracinSheetImages[tokoh.id]?.error
+                              ? 'Coba lagi'
+                              : dracinSheetImages[tokoh.id]?.url ? 'Buat ulang gambar' : 'Generate sheet (ARKX Nxbot)'}
                         </button>
                         {dracinSheetImages[tokoh.id]?.url && (
                           <button

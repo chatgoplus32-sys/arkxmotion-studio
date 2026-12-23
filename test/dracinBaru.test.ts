@@ -19,6 +19,7 @@ import {
   promptJudulOtomatisDracin,
   promptRencanaDracin,
   promptSceneDracin,
+  pesanErrorSheetDracin,
   type DracinTokoh,
   type DracinLokasi,
   type DracinScene,
@@ -486,4 +487,30 @@ test('konsep Indonesia: katalog trope 10 + tokoh Indonesia + validasi anti cuma-
   assert.ok(tumpang.some((m) => /tumpang tindih dialog/.test(m)))
   const rencanaTanpaEmosi: DracinRencana = { ...RENCANA, scenes: RENCANA.scenes.map((sc) => sc.no === 1 ? { ...sc, emosi: '', aksi: '', turn: '' } : sc) }
   assert.ok(validasiRencanaDracin(rencanaTanpaEmosi, TOKOH.slice(0, 2)).some((m) => /scene 1: emosi kosong/.test(m)))
+})
+
+test('sheet: error jaringan diterjemahkan, tidak pernah Failed to fetch mentah', () => {
+  for (const err of [new TypeError('Failed to fetch'), new Error('Load failed'), new Error('ARKX Nxbot HTTP 503: upstream')]) {
+    const pesan = pesanErrorSheetDracin(err, { tiketTerpotong: true, refundBerhasil: true })
+    assert.ok(!/Failed to fetch|Load failed/.test(pesan), pesan)
+    assert.ok(/Koneksi ke server terputus/.test(pesan))
+    assert.ok(/sudah dikembalikan/.test(pesan))
+    assert.ok(/Coba lagi/.test(pesan))
+  }
+  const belumRefund = pesanErrorSheetDracin(new TypeError('Failed to fetch'), { tiketTerpotong: true, refundBerhasil: false })
+  assert.ok(/cek saldo sebelum mencoba lagi/.test(belumRefund))
+  const sebelumCharge = pesanErrorSheetDracin(new TypeError('Failed to fetch'), { tiketTerpotong: false, refundBerhasil: null })
+  assert.ok(/Saldo tidak terpotong/.test(sebelumCharge))
+  const abort = pesanErrorSheetDracin(Object.assign(new Error('aborted'), { name: 'AbortError' }), { tiketTerpotong: false, refundBerhasil: null })
+  assert.ok(/Koneksi ke server terputus/.test(abort))
+})
+
+test('sheet: halaman refund dulu, pesan diterjemahkan, tombol Coba lagi', () => {
+  const page = readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '../src/pages/DracinPage.tsx'), 'utf8')
+  assert.ok(page.includes('pesanErrorSheetDracin(e, { tiketTerpotong: tiket != null && !admin, refundBerhasil })'))
+  assert.ok(!page.includes("error: e?.message || 'Gagal membuat sheet'"), 'error mentah tidak boleh tampil')
+  assert.ok(page.includes("'Coba lagi'"))
+  assert.ok(page.includes('Membuat sheet ${tokoh.nama}'))
+  // Fetch hasil gambar gagal tidak menggagalkan sheet (fallback URL upstream).
+  assert.ok(page.includes('pakai URL upstream bila penyimpanan gagal'))
 })
