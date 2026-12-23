@@ -5162,7 +5162,7 @@ export default function ImageToVideoPage() {
         eyebrow="Buat Video"
         title="Gambar Jadi"
         highlight="Video"
-        desc="Ubah foto/gambar menjadi video, atau buat video dari tulisan saja. Pertama pilih jalurnya di bawah — Model Video Biasa atau Paket Premium ARKXVids 2.0 — lalu ikuti langkahnya dari atas ke bawah."
+        desc="Ubah foto/gambar menjadi video, atau buat video dari tulisan saja. Pertama pilih jalurnya di bawah — Model Video Biasa atau Paket Premium (ARKXVids 2.0 / Seedance 2.5 Flash) — lalu ikuti langkahnya dari atas ke bawah."
       />
 
       {isPremiumJalur ? (
@@ -5364,14 +5364,16 @@ export default function ImageToVideoPage() {
               <span aria-hidden="true" className="grid h-11 w-11 shrink-0 place-items-center rounded-xl border border-amber-400/40 bg-background/60 text-2xl">◆</span>
               <span className="min-w-0 flex-1">
                 <span className="flex flex-wrap items-center gap-1.5">
-                  <span className="text-base font-bold">ARKXVids 2.0 Premium</span>
-                  <span className="rounded-full border border-amber-400/50 bg-amber-400/20 px-1.5 py-0.5 text-[9px] font-bold tracking-wide text-amber-600 dark:text-amber-300">PAKET PREMIUM</span>
+                  <span className="text-base font-bold">Paket Premium</span>
                 </span>
                 <span className="mt-1 block text-xs leading-relaxed text-muted-foreground">
-                  Video &amp; gambar dalam satu model, 5 mode, durasi sampai 30 detik.
+                  Dua model premium: <b className="text-foreground">ARKXVids 2.0</b> (video &amp; gambar, 5 mode, s/d 30 detik)
+                  {' '}dan <b className="text-foreground">Seedance 2.5 Flash</b>
+                  <span className="ml-1 inline-flex rounded-full border border-emerald-400/50 bg-emerald-400/15 px-1.5 py-0.5 align-middle text-[9px] font-bold tracking-wide text-emerald-600 dark:text-emerald-300">BARU</span>
+                  {' '}(t2v/i2v/r2v, 4–25 detik, 480p/720p, audio).
                 </span>
                 <span className="mt-1.5 block text-xs font-semibold text-foreground">
-                  0,5 Premium Credit (Rp500) per generate — <span className="text-amber-600 dark:text-amber-300">bukan Paket Unlimited</span>
+                  0,5–2 Premium Credit per generate (ARKXVids Rp500 · Seedance Rp2.000) — <span className="text-amber-600 dark:text-amber-300">bukan Paket Unlimited</span>
                 </span>
                 {nbWallet && (
                   <span className="mt-1 block text-[11px] text-muted-foreground">
@@ -5393,8 +5395,8 @@ export default function ImageToVideoPage() {
         </div>
         <p className="mt-3 text-[11px] leading-relaxed text-muted-foreground">
           Bingung? Kalau baru pertama kali, pakai <b className="text-foreground">Model Video Biasa</b> dulu.
-          Jalur <b className="text-foreground">Premium</b> hanya untuk ARKXVids 2.0 dan selalu berbayar
-          0,5 Premium Credit (atau saldo Rupiah Rp500) per generate — tidak gratis oleh Paket Unlimited.
+          Jalur <b className="text-foreground">Premium</b> berisi ARKXVids 2.0 dan Seedance 2.5 Flash, selalu berbayar
+          Premium Credit (atau saldo Rupiah) per generate — tidak gratis oleh Paket Unlimited.
         </p>
       </Section>
 
