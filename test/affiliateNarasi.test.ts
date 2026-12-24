@@ -141,3 +141,5 @@ test('anti-overclaim + anggaran kata aktif di panduan gaya POV/varian/berjalan',
     assert.match(panduan, /WAJIB selesai sebelum detik terakhir/, gaya)
   }
 })
+
+// retrigger deploy narasi affiliate
