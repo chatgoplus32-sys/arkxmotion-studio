@@ -294,3 +294,5 @@ test('dracin P1: harga jujur sheet + episode + saldo + blokir kurang', () => {
   assert.ok(PAGE.includes('Gratis · Paket Unlimited aktif'), 'Unlimited harus tampil gratis')
   assert.ok(PAGE.includes('Gratis · Premium Booster aktif'), 'Booster harus tampil gratis')
 })
+
+// retrigger deploy P1 dracin 2026-12-24
