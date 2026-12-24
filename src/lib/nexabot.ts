@@ -1879,9 +1879,14 @@ export async function pollNexabotJob(
       if (pernahRender && !pollSebelumnyaSubmitLoop) {
         regresiRender++
         if (regresiRender >= maksRegresiRender) {
-          throw Object.assign(new Error(
+          const errRegresi = new Error(
             `ARKX Nxbot job berputar mengulang submit/render ${regresiRender}× tanpa selesai (terakhir di tahap "${lastProgress || String((job as any).stage || status)}", job ${jobId.slice(0, 8)}…) — upstream kemungkinan mengulang job ini dari awal. Kredit direfund otomatis bila job gagal di upstream; coba lagi nanti, atau kurangi durasi / jumlah gambar.`,
-          ), { name: 'NexabotJobFailed' })
+          )
+          if (typeof window !== 'undefined') {
+            void import('./jobTracking').then(({ finishGenerationJob }) =>
+              finishGenerationJob({ provider: 'nexabot', jobId, status: 'failed', error: errRegresi.message })).catch(() => {})
+          }
+          throw Object.assign(errRegresi, { name: 'NexabotJobFailed' })
         }
       }
       pollSebelumnyaSubmitLoop = true
@@ -1889,9 +1894,14 @@ export async function pollNexabotJob(
         stuckKey = 'submit-loop'
         stuckSince = Date.now()
       } else if (Date.now() - stuckSince >= stuckMs) {
-        throw Object.assign(new Error(
+        const errStuck = new Error(
           `ARKX Nxbot job macet di tahap "${lastProgress || String((job as any).stage || status)}" selama ${Math.round((Date.now() - stuckSince) / 1000)}s tanpa masuk ke render (job ${jobId.slice(0, 8)}…) — upstream kemungkinan bermasalah. Kredit direfund otomatis bila job gagal di upstream; coba lagi nanti.`,
-        ), { name: 'NexabotJobFailed' })
+        )
+        if (typeof window !== 'undefined') {
+          void import('./jobTracking').then(({ finishGenerationJob }) =>
+            finishGenerationJob({ provider: 'nexabot', jobId, status: 'failed', error: errStuck.message })).catch(() => {})
+        }
+        throw Object.assign(errStuck, { name: 'NexabotJobFailed' })
       }
     } else {
       if (/processing|rendering|generating/.test(loopText)) pernahRender = true
@@ -1904,6 +1914,12 @@ export async function pollNexabotJob(
     }
 
     if (status === 'failed' || status === 'error' || status === 'cancelled' || status === 'canceled') {
+      // Tandai job tracking failed agar resume tidak menghidupkan job yang
+      // upstream sudah gagalkan (kasus nyata 24 Des 2026: baris tetap pending).
+      if (typeof window !== 'undefined') {
+        void import('./jobTracking').then(({ finishGenerationJob }) =>
+          finishGenerationJob({ provider: 'nexabot', jobId, status: 'failed', error: String((job as any).error || '') })).catch(() => {})
+      }
       // Pesan upstream berbahasa Inggris dibiarkan mentah sebelumnya ("Generation
       // took too long...") — diterjemahkan ke keterangan yang bisa ditindak.
       const mentah = String(job.error || 'Unknown error')
