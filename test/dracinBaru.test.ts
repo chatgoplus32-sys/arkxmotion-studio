@@ -33,10 +33,13 @@ import {
   type DracinRencana,
 } from '../src/lib/dracinBaru.js'
 import {
+  amankanPromptAwalDracin,
+  catatanRetrySafetyDracin,
   ditolakSafetyFilterDracin,
   lembutkanPromptSafetyDracin,
   bolehRetrySceneDracin,
   batchMasihMemprosesDracin,
+  MAKS_RETRY_SAFETY_DRACIN,
   PESAN_SAFETY_FINAL_DRACIN,
 } from '../shared/dracinSafety.js'
 
@@ -810,7 +813,10 @@ test('revisi2: prompt membuka dengan panggung lokasi+aksi+emosi, anti-kafe', () 
   const barisPertama = prompt.split('\n\n')[0]
   assert.ok(barisPertama.startsWith('SCENE STAGE'), 'kalimat pertama harus panggung, bukan aturan teknis')
   assert.ok(barisPertama.includes('Ballroom Hotel Mewah'), 'lokasi di kalimat pertama')
-  assert.ok(barisPertama.includes('menyiram air'), 'aksi fisik di kalimat pertama')
+  // Revisi5: aksi pemicu keras (menyiram air) dibersihkan di hulu jadi
+  // staging verbal; aksi panggungnya tetap di kalimat pertama.
+  assert.ok(barisPertama.includes('menunjuk marah') && barisPertama.includes('mengusirnya dari panggung'), 'aksi panggung di kalimat pertama, pemicu keras sudah dilembutkan')
+  assert.ok(!barisPertama.includes('menyiram air'), 'pemicu keras tidak masuk prompt awal')
   assert.ok(barisPertama.includes('malu dan marah meledak'), 'emosi di kalimat pertama')
   assert.ok(prompt.includes('ALL of them must appear'), 'semua cast wajib tampil')
   assert.ok(prompt.includes('first 3 seconds'), 'aksi terlihat di 3 detik pertama')
@@ -866,10 +872,10 @@ test('revisi4: safety filter — deteksi persis + prompt dilembutkan, cerita/dia
   const lembut2 = lembutkanPromptSafetyDracin(asli + ' Dia menyerang dengan pisau.', 2)
   assert.ok(!/pisau|menyerang/.test(lembut2), 'level 2 membuang kalimat senjata')
   assert.ok(lembut2.startsWith('A tense but safe'), 'level 2 membuka dengan bingkai aman')
-  assert.ok(PESAN_SAFETY_FINAL_DRACIN.includes('dicoba ulang otomatis 2×'))
+  assert.ok(PESAN_SAFETY_FINAL_DRACIN.includes('dicoba ulang otomatis 5×'))
   assert.ok(PESAN_SAFETY_FINAL_DRACIN.includes('Ulangi Scene Gagal'))
   const worker = readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '../server/lib/animasiWorker.ts'), 'utf8')
-  assert.ok(worker.includes('upayaSafety < 2'), 'retry safety otomatis maks 2x di worker')
+  assert.ok(worker.includes('upayaSafety < MAKS_RETRY_SAFETY_DRACIN'), 'retry safety otomatis dibatasi konstanta bersama di worker')
   assert.ok(worker.includes('lembutkanPromptSafetyDracin(promptAsli'), 'prompt dilembutkan sebelum submit ulang')
   assert.ok(worker.includes("input.mode === 'dracin' && ditolakSafetyFilterDracin"), 'hanya Dracin, provider lain tidak disentuh')
 })
@@ -900,4 +906,83 @@ test('revisi4: token kedaluwarsa saat ulangi scene — pesan Indonesia, tombol b
   assert.ok(page.includes('disabled={mergingBatch}'), 'tombol Ulangi Scene Gagal tidak disabled oleh loading batch')
   const pesan = pesanTokenKedaluwarsaDracin(new Error('Invalid or expired token'))
   assert.ok(pesan && pesan.includes('Login ulang') && pesan.includes('tidak ditagih ulang'))
+})
+
+test('revisi5: retry safety 5x pelembutan progresif level 1-5, cerita/dialog inti utuh', () => {
+  // Bukti live 2026-12-24 09:08-09:26 WIB: auto-retry 2x belum cukup,
+  // prompt sama akhirnya lolos di ulangan manual kedua (stokastik).
+  assert.equal(MAKS_RETRY_SAFETY_DRACIN, 5, 'batas retry otomatis 5x per scene')
+  const asli = [
+    'Bu Ratna slaps Rina and throws water at her in the ballroom.',
+    'Bu Ratna grabs Rina arm and pulls her toward the door.',
+    'Dialog: "Kamu parasit pengemis, akan kuhancurkan hidupmu, balas dendam ini belum selesai!"',
+    'Rina menangis lalu menunjukkan akta perusahaan: "Saya pewaris tunggal keluarga ini."',
+  ].join('\n')
+  // Kumulatif seperti worker: tiap retry melembutkan hasil level sebelumnya.
+  let p = amankanPromptAwalDracin(asli)
+  const hasil: string[] = []
+  for (const level of [1, 2, 3, 4, 5] as const) {
+    p = lembutkanPromptSafetyDracin(p, level)
+    hasil.push(p)
+  }
+  for (let i = 1; i < hasil.length; i++) {
+    assert.notEqual(hasil[i], hasil[i - 1], `level ${i + 1} lebih lembut dari level ${i}`)
+  }
+  const [l1, l2, l3, l4, l5] = hasil
+  assert.ok(!/\bslaps\b|\bthrows water\b/i.test(l1), 'level 1: pemicu kekerasan hilang')
+  assert.ok(l2.startsWith('A tense but safe'), 'level 2: bingkai aman di awal')
+  assert.ok(!/parasit|pengemis|balas dendam/i.test(l3), 'level 3: dialog penghinaan dilembutkan')
+  assert.ok(!/grabs Rina arm/i.test(l3), 'level 3: baris kontak fisik dibuang')
+  assert.ok(l3.includes('menuntut keadilan'), 'level 3: balas dendam jadi tuntutan keadilan')
+  assert.ok(l4.includes('SAFE-DISTANCE STAGING'), 'level 4: staging jarak aman tanpa sentuhan')
+  assert.ok(l5.startsWith('FINAL SAFE STAGING OVERRIDE'), 'level 5: staging paling aman ekspresi+dialog')
+  for (const teks of hasil) {
+    assert.ok(teks.includes('menunjukkan akta perusahaan'), 'turn cerita utuh di semua level')
+    assert.ok(teks.includes('Saya pewaris tunggal keluarga ini'), 'dialog inti utuh di semua level')
+  }
+  // Idempoten: level yang sama diterapkan ulang tidak menggandakan bingkai.
+  assert.equal(lembutkanPromptSafetyDracin(l5, 5), l5, 'level 5 idempoten')
+  assert.ok(catatanRetrySafetyDracin(3).includes('dicoba ulang otomatis (3/5)'), 'catatan status retry untuk UI')
+})
+
+test('revisi5: prompt awal bebas pemicu keras, emosi/dialog tidak dilemahkan', () => {
+  const keras = 'Bu Ratna menampar Rina, menyiram air ke wajahnya, lalu memukul meja. Dialog: "Kamu parasit, pergi dari rumah ini!" Rina menangis menunjukkan akta.'
+  const aman = amankanPromptAwalDracin(keras)
+  assert.ok(!/menampar Rina|menyiram air/.test(aman), 'kekerasan fisik eksplisit dibersihkan sejak awal')
+  assert.ok(aman.includes('memukul meja'), 'aksi ke benda (gebrak meja khas dracin) dipertahankan')
+  assert.ok(aman.includes('Kamu parasit, pergi dari rumah ini!'), 'dialog penghinaan belum dilemahkan di hulu')
+  assert.ok(aman.includes('menunjukkan akta'), 'turn utuh')
+  assert.ok(aman.includes('CONFRONTATION STAGING'), 'staging konfrontasi verbal ditegaskan sejak awal')
+  assert.equal(amankanPromptAwalDracin(aman), aman, 'pencegahan hulu idempoten')
+  // Builder prompt scene memakai pencegahan hulu yang sama.
+  const sceneKeras: DracinScene = {
+    ...SCENE,
+    aksi: 'Bu Ratna menampar Sari dan menyiram air, Sari menunjukkan surat warisan',
+    beats: [
+      { start: 0, end: 5, en: '{c3} slaps {c1} and throws water at her.' },
+      { start: 5, end: 10, en: '{c1} opens the letter, hands trembling.' },
+      { start: 10, end: 15, en: '{c1} shows the deed to {c2} in shock.' },
+    ],
+  }
+  const prompt = susunPromptVideoDracinBaru(sceneKeras, LOKASI, TOKOH, '9:16')
+  assert.ok(!/\bslaps\b|\bthrows water\b|menampar Sari|menyiram air/i.test(prompt), 'prompt scene sejak awal bebas pemicu keras')
+  assert.ok(prompt.includes('CONFRONTATION STAGING'), 'prompt scene memuat staging verbal')
+  assert.ok(prompt.includes('SCENE STAGE'), 'panggung lokasi/emosi tetap di awal prompt')
+})
+
+test('revisi5: worker retry 5 level + refund per percobaan + status UI, tombol tidak terkunci', () => {
+  const worker = readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '../server/lib/animasiWorker.ts'), 'utf8')
+  assert.ok(worker.includes('upayaSafety < MAKS_RETRY_SAFETY_DRACIN'), 'batas percobaan dari konstanta bersama')
+  assert.ok(worker.includes('as 1 | 2 | 3 | 4 | 5'), 'level pelembutan progresif 1-5')
+  assert.ok(worker.includes('amankanPromptAwalDracin(input.scenes[scene.idx]?.video_prompt'), 'prompt percobaan pertama diamankan di hulu')
+  // Refund percobaan gagal sebelum retry: usage direset supaya percobaan
+  // berikut memotong ulang dan hasil akhir tetap satu potongan.
+  const cabangSafety = worker.slice(worker.indexOf("input.mode === 'dracin' && ditolakSafetyFilterDracin(pesanMentah) && upayaSafety"))
+  assert.ok(worker.indexOf('if (!sudahPunyaJob) refund(usageId)') < worker.indexOf("upayaSafety < MAKS_RETRY_SAFETY_DRACIN"), 'refund percobaan gagal sebelum retry safety')
+  assert.ok(cabangSafety.includes("usage_id: null"), 'usage direset per percobaan (satu potongan akhir)')
+  assert.ok(cabangSafety.includes('catatanRetrySafetyDracin(upayaSafety + 1)'), 'status scene = catatan retry, bukan error final')
+  assert.ok(cabangSafety.includes("status: 'generating'"), 'scene tetap generating selama auto-retry')
+  const page = readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '../src/pages/DracinPage.tsx'), 'utf8')
+  assert.ok(page.includes("b.error || 'Sedang dibuat ARKX Nxbot…'"), 'UI menampilkan catatan retry saat scene running')
+  assert.ok(page.includes('disabled={mergingBatch}'), 'tombol Ulangi Scene Gagal tetap tidak terkunci loading batch')
 })

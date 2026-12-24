@@ -1751,7 +1751,7 @@ export default function DracinPage() {
                 <div className="flex-1 min-w-0">
                   {b.status === 'error'
                     ? <p className="text-xs text-rose-600 break-words">{b.error}</p>
-                    : <p className="text-xs text-muted-foreground truncate">{b.status === 'done' ? `Job ${b.jobId || ''} · selesai` : b.status === 'running' ? 'Sedang dibuat ARKX Nxbot…' : 'Menunggu giliran…'}</p>}
+                    : <p className="text-xs text-muted-foreground truncate">{b.status === 'done' ? `Job ${b.jobId || ''} · selesai` : b.status === 'running' ? (b.error || 'Sedang dibuat ARKX Nxbot…') : 'Menunggu giliran…'}</p>}
                 </div>
                 {b.status === 'done' && b.url && <a href={b.url} download={`dracin-scene-${b.scene}.mp4`} className="text-xs font-bold text-indigo-600 hover:text-indigo-800 shrink-0">Unduh MP4</a>}
               </div>

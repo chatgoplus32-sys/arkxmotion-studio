@@ -27,6 +27,8 @@
  * 6 adegan × 15 detik = 90 detik per episode, dialog Bahasa Indonesia.
  */
 
+import { amankanPromptAwalDracin } from '../../shared/dracinSafety.js'
+
 export const DRACIN_DURASI_SCENE = 15
 export const DRACIN_JUMLAH_SCENE = 6
 export const DRACIN_MAKS_TOKOH = 3
@@ -382,7 +384,12 @@ export function susunPromptVideoDracinBaru(
   const rencanaDiKafe = /cafe|coffee shop|warung kopi|kedai kopi|kafe/i.test(`${namaLokasi} ${deskripsiLokasi}`)
   const aksiFisik = scene.aksi || 'characters act, react and move with purpose'
   const emosiScene = scene.emosi || 'intense'
-  return [
+  // Pencegahan hulu safety filter: prompt sejak awal dibersihkan dari
+  // frasa pemicu kekerasan fisik paling keras (tampar/pukul/siram air/
+  // senjata) dan diganti staging konfrontasi verbal — emosi, dialog,
+  // arc, dan turn tidak dilemahkan. Live 2026-12-24 scene ditolak
+  // filter berulang kali; retry progresif di worker jadi jaring kedua.
+  return amankanPromptAwalDracin([
     // Kalimat pertama = PANGGUNG: lokasi + aksi fisik + emosi, kunci
     // lokasi diulang — model membaca awal prompt paling kuat.
     `SCENE STAGE (first frame, non-negotiable): inside ${namaLokasi} — ${deskripsiLokasi} ${namaCast.join(' and ') || 'The cast'} are ALL on screen together in ${namaLokasi} from the very first frame, mid-action: ${aksiFisik}. Raw emotion on every face: ${emosiScene}. This is a staged short-drama confrontation in ${namaLokasi}, NOT a calm conversation${rencanaDiKafe ? '' : ' and NOT a cafe or coffee-shop chat'}. Within the first 3 seconds the planned physical action is already visible and the camera pushes into expressive close-up reaction faces. Nobody sits smiling and chatting; every character is standing, moving, reacting or confronting as planned.`,
@@ -401,7 +408,7 @@ export function susunPromptVideoDracinBaru(
     narasi,
     `AUDIO: spoken dialogue and narrator voiceover above, soft natural sounds, PLUS a soft dramatic Indonesian short-drama background score (gentle tense piano and strings, emotional swell at the turn) kept well below the voices. No singing, no lyrics.`,
     NEGATIVE_PROMPT_DRACIN('modern Indonesia', !rencanaDiKafe),
-  ].join('\n\n')
+  ].join('\n\n'))
 }
 
 /** Validasi rencana: tepat 6 scene, lokasi ada, cast valid, semua tokoh dipakai. */

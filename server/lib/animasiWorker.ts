@@ -44,7 +44,7 @@ import { recordStudioUsage, studioGeminiKey } from './studioAi.js'
 import { buatAss } from './shortsWorker.js'
 import { cleanVideoWatermark } from './watermarkCleaner.js'
 import { isAdminUser } from './nexabotChargeTicket.js'
-import { ditolakSafetyFilterDracin, lembutkanPromptSafetyDracin, PESAN_SAFETY_FINAL_DRACIN } from '../../shared/dracinSafety.js'
+import { amankanPromptAwalDracin, catatanRetrySafetyDracin, ditolakSafetyFilterDracin, lembutkanPromptSafetyDracin, MAKS_RETRY_SAFETY_DRACIN, PESAN_SAFETY_FINAL_DRACIN } from '../../shared/dracinSafety.js'
 
 const APP_URL = (process.env.APP_URL || 'https://arkxmotion-studio.win').replace(/\/+$/, '')
 const TICK_MS = 5_000
@@ -291,7 +291,14 @@ async function prosesScene(
         }
       }
 
-      let prompt = opsi.promptOverride ?? input.scenes[scene.idx]?.video_prompt ?? ''
+      // Pencegahan hulu: prompt Dracin percobaan pertama sudah
+      // dibersihkan dari pemicu kekerasan fisik paling keras (batch lama
+      // yang prompt-nya tersimpan sebelum revisi5 ikut aman); retry
+      // safety memakai promptOverride hasil pelembutan progresif.
+      let prompt = opsi.promptOverride
+        ?? (input.mode === 'dracin'
+          ? amankanPromptAwalDracin(input.scenes[scene.idx]?.video_prompt ?? '')
+          : input.scenes[scene.idx]?.video_prompt ?? '')
       if (adaMediaKarakter && input.mode === 'dracin' && !/REFERENCE IMAGES|Keep each character/i.test(prompt)) {
         prompt += '\n\nCONTINUITY LOCK: keep every character\'s face, hairstyle, body and outfit identical to their character-sheet reference image in every frame and every scene, unless the story explicitly plans a costume change. All characters are Indonesian. NO burned-in text, timecode, timestamp, name labels, lower thirds, HUD, fps counter, camera overlay or watermark anywhere in frame.'
       }
@@ -423,21 +430,24 @@ async function prosesScene(
     // Refund hanya bila job belum pernah dibuat (kalau sudah, keputusan refund
     // dibuat di cabang poll di atas supaya tidak menggandakan).
     if (!sudahPunyaJob) refund(usageId)
-    // Drama Cina ditolak safety filter: coba ulang OTOMATIS sampai 2×
-    // dengan prompt dilembutkan (konfrontasi verbal, tanpa kekerasan
-    // fisik eksplisit), member tidak menekan apa pun. Percobaan gagal
-    // sudah direfund di atas/di cabang poll, jadi percobaan berikut
-    // memotong ulang dan hasil akhir tetap satu potongan; scene yang
-    // sudah selesai tidak pernah masuk jalur ini.
-    if (input.mode === 'dracin' && ditolakSafetyFilterDracin(pesanMentah) && upayaSafety < 2 && !batchBerhenti(batch.id)) {
-      const promptAsli = opsi.promptOverride ?? input.scenes[scene.idx]?.video_prompt ?? ''
-      simpanScene(scene.id, { status: 'generating', usage_id: null, upstream_job_id: '', upstream_account_id: '', error: '' })
+    // Drama Cina ditolak safety filter: coba ulang OTOMATIS sampai
+    // MAKS_RETRY_SAFETY_DRACIN× dengan pelembutan progresif level 1–5
+    // (live 2026-12-24: 2× belum cukup, penolakan sebagian stokastik),
+    // member tidak menekan apa pun. Percobaan gagal sudah direfund di
+    // atas/di cabang poll, jadi percobaan berikut memotong ulang dan
+    // hasil akhir tetap satu potongan; scene yang sudah selesai tidak
+    // pernah masuk jalur ini. Selama retry, status scene tetap
+    // 'generating' dengan catatan retry (bukan error final) supaya UI
+    // menampilkan scene sedang dicoba ulang otomatis.
+    if (input.mode === 'dracin' && ditolakSafetyFilterDracin(pesanMentah) && upayaSafety < MAKS_RETRY_SAFETY_DRACIN && !batchBerhenti(batch.id)) {
+      const promptAsli = opsi.promptOverride ?? amankanPromptAwalDracin(input.scenes[scene.idx]?.video_prompt ?? '')
+      simpanScene(scene.id, { status: 'generating', usage_id: null, upstream_job_id: '', upstream_account_id: '', error: catatanRetrySafetyDracin(upayaSafety + 1) })
       await prosesScene(
         batch,
         { ...scene, usage_id: null, upstream_job_id: '', upstream_account_id: '' },
         input,
         admin,
-        { promptOverride: lembutkanPromptSafetyDracin(promptAsli, (upayaSafety + 1) as 1 | 2), upayaSafety: upayaSafety + 1 },
+        { promptOverride: lembutkanPromptSafetyDracin(promptAsli, (upayaSafety + 1) as 1 | 2 | 3 | 4 | 5), upayaSafety: upayaSafety + 1 },
       )
       return
     }
