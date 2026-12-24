@@ -10,7 +10,7 @@ import {
 import { refundNexabotWallet, fetchNexabotWallet, nexabotFreeForModel, NEXABOT_PRICE_FALLBACK, type NexabotWallet } from '@/lib/nexabotWallet'
 import { rememberPendingCharge } from '@/lib/pendingCharges'
 import { uploadBlobToCdn } from '@/lib/cdn'
-import { promptKonsistensiAffiliate, urutanMediaAffiliate, varianAntrean, sanitasiNamaFile, namaFileVideoAffiliate, varianScriptTidakLengkap, DURASI_VIDEO_AFFILIATE, durasiVideoAffiliate, maksKataScriptAffiliate, targetKataNarasiAffiliate, panduanNarasiAffiliate, aturanAntiOverclaim, deteksiOverclaim, deteksiOverclaimDenganProduk, narasiKepanjangan, rapikanNarasiAffiliate, sanitasiCaptionVarianAffiliate, tampilanKuotaAffiliate, type KuotaAiStudioAffiliate, estimasiDetikBaca, outfitUntukUrutan, gayaPovAffiliate, gayaBerjalanAffiliate, gayaHangerAffiliate, parseVarianProdukAffiliate, MAKS_VARIAN_PRODUK_AFFILIATE, parseFotoProdukAffiliate, MAKS_FOTO_PRODUK_AFFILIATE, tandaDuplikatScriptAffiliate, scriptMiripAffiliate } from '@/lib/affiliateAuto'
+import { promptKonsistensiAffiliate, urutanMediaAffiliate, varianAntrean, sanitasiNamaFile, namaFileVideoAffiliate, varianScriptTidakLengkap, DURASI_VIDEO_AFFILIATE, durasiVideoAffiliate, maksKataScriptAffiliate, targetKataNarasiAffiliate, panduanNarasiAffiliate, aturanAntiOverclaim, deteksiOverclaim, deteksiOverclaimDenganProduk, narasiKepanjangan, rapikanNarasiAffiliate, sanitasiCaptionVarianAffiliate, tampilanKuotaAffiliate, type KuotaAiStudioAffiliate, estimasiDetikBaca, outfitUntukUrutan, gayaPovAffiliate, gayaBerjalanAffiliate, gayaHangerAffiliate, parseVarianProdukAffiliate, MAKS_VARIAN_PRODUK_AFFILIATE, parseFotoProdukAffiliate, MAKS_FOTO_PRODUK_AFFILIATE, tandaDuplikatScriptAffiliate, scriptMiripAffiliate, POLA_HOOK_AFFILIATE } from '@/lib/affiliateAuto'
 import { startGenerationTask, removeActiveTask, throwIfGenerationStopped, GenerationStoppedError } from '@/lib/backgroundTasks'
 import { putarGemini, kunciGeminiPribadi } from '@/lib/geminiRotation'
 import { runNexabotJobWithSessionFallback } from '@/pages/image-to-video/nexabotSessionFallback'
@@ -555,6 +555,10 @@ export default function AffiliateAutomationPage() {
         // tidak memulai lagi dari sudut yang sama persis dengan batch lalu.
         const geserSudut = varianLama.length
         const daftarSudut = Array.from({ length: ukuranChunk }, (_, i) => `${mulai + i + 1}) ${SUDUT_VARIAN_SCRIPT[(geserSudut + mulai + i) % SUDUT_VARIAN_SCRIPT.length]}`).join('; ')
+        // Pola hook bank 12 pola ditetapkan per nomor varian (rotasi
+        // digeser varian lama): 5-10 varian mendapat pola + kata pertama
+        // hook berbeda, bukan hook basi yang kebanyakan sama.
+        const daftarPolaHook = Array.from({ length: ukuranChunk }, (_, i) => `${mulai + i + 1}) pola ${POLA_HOOK_AFFILIATE[(geserSudut + mulai + i) % POLA_HOOK_AFFILIATE.length]}`).join('; ')
         const prompt = [
           `Buat ${ukuranChunk} variasi konten affiliate gaya "${camp.style}" dalam bahasa ${camp.language}, untuk video vertikal ${durasiScript} detik.`,
           `Produk: ${prod.name}. Deskripsi: ${prod.description || '-'}. Harga: ${prod.price || '-'}. Kategori: ${prod.category || '-'}.`,
@@ -568,7 +572,7 @@ export default function AffiliateAutomationPage() {
               ? 'Setiap varian: hook 1 kalimat pendek (maks 10 kata), script voiceover sebagai satu narasi mengalir (bukan bullet), cta 1 kalimat, caption siap posting, hashtags (8-12, pisah spasi), video_prompt bahasa Inggris untuk video vertikal 9:16 gaya model berjalan: model yang sama berjalan PELAN ke arah kamera seluruh badan kepala sampai kaki utuh terlihat (kaki tidak terpotong frame), wajah besar menghadap kamera dan BERBICARA langsung ke kamera sepanjang video (mulut bergerak jelas lip-sync dari detik pertama sampai CTA selesai), outfit berganti tiap varian warna/tipe dengan latar berubah total tiap fase dan tetap terbaca jelas, wajah tetap sama. DILARANG full-body jauh, pose senyum mulut tertutup diam, dan berputar/menoleh menjauh sampai mulut tidak terlihat.'
               : 'Setiap varian: hook 1 kalimat pendek (maks 10 kata), script voiceover sebagai satu narasi mengalir (bukan bullet), cta 1 kalimat, caption siap posting, hashtags (8-12, pisah spasi), video_prompt bahasa Inggris untuk video vertikal 9:16: presenter MEDIUM SHOT pinggang ke atas (atau lebih dekat), wajah besar, SELALU menghadap kamera sambil memegang/menunjukkan produk di samping wajah/badan tanpa menutupi mulut, dan BERBICARA langsung ke kamera di setiap beat dengan mulut bergerak jelas mengartikulasi narasi (lip-sync dari detik pertama sampai CTA selesai; bukan adegan membelakangi/b-roll bisu/pose senyum mulut tertutup diam/full-body jauh wajah kecil).',
           'DILARANG membuat klaim produk di luar data di atas (manfaat, garansi, diskon, testimoni). Bahasa natural.',
-          `WAJIB BERBEDA ANTARVARIAN — sudut tiap varian PERSIS berurutan: ${daftarSudut}. DILARANG hook/script/cta antarvarian yang hanya berganti sinonim, membuka dengan kata atau kalimat pertama yang sama, atau memakai struktur kalimat yang sama; kata pertama hook DAN script tiap varian wajib berbeda satu sama lain, redaksi cta tiap varian juga wajib berbeda. Hook tiap varian wajib memancing penasaran secara spesifik tentang produk ini (pertanyaan/kejutan yang jawabannya ada di video), bukan pembuka generik.`,
+          `WAJIB BERBEDA ANTARVARIAN — sudut tiap varian PERSIS berurutan: ${daftarSudut}. Pola hook tiap varian PERSIS berurutan dari bank 12 pola: ${daftarPolaHook}. DILARANG hook/script/cta antarvarian yang hanya berganti sinonim, membuka dengan kata atau kalimat pertama yang sama, atau memakai struktur kalimat yang sama; kata pertama hook DAN script tiap varian wajib berbeda satu sama lain, redaksi cta tiap varian juga wajib berbeda. Hook tiap varian wajib memancing penasaran secara spesifik tentang produk ini (pertanyaan/kejutan yang jawabannya ada di video), bukan pembuka generik.`,
           ...(hookLama.length ? [`DILARANG mengulang atau meniru hook/script varian LAMA campaign ini yang sudah pernah dibuat: ${hookLama.map((h) => `“${h}”`).join('; ')}. Sudut, kata pertama, dan redaksi varian baru wajib berbeda dari daftar lama itu.`] : []),
           ...(antiOverclaim ? [aturanAntiOverclaim()] : []),
         ].join('\n')
@@ -608,10 +612,16 @@ export default function AffiliateAutomationPage() {
         // kalimat berakhir "...dengan.") — rapikan script+CTA ke TARGET
         // durasi SEBELUM tersimpan; varian tersimpan ini dipakai jalur
         // satuan maupun bulk, jadi keduanya sama-sama masuk target.
+        // Seed deterministik = nomor urut varian campaign (lama + posisi
+        // batch): hook bank berotasi pola tanpa tabrakan acak. Hook lama
+        // + hook yang baru dirapikan diteruskan supaya hook mirip/basi
+        // diganti pola lain oleh rapikanNarasiAffiliate.
+        const hookTerpakai = [...hookLama]
         let daftar = mentah
           .filter((v: any) => !varianScriptTidakLengkap(v || {}))
-          .map((v: any) => {
-            const rapi = rapikanNarasiAffiliate(String(v.script || ''), String(v.cta || ''), durasiScript, camp.product_variants, { harga: prod?.price, namaProduk: prod?.name, seed: camp.id * 1000 + tersimpan + Math.floor(Math.random() * 997) })
+          .map((v: any, i: number) => {
+            const rapi = rapikanNarasiAffiliate(String(v.script || ''), String(v.cta || ''), durasiScript, camp.product_variants, { harga: prod?.price, namaProduk: prod?.name, seed: varianLama.length + mulai + i, hookTerpakai })
+            if (rapi.hook) hookTerpakai.push(rapi.hook)
             if (rapi.peringatan) toast(rapi.peringatan, 'error')
             const cap = sanitasiCaptionVarianAffiliate(String(v.caption || ''), String(v.hashtags || ''), camp.product_variants)
             return { ...v, hook: rapi.hook || v.hook, script: rapi.script, cta: rapi.cta, caption: cap.caption, hashtags: cap.hashtags }

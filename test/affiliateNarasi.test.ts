@@ -220,10 +220,10 @@ test('anti-overclaim + anggaran kata aktif di panduan gaya POV/varian/berjalan',
   for (const gaya of ['Unboxing POV', 'Review POV', 'Pamer Varian Model Berjalan']) {
     const panduan = panduanNarasiAffiliate(gaya, 15, ['Kaos Hitam', 'Kaos Putih', 'Kemeja Biru'])
     assert.match(panduan, /ANTI OVERCLAIM|DILARANG klaim|Narasi boleh menyebut nama produk/, gaya)
-    assert.match(panduan, /TARGET 20-23 kata/, gaya)
+    assert.match(panduan, /TARGET 16-18 kata/, gaya)
     assert.match(panduan, /HOOK (MENJUAL|PENASARAN)/, gaya)
-    assert.match(panduan, /MAKSIMAL 26 kata/, gaya)
-    assert.match(panduan, /Jatah script = 23 dikurangi kata CTA/, gaya)
+    assert.match(panduan, /MAKSIMAL 20 kata/, gaya)
+    assert.match(panduan, /Jatah script = 18 dikurangi kata CTA/, gaya)
     assert.match(panduan, /KALIMAT HARUS LENGKAP/, gaya)
     assert.match(panduan, /CTA kalimat terakhir|CTA di akhir/, gaya)
     assert.match(panduan, /WAJIB selesai (sebelum detik terakhir|paling lambat)/, gaya)
@@ -346,17 +346,17 @@ test('campuran ffmpeg pacing lokal: voiceover pendek + jeda mengisi video 15 dtk
 
 // ── Audit ketat 25 Des 2026 ─────────────────────────────────────────────
 
-test('audit: batas kata server 9/17/26 target 7/15/23 + pangkas aman CTA utuh', async () => {
-  assert.deepEqual(targetKataNarasiAffiliateServer(5), { target: 7, maks: 9 })
-  assert.deepEqual(targetKataNarasiAffiliateServer(10), { target: 15, maks: 17 })
-  assert.deepEqual(targetKataNarasiAffiliateServer(15), { target: 23, maks: 26 })
+test('audit: batas kata server 6/13/20 target 5/11/18 + pangkas aman CTA utuh', async () => {
+  assert.deepEqual(targetKataNarasiAffiliateServer(5), { target: 5, maks: 6 })
+  assert.deepEqual(targetKataNarasiAffiliateServer(10), { target: 11, maks: 13 })
+  assert.deepEqual(targetKataNarasiAffiliateServer(15), { target: 18, maks: 20 })
   const scriptPanjang = Array.from({ length: 30 }, (_, i) => `kata${i}`).join(' ') + ' dengan'
   const cta = 'Cek keranjang kuning sekarang.'
   const hasil = pangkasNarasiAman(scriptPanjang, cta, 15)
   assert.ok(hasil)
   assert.equal(hasil.cta, cta, 'CTA utuh persis')
   assert.equal(hasil.dipangkas, true)
-  assert.ok(hasil.kata <= 26, `total ${hasil.kata} <= 26`)
+  assert.ok(hasil.kata <= 20, `total ${hasil.kata} <= 20`)
   assert.ok(!/\bdengan\.$/.test(hasil.script), 'kata gantung ekor dibuang')
   // CTA sendiri kepanjangan: ditolak (null), bukan dipotong.
   assert.equal(pangkasNarasiAman('halo', Array.from({ length: 27 }, () => 'beli').join(' '), 15), null)
@@ -371,7 +371,7 @@ test('audit: batas kata server 9/17/26 target 7/15/23 + pangkas aman CTA utuh', 
   assert.equal(jamin.applied, true)
   assert.match(jamin.reason || '', /dipangkas aman/)
   assert.equal(terkirim[1], cta)
-  assert.ok(terkirim.join(' ').split(/\s+/).length <= 26)
+  assert.ok(terkirim.join(' ').split(/\s+/).length <= 20)
   // CTA kepanjangan: applied false + alasan jelas, TTS tidak dipanggil.
   let tts = false
   const tolak = await jaminNarasiAffiliate(Buffer.from([1]), {

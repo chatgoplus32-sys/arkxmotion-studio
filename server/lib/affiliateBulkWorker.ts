@@ -163,7 +163,7 @@ export function durasiVideoAffiliate(value: unknown): DurasiVideoAffiliate {
 
 /**
  * Batas kata narasi server selaras klien (audit ketat 25 Des 2026):
- * maks script+CTA 5 dtk=9, 10 dtk=17, 15 dtk=26; target 7/15/23.
+ * maks script+CTA 5 dtk=6, 10 dtk=13, 15 dtk=20; target 5/11/18 (tempo nyata Omni 1,3 kata/detik).
  * Di atas maks worker menggagalkan SEBELUM klaim/potong saldo supaya
  * CTA tidak terpotong di video jadi.
  */

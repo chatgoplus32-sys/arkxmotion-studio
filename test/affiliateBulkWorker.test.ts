@@ -344,18 +344,18 @@ test('durasiVideoAffiliate: hanya 5/10/15 yang lolos, sisanya default 15', () =>
   assert.equal(durasiVideoAffiliate('tiga puluh'), 15)
 })
 
-test('narasiKepanjanganServer: maks selaras klien 9/17/26, target 7/15/23', async () => {
+test('narasiKepanjanganServer: maks selaras klien 6/13/20, target 5/11/18', async () => {
   const { targetKataNarasiServer } = await import('../server/lib/affiliateBulkWorker.ts')
-  assert.deepEqual(targetKataNarasiServer(5), { target: 7, maks: 9 })
-  assert.deepEqual(targetKataNarasiServer(10), { target: 15, maks: 17 })
-  assert.deepEqual(targetKataNarasiServer(15), { target: 23, maks: 26 })
-  const pas = Array.from({ length: 22 }, () => 'kata').join(' ')
+  assert.deepEqual(targetKataNarasiServer(5), { target: 5, maks: 6 })
+  assert.deepEqual(targetKataNarasiServer(10), { target: 11, maks: 13 })
+  assert.deepEqual(targetKataNarasiServer(15), { target: 18, maks: 20 })
+  const pas = Array.from({ length: 16 }, () => 'kata').join(' ')
   const cta = 'beli sekarang di keranjang'
-  assert.equal(narasiKepanjanganServer(pas, cta, 15), null, '22+4=26 kata pas di batas')
+  assert.equal(narasiKepanjanganServer(pas, cta, 15), null, '16+4=20 kata pas di batas')
   const lebih = narasiKepanjanganServer(`${pas} tambahan`, cta, 15)
-  assert.deepEqual(lebih, { kata: 27, maks: 26 })
-  assert.deepEqual(narasiKepanjanganServer(pas, cta, 10), { kata: 26, maks: 17 })
-  assert.deepEqual(narasiKepanjanganServer(pas, cta, 5), { kata: 26, maks: 9 })
+  assert.deepEqual(lebih, { kata: 21, maks: 20 })
+  assert.deepEqual(narasiKepanjanganServer(pas, cta, 10), { kata: 20, maks: 13 })
+  assert.deepEqual(narasiKepanjanganServer(pas, cta, 5), { kata: 20, maks: 6 })
   // Script pendek lama tetap lolos (pacing campuran yang mengisinya).
   assert.equal(narasiKepanjanganServer('kaos hitam putih biru', 'cek keranjang', 15), null)
 })
@@ -1092,13 +1092,13 @@ test('audit HTTP: guard generating, /start cek panjang, /fail refund idempoten s
       })
       return { status: res.status, data: await res.json().catch(() => ({})) as any }
     }
-    // Script kepanjangan (30 kata > maks 26 @15 dtk): /start menolak
+    // Script kepanjangan (30 kata > maks 20 @15 dtk): /start menolak
     // sebelum potong saldo/kuota.
     db.prepare('UPDATE affiliate_auto_variant SET script = ?, cta = ? WHERE id = ?')
       .run(Array.from({ length: 28 }, () => 'kata').join(' '), 'cek keranjang', ids[0])
     const panjang = await api('POST', `/api/affiliate-auto/variants/${ids[0]}/start`, { model: 't2v' })
     assert.equal(panjang.status, 400)
-    assert.match(panjang.data.error, /maks 26/)
+    assert.match(panjang.data.error, /maks 20/)
     assert.equal(varianDb(ids[0]).status, 'draft')
     assert.equal(kuotaVideo(userId), 0)
     assert.equal((db.prepare('SELECT balance FROM nexabot_balance WHERE user_id = ?').get(userId) as any).balance, 1000)

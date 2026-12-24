@@ -198,18 +198,23 @@ export function parseFotoProdukAffiliate(input?: string | string[] | null): stri
 }
 
 /**
- * Tempo ucapan affiliate: 1,6 kata/detik efektif (termasuk jeda napas dan
- * transisi outfit/latar). Semua ucapan wajib selesai di deadline
- * durasi-0,8 detik — 0,8 detik terakhir ruang napas penutup, bukan tempat
- * CTA masih berbicara. Target kata = deadline x 1,6 dibulatkan:
- * 5 dtk -> 7, 10 dtk -> 15, 15 dtk -> 23 kata script+CTA.
+ * Tempo ucapan affiliate NYATA Omni (bukti Citra 25 Des 2026 05:59 WIB:
+ * video 15,0 dtk bicara 0,36 dtk terus sampai akhir tanpa jeda senyap,
+ * CTA terpotong — hitungan lama 1,6 kata/detik + deadline durasi-0,8
+ * terlalu optimistis untuk dialog native + transisi outfit/latar).
+ * Tempo aman 1,3 kata/detik efektif (termasuk jeda antar fase), semua
+ * ucapan selesai di deadline durasi-1,2 detik — 1,2 detik terakhir
+ * ruang napas penutup, CTA utuh selesai sebelum detik terakhir.
+ * Target kata = deadline x 1,3 dibulatkan ke bawah:
+ * 5 dtk -> 5, 10 dtk -> 11, 15 dtk -> 18 kata script+CTA
+ * (18 kata / 1,3 = 13,8 dtk = deadline, sisa 1,2 dtk napas).
  */
-export const KATA_PER_DETIK_NARASI_AFFILIATE = 1.6
+export const KATA_PER_DETIK_NARASI_AFFILIATE = 1.3
 
 export function deadlineUcapanAffiliate(durasiDetik?: number): number {
   const d = Number(durasiDetik)
   const durasi = Number.isFinite(d) && d > 0 ? d : 15
-  return Math.round(Math.max(1, durasi - 0.8) * 10) / 10
+  return Math.round(Math.max(1, durasi - 1.2) * 10) / 10
 }
 
 export interface TargetKataNarasiAffiliate {
@@ -221,17 +226,17 @@ export interface TargetKataNarasiAffiliate {
 export function targetKataNarasiAffiliate(durasiDetik: number): TargetKataNarasiAffiliate {
   const d = [5, 10, 15].includes(Number(durasiDetik)) ? Number(durasiDetik) : 15
   const peta: Record<number, TargetKataNarasiAffiliate> = {
-    5: { min: 6, target: 7, maks: 9 },
-    10: { min: 13, target: 15, maks: 17 },
-    15: { min: 20, target: 23, maks: 26 },
+    5: { min: 4, target: 5, maks: 6 },
+    10: { min: 10, target: 11, maks: 13 },
+    15: { min: 16, target: 18, maks: 20 },
   }
   return peta[d]
 }
 
-/** Jatah kata hook penasaran per durasi (skala target): 15 dtk = 6-7 kata. */
+/** Jatah kata hook penasaran per durasi (skala target): 15 dtk = 5-6 kata. */
 export function jatahKataHookAffiliate(durasiDetik: number): { min: number; maks: number } {
   const d = [5, 10, 15].includes(Number(durasiDetik)) ? Number(durasiDetik) : 15
-  return d === 5 ? { min: 3, maks: 4 } : d === 10 ? { min: 4, maks: 5 } : { min: 6, maks: 7 }
+  return d === 5 ? { min: 3, maks: 4 } : d === 10 ? { min: 4, maks: 5 } : { min: 5, maks: 6 }
 }
 
 /** Jatah kata CTA (termasuk harga) per durasi. */
@@ -307,10 +312,28 @@ export function bersihkanKutipanAffiliate(teks?: string | null): string {
 }
 
 /**
- * Hook penasaran affiliate: struktur larangan / angka / pertanyaan
- * spesifik produk-varian, selalu menjanjikan payoff varian terakhir
- * (dibayar di fase terakhir). Jatah kata mengikuti durasi (6-7 @15 dtk).
- * Seed merotasi struktur agar 5 video tidak membuka dengan pola sama.
+ * Nama pola hook bank affiliate — dipakai panduan script + penetapan
+ * pola per nomor varian di halaman supaya 5-10 varian tidak membuka
+ * dengan pola/kata pertama yang sama (keluhan Citra 25 Des 2026:
+ * generate 5-10 varian hook-nya basi dan kebanyakan sama; bank lama
+ * hanya 3 pola + seed acak sehingga tabrakan pola sangat sering).
+ */
+export const POLA_HOOK_AFFILIATE = [
+  'larangan', 'angka', 'pertanyaan', 'kesalahan umum', 'rahasia terakhir',
+  'payoff terakhir', 'perbandingan', 'jangan checkout', 'paling beda',
+  'kenapa bukan', 'baru permulaan', 'simpan penasaran',
+] as const
+
+/**
+ * Hook penasaran affiliate: bank 12 pola berbeda (larangan, angka,
+ * pertanyaan, kesalahan umum, rahasia varian terakhir, payoff,
+ * perbandingan, jangan checkout, paling beda, kenapa bukan, baru
+ * permulaan, simpan penasaran), selalu menyebut varian pertama dan
+ * menjanjikan payoff varian terakhir (dibayar di fase terakhir).
+ * Kata pertama tiap pola berbeda; seed = nomor urut varian campaign
+ * (deterministik, bukan acak) sehingga 10 varian berurutan mendapat
+ * 10 pola + 10 kata pembuka berbeda. Jatah kata mengikuti durasi
+ * (5-6 @15 dtk, 4-5 @10 dtk, 3-4 @5 dtk untuk nama varian 2 kata).
  */
 export function hookPenasaranAffiliate(opts: {
   varian?: string[]
@@ -328,33 +351,100 @@ export function hookPenasaranAffiliate(opts: {
   const v1 = varian[0]
   const produk = bersihkanKutipanAffiliate(opts.namaProduk).split(/\s+/).slice(0, 3).join(' ')
   const subjek = v1 || produk || 'yang ini'
-  const angka = total >= 2 ? total : varian.length
+  const angka = total >= 2 ? total : Math.max(2, varian.length)
   const pola: string[] = d === 15
     ? [
-        terpotong ? `Jangan pilih ${subjek}, baru ${varian.length}/${total} tampil!` : `Jangan pilih ${subjek} sebelum lihat terakhirnya!`,
-        angka >= 2 ? `${angka} varian, ${subjek} dulu, terakhirnya beda!` : `Jangan lewatkan ${subjek}, lihat sampai akhirnya!`,
+        `Jangan pilih ${subjek} sebelum lihat terakhirnya!`,
+        `${angka} varian, ${subjek} dulu, terakhirnya beda!`,
         `Sudah lihat ${subjek}? Tunggu varian terakhirnya!`,
+        `Kesalahan umum langsung pilih ${subjek}, tunggu!`,
+        `Rahasia terakhirnya, mulai dari ${subjek}!`,
+        `Yang terakhir beda, mulai ${subjek} dulu!`,
+        `Bandingkan ${subjek} dengan yang terakhir nanti!`,
+        `Tahan checkout, ${subjek} belum yang terakhir!`,
+        `Nomor terakhir paling beda, ini ${subjek}!`,
+        `Kenapa ${subjek} bukan pilihan terakhirku?`,
+        `Tunggu, ${subjek} ini baru permulaan!`,
+        `Lihat ${subjek}, simpan penasaran terakhirnya!`,
       ]
     : d === 10
       ? [
-          terpotong ? `Jangan pilih ${subjek}, baru ${varian.length}/${total} tampil!` : `Jangan pilih ${subjek} dulu!`,
-          angka >= 2 ? `${angka} varian, tunggu yang terakhir!` : `Lihat ${subjek} sampai akhirnya!`,
+          `Jangan pilih ${subjek} dulu!`,
+          `${angka} varian mulai ${subjek}!`,
           `Sudah lihat ${subjek}?`,
+          `Kesalahan umum pilih ${subjek}!`,
+          `Rahasia terakhirnya, mulai ${subjek}!`,
+          `Terakhirnya beda, ini ${subjek}!`,
+          `Bandingkan ${subjek} nanti!`,
+          `Tahan checkout, lihat ${subjek}!`,
+          `Paling beda terakhir, ini ${subjek}!`,
+          `Kenapa bukan ${subjek} terakhir?`,
+          `Tunggu, ${subjek} baru awal!`,
+          `Lihat ${subjek}, tunggu akhirnya!`,
         ]
       : [
-          `${subjek}, jangan dulu!`,
-          angka >= 2 ? `${angka} varian, lihat akhirnya!` : `Tunggu sampai akhirnya!`,
+          `Jangan ${subjek} dulu!`,
+          `${angka} varian: ${subjek}!`,
           `Sudah lihat ${subjek}?`,
+          `Kesalahan pilih ${subjek}!`,
+          `Rahasia terakhir: ${subjek}!`,
+          `Terakhir beda: ${subjek}!`,
+          `Bandingkan ${subjek} nanti!`,
+          `Tahan checkout: ${subjek}!`,
+          `Bukan ${subjek} juaranya!`,
+          `Kenapa ${subjek} dulu?`,
+          `Tunggu, ${subjek} awalnya!`,
+          `Lihat ${subjek} dulu!`,
         ]
   const seed = Math.abs(Math.floor(opts.seed || 0)) % pola.length
   let hook = pola[seed]
   // Nama varian panjang bisa menembus jatah: pakai pola terpendek yang
-  // tetap memuat nama varian pertama + payoff terakhir.
+  // tetap memuat nama varian pertama + payoff terakhir, tetap beda
+  // kata pembuka per seed sebisa mungkin.
   const maks = jatahKataHookAffiliate(d).maks
   if (hitungKataAffiliate(hook) > maks + 1 && v1) {
-    hook = terpotong ? `${v1}, baru ${varian.length}/${total} tampil!` : `${v1}, tunggu terakhirnya!`
+    const pendek = [
+      `Jangan ${v1} dulu!`, `${angka} varian: ${v1}!`, `Sudah lihat ${v1}?`,
+      `Kesalahan pilih ${v1}!`, `Rahasia terakhir: ${v1}!`, `Terakhir beda: ${v1}!`,
+      `Bandingkan ${v1} nanti!`, `Tahan checkout: ${v1}!`, `Bukan ${v1} juaranya!`,
+      `Kenapa ${v1} dulu?`, `Tunggu, ${v1} awalnya!`, `Lihat ${v1} dulu!`,
+    ]
+    hook = pendek[seed]
+  }
+  if (terpotong && !hook.includes(`${varian.length}/${total}`)) {
+    // Pengungkapan jujur tetap di dialog (dialogVarianAffiliate /
+    // sanitasi menambahkan "Baru k/n tampil."); hook tidak dipaksa
+    // memuat angka k/n supaya pola tetap beragam.
   }
   return hook
+}
+
+/**
+ * Apakah dua hook mirip/basi satu sama lain? Token nama varian/produk
+ * dan angka dibuang dulu (semua hook campaign yang sama pasti menyebut
+ * varian yang sama — itu bukan kemiripan pola), lalu kemiripan kata
+ * pembuka + Jaccard sisa kata dinilai. Hook dari bank 12 pola lolos
+ * berpasangan; parafrase pola sama ("Jangan pilih X sebelum lihat
+ * terakhirnya" vs "Jangan pilih X dulu sebelum lihat yang terakhir")
+ * tertangkap.
+ */
+export function hookMiripAffiliate(a: string, b: string, varianInput?: string | string[] | null): boolean {
+  const buang = new Set(parseVarianProdukAffiliate(varianInput)
+    .flatMap((v) => v.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean)))
+  const token = (teks: string) => String(teks || '').toLowerCase()
+    .replace(/[^a-z0-9\s-]/g, ' ').split(/[\s-]+/).filter(Boolean)
+    .filter((k) => !buang.has(k) && !/^\d+$/.test(k))
+  const ta = token(a)
+  const tb = token(b)
+  if (!ta.length || !tb.length) return false
+  if (ta.join(' ') === tb.join(' ')) return true
+  const setA = new Set(ta)
+  const setB = new Set(tb)
+  const irisan = [...setA].filter((k) => setB.has(k)).length
+  const jaccard = irisan / new Set([...setA, ...setB]).size
+  if (jaccard >= 0.5) return true
+  // Kata pembuka sama + kata kedua sama = pola sama walau ekor beda.
+  return ta[0] === tb[0] && ta.length > 1 && tb.length > 1 && ta[1] === tb[1]
 }
 
 /**
@@ -718,8 +808,8 @@ export function blokUcapanAffiliate(opts: {
   const deadline = deadlineUcapanAffiliate(durasi)
   const mulaiCta = Math.max(0, Math.round((deadline - kataCta / KATA_PER_DETIK_NARASI_AFFILIATE) * 10) / 10)
   const pace = adaDurasi
-    ? `The video is exactly ${durasi} seconds long. Start speaking immediately and pace the Indonesian speech naturally at about 1.6 words per second without rushing; ALL speech must finish by second ${deadline} (0.8 seconds before the video ends) — the final CTA sentence starts around second ${mulaiCta} and stays intact before that deadline, never cut off mid-word at the end. `
-    : 'Start speaking immediately, pace the Indonesian speech naturally, put the final CTA sentence near the end, and finish all speech 0.8 seconds before the final second, never cut off mid-word. '
+    ? `The video is exactly ${durasi} seconds long. Start speaking immediately and pace the Indonesian speech naturally at about 1.3 words per second without rushing, with a short breath pause between sentences; ALL speech must finish by second ${deadline} (1.2 seconds before the video ends) — the final CTA sentence starts around second ${mulaiCta} and stays intact before that deadline, never cut off mid-word at the end. `
+    : 'Start speaking immediately, pace the Indonesian speech naturally, put the final CTA sentence near the end, and finish all speech 1.2 seconds before the final second, never cut off mid-word. '
   if (opts.pov) {
     return `VOICEOVER — SAY EXACTLY THIS, word for word, and NOTHING else: "${teks}"\n`
       + 'Rules: a clear Indonesian voiceover speaks these lines; the voice is the only speech track. Do not improvise, paraphrase, add or remove words, or add extra dialogue. '
@@ -1181,7 +1271,7 @@ export function susunPromptBerorangAffiliate(opts: {
     : `DIALOG (bahasa ucapan: Bahasa Indonesia). Ucapkan persis baris ini saja, tidak lebih:\n${barisDialog.join('\n')}\n`
       + 'Hanya presenter yang berbicara, mulutnya bergerak lip-sync mengikuti suaranya sendiri dari detik pertama sampai akhir. '
       + 'Jangan mengubah, menambah, mengurangi, atau mengulang kata apa pun; tanpa Bahasa Inggris. '
-      + `Tempo 1,6 kata/detik, semua ucapan selesai paling lambat detik ke-${formatDetikId(deadlineUcapanAffiliate(durasi))} (durasi-0,8) — baris terakhir (CTA termasuk harga bila disebut) diucapkan utuh sebelum detik itu, CTA mulai detik ke-${formatDetikId(Math.max(0, Math.round((deadlineUcapanAffiliate(durasi) - hitungKataAffiliate(ctaRapi) / KATA_PER_DETIK_NARASI_AFFILIATE) * 10) / 10))}.`
+      + `Tempo 1,3 kata/detik, jeda antar fase, semua ucapan selesai paling lambat detik ke-${formatDetikId(deadlineUcapanAffiliate(durasi))} (durasi-1,2), CTA utuh sebelum itu mulai detik ke-${formatDetikId(Math.max(0, Math.round((deadlineUcapanAffiliate(durasi) - hitungKataAffiliate(ctaRapi) / KATA_PER_DETIK_NARASI_AFFILIATE) * 10) / 10))}.`
 
   const penutup = 'Hanya dia yang ada di video, suaranya jelas di depan, musik latar pelan, tanpa teks, subtitle, logo, atau watermark di dalam video. Satu adegan penuh, bukan grid/panel/storyboard/kolase.'
 
