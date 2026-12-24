@@ -303,7 +303,7 @@ export function processWithdrawal(
   proofUrl?: string,
 ): number {
   const row = db.prepare('SELECT * FROM affiliate_withdrawals WHERE id = ?').get(id) as
-    | { id: number; user_id: number; amount: number; status: string; bank_name?: string; account_number?: string }
+    | { id: number; user_id: number; amount: number; status: string; bank_name?: string; account_number?: string; proof_url?: string }
     | undefined
   if (!row) throw new AffiliateError('Permintaan tidak ditemukan')
   if (!['approved', 'processing', 'paid', 'rejected'].includes(action)) throw new AffiliateError('Aksi tidak dikenal')

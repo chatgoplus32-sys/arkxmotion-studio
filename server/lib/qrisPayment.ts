@@ -298,13 +298,12 @@ function handleRow(
   paid: number,
   ref: IncomingRef,
 ): { action: string; table?: string; id?: number; detail: string } {
-  const sudahDikredit = new Set<string>()
-  const catat = (key: string) => sudahDikredit.add(key)
-  const hasil = handleRowJenis(t, row, paid, ref, catat)
+  sudahDikreditKomisi.clear()
+  const hasil = handleRowJenis(t, row, paid, ref)
   // Komisi berulang untuk cabang yang belum memanggil helper di dalam
   // transaksinya. Helper sendiri idempoten via tx_key UNIQUE, jadi pemanggilan
   // ganda pun tidak bisa mengkredit dua kali.
-  if ((hasil.action === 'auto_approved' || hasil.action === 'auto_activated') && !sudahDikredit.has(`${t.table}:${row.id}`)) {
+  if ((hasil.action === 'auto_approved' || hasil.action === 'auto_activated') && !sudahDikreditKomisi.has(`${t.table}:${row.id}`)) {
     // membership & lisensi pertama sudah punya komisi join di fungsi lama;
     // perpanjangan lisensi & semua transaksi lain masuk komisi berulang.
     if (t.table !== 'membership_payments' && t.table !== 'license_payments') {
@@ -333,12 +332,13 @@ function handleRow(
   return hasil
 }
 
+const sudahDikreditKomisi = new Set<string>()
+
 function handleRowJenis(
   t: QrisTable,
   row: PendingRow,
   paid: number,
   ref: IncomingRef,
-  catatKomisi?: (key: string) => void,
 ): { action: string; table?: string; id?: number; detail: string } {
   // Member → akun langsung Pro; Upgrade Pro → plan Pro. Keduanya kirim email
   // + notifikasi sendiri, jadi lewat wrapper di bawah (bukan approveManual).
@@ -388,7 +388,7 @@ function activateUnlimitedRef(
   ref: IncomingRef,
 ): { action: string; table: string; id: number; detail: string } {
   const act = activateUnlimitedTopup(row, `Aktif otomatis (${ref.source || 'email'}) — pembayaran Rp ${Math.round(paid).toLocaleString('id-ID')}`)
-  catatKomisi?.(`${t.table}:${row.id}`)
+  sudahDikreditKomisi.add(`${t.table}:${row.id}`)
   creditRecurringCommission({
     txKey: `nexabot_topup:${row.id}`, refTable: 'nexabot_topup', refId: row.id,
     userId: row.user_id, grossAmount: Number(row.amount) || paid, transactionType: `Paket Unlimited — ${act.name}`, source: ref.source || 'qris',
@@ -467,7 +467,7 @@ function activateClipperRef(
   ref: IncomingRef,
 ): { action: string; table: string; id: number; detail: string } {
   const act = activateClipperUnlimited(row, `Aktif otomatis (${ref.source || 'email'}) — pembayaran Rp ${Math.round(paid).toLocaleString('id-ID')}`)
-  catatKomisi?.(`${t.table}:${row.id}`)
+  sudahDikreditKomisi.add(`${t.table}:${row.id}`)
   creditRecurringCommission({
     txKey: `clipper_topup:${row.id}`, refTable: 'clipper_topup', refId: row.id,
     userId: row.user_id, grossAmount: Number(row.amount) || paid, transactionType: `Paket Unlimited Clipper — ${act.name}`, source: ref.source || 'qris',
@@ -577,7 +577,7 @@ function approveCredit(t: QrisTable, row: PendingRow, paid: number, ref: Incomin
       // Komisi 25% dari nominal yang benar-benar dibayar (paid), di dalam
       // transaksi yang sama dengan klaim approved + kredit saldo.
       if (t.table !== 'arkx_api_topup') {
-        catatKomisi?.(`${t.table}:${row.id}`)
+        sudahDikreditKomisi.add(`${t.table}:${row.id}`)
         creditRecurringCommission({
           txKey: `${t.table}:${row.id}`,
           refTable: t.table, refId: row.id, userId: row.user_id,
