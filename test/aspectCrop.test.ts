@@ -15,6 +15,7 @@ import {
   rasioSudahSesuai,
   areaCropTengah,
   cropGambarKeRasio,
+  normalisasiGambarKeJpeg,
 } from '../server/lib/aspectCrop.ts'
 
 test('parseRasio: bentuk valid dan sampah ditolak', () => {
@@ -69,10 +70,23 @@ test('cropGambarKeRasio: frame 16:9 menjadi 9:16; frame 9:16 dibiarkan; sampah d
   assert.equal(await cropGambarKeRasio(42 as unknown as string, '9:16'), '42')
 })
 
+test('normalisasiGambarKeJpeg: PNG menjadi JPEG; sampah tetap null (bukan throw)', async () => {
+  const pngPath = path.join(os.tmpdir(), `norm-uji-${Date.now()}.png`)
+  execFileSync('ffmpeg', ['-y', '-v', 'error', '-f', 'lavfi', '-i', 'color=c=0xaa5522:s=320x240:d=1', '-frames:v', '1', pngPath])
+  const hasil = await normalisasiGambarKeJpeg(readFileSync(pngPath))
+  assert.ok(hasil && hasil.length > 0, 'PNG harus terkonversi')
+  assert.equal(hasil[0], 0xff, 'output harus JPEG (magic FF D8)')
+  assert.equal(hasil[1], 0xd8)
+  // Sampah yang tidak dikenali ffmpeg -> null, tidak melempar (route membalas 422).
+  assert.equal(await normalisasiGambarKeJpeg(Buffer.from('ini sama sekali bukan gambar', 'utf8')), null)
+  assert.equal(await normalisasiGambarKeJpeg(Buffer.alloc(0)), null)
+})
+
 test('segel sumber: ketiga route premium meng-crop frame i2v di server', () => {
   const route = readFileSync(new URL('../server/routes/nexabot.ts', import.meta.url), 'utf8')
   assert.ok(route.includes("mode === 'i2v' && images.length ? await cropGambarListKeRasio(images, aspectRatio)"), 'route NexaVids harus meng-crop gambar i2v')
   assert.ok(route.includes('await cropGambarKeRasio(frameAwalMentah, aspectRatio)'), 'route HappyWAN harus meng-crop frame awal i2v')
   assert.ok(route.includes("mode === 'i2v' && gambar.length ? await cropGambarListKeRasio(gambar, aspectRatio)"), 'route premium-web harus meng-crop gambar i2v')
+  assert.ok(route.includes("router.post('/convert-image', authenticateToken, raw({ type: () => true, limit: '64mb' })"), 'convert-image harus menerima foto galeri besar sampai 64MB')
   assert.ok(existsSync(new URL('../server/lib/aspectCrop.ts', import.meta.url)))
 })

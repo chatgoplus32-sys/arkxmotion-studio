@@ -2244,6 +2244,17 @@ export function sniffImageContainer(head: Uint8Array): string | null {
     if (brand === 'avif' || brand === 'avis') return 'AVIF'
     return 'MP4/HEIF'
   }
+  // JPEG XL: codestream FF0A FF0A atau box JXL di offset 4 — browser desktop
+  // sering menolaknya walau bernama .jpg dari unduhan.
+  if (head.length >= 4 && head[0] === 0xff && head[1] === 0x0a && head[2] === 0xff && head[3] === 0x0a) return 'JPEG XL'
+  if (head.length >= 8 && ascii(4, 4) === 'JXL ') return 'JPEG XL'
+  // JPEG 2000: codestream FF4F FF51 atau signature JP2 di awal file.
+  if (head.length >= 4 && head[0] === 0xff && head[1] === 0x4f && head[2] === 0xff && head[3] === 0x51) return 'JPEG 2000'
+  if (head.length >= 8 && head[4] === 0x6a && head[5] === 0x50 && head[6] === 0x20 && head[7] === 0x20) return 'JPEG 2000'
+  if (head.length >= 4 && ascii(0, 4) === 'qoif') return 'QOI'
+  if (head.length >= 4 && ascii(0, 4) === '%PDF') return 'PDF (bukan gambar)'
+  if (head.length >= 4 && ascii(0, 4).toLowerCase() === '<svg') return 'SVG'
+  if (head.length >= 5 && ascii(0, 5) === '<?xml') return 'SVG'
   if (head.length >= 2 && head[0] === 0x42 && head[1] === 0x4d) return 'BMP'
   if (head.length >= 4
     && ((head[0] === 0x49 && head[1] === 0x49 && head[2] === 0x2a) || (head[0] === 0x4d && head[1] === 0x4d)))
@@ -2296,12 +2307,20 @@ export async function compressForApi(
     if (sniffWebImageMime(head) && file.size <= 12_000_000) return file
     // 2) Selain itu konversi di server lewat relay (ffmpeg bisa HEIC/AVIF/dll),
     //    sekalian crop ke rasio perintah bila diminta.
+    let statusKonversi = 0
     try {
-      const res = await fetch(`${NEXABOT_BASE}/convert-image${opts.aspectRatio ? `?aspect=${encodeURIComponent(opts.aspectRatio)}` : ''}`, {
+      const kirimKonversi = async () => fetch(`${NEXABOT_BASE}/convert-image${opts.aspectRatio ? `?aspect=${encodeURIComponent(opts.aspectRatio)}` : ''}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/octet-stream', ...(await appAuthHeadersFresh()) },
         body: file,
       })
+      let res = await kirimKonversi()
+      // Token app kedaluwarsa jangan sampai dilaporkan sebagai "format salah":
+      // segarkan sesi sekali lalu ulangi pengiriman yang sama.
+      if ((res.status === 401 || res.status === 403) && await segarkanSesiApp()) {
+        res = await kirimKonversi()
+      }
+      statusKonversi = res.status
       const data: any = await res.json().catch(() => null)
       const m = /^data:image\/jpeg;base64,(.+)$/s.exec(String(data?.dataUri || ''))
       if (res.ok && data?.ok && m) {
@@ -2310,13 +2329,23 @@ export async function compressForApi(
         console.log(`[nexabot] compressForApi: ${file.name} dikonversi server → ${hasil.name} (${(hasil.size / 1024).toFixed(0)}KB)`)
         return hasil
       }
-    } catch { /* lanjut ke error format di bawah */ }
+      console.warn(`[nexabot] compressForApi: konversi server gagal untuk ${file.name} (HTTP ${res.status}): ${String(data?.error || '').slice(0, 160)}`)
+    } catch { /* lanjut ke cadangan & error format di bawah */ }
+    // 2b) Isinya terbukti JPEG/PNG/WebP asli dari magic bytes walau browser
+    //     gagal men-decode (CMYK, 12-bit, dimensi raksasa) — jangan blokir di
+    //     klien dengan pesan format yang salah. Selama ukurannya masih masuk
+    //     akal untuk payload (langkah 1 sudah menangani <=12MB dari jalur
+    //     ini), kirim file aslinya dan biarkan relay/upstream yang menangani.
+    if (sniffWebImageMime(head) && file.size <= 20_000_000) {
+      console.warn(`[nexabot] compressForApi: ${file.name} tidak ter-decode browser & konversi server gagal (HTTP ${statusKonversi || 'jaringan'}) — memakai file asli apa adanya`)
+      return file
+    }
     // 3) Gagal semua: sebut format SEBENARNYA (isi file), bukan hanya mime
-    //    yang diklaim ekstensinya.
+    //    yang diklaim ekstensinya (mime browser cuma tebakan dari .jpg).
     const jenis = sniffImageContainer(head)
     throw new Error(
-      `Gambar "${file.name}" tidak bisa dibaca (${jenis ? `isinya ${jenis} walau ekstensinya ${file.type || 'tidak dikenal'}` : `format ${file.type || 'tidak dikenal'}`}). `
-      + 'Ubah dulu ke JPG atau PNG — misalnya buka di galeri/editor lalu simpan ulang — lalu coba lagi.',
+      `Gambar "${file.name}" tidak bisa dibaca (${jenis ? `isinya ${jenis} walau ekstensinya ${file.type || 'tidak dikenal'}` : `isinya tidak dikenali sebagai gambar walau ber-ekstensi ${file.type || 'tidak dikenal'} — kemungkinan file rusak atau unduhan dari galeri/cloud belum lengkap`}). `
+      + 'Unduh ulang / buka di galeri-editor lalu simpan ulang sebagai JPG atau PNG, lalu coba lagi.',
     )
   }
   const blob = await new Promise<Blob>((resolve, reject) => {

@@ -151,17 +151,37 @@ export async function normalisasiGambarKeJpeg(
   const keluar = path.join(dir, 'keluar.jpg')
   try {
     fs.writeFileSync(masuk, buf)
+    // Probe hanya dipakai untuk menghitung crop. Probe gagal BUKAN berarti
+    // ffmpeg tidak bisa men-decode: format tertentu (mis. sebagian HEIF/JXL
+    // codestream) tidak lolos ffprobe stream=width,height tetapi tetap bisa
+    // dikonversi ffmpeg langsung. Jadi kegagalan probe tidak lagi langsung
+    // membatalkan konversi — cukup lewati crop-nya.
     const ukuran = await probeGambar(masuk)
-    if (!ukuran) return null
     const target = parseRasio(aspectRatio)
-    const area = target ? areaCropTengah(ukuran.width, ukuran.height, target) : null
-    const args = ['-v', 'error', '-y', '-i', masuk]
-    if (area) args.push('-vf', `crop=${area.w}:${area.h}:${area.x}:${area.y}`)
-    args.push('-frames:v', '1', '-q:v', '3', keluar)
-    await jalankanProses('ffmpeg', args)
-    const hasil = fs.readFileSync(keluar)
-    return hasil.length ? hasil : null
-  } catch {
+    const area = ukuran && target ? areaCropTengah(ukuran.width, ukuran.height, target) : null
+    // Urutan percobaan: dengan crop (bila ada) -> polos -> paksa format piksel
+    // yuvj420p (menolong JPEG CMYK/12-bit yang encoder mjpeg biasa tolak).
+    const percobaan: string[][] = []
+    if (area) percobaan.push(['-vf', `crop=${area.w}:${area.h}:${area.x}:${area.y}`])
+    percobaan.push([])
+    percobaan.push(['-vf', 'format=yuvj420p'])
+    let galatTerakhir = ''
+    for (const ekstra of percobaan) {
+      try {
+        fs.rmSync(keluar, { force: true })
+        await jalankanProses('ffmpeg', ['-v', 'error', '-y', '-i', masuk, ...ekstra, '-frames:v', '1', '-q:v', '3', keluar])
+        if (fs.existsSync(keluar) && fs.statSync(keluar).size > 0) return fs.readFileSync(keluar)
+        galatTerakhir = 'ffmpeg keluar tanpa output'
+      } catch (err) {
+        galatTerakhir = err instanceof Error ? err.message : String(err)
+      }
+    }
+    // Tanpa log ini kegagalan format tertentu tidak terlacak di produksi:
+    // klien hanya menerima 422 generik dan melaporkan "format tidak dikenal".
+    console.warn(`[convert-image] gambar tidak terkonversi ffmpeg (probe=${ukuran ? `${ukuran.width}x${ukuran.height}` : 'null'}, ${buf.length} byte): ${galatTerakhir}`)
+    return null
+  } catch (err) {
+    console.warn(`[convert-image] normalisasi gagal: ${err instanceof Error ? err.message : String(err)}`)
     return null
   } finally {
     fs.rmSync(dir, { recursive: true, force: true })

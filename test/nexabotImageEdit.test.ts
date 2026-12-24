@@ -31,6 +31,7 @@ import {
   nexabotImageEditRoute,
   NexabotAppSessionError,
   NexabotThrottleError,
+  sniffImageContainer,
   sniffWebImageMime,
   submitNexabot,
 } from '../src/lib/nexabot.js'
@@ -41,6 +42,25 @@ test('sniffWebImageMime: PNG/JPEG/WebP terdeteksi dari magic bytes, HEIC tidak',
   assert.equal(sniffWebImageMime(new Uint8Array([0x52, 0x49, 0x46, 0x46, 0, 0, 0, 0, 0x57, 0x45, 0x42, 0x50])), 'image/webp')
   // HEIC (ftypheic) bukan format web yang bisa dilewatkan apa adanya.
   assert.equal(sniffWebImageMime(new Uint8Array([0, 0, 0, 0x18, 0x66, 0x74, 0x79, 0x70, 0x68, 0x65, 0x69, 0x63])), null)
+})
+
+test('sniffImageContainer: JXL/JP2/QOI/PDF/SVG/HEIC terdeteksi dari magic bytes (bukan tebakan ekstensi)', () => {
+  const u = (s: string) => new Uint8Array([...s].map((c) => c.charCodeAt(0)))
+  // JPEG XL codestream (FF0A FF0A) — kasus file unduhan bernama .jpg yang ditolak browser.
+  assert.equal(sniffImageContainer(new Uint8Array([0xff, 0x0a, 0xff, 0x0a, 0xba, 0x12])), 'JPEG XL')
+  assert.equal(sniffImageContainer(new Uint8Array([0, 0, 0, 0x0c, 0x4a, 0x58, 0x4c, 0x20, 0x0d, 0x0a, 0x87, 0x0a])), 'JPEG XL')
+  // JPEG 2000 codestream & signature JP2.
+  assert.equal(sniffImageContainer(new Uint8Array([0xff, 0x4f, 0xff, 0x51, 0x00, 0x01])), 'JPEG 2000')
+  assert.equal(sniffImageContainer(new Uint8Array([0, 0, 0, 0x0c, 0x6a, 0x50, 0x20, 0x20])), 'JPEG 2000')
+  assert.equal(sniffImageContainer(u('qoif')), 'QOI')
+  assert.equal(sniffImageContainer(u('%PDF-1.7')), 'PDF (bukan gambar)')
+  assert.equal(sniffImageContainer(u('<svg width="10">')), 'SVG')
+  assert.equal(sniffImageContainer(u('<?xml version="1.0"')), 'SVG')
+  // HEIC tetap terdeteksi lewat brand ftyp.
+  assert.equal(sniffImageContainer(new Uint8Array([0, 0, 0, 0x18, 0x66, 0x74, 0x79, 0x70, 0x68, 0x65, 0x69, 0x63])), 'HEIC')
+  // Sampah acak dan JPEG asli sama-sama null (bukan kontainer eksotik).
+  assert.equal(sniffImageContainer(new Uint8Array([0x01, 0x02, 0x03, 0x04, 0x05, 0x06])), null)
+  assert.equal(sniffImageContainer(new Uint8Array([0xff, 0xd8, 0xff, 0xe0])), null)
 })
 
 const originalFetch = globalThis.fetch

@@ -1326,7 +1326,7 @@ router.get('/voices', async (req: Request, res: Response) => {
 // Konversi gambar ke JPEG untuk jalur i2v: file galeri HP (HEIC/AVIF/…) tidak
 // bisa di-decode browser, sedangkan ffmpeg server bisa. Body = file mentah.
 // Rasio target (opsional) lewat ?aspect=16:9 agar sekalian di-center-crop.
-router.post('/convert-image', authenticateToken, raw({ type: () => true, limit: '30mb' }), async (req: AuthRequest, res: Response) => {
+router.post('/convert-image', authenticateToken, raw({ type: () => true, limit: '64mb' }), async (req: AuthRequest, res: Response) => {
   if (!Buffer.isBuffer(req.body) || req.body.length === 0) {
     return res.status(400).json({ ok: false, error: 'Body gambar kosong' })
   }
