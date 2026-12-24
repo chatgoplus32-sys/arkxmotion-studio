@@ -2657,25 +2657,32 @@ async function simpanHasilJob(
       console.warn(`[nexabot-local] save ${jobId} pembersih watermark gagal — video asli disimpan:`, e?.message || e)
     }
 
-    // Jaminan narasi Affiliate Automation (jalur satuan): klien mengirim
-    // teks script+CTA, server mencampur track voiceover TTS di finishing
-    // (audio asli di-ducking). Model video bisa mengabaikan perintah ucapan
-    // di prompt — tanpa ini narasi bisa tidak terdengar sama sekali.
-    // Hanya untuk hasil affiliate (nama file affiliate-auto-*) + teks wajar;
-    // gagal TTS tidak menggagalkan simpan, statusnya dilaporkan ke klien.
-    let narasi: { applied: boolean; reason?: string } | undefined
+    // Narasi Affiliate Automation (jalur satuan): klien mengirim teks
+    // script+CTA + gaya campaign. Berorang: dialog audio native Omni 1.2
+    // dipertahankan apa adanya (tanpa TTS overlay/ducking, lip-sync
+    // sinkron; fallback TTS hanya bila nyaris bisu). POV: TTS overlay
+    // dicampur. Hanya hasil affiliate (affiliate-auto-*) + teks wajar;
+    // gagal narasi tidak menggagalkan simpan, status dilaporkan ke klien.
+    let narasi: { applied: boolean; sumber?: string; reason?: string } | undefined
     const teksNarasi = typeof req.body?.narasi === 'string' ? req.body.narasi.trim().slice(0, 600) : ''
+    const gayaNarasi = typeof req.body?.narasiStyle === 'string' ? req.body.narasiStyle.trim().slice(0, 80) : ''
     if (teksNarasi && String(req.body?.filename || '').startsWith('affiliate-auto-') && String(mimeHasil).startsWith('video/')) {
-      const hasilNarasi = await jaminNarasiAffiliate(bufferHasil, { userId, script: teksNarasi })
-      narasi = { applied: hasilNarasi.applied, ...(hasilNarasi.reason ? { reason: hasilNarasi.reason } : {}) }
-      if (hasilNarasi.applied) {
+      const hasilNarasi = await jaminNarasiAffiliate(bufferHasil, { userId, script: teksNarasi, style: gayaNarasi })
+      narasi = { applied: hasilNarasi.applied, sumber: hasilNarasi.sumber, ...(hasilNarasi.reason ? { reason: hasilNarasi.reason } : {}) }
+      if (hasilNarasi.applied && hasilNarasi.sumber !== 'omni') {
         bufferHasil = hasilNarasi.buffer
         extHasil = 'mp4'
         mimeHasil = 'video/mp4'
       }
       console.log(
-        `[nexabot-local] save ${jobId} narasi affiliate: ` +
-        (hasilNarasi.applied ? 'voiceover TTS dicampur' : `TIDAK dicampur (${hasilNarasi.reason || 'tanpa keterangan'})`),
+        `[nexabot-local] save ${jobId} narasi affiliate (${gayaNarasi || 'tanpa gaya'}): ` +
+        (!hasilNarasi.applied
+          ? `TIDAK tertangani (${hasilNarasi.reason || 'tanpa keterangan'})`
+          : hasilNarasi.sumber === 'omni'
+            ? `dialog asli Omni dipertahankan${hasilNarasi.reason ? ` (${hasilNarasi.reason})` : ''}`
+            : hasilNarasi.sumber === 'tts-fallback'
+              ? `fallback TTS overlay (${hasilNarasi.reason || 'audio asli nyaris bisu'})`
+              : 'voiceover POV TTS dicampur'),
       )
     }
 

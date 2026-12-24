@@ -607,15 +607,18 @@ export default function AffiliateAutomationPage() {
           })
           throwIfGenerationStopped(taskId)
           setStatus('Menyimpan video ke server…')
-          // Narasi script+CTA dikirim ke relay simpan: server mencampur
-          // voiceover TTS supaya narasi PASTI terdengar (model video bisa
-          // mengabaikan perintah ucapan di prompt).
+          // Narasi script+CTA + gaya dikirim ke relay simpan: berorang =
+          // dialog asli Omni 1.2 dipertahankan (lip-sync sinkron, tanpa
+          // TTS overlay); POV = server mencampur voiceover TTS.
           const saved = await saveNexabotResult(submit.jobId, auth, `affiliate-auto-${submit.jobId}.mp4`, undefined, {
             narasi: [v.script.trim(), (v.cta || '').trim()].filter(Boolean).join(' '),
+            narasiStyle: camp?.style,
           })
           if (saved.ok && saved.url) {
             if (saved.narasi && !saved.narasi.applied) {
-              toast(`Video selesai, tapi narasi voiceover gagal dicampur (${saved.narasi.reason || 'tanpa keterangan'}) — cek suara videonya`, 'error')
+              toast(`Video selesai, tapi narasi gagal ditangani (${saved.narasi.reason || 'tanpa keterangan'}) — cek suara videonya`, 'error')
+            } else if (saved.narasi?.sumber === 'tts-fallback') {
+              toast(`Video selesai — audio asli model nyaris bisu, narasi memakai voiceover cadangan (${saved.narasi.reason || 'fallback TTS'})`, 'error')
             }
             return saved.url
           }

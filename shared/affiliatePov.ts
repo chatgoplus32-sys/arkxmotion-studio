@@ -397,3 +397,46 @@ export function panduanVarianProdukAffiliate(
     + 'lip-sync, dan latar per segmen dibangun otomatis oleh sistem dari daftar varian — jangan tulis struktur segmen/outfit panjang di video_prompt. '
     + 'DILARANG menyebut outfit lain di luar varian (sweater/blazer/coat/jaket/atasan netral) di video_prompt.'
 }
+
+
+/**
+ * Blok ucapan PENUTUP prompt affiliate — satu sumber untuk client+server.
+ *
+ * Revisi Citra 24 Des 2026 15:44 WIB: lip-sync gaya berorang jelek karena
+ * suara yang terdengar adalah TTS overlay yang ditempel sesudah generate,
+ * sedangkan mulut model bergerak mengikuti ucapannya sendiri — dua sumber,
+ * timing tidak pernah sinkron. Padahal generate affiliate memakai Omni
+ * Flash 1.2 yang mampu mengucapkan dialog Indonesia persis dari prompt
+ * (bukti Dracin: dialog + lip-sync otomatis dari model, tanpa TTS).
+ * Karena itu gaya BERORANG (termasuk model berjalan): dialog diucapkan
+ * SENDIRI oleh model sebagai audio native Omni 1.2, TANPA narrator/
+ * voiceover terpisah. POV tangan saja tetap voiceover (tidak ada mulut).
+ */
+export function blokUcapanAffiliate(opts: {
+  script: string
+  cta?: string
+  durasiDetik?: number
+  pov: boolean
+  berjalan?: boolean
+  pamerVarian?: boolean
+}): string {
+  const teks = [String(opts.script || '').trim(), String(opts.cta || '').trim()].filter(Boolean).join(' ')
+  const durasi = Number(opts.durasiDetik)
+  const adaDurasi = Number.isFinite(durasi) && durasi > 0
+  const pace = adaDurasi
+    ? `The video is exactly ${durasi} seconds long. Start speaking immediately and pace the Indonesian speech naturally so it fills the ${durasi} seconds without rushing; the final CTA sentence comes near the end and the last word finishes before the final second, never cut off. `
+    : 'Start speaking immediately, pace the Indonesian speech naturally, put the final CTA sentence near the end, and finish before the final second, never cut off. '
+  if (opts.pov) {
+    return `VOICEOVER — SAY EXACTLY THIS, word for word, and NOTHING else: "${teks}"\n`
+      + 'Rules: a clear Indonesian voiceover speaks these lines; the voice is the only speech track. Do not improvise, paraphrase, add or remove words, or add extra dialogue. '
+      + pace
+      + 'The voice must be LOUD, clear, and in the foreground; background music optional but must stay quiet under the voice.'
+  }
+  return `DIALOGUE — native Omni Flash 1.2 speech spoken by the woman herself on camera, NO narrator and NO separate voiceover track. SAY EXACTLY THIS, word for word, and NOTHING else: "${teks}"\n`
+    + 'Rules: she speaks this exact Indonesian dialogue herself; do not improvise, paraphrase, add or remove words, or add other dialogue. '
+    + pace
+    + (opts.pamerVarian
+      ? 'LIP-SYNC IS MANDATORY: mouth opens and closes articulating every syllable of her own speech until the CTA finishes, outfit and background change at every segment hard cut exactly as listed above. '
+      : aturanLipSyncAffiliate({ berjalan: opts.berjalan, pamerVarian: opts.pamerVarian }))
+    + 'Her voice must be LOUD, clear, and in the foreground; background music optional but must stay quiet under her voice.'
+}

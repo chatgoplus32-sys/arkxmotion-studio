@@ -6,7 +6,7 @@
 // supaya pola klien dan worker tidak pernah meleset satu sama lain.
 export { aturanAntiOverclaim, deteksiOverclaim, deteksiOverclaimDenganProduk, sertifikatTerdukungOlehProduk } from '../../shared/affiliateOverclaim.js'
 export { DAFTAR_OUTFIT_PRESET_AFFILIATE, outfitUntukUrutan } from '../../shared/affiliateOutfit.js'
-import { gayaPovAffiliate, stagingPovAffiliate, gayaBerjalanAffiliate, stagingBerjalanAffiliate, stagingLipSyncAffiliate, aturanLipSyncAffiliate, parseVarianProdukAffiliate, stagingVarianProdukAffiliate, promptIntiVarianBerorangAffiliate, panduanVarianProdukAffiliate } from '../../shared/affiliatePov.js'
+import { gayaPovAffiliate, stagingPovAffiliate, gayaBerjalanAffiliate, stagingBerjalanAffiliate, stagingLipSyncAffiliate, blokUcapanAffiliate, parseVarianProdukAffiliate, stagingVarianProdukAffiliate, promptIntiVarianBerorangAffiliate, panduanVarianProdukAffiliate } from '../../shared/affiliatePov.js'
 import { aturanAntiOverclaim } from '../../shared/affiliateOverclaim.js'
 export { gayaPovAffiliate, gayaBerjalanAffiliate, GAYA_UNBOXING_POV, GAYA_REVIEW_POV, GAYA_PAMER_VARIAN_BERJALAN, parseVarianProdukAffiliate, MAKS_VARIAN_PRODUK_AFFILIATE } from '../../shared/affiliatePov.js'
 
@@ -60,7 +60,10 @@ export function promptKonsistensiAffiliate(opts: {
   const outfit = pov || pamerVarian ? '' : (opts.outfit || '').trim()
   // Lip-sync berorang ditaruh PALING AWAL prompt (mengalahkan staging
   // video_prompt AI) dan diulang di aturan penutup. POV tidak berubah.
-  const lipSyncBerorang = !pov && (berjalan || adaKarakter)
+  // Semua gaya non-POV adalah gaya berorang: model tampil dan
+  // mengucapkan dialognya sendiri (audio native Omni 1.2), walau tanpa
+  // foto karakter. POV tangan saja tidak punya mulut -> voiceover.
+  const lipSyncBerorang = !pov
   // Pamer varian berorang/berjalan: prompt INTI PENDEK satu blok tegas.
   // Bukti live 24 Des 2026 15:38 WIB prompt berlapis 8.618 karakter
   // membuat outfit segmen diabaikan model; video_prompt AI yang panjang
@@ -99,28 +102,17 @@ export function promptKonsistensiAffiliate(opts: {
   }
   baris.push(`Product: ${opts.namaProduk}${opts.deskripsiProduk ? `. ${opts.deskripsiProduk}` : ''}`)
   if (opts.catatanKarakter && !pov) baris.push(`Character note: ${opts.catatanKarakter}`)
-  // Ucapan dikunci PERSIS di akhir prompt (paling diingat model): percobaan
-  // nyata 23 Des 2026 menunjukkan instruksi "speaks the script" yang halus
-  // diabaikan Omni Flash 1.2 — ia mengarang narasi sendiri dan bicara sampai
-  // detik terakhir. Dengan bentuk tegas ini (dan tanpa blok parafrase), model
-  // mengucapkan script+CTA kata per kata (diverifikasi lewat transkripsi).
-  const narasiUcapan = [opts.script.trim(), (opts.cta || '').trim()].filter(Boolean).join(' ')
-  baris.push(`SAY EXACTLY THIS, word for word, and NOTHING else: "${narasiUcapan}"`)
-  const durasi = Number(opts.durationSeconds)
-  const infoDurasi = Number.isFinite(durasi) && durasi > 0
-    ? `The video is exactly ${durasi} seconds long. Pace the speech so ALL lines fit naturally within ${durasi} seconds. `
-    : ''
-  baris.push(
-    'Rules: do not improvise, do not paraphrase, do not add or remove words, no other dialogue, no extra sentences. '
-    + infoDurasi
-    + (intiVarian
-      ? 'LIP-SYNC IS MANDATORY: mouth opens and closes articulating every syllable until the CTA finishes, outfit and background change at every segment hard cut exactly as listed above. '
-      : lipSyncBerorang
-      ? aturanLipSyncAffiliate({ berjalan, pamerVarian })
-      : 'A clear Indonesian voiceover speaks these lines; the voice is the only speech track. ')
-    + 'The voice must be LOUD, clear, and in the foreground — narration is the main audio track, never quiet or buried under music or ambience. '
-    + 'Finish speaking completely BEFORE the final second — the last word must end before the video ends, never cut off mid-word or mid-sentence. Background music optional but must stay quiet under the voice.',
-  )
+  // Ucapan dikunci PERSIS di akhir prompt (paling diingat model).
+  // Berorang: dialog native Omni 1.2 diucapkan model sendiri supaya
+  // mulut+suara satu sumber (lip-sync bagus); POV: voiceover saja.
+  baris.push(blokUcapanAffiliate({
+    script: opts.script,
+    cta: opts.cta,
+    durasiDetik: opts.durationSeconds,
+    pov,
+    berjalan,
+    pamerVarian: intiVarian,
+  }))
   return baris.filter(Boolean).join('\n')
 }
 
@@ -153,9 +145,9 @@ export function durasiVideoAffiliate(value: unknown): DurasiVideoAffiliate {
 
 /**
  * Kecepatan bicara natural narasi affiliate Indonesia (kata/detik).
- * Sejak narasi dijamin lewat TTS overlay (bukan lagi mengandalkan model
- * video mengucapkan script), pacing bisa dikontrol di finishing: tempo
- * diperlambat/dipercepat wajar + jeda antar kalimat, CTA di dekat akhir.
+ * Berorang: dialog diucapkan model Omni 1.2 sendiri (lip-sync satu
+ * sumber); POV: TTS overlay dengan pacing finishing. Keduanya memakai
+ * anggaran kata yang sama supaya ucapan mengisi durasi.
  * Anggaran lama 1,5 kata/detik membuat narasi selesai di tengah video
  * (bukti live 24 Des 2026: 17 kata di video 15 detik sudah CTA di ~detik
  * 7, separuh video tanpa narasi — keluhan Citra). Sekarang script
@@ -401,6 +393,9 @@ export function panduanNarasiAffiliate(style: string, durasiDetik: number, produ
     `KALIMAT HARUS LENGKAP: setiap kalimat script dan CTA utuh dengan subjek-predikat jelas dan diakhiri tanda baca. DILARANG kalimat berakhir kata gantung seperti "dengan", "dan", "untuk", "yang", "di", "ke", atau "dari" — kalimat seperti "...nyaman dipakai sehari-hari dengan." itu SALAH. Kalau kata tidak cukup, buang satu klausa utuh, jangan potong kalimat di tengah.`,
     `JATAH KATA per bagian (dari target ${target}): hook sekitar ${hook} kata (1 kalimat pendek, WAJIB jadi kalimat pertama script — jangan diulang di tempat lain), inti sekitar ${inti} kata, CTA sekitar ${cta} kata (1 kalimat terakhir). Setiap kalimat maks 12 kata dan satu klausa — hindari kalimat majemuk panjang yang bikin cepat. Isi inti dengan detail konkret dari data produk (warna/tipe/harga/cara pakai) supaya kata cukup tanpa mengarang klaim.`,
     `GAYA "${style}": ${gaya}`,
+    gayaPovAffiliate(style)
+      ? 'SUMBER SUARA: narasi voiceover (POV tangan saja, tidak ada orang berbicara di kamera).'
+      : 'SUMBER SUARA: script+CTA adalah DIALOG yang diucapkan sendiri oleh model di kamera lewat audio native Omni Flash 1.2 (lip-sync) — tulis seperti orang berbicara langsung ke kamera, bukan narasi voiceover orang ketiga.',
     `VIDEO_PROMPT: bahasa Inggris, video vertikal 9:16 tepat ${d} detik, sebutkan 3 beat adegan yang mengikuti narasi (hook → inti → CTA), tampilkan produk konsisten, tanpa teks di dalam video.` + (gayaPovAffiliate(style) ? ' GAYA POV WAJIB: kamera sudut pandang orang pertama melihat ke bawah ke meja/produk, HANYA tangan (dan lengan bawah seperlunya) yang masuk frame membuka kemasan/memegang dan menunjukkan produk; TIDAK ada wajah, kepala, badan, orang lain, atau cermin; produk fokus utama dan terbaca jelas.' : gayaBerjalanAffiliate(style) ? ' GAYA MODEL BERJALAN WAJIB: model yang sama berjalan PELAN ke arah kamera, wajah besar menghadap kamera dan BERBICARA lip-sync sepanjang video; outfit berganti persis tiap varian, latar berganti tiap segmen (prompt segmen dibangun otomatis sistem, video_prompt cukup singkat). DILARANG outfit netral/rajut sama sepanjang video, DILARANG full-body jauh, DILARANG pose senyum mulut tertutup diam.' : ' GAYA BERORANG WAJIB: presenter wajah besar menghadap kamera dan BERBICARA lip-sync sepanjang video, produk ditunjukkan tanpa menutupi mulut. DILARANG full-body jauh wajah kecil, DILARANG pose senyum mulut tertutup diam, DILARANG b-roll bisu.'),
     'Narasi boleh menyebut nama produk dan harga HANYA dari data produk; sisanya gunakan kata kerja yang wajar ("bisa dipakai untuk", "dirancang untuk", "cocok kalau").',
     // Anti-overclaim SELALU aktif di panduan semua gaya (termasuk POV,
@@ -510,12 +505,12 @@ export interface TampilanKuotaAffiliate {
 /**
  * Dua kuota berbeda jangan dicampur tampilannya: kuota affiliate membatasi
  * jumlah script/video per hari, sedangkan batas AI Studio membatasi
- * panggilan Gemini server (script AI + narasi voiceover). Bukti live
+ * panggilan Gemini server (script AI + voiceover POV/fallback). Bukti live
  * 2026-12-24: halaman bilang "script 95 tersisa" padahal script ditolak
  * batas AI Studio 100/100. Di sini keduanya dilabeli terpisah, dan saat
  * batas AI tercapai halaman tidak lagi mengklaim sisa script bisa dipakai
- * (kecuali member punya API Gemini pribadi untuk script-nya; narasi
- * voiceover tetap memakai AI server).
+ * (kecuali member punya API Gemini pribadi untuk script-nya; voiceover
+ * POV/fallback tetap memakai AI server, dialog berorang dari Omni).
  */
 export function tampilanKuotaAffiliate(opts: {
   sisaScript: number | null
@@ -532,12 +527,12 @@ export function tampilanKuotaAffiliate(opts: {
   const barisAi = aiStudio
     ? aiTercapai
       ? `Batas AI server hari ini: habis (${aiStudio.terpakai}/${aiStudio.batas})`
-      : `Batas AI server hari ini: ${aiStudio.sisa} tersisa (untuk script AI + narasi voiceover)`
+      : `Batas AI server hari ini: ${aiStudio.sisa} tersisa (untuk script AI + voiceover POV)`
     : null
   const peringatan = aiTercapai
     ? opts.adaKunciPribadi
-      ? 'Batas AI server hari ini tercapai. Script AI masih bisa jalan memakai API Gemini pribadi kamu, tapi narasi voiceover video memakai AI server sehingga mungkin dilewati hari ini. Video dari script yang sudah ada tetap bisa digenerate. Coba lagi besok.'
-      : 'Batas AI server hari ini tercapai, jadi script AI baru belum bisa dibuat dan narasi voiceover video mungkin dilewati hari ini — sisa kuota affiliate di atas belum bisa dipakai untuk script AI. Video dari script yang sudah ada tetap bisa digenerate. Coba lagi besok.'
+      ? 'Batas AI server hari ini tercapai. Script AI masih bisa jalan memakai API Gemini pribadi kamu, tapi voiceover POV memakai AI server sehingga mungkin dilewati hari ini; dialog gaya berorang tetap dari model Omni. Video dari script yang sudah ada tetap bisa digenerate. Coba lagi besok.'
+      : 'Batas AI server hari ini tercapai, jadi script AI baru belum bisa dibuat dan voiceover POV mungkin dilewati hari ini — sisa kuota affiliate di atas belum bisa dipakai untuk script AI. Dialog gaya berorang tetap dari model Omni, dan video dari script yang sudah ada tetap bisa digenerate. Coba lagi besok.'
     : null
   return { barisKuota, barisAi, peringatan, scriptBisa }
 }

@@ -92,7 +92,7 @@ import {
   STALE_GENERATING_MINUTES,
 } from '../routes/affiliateAuto.js'
 import { deteksiOverclaimDenganProduk } from '../../shared/affiliateOverclaim.js'
-import { gayaPovAffiliate, stagingPovAffiliate, gayaBerjalanAffiliate, stagingBerjalanAffiliate, stagingLipSyncAffiliate, aturanLipSyncAffiliate, parseVarianProdukAffiliate, stagingVarianProdukAffiliate, promptIntiVarianBerorangAffiliate } from '../../shared/affiliatePov.js'
+import { gayaPovAffiliate, stagingPovAffiliate, gayaBerjalanAffiliate, stagingBerjalanAffiliate, stagingLipSyncAffiliate, blokUcapanAffiliate, parseVarianProdukAffiliate, stagingVarianProdukAffiliate, promptIntiVarianBerorangAffiliate } from '../../shared/affiliatePov.js'
 import { outfitUntukUrutan } from '../../shared/affiliateOutfit.js'
 import { isAdminUser } from './nexabotChargeTicket.js'
 
@@ -497,7 +497,10 @@ export function promptKonsistensiAffiliateServer(opts: {
   const outfit = pov || pamerVarian ? '' : (opts.outfit || '').trim()
   // Lip-sync berorang ditaruh PALING AWAL prompt (mengalahkan staging
   // video_prompt AI) dan diulang di aturan penutup. POV tidak berubah.
-  const lipSyncBerorang = !pov && (berjalan || adaKarakter)
+  // Semua gaya non-POV adalah gaya berorang: model tampil dan
+  // mengucapkan dialognya sendiri (audio native Omni 1.2), walau tanpa
+  // foto karakter. POV tangan saja tidak punya mulut -> voiceover.
+  const lipSyncBerorang = !pov
   // Pamer varian berorang/berjalan: prompt INTI PENDEK satu blok tegas.
   // Bukti live 24 Des 2026 15:38 WIB prompt berlapis 8.618 karakter
   // membuat outfit segmen diabaikan model; video_prompt AI yang panjang
@@ -536,28 +539,17 @@ export function promptKonsistensiAffiliateServer(opts: {
   }
   baris.push(`Product: ${opts.namaProduk}${opts.deskripsiProduk ? `. ${opts.deskripsiProduk}` : ''}`)
   if (opts.catatanKarakter && !pov) baris.push(`Character note: ${opts.catatanKarakter}`)
-  // Ucapan dikunci PERSIS di akhir prompt (paling diingat model): percobaan
-  // nyata 23 Des 2026 menunjukkan instruksi "speaks the script" yang halus
-  // diabaikan Omni Flash 1.2 — ia mengarang narasi sendiri dan bicara sampai
-  // detik terakhir. Dengan bentuk tegas ini (dan tanpa blok parafrase), model
-  // mengucapkan script+CTA kata per kata (diverifikasi lewat transkripsi).
-  const narasiUcapan = [opts.script.trim(), (opts.cta || '').trim()].filter(Boolean).join(' ')
-  baris.push(`SAY EXACTLY THIS, word for word, and NOTHING else: "${narasiUcapan}"`)
-  const durasi = Number(opts.durationSeconds)
-  const infoDurasi = Number.isFinite(durasi) && durasi > 0
-    ? `The video is exactly ${durasi} seconds long. Pace the speech so ALL lines fit naturally within ${durasi} seconds. `
-    : ''
-  baris.push(
-    'Rules: do not improvise, do not paraphrase, do not add or remove words, no other dialogue, no extra sentences. '
-    + infoDurasi
-    + (intiVarian
-      ? 'LIP-SYNC IS MANDATORY: mouth opens and closes articulating every syllable until the CTA finishes, outfit and background change at every segment hard cut exactly as listed above. '
-      : lipSyncBerorang
-      ? aturanLipSyncAffiliate({ berjalan, pamerVarian })
-      : 'A clear Indonesian voiceover speaks these lines; the voice is the only speech track. ')
-    + 'The voice must be LOUD, clear, and in the foreground — narration is the main audio track, never quiet or buried under music or ambience. '
-    + 'Finish speaking completely BEFORE the final second — the last word must end before the video ends, never cut off mid-word or mid-sentence. Background music optional but must stay quiet under the voice.',
-  )
+  // Ucapan dikunci PERSIS di akhir prompt (paling diingat model).
+  // Berorang: dialog native Omni 1.2 diucapkan model sendiri supaya
+  // mulut+suara satu sumber (lip-sync bagus); POV: voiceover saja.
+  baris.push(blokUcapanAffiliate({
+    script: opts.script,
+    cta: opts.cta,
+    durasiDetik: opts.durationSeconds,
+    pov,
+    berjalan,
+    pamerVarian: intiVarian,
+  }))
   return baris.filter(Boolean).join('\n')
 }
 
@@ -601,10 +593,11 @@ export interface BulkDeps {
    *  reverse-alpha per frame, fallback blur region katalog; applied=false
    *  berarti buffer asli dikembalikan apa adanya. */
   bersihkan: (buf: Buffer) => Promise<CleanVideoResult>
-  /** Jamin narasi script+CTA terdengar (TTS overlay + ducking audio asli).
-   *  Opsional di deps supaya stub test lama tetap jalan; default produksi
-   *  memakai jaminNarasiAffiliate. Gagal = video asli + reason, bukan error. */
-  narasi?: (buf: Buffer, userId: number, script: string, cta: string) => Promise<HasilNarasiAffiliate>
+  /** Tangani narasi sesuai gaya: berorang = suara asli Omni 1.2
+   *  dipertahankan (fallback TTS hanya bila nyaris bisu), POV = TTS
+   *  overlay. Opsional di deps supaya stub test lama tetap jalan;
+   *  default produksi memakai jaminNarasiAffiliate. */
+  narasi?: (buf: Buffer, userId: number, script: string, cta: string, style?: string) => Promise<HasilNarasiAffiliate>
   /** Simpan buffer video ke R2/disk; kembalikan URL publik permanen. */
   simpan: (buf: Buffer, nama: string) => Promise<string>
   ambilMedia: (url: string, label: string) => Promise<{ media?: string; gagal?: string }>
@@ -645,7 +638,7 @@ export function buatDepsDefault(): BulkDeps {
     pollStatus: (taskId, accountId) => fetchNexabotOmniStatusSession(taskId, accountId),
     unduh: (taskId, accountId) => fetchNexabotOmniDownloadSession(taskId, accountId),
     bersihkan: (buf) => cleanVideoWatermark(buf, { normalisasiAudio: true }),
-    narasi: (buf, userId, script, cta) => jaminNarasiAffiliate(buf, { userId, script, cta }),
+    narasi: (buf, userId, script, cta, style) => jaminNarasiAffiliate(buf, { userId, script, cta, style }),
     simpan: simpanHasilDefault,
     ambilMedia: (url, label) => ambilMediaReferensi(url, label),
     cekKelayakanKunci: (userId) => bulkCookieEligible(userId),
@@ -1111,25 +1104,30 @@ export async function prosesSatuVarianBulk(
         } catch (e: any) {
           tambahLogBulkRun(runId, `Pembersih watermark gagal (${String(e?.message || e).slice(0, 120)}) — video asli disimpan: ${label}`)
         }
-        // Jaminan narasi: model video bisa mengabaikan perintah ucapan di
-        // prompt (audio keras tapi tanpa suara script — live 24 Des 2026).
-        // Track voiceover TTS script+CTA dicampur di sini untuk SEMUA gaya,
-        // audio asli di-ducking supaya tidak dobel. Gagal TTS bukan gagal
-        // varian: video tetap disimpan, kegagalannya tercatat di log run.
+        // Narasi sesuai gaya: berorang mengucapkan dialog sendiri lewat
+        // audio native Omni 1.2 (suara asli dipertahankan, tanpa TTS
+        // overlay/ducking supaya lip-sync sinkron; fallback TTS hanya
+        // bila audio asli nyaris bisu). POV tangan tetap TTS overlay.
+        // Gagal narasi bukan gagal varian: video tetap disimpan dan
+        // alasannya tercatat di log run.
         try {
           const hasilNarasi = await (deps.narasi
-            || ((b: Buffer, u: number, s: string, c: string) => jaminNarasiAffiliate(b, { userId: u, script: s, cta: c })))(
-            buf, userId, variant.script, variant.cta,
+            || ((b: Buffer, u: number, s: string, c: string, st?: string) => jaminNarasiAffiliate(b, { userId: u, script: s, cta: c, style: st })))(
+            buf, userId, variant.script, variant.cta, campaign.style,
           )
           buf = hasilNarasi.buffer
           tambahLogBulkRun(
             runId,
-            hasilNarasi.applied
-              ? `Narasi voiceover dicampur (TTS script+CTA): ${label}`
-              : `Narasi voiceover TIDAK dicampur (${hasilNarasi.reason || 'tanpa keterangan'}) — video disimpan apa adanya: ${label}`,
+            !hasilNarasi.applied
+              ? `Narasi TIDAK tertangani (${hasilNarasi.reason || 'tanpa keterangan'}) — video disimpan apa adanya: ${label}`
+              : hasilNarasi.sumber === 'omni'
+                ? `Narasi dialog asli Omni 1.2 dipertahankan (lip-sync, tanpa TTS overlay)${hasilNarasi.reason ? ` — ${hasilNarasi.reason}` : ''}: ${label}`
+                : hasilNarasi.sumber === 'tts-fallback'
+                  ? `Narasi fallback TTS overlay dicampur (${hasilNarasi.reason || 'audio asli nyaris bisu'}): ${label}`
+                  : `Narasi voiceover POV dicampur (TTS script+CTA): ${label}`,
           )
         } catch (e: any) {
-          tambahLogBulkRun(runId, `Campuran narasi gagal (${String(e?.message || e).slice(0, 120)}) — video disimpan apa adanya: ${label}`)
+          tambahLogBulkRun(runId, `Penanganan narasi gagal (${String(e?.message || e).slice(0, 120)}) — video disimpan apa adanya: ${label}`)
         }
         const url = await deps.simpan(buf, `affiliate-auto-${jobId}.mp4`)
         if (!selesaikanVarian(variant.id, userId, url, { runId, jobId })) {

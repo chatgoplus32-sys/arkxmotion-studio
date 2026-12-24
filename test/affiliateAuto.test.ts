@@ -783,6 +783,10 @@ test('lip-sync berorang: blok pembuka medium shot berbicara + pengulangan penutu
   const idxTutup = jalan.indexOf('LIP-SYNC IS MANDATORY')
   assert.ok(idxSay > 0 && idxTutup > idxSay, 'aturan lip-sync diulang di penutup')
   assert.match(jalan.slice(idxTutup), /outfit and background change at every segment hard cut exactly as listed above/)
+  // Dialog diucapkan model sendiri (audio native Omni 1.2), bukan voiceover.
+  assert.match(jalan, /DIALOGUE — native Omni Flash 1\.2 speech spoken by the woman herself on camera, NO narrator and NO separate voiceover track/)
+  assert.match(jalan, /SAY EXACTLY THIS, word for word, and NOTHING else: "Warnanya lengkap banget Cek keranjang kuning sekarang"/)
+  assert.doesNotMatch(jalan, /VOICEOVER — SAY EXACTLY/)
   assert.equal(promptKonsistensiAffiliateServer({ ...dasar, style: 'Pamer Varian Model Berjalan', productVariants: varian }), jalan)
   // Berjalan tanpa foto karakter pun modelnya tetap berbicara lip-sync.
   const jalanTanpaRef = promptKonsistensiAffiliate({ ...dasar, adaKarakter: false, style: 'Pamer Varian Model Berjalan', productVariants: varian })
@@ -796,7 +800,14 @@ test('lip-sync berorang: blok pembuka medium shot berbicara + pengulangan penutu
     assert.match(p, /MEDIUM SHOT framed from the waist up, her face LARGE/)
     assert.match(p, /talking directly to the camera the WHOLE video/)
     assert.match(p, /LIP-SYNC IS MANDATORY: mouth opens and closes/)
+    assert.match(p, /DIALOGUE — native Omni Flash 1\.2 speech/, `${style}: dialog native Omni`)
+    assert.doesNotMatch(p, /VOICEOVER — SAY EXACTLY/, `${style}: bukan voiceover`)
     assert.equal(promptKonsistensiAffiliateServer({ ...dasar, style, productVariants: varian }), p, `${style}: paritas server`)
+    // Tanpa foto karakter pun gaya berorang tetap presenter berbicara.
+    const tanpaRef = promptKonsistensiAffiliate({ ...dasar, adaKarakter: false, style })
+    assert.ok(tanpaRef.startsWith('TALKING PRESENTER — LIP-SYNC FIRST'), `${style} tanpa foto: presenter berbicara`)
+    assert.match(tanpaRef, /DIALOGUE — native Omni Flash 1\.2 speech/)
+    assert.equal(promptKonsistensiAffiliateServer({ ...dasar, adaKarakter: false, style }), tanpaRef, `${style} tanpa foto: paritas`)
     const g = panduanNarasiAffiliate(style, 15, varian)
     assert.match(g, /GAYA BERORANG WAJIB: presenter wajah besar/)
     assert.match(g, /DILARANG pose senyum mulut tertutup diam/)
@@ -811,6 +822,8 @@ test('lip-sync berorang: blok pembuka medium shot berbicara + pengulangan penutu
     const p = promptKonsistensiAffiliate({ ...dasar, style, productVariants: varian })
     assert.doesNotMatch(p, /LIP-SYNC FIRST|LIP-SYNC IS MANDATORY|TALKING PRESENTER|TALKING WALKING/)
     assert.match(p, /voiceover only/)
+    assert.match(p, /VOICEOVER — SAY EXACTLY THIS/)
+    assert.doesNotMatch(p, /DIALOGUE — native Omni/)
     assert.equal(promptKonsistensiAffiliateServer({ ...dasar, style, productVariants: varian }), p)
   }
 })
@@ -992,7 +1005,8 @@ test('kuota affiliate dan batas AI Studio dilabeli terpisah, tidak saling mengkl
   assert.match(tercapai.barisKuota!, /Kuota affiliate hari ini: script 95 tersisa · video 95 tersisa/)
   assert.match(tercapai.barisAi!, /Batas AI server hari ini: habis \(100\/100\)/)
   assert.match(tercapai.peringatan!, /script AI baru belum bisa dibuat/)
-  assert.match(tercapai.peringatan!, /narasi voiceover/)
+  assert.match(tercapai.peringatan!, /voiceover POV/)
+  assert.match(tercapai.peringatan!, /[Dd]ialog gaya berorang tetap dari model Omni/)
   assert.match(tercapai.peringatan!, /belum bisa dipakai untuk script AI/)
   assert.equal(tercapai.scriptBisa, false)
 
@@ -1003,7 +1017,8 @@ test('kuota affiliate dan batas AI Studio dilabeli terpisah, tidak saling mengkl
   })
   assert.equal(pribadi.scriptBisa, true)
   assert.match(pribadi.peringatan!, /API Gemini pribadi/)
-  assert.match(pribadi.peringatan!, /narasi voiceover/)
+  assert.match(pribadi.peringatan!, /voiceover POV/)
+  assert.match(pribadi.peringatan!, /[Dd]ialog gaya berorang tetap dari model Omni/)
 
   // Belum tercapai: sisa AI ditampilkan apa adanya, tanpa peringatan.
   const aman = tampilanKuotaAffiliate({

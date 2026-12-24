@@ -81,7 +81,7 @@ function depsStub(overrides: Partial<BulkDeps> = {}) {
       return new Response(new Uint8Array([1, 2, 3]), { headers: { 'content-type': 'video/mp4' } })
     },
     bersihkan: async (buf: Buffer) => { calls.bersihkan += 1; return { buffer: buf, applied: true, via: 'gemini-exact' as const } },
-    narasi: async (buf: Buffer, _userId: number, script: string, cta: string) => { calls.narasi.push(`${script}|${cta}`); return { buffer: buf, applied: true } },
+    narasi: async (buf: Buffer, _userId: number, script: string, cta: string, style?: string) => { calls.narasi.push(`${script}|${cta}|${style || ''}`); return { buffer: buf, applied: true, sumber: 'omni' as const } },
     simpan: async (buf: Buffer) => { calls.simpan += 1; calls.simpanBuf.push([...buf]); return 'https://bucket.test.r2.dev/video.mp4' },
     ambilMedia: async () => { calls.media += 1; return {} },
     cekKelayakanKunci: () => ({ ok: true, reason: 'ok' }),
@@ -261,9 +261,11 @@ test('hasil generate dibersihkan dari watermark sebelum disimpan sebagai done', 
   // Yang disimpan adalah buffer HASIL cleaner, bukan buffer mentah unduhan.
   assert.deepEqual(calls.simpanBuf, [[9, 9, 9]])
   assert.ok(bacaBulkRunUntukKlien(akhir).log_lines.some((l) => l.includes('Watermark dibersihkan (exact Gemini)')))
-  // Jaminan narasi bulk: voiceover TTS script+CTA dicampur sebelum simpan.
+  // Narasi bulk berorang (style default UGC Product): gaya diteruskan,
+  // dialog asli Omni dipertahankan tanpa TTS overlay.
   assert.equal(calls.narasi.length, 1)
-  assert.ok(bacaBulkRunUntukKlien(akhir).log_lines.some((l) => l.includes('Narasi voiceover dicampur')))
+  assert.ok(calls.narasi[0].endsWith('|UGC Product'), `gaya campaign diteruskan ke narasi: ${calls.narasi[0]}`)
+  assert.ok(bacaBulkRunUntukKlien(akhir).log_lines.some((l) => l.includes('Narasi dialog asli Omni 1.2 dipertahankan')))
 })
 
 test('outfit otomatis bulk: varian kosong diisi preset bergilir, outfit manual tidak ditimpa', async () => {
@@ -750,7 +752,9 @@ test('segel lipsync: prompt builder menyuruh karakter bicara ke kamera (dengan &
     adaKarakter: false,
     adaProduk: true,
   })
-  assert.ok(tanpaKarakter.includes('voiceover speaks these lines'), 'tanpa karakter: voiceover eksplisit')
+  assert.ok(tanpaKarakter.startsWith('TALKING PRESENTER — LIP-SYNC FIRST'), 'tanpa foto karakter: gaya berorang tetap presenter berbicara')
+  assert.ok(tanpaKarakter.includes('DIALOGUE — native Omni Flash 1.2 speech'), 'tanpa karakter: dialog native Omni, bukan voiceover')
+  assert.ok(!tanpaKarakter.includes('VOICEOVER — SAY EXACTLY'), 'berorang tidak memakai blok voiceover')
   assert.ok(tanpaKarakter.includes('SAY EXACTLY THIS, word for word'), 'tanpa karakter: ucapan tetap dikunci persis')
 })
 

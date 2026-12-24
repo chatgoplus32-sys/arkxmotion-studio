@@ -1,6 +1,7 @@
-// Jaminan narasi affiliate: voiceover TTS script+CTA dicampur di finishing
-// untuk SEMUA gaya (POV + berorang), audio asli di-ducking, gagal TTS =
-// video asli + reason (bukan error, bukan diam).
+// Narasi affiliate per gaya: berorang = dialog asli Omni 1.2 dipertahankan
+// (tanpa TTS overlay/ducking, fallback TTS hanya bila nyaris bisu);
+// POV = voiceover TTS dicampur, audio asli di-ducking. Gagal = video
+// asli + reason (bukan error, bukan diam).
 import { bersihkanTempDb } from './helpers/tempDb.ts'
 import test, { after } from 'node:test'
 import assert from 'node:assert/strict'
@@ -21,6 +22,9 @@ const {
   segmenDariSilence,
   campurNarasiKeVideo,
   jaminNarasiAffiliate,
+  modeNarasiAffiliate,
+  parseInfoAudioAsliAffiliate,
+  alasanFallbackTtsAffiliate,
 } = await import('../server/lib/affiliateNarasi.ts')
 
 test('teks narasi = script + CTA persis, yang kosong dilewati', () => {
@@ -47,7 +51,7 @@ test('filter campuran: voiceover loudnorm di depan, audio asli di-ducking', () =
 
 test('jamin narasi: TTS gagal -> video asli + reason, tidak melempar', async () => {
   const asli = Buffer.from([1, 2, 3])
-  const hasil = await jaminNarasiAffiliate(asli, { userId: 1, script: 'Halo', cta: 'Beli' }, {
+  const hasil = await jaminNarasiAffiliate(asli, { userId: 1, script: 'Halo', cta: 'Beli', style: 'Review POV' }, {
     buatVoiceover: async () => { throw new Error('TTS sibuk (HTTP 429)') },
   })
   assert.equal(hasil.applied, false)
@@ -69,13 +73,83 @@ test('jamin narasi: script+CTA kosong -> dilewati aman dengan reason', async () 
 
 test('jamin narasi: teks persis script+CTA yang dikirim ke TTS', async () => {
   let teksTerkirim = ''
-  const hasil = await jaminNarasiAffiliate(Buffer.from([7]), { userId: 9, script: 'Kaos hitam putih biru.', cta: 'Cek keranjang kuning.' }, {
+  const hasil = await jaminNarasiAffiliate(Buffer.from([7]), { userId: 9, script: 'Kaos hitam putih biru.', cta: 'Cek keranjang kuning.', style: 'Unboxing POV' }, {
     buatVoiceover: async (_userId, text) => { teksTerkirim = text; return Buffer.from([8]) },
     campur: async (video, wav) => Buffer.concat([video, wav]),
   })
   assert.equal(teksTerkirim, 'Kaos hitam putih biru. Cek keranjang kuning.')
   assert.equal(hasil.applied, true)
+  assert.equal(hasil.sumber, 'tts')
   assert.deepEqual([...hasil.buffer], [7, 8])
+})
+
+
+test('mode narasi: POV = TTS overlay, berorang/berjalan = dialog Omni', () => {
+  assert.equal(modeNarasiAffiliate('Review POV'), 'pov-tts')
+  assert.equal(modeNarasiAffiliate('Unboxing POV'), 'pov-tts')
+  assert.equal(modeNarasiAffiliate('Pamer Varian Model Berjalan'), 'berorang-omni')
+  assert.equal(modeNarasiAffiliate('Product Review'), 'berorang-omni')
+  assert.equal(modeNarasiAffiliate(''), 'berorang-omni')
+})
+
+test('berorang: suara asli Omni terdengar -> dipertahankan, TTS tidak dipanggil', async () => {
+  const asli = Buffer.from([1, 2, 3])
+  let ttsDipanggil = false
+  const hasil = await jaminNarasiAffiliate(asli, {
+    userId: 1, script: 'Kaos hitam ini nyaman.', cta: 'Cek keranjang.', style: 'Pamer Varian Model Berjalan',
+  }, {
+    probeAudioAsli: async () => ({ adaAudio: true, durasiDetik: 15, meanDb: -22, maxDb: -2, heningDetik: 2 }),
+    buatVoiceover: async () => { ttsDipanggil = true; return Buffer.alloc(0) },
+  })
+  assert.equal(hasil.applied, true)
+  assert.equal(hasil.sumber, 'omni')
+  assert.equal(hasil.buffer, asli, 'buffer asli tidak ditimpa/di-ducking')
+  assert.equal(ttsDipanggil, false)
+})
+
+test('berorang: audio asli nyaris bisu -> fallback TTS overlay + alasan tercatat', async () => {
+  let teksTerkirim = ''
+  const hasil = await jaminNarasiAffiliate(Buffer.from([7]), {
+    userId: 1, script: 'Kaos hitam ini nyaman.', cta: 'Cek keranjang.', style: 'Product Review',
+  }, {
+    probeAudioAsli: async () => ({ adaAudio: true, durasiDetik: 15, meanDb: -52, maxDb: -35, heningDetik: 14.5 }),
+    buatVoiceover: async (_u, text) => { teksTerkirim = text; return Buffer.from([8]) },
+    campur: async (video, wav) => Buffer.concat([video, wav]),
+  })
+  assert.equal(hasil.applied, true)
+  assert.equal(hasil.sumber, 'tts-fallback')
+  assert.match(hasil.reason || '', /fallback TTS overlay: audio asli nyaris bisu/)
+  assert.equal(teksTerkirim, 'Kaos hitam ini nyaman. Cek keranjang.')
+  assert.deepEqual([...hasil.buffer], [7, 8])
+})
+
+test('berorang: probe gagal -> suara asli dipertahankan, bukan ditimpa TTS', async () => {
+  const asli = Buffer.from([5])
+  let ttsDipanggil = false
+  const hasil = await jaminNarasiAffiliate(asli, {
+    userId: 1, script: 'Halo', cta: 'Beli', style: 'UGC Product',
+  }, {
+    probeAudioAsli: async () => { throw new Error('ffprobe mati') },
+    buatVoiceover: async () => { ttsDipanggil = true; return Buffer.alloc(0) },
+  })
+  assert.equal(hasil.applied, true)
+  assert.equal(hasil.sumber, 'omni')
+  assert.equal(hasil.buffer, asli)
+  assert.match(hasil.reason || '', /probe audio asli gagal/)
+  assert.equal(ttsDipanggil, false)
+})
+
+test('deteksi bisu konservatif: ucapan pelan lolos, tanpa audio/hening total fallback', () => {
+  const dasar = { adaAudio: true, durasiDetik: 15, meanDb: -30, maxDb: -6, heningDetik: 3 }
+  assert.equal(alasanFallbackTtsAffiliate(dasar), null)
+  assert.match(alasanFallbackTtsAffiliate({ ...dasar, adaAudio: false })!, /tidak punya track audio/)
+  assert.match(alasanFallbackTtsAffiliate({ ...dasar, meanDb: -46 })!, /nyaris bisu/)
+  assert.match(alasanFallbackTtsAffiliate({ ...dasar, maxDb: -29 })!, /sangat pelan/)
+  assert.match(alasanFallbackTtsAffiliate({ ...dasar, heningDetik: 13.5 })!, /hampir seluruhnya hening/)
+  const info = parseInfoAudioAsliAffiliate(
+    'silence_start: 1.0\nsilence_end: 2.5\nmean_volume: -24.0 dB\nmax_volume: -3.0 dB', 15, true,
+  )
+  assert.deepEqual(info, { adaAudio: true, durasiDetik: 15, meanDb: -24, maxDb: -3, heningDetik: 1.5 })
 })
 
 test('campuran ffmpeg lokal: hasil punya track audio narasi yang keras', async () => {
@@ -111,15 +185,18 @@ test('campuran ffmpeg lokal: hasil punya track audio narasi yang keras', async (
   }
 })
 
-test('seal jalur satuan: halaman mengirim narasi, relay mencampur + melaporkan status', () => {
+test('seal jalur satuan: halaman mengirim narasi+gaya, relay menangani per gaya + melaporkan sumber', () => {
   const halaman = fs.readFileSync(new URL('../src/pages/AffiliateAutomation.tsx', import.meta.url), 'utf8')
   assert.match(halaman, /narasi: \[v\.script\.trim\(\), \(v\.cta \|\| ''\)\.trim\(\)\]/)
-  assert.match(halaman, /narasi voiceover gagal dicampur/)
+  assert.match(halaman, /narasiStyle: camp\?\.style/)
+  assert.match(halaman, /narasi gagal ditangani/)
   const relay = fs.readFileSync(new URL('../server/routes/nexabot.ts', import.meta.url), 'utf8')
-  assert.match(relay, /jaminNarasiAffiliate\(bufferHasil, \{ userId, script: teksNarasi \}\)/)
+  assert.match(relay, /jaminNarasiAffiliate\(bufferHasil, \{ userId, script: teksNarasi, style: gayaNarasi \}\)/)
+  assert.match(relay, /dialog asli Omni dipertahankan/)
   assert.match(relay, /startsWith\('affiliate-auto-'\)/)
   const klien = fs.readFileSync(new URL('../src/lib/nexabot.ts', import.meta.url), 'utf8')
   assert.match(klien, /narasi: opts\?\.narasi/)
+  assert.match(klien, /narasiStyle: opts\?\.narasiStyle/)
 })
 
 test('timing narasi muat durasi: tuntas 0,3 detik sebelum video berakhir, tidak terpotong', () => {

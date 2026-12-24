@@ -1,25 +1,31 @@
 /**
- * Jaminan narasi affiliate BENAR-BENAR terdengar.
+ * Narasi affiliate: sumber suara mengikuti gaya.
  *
- * Akar masalah (live 24 Des 2026): narasi hanya diminta lewat prompt ke
- * model video ("SAY EXACTLY THIS..."). Model bisa mengabaikannya — file
- * hasil punya track audio keras (musik/ambience) tapi tidak ada ucapan
- * script, dan lip-sync pun tidak ada. Loudnorm tidak bisa menciptakan
- * suara yang tidak pernah dihasilkan.
+ * Gaya BERORANG (termasuk model berjalan): dialog diucapkan SENDIRI oleh
+ * model Omni Flash 1.2 sebagai audio native dari prompt (blokUcapanAffiliate
+ * di shared/affiliatePov.ts) — mulut dan suara satu sumber, lip-sync
+ * sinkron. Di tahap finishing audio asli TIDAK ditimpa TTS dan TIDAK
+ * di-ducking; loudnorm pembersih watermark tetap menormalkan volumenya.
+ * Keluhan Citra 24 Des 2026 15:44 WIB: TTS overlay di atas ucapan model
+ * membuat lip-sync jelek karena timing mulut mengikuti ucapan model,
+ * sedangkan suara yang terdengar TTS dengan timing berbeda.
  *
- * Jaminannya: track voiceover TTS (Gemini TTS, infrastruktur yang sama
- * dengan ARKX Animasi) dari script+CTA persis, dicampur di tahap
- * finishing untuk SEMUA gaya affiliate (POV maupun berorang/model
- * berjalan) di jalur satuan + bulk. Audio asli di-ducking keras supaya
- * tidak ada suara dobel bila model kebetulan ikut bicara.
+ * Gaya POV tangan saja: tidak ada mulut, narasi tetap dijamin track
+ * voiceover TTS (Gemini TTS) script+CTA persis dicampur di finishing,
+ * audio asli di-ducking supaya tidak dobel.
  *
- * Biaya: kunci Gemini server (operator), tercatat di studio_ai_usage dan
- * ikut batas harian AI Studio — sama seperti TTS Animasi. Tarif member
- * tidak berubah.
+ * Jaga-jaga berorang: bila audio asli hasil Omni nyaris bisu (tidak ada
+ * track audio / volume sangat rendah / hampir seluruhnya hening), barulah
+ * fallback TTS overlay dicampur dan alasannya tercatat — narasi tidak
+ * boleh hilang diam-diam. Deteksi ini hanya membuktikan ADA suara yang
+ * terdengar, bukan isi ucapannya; audio musik keras tanpa ucapan tidak
+ * terdeteksi sebagai gagal (tidak ada transkripsi di jalur ini), jadi
+ * ambangnya konservatif supaya ucapan asli yang pelan tidak ditimpa.
  *
- * Kegagalan TTS/campur TIDAK menggagalkan video yang sudah dibayar:
- * buffer asli dikembalikan + `applied:false` + reason, pemanggil mencatat
- * di log/status (tidak diam).
+ * Biaya TTS (POV/fallback): kunci Gemini server (operator), tercatat di
+ * studio_ai_usage dan ikut batas harian AI Studio. Tarif member tidak
+ * berubah. Kegagalan TTS/campur TIDAK menggagalkan video yang sudah
+ * dibayar: buffer asli dikembalikan + applied:false + reason.
  */
 import { execFile } from 'node:child_process'
 import fs from 'node:fs'
@@ -28,6 +34,7 @@ import path from 'node:path'
 import { promisify } from 'node:util'
 import { MAX_TEXT_CHARS, TTS_MODEL, mintaGeminiTts, wavDariJawabanTts } from './geminiTts.js'
 import { pesanBatasStudioAi, recordStudioUsage, studioGeminiKey, studioQuotaStatus } from './studioAi.js'
+import { gayaPovAffiliate } from '../../shared/affiliatePov.js'
 
 const execFileAsync = promisify(execFile)
 
@@ -206,10 +213,23 @@ export function filterCampurNarasi(opts: {
   return `[0:a]volume=0.12[bg];${vo};[bg][vo]amix=inputs=2:duration=first:dropout_transition=0[a]`
 }
 
+export type ModeNarasiAffiliate = 'pov-tts' | 'berorang-omni'
+export type SumberNarasiAffiliate = 'tts' | 'omni' | 'tts-fallback' | 'asli'
+
 export interface HasilNarasiAffiliate {
   buffer: Buffer
+  /** Narasi tertangani: TTS dicampur (POV/fallback) atau suara asli Omni
+   *  dipertahankan (berorang). false = video asli + reason. */
   applied: boolean
+  sumber?: SumberNarasiAffiliate
   reason?: string
+}
+
+/** Mode narasi dari gaya campaign: POV = TTS overlay, selain itu dialog
+ *  native Omni 1.2 oleh model sendiri. Gaya kosong/asing = berorang
+ *  (semua gaya affiliate selain POV menampilkan orang). */
+export function modeNarasiAffiliate(style?: string | null): ModeNarasiAffiliate {
+  return gayaPovAffiliate(style) ? 'pov-tts' : 'berorang-omni'
 }
 
 async function probeMedia(file: string): Promise<{ duration: number; hasAudio: boolean }> {
@@ -330,28 +350,139 @@ export async function buatVoiceoverAffiliate(userId: number, text: string): Prom
   return wav
 }
 
-export interface DepsNarasiAffiliate {
-  buatVoiceover?: (userId: number, text: string) => Promise<Buffer>
-  campur?: (video: Buffer, wav: Buffer) => Promise<Buffer>
+
+export interface InfoAudioAsliAffiliate {
+  adaAudio: boolean
+  durasiDetik: number
+  meanDb: number | null
+  maxDb: number | null
+  /** Total detik hening di bawah -38 dB (silencedetect). */
+  heningDetik: number
+}
+
+/** Parse keluaran ffmpeg volumedetect+silencedetect jadi info audio. */
+export function parseInfoAudioAsliAffiliate(
+  stderr: string,
+  durasiDetik: number,
+  adaAudio: boolean,
+): InfoAudioAsliAffiliate {
+  const mean = String(stderr).match(/mean_volume:\s*(-?[\d.]+) dB/)
+  const max = String(stderr).match(/max_volume:\s*(-?[\d.]+) dB/)
+  let hening = 0
+  let mulai: number | null = null
+  for (const baris of String(stderr).split('\n')) {
+    const a = baris.match(/silence_start:\s*([\d.]+)/)
+    const b = baris.match(/silence_end:\s*([\d.]+)/)
+    if (a) mulai = Number(a[1])
+    if (b && mulai !== null) {
+      hening += Math.max(0, Number(b[1]) - mulai)
+      mulai = null
+    }
+  }
+  if (mulai !== null && durasiDetik > mulai) hening += durasiDetik - mulai
+  return {
+    adaAudio,
+    durasiDetik,
+    meanDb: mean ? Number(mean[1]) : null,
+    maxDb: max ? Number(max[1]) : null,
+    heningDetik: hening,
+  }
 }
 
 /**
- * Jamin narasi terdengar di buffer video affiliate. Tidak pernah melempar:
- * script kosong / TTS gagal / campur gagal -> buffer asli + applied:false
- * + reason supaya pemanggil mencatatnya (bukan diam).
+ * Alasan fallback TTS untuk gaya berorang, atau null bila suara asli Omni
+ * dipertahankan. Konservatif: hanya audio yang nyaris bisu yang ditimpa,
+ * supaya ucapan asli yang pelan (lip-sync sinkron) tidak dikorbankan.
+ * Tidak membuktikan isi ucapan — musik keras tanpa dialog lolos deteksi.
+ */
+export function alasanFallbackTtsAffiliate(info: InfoAudioAsliAffiliate): string | null {
+  if (!info.adaAudio) return 'hasil Omni tidak punya track audio'
+  if (info.meanDb !== null && info.meanDb <= -45) return `audio asli nyaris bisu (mean ${info.meanDb} dB)`
+  if (info.maxDb !== null && info.maxDb <= -28) return `audio asli sangat pelan (max ${info.maxDb} dB)`
+  if (info.durasiDetik > 1 && info.heningDetik >= info.durasiDetik * 0.88) {
+    return `audio asli hampir seluruhnya hening (${info.heningDetik.toFixed(1)} dari ${info.durasiDetik.toFixed(1)} detik)`
+  }
+  return null
+}
+
+/** Probe audio asli buffer video (ffprobe + volumedetect/silencedetect). */
+export async function probeAudioAsliAffiliate(video: Buffer): Promise<InfoAudioAsliAffiliate> {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'arkx-narasi-probe-'))
+  const inFile = path.join(dir, 'in.mp4')
+  try {
+    fs.writeFileSync(inFile, video)
+    const info = await probeMedia(inFile)
+    if (!info.hasAudio) {
+      return { adaAudio: false, durasiDetik: info.duration, meanDb: null, maxDb: null, heningDetik: info.duration }
+    }
+    let stderr = ''
+    try {
+      const hasil = await execFileAsync('ffmpeg', [
+        '-v', 'info', '-i', inFile,
+        '-af', 'silencedetect=noise=-38dB:d=0.35,volumedetect',
+        '-f', 'null', '-',
+      ], { timeout: 60000, maxBuffer: 8 * 1024 * 1024 })
+      stderr = String(hasil.stderr || '')
+    } catch (e: any) {
+      stderr = String(e?.stderr || '')
+      if (!stderr) throw e
+    }
+    return parseInfoAudioAsliAffiliate(stderr, info.duration, true)
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+}
+
+export interface DepsNarasiAffiliate {
+  buatVoiceover?: (userId: number, text: string) => Promise<Buffer>
+  campur?: (video: Buffer, wav: Buffer) => Promise<Buffer>
+  probeAudioAsli?: (video: Buffer) => Promise<InfoAudioAsliAffiliate>
+}
+
+/**
+ * Tangani narasi buffer video affiliate sesuai gaya. Tidak pernah
+ * melempar: kegagalan -> buffer asli + applied:false + reason supaya
+ * pemanggil mencatatnya (bukan diam).
+ *
+ * - POV: TTS overlay script+CTA dicampur, audio asli di-ducking.
+ * - Berorang: suara asli Omni 1.2 dipertahankan apa adanya (tanpa TTS,
+ *   tanpa ducking) selama terdengar; nyaris bisu -> fallback TTS overlay
+ *   + alasan tercatat di reason. Probe gagal -> suara asli dipertahankan
+ *   (applied:true, sumber omni, reason mencatat probe gagal) karena
+ *   menimpa TTS tanpa bukti bisu akan merusak lip-sync yang diminta.
  */
 export async function jaminNarasiAffiliate(
   video: Buffer,
-  opts: { userId: number; script?: string | null; cta?: string | null },
+  opts: { userId: number; script?: string | null; cta?: string | null; style?: string | null; mode?: ModeNarasiAffiliate },
   deps: DepsNarasiAffiliate = {},
 ): Promise<HasilNarasiAffiliate> {
   const teks = teksNarasiAffiliate(opts.script, opts.cta)
-  if (!teks) return { buffer: video, applied: false, reason: 'script+CTA kosong — tidak ada narasi untuk diucapkan' }
-  try {
+  if (!teks) return { buffer: video, applied: false, sumber: 'asli', reason: 'script+CTA kosong — tidak ada narasi untuk diucapkan' }
+  const mode = opts.mode || modeNarasiAffiliate(opts.style)
+  const campurTts = async (sumber: 'tts' | 'tts-fallback', alasan?: string): Promise<HasilNarasiAffiliate> => {
     const wav = await (deps.buatVoiceover || buatVoiceoverAffiliate)(opts.userId, teks)
     const buffer = await (deps.campur || campurNarasiKeVideo)(video, wav)
-    return { buffer, applied: true }
+    return { buffer, applied: true, sumber, ...(alasan ? { reason: alasan } : {}) }
+  }
+  try {
+    if (mode === 'berorang-omni') {
+      let info: InfoAudioAsliAffiliate
+      try {
+        info = await (deps.probeAudioAsli || probeAudioAsliAffiliate)(video)
+      } catch (e: any) {
+        return {
+          buffer: video,
+          applied: true,
+          sumber: 'omni',
+          reason: `probe audio asli gagal (${String(e?.message || e).slice(0, 160)}) — suara asli Omni dipertahankan tanpa TTS overlay`,
+        }
+      }
+      const alasan = alasanFallbackTtsAffiliate(info)
+      if (!alasan) return { buffer: video, applied: true, sumber: 'omni' }
+      return await campurTts('tts-fallback', `fallback TTS overlay: ${alasan}`)
+    }
+    return await campurTts('tts')
   } catch (e: any) {
-    return { buffer: video, applied: false, reason: String(e?.message || e).slice(0, 300) }
+    return { buffer: video, applied: false, sumber: 'asli', reason: String(e?.message || e).slice(0, 300) }
   }
 }
