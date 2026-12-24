@@ -498,20 +498,20 @@ export function promptKonsistensiAffiliateServer(opts: {
   // Lip-sync berorang ditaruh PALING AWAL prompt (mengalahkan staging
   // video_prompt AI) dan diulang di aturan penutup. POV tidak berubah.
   const lipSyncBerorang = !pov && (berjalan || adaKarakter)
-  const baris: string[] = lipSyncBerorang ? [stagingLipSyncAffiliate({ berjalan })] : []
+  const baris: string[] = lipSyncBerorang ? [stagingLipSyncAffiliate({ berjalan, pamerVarian })] : []
   baris.push(opts.videoPrompt.trim())
   if (pov) baris.push(stagingPovAffiliate(opts.style))
   if (berjalan) baris.push(stagingBerjalanAffiliate(pamerVarian))
-  if (pamerVarian) baris.push(stagingVarianProdukAffiliate(varianProduk, { pov, berjalan }))
+  if (pamerVarian) baris.push(stagingVarianProdukAffiliate(varianProduk, { pov, berjalan, durasiDetik: opts.durationSeconds }))
   if (adaKarakter && opts.adaProduk) {
     baris.push(
-      'CONSISTENCY: The person in the video must be exactly the same person as in the FIRST reference photo — same face, hairstyle, skin tone' + (outfit ? '.' : ', and outfit.') + ' ' +
+      'CONSISTENCY: The person in the video must be exactly the same person as in the FIRST reference photo — same face, hairstyle, skin tone' + (pamerVarian ? ' (her outfit changes per segment exactly as listed above). ' : outfit ? '. ' : ', and outfit. ') +
       'The product must be exactly the same product as in the SECOND reference photo — same label, logo, and material quality' + (pamerVarian ? ' (the reference photo shows the base design; each variant changes color AND garment shape/type exactly as listed above — a shirt variant must look like a shirt, not the reference garment recolored). ' : ', same shape/design, and colors. ') +
       'Do not redesign or replace the product; keep it clearly visible' + (pamerVarian ? ' and recognizable in every variant.' : ' and unchanged in every frame.'),
     )
   } else if (adaKarakter) {
     baris.push(
-      'CONSISTENCY: The person in the video must be exactly the same person as in the reference photo — same face, hairstyle, skin tone' + (outfit ? '.' : ', and outfit in every frame.'),
+      'CONSISTENCY: The person in the video must be exactly the same person as in the reference photo — same face, hairstyle, skin tone' + (pamerVarian ? ' (her outfit changes per segment exactly as listed above).' : outfit ? '.' : ', and outfit in every frame.'),
     )
   } else if (opts.adaProduk) {
     baris.push(
@@ -539,7 +539,7 @@ export function promptKonsistensiAffiliateServer(opts: {
     'Rules: do not improvise, do not paraphrase, do not add or remove words, no other dialogue, no extra sentences. '
     + infoDurasi
     + (lipSyncBerorang
-      ? aturanLipSyncAffiliate({ berjalan })
+      ? aturanLipSyncAffiliate({ berjalan, pamerVarian })
       : 'A clear Indonesian voiceover speaks these lines; the voice is the only speech track. ')
     + 'The voice must be LOUD, clear, and in the foreground — narration is the main audio track, never quiet or buried under music or ambience. '
     + 'Finish speaking completely BEFORE the final second — the last word must end before the video ends, never cut off mid-word or mid-sentence. Background music optional but must stay quiet under the voice.',

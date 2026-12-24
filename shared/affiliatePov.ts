@@ -27,11 +27,19 @@ export function gayaBerjalanAffiliate(style?: string | null): boolean {
  * narasi terdengar voiceover. Wajah harus BESAR di frame dan model
  * BERBICARA ke kamera, bukan berpose.
  */
-export function stagingLipSyncAffiliate(opts?: { berjalan?: boolean }): string {
+export function stagingLipSyncAffiliate(opts?: { berjalan?: boolean; pamerVarian?: boolean }): string {
   const inti = 'She SPEAKS directly to the camera for the WHOLE video: her mouth opens and closes clearly, articulating every syllable in natural lip-sync from the very first second until the final CTA word ends. '
     + 'Her face stays turned toward the camera and her mouth stays clearly visible and uncovered the whole time. '
     + 'STRICTLY NO silent posing: never a closed-mouth smile, never a still/frozen mouth, never looking away from the camera for more than a brief glance, never turning her back to the camera. '
-    + 'This talking-to-camera lip-sync framing overrides any conflicting staging described later in this prompt.'
+    // Bukti live 24 Des 2026 (15:12 WIB): blok lip-sync yang "mengalahkan
+    // staging lain" membuat lip-sync lulus TAPI outfit tidak berganti,
+    // latar tetap, jalan tidak terbukti. Saat pamer varian, semua unsur
+    // setara wajib — tidak ada yang boleh menenggelamkan yang lain.
+    + (opts?.pamerVarian
+      ? 'EQUAL PRIORITY, NOTHING CANCELS ANYTHING: lip-sync talking, '
+        + (opts?.berjalan ? 'slow walking toward the camera, ' : '')
+        + 'the outfit/product variant changing at every segment hard cut, and the background changing at every segment are ALL mandatory at the same time. She keeps talking with moving lips WHILE wearing each segment\'s exact variant outfit in that segment\'s different background — never sacrifice the variant outfit/background changes for the talking, and never sacrifice the talking for the outfit changes.'
+      : 'This talking-to-camera lip-sync framing overrides any conflicting staging described later in this prompt.')
   return opts?.berjalan
     ? 'TALKING WALKING MODEL — LIP-SYNC FIRST: MEDIUM SHOT framed from the waist up, her face LARGE and clearly visible in the upper half of the frame. '
       + 'She walks SLOWLY toward the camera while talking, like a creator filming herself presenting outfits — NOT a distant fashion runway. '
@@ -48,12 +56,17 @@ export function stagingLipSyncAffiliate(opts?: { berjalan?: boolean }): string {
  * Aturan lip-sync PENUTUP prompt (pengulangan di akhir, paling diingat
  * model bersama SAY EXACTLY THIS). Pasangan stagingLipSyncAffiliate.
  */
-export function aturanLipSyncAffiliate(opts?: { berjalan?: boolean }): string {
+export function aturanLipSyncAffiliate(opts?: { berjalan?: boolean; pamerVarian?: boolean }): string {
   return 'LIP-SYNC IS MANDATORY: '
     + (opts?.berjalan
       ? 'in the waist-up medium shot she keeps walking slowly toward the camera, face large and facing the camera, '
       : 'in the waist-up medium shot she keeps facing the camera holding/showing the product, ')
     + 'and her mouth opens and closes clearly articulating every syllable of these lines in natural lip-sync from the first second until the CTA finishes — never a closed-mouth smile, never a still mouth while the narration plays, never turning away from the camera. '
+    + (opts?.pamerVarian
+      ? 'AND THE SEGMENT TIMELINE IS EQUALLY MANDATORY: at every segment hard cut her outfit/product variant AND her background visibly change to that segment\'s exact variant and setting while she keeps talking'
+        + (opts?.berjalan ? ' and walking' : '')
+        + ' — never one same neutral outfit or one same background for the whole video. '
+      : '')
 }
 
 /**
@@ -66,10 +79,11 @@ export function aturanLipSyncAffiliate(opts?: { berjalan?: boolean }): string {
 export function stagingBerjalanAffiliate(adaVarian = true): string {
   return [
     'WALKING MODEL SHOWCASE: the same model walks SLOWLY toward the camera in a MEDIUM SHOT framed from the waist up — her face large and clearly visible, facing the camera and TALKING to the camera the whole time, with at most a brief slight shoulder angle that still keeps her face and moving mouth fully visible. '
+    + 'The walking must be VISIBLE in the waist-up framing: natural slow steps with a gentle body/shoulder sway, arms swinging slightly, and the background scenery clearly moving past her as she advances — never standing still talking in one spot. '
     + 'Her face, hairstyle, and identity stay EXACTLY the same in every segment'
     + (adaVarian
       ? '; only the outfit/product variant and the setting change. '
-        + 'Each variant gets its own walking-and-talking segment with a clean hard cut to the next outfit in a clearly different setting/background and lighting that matches the variant. '
+        + 'Follow the MANDATORY SEGMENT TIMELINE below exactly: each variant gets its own timed walking-and-talking segment, then a clean hard cut to the next segment where BOTH the outfit and the setting/background visibly change. Walking, lip-sync talking, outfit change, and background change are all equally mandatory — none may be dropped. '
       : '; she wears the same outfit for the whole walk in one consistent setting. ')
     + 'The outfit/product stays large, sharp, and clearly readable while she walks; the camera tracks backward smoothly keeping the waist-up framing — never a distant full-body runway shot, never a spin/turn that hides her face or mouth, never a closed-mouth smile pose.',
   ].join('\n')
@@ -148,6 +162,55 @@ function ciriBentukVarian(nama: string): string {
   return 'the exact product type named in the variant, with that type\'s characteristic shape and details clearly visible'
 }
 
+export interface SegmenVarianAffiliate {
+  varian: string
+  /** Detik mulai segmen (0 = awal video). */
+  mulai: number
+  /** Detik selesai segmen (= mulai segmen berikutnya / akhir video). */
+  selesai: number
+}
+
+/** Format detik untuk prompt Inggris: 5, 2.5, 7.5 (tanpa .0 berlebih). */
+function formatDetikPrompt(n: number): string {
+  return String(Math.round(n * 10) / 10)
+}
+
+/**
+ * Timeline segmen pamer varian: durasi video dibagi rata per varian
+ * (15 dtk 3 varian → 0-5, 5-10, 10-15; 10 dtk 4 varian → 0-2.5 dst).
+ * Durasi kosong/tidak valid = 15 (default affiliate). Bukti live
+ * 24 Des 2026: tanpa timeline eksplisit, blok lip-sync menenggelamkan
+ * ganti outfit/latar — model memakai satu atasan rajut krem sepanjang
+ * video. Segmen berwaktu membuat tiap varian punya jatah tampil tegas.
+ */
+export function segmenVarianAffiliate(
+  varianInput?: string | string[] | null,
+  durasiDetik?: number,
+): SegmenVarianAffiliate[] {
+  const varian = parseVarianProdukAffiliate(varianInput)
+  const d = Number(durasiDetik)
+  const durasi = Number.isFinite(d) && d > 0 ? d : 15
+  if (!varian.length) return []
+  const per = durasi / varian.length
+  return varian.map((v, i) => ({
+    varian: v,
+    mulai: Math.round(i * per * 10) / 10,
+    selesai: i === varian.length - 1 ? durasi : Math.round((i + 1) * per * 10) / 10,
+  }))
+}
+
+/** Latar berbeda per segmen berorang — bergilir, tidak pernah sama berurutan. */
+const LATAR_BERORANG_VARIAN = [
+  'a bright warm studio with a soft cream backdrop and window light',
+  'a clean white studio with crisp daylight',
+  'a soft pastel-blue room with cozy shelves',
+  'a fresh green plant-filled corner with natural sunlight',
+  'an elegant dark studio backdrop with a warm spotlight',
+  'a cheerful sunny outdoor cafe terrace',
+  'a calm beige linen studio backdrop with gentle diffused light',
+  'a modern grey concrete studio with cool light',
+]
+
 /** Suasana/latar berbeda per varian — bergilir, tidak pernah sama berurutan. */
 const SUASANA_VARIAN = [
   'a warm wooden tabletop in soft morning window light',
@@ -164,40 +227,87 @@ const SUASANA_VARIAN = [
  * Blok staging "pamer varian" untuk prompt video: produk berganti varian
  * (warna/tipe) satu per satu, tiap varian terbaca, BENTUK mengikuti tipe
  * varian, dan suasana/latar berganti jelas tiap varian. POV = tangan
- * mengangkat/menunjukkan tiap varian; berorang = model berganti
- * outfit/varian. Kosong bila <2 varian (satu varian bukan pamer).
+ * mengangkat/menunjukkan tiap varian (tidak berubah). Berorang/berjalan =
+ * TIMELINE SEGMEN berwaktu eksplisit per varian: bukti live 24 Des 2026
+ * 15:12 WIB, tanpa segmen tegas blok lip-sync menenggelamkan staging
+ * varian — lip-sync lulus tapi outfit rajut krem yang sama sepanjang
+ * video, latar tidak berganti, jalan tidak terbukti. Tiap segmen wajib
+ * memuat SEMUA unsur sekaligus: (jalan pelan) + wajah besar bicara
+ * lip-sync + outfit persis varian segmen itu + latar berbeda, hard cut
+ * antar segmen. Kosong bila <2 varian (satu varian bukan pamer).
  */
 export function stagingVarianProdukAffiliate(
   varianInput?: string | string[] | null,
-  opts?: { pov?: boolean; berjalan?: boolean },
+  opts?: { pov?: boolean; berjalan?: boolean; durasiDetik?: number },
 ): string {
   const varian = parseVarianProdukAffiliate(varianInput)
   if (varian.length < 2) return ''
   const daftar = varian.map((v, i) => `${i + 1}) ${v}`).join(', ')
-  const rincian = varian.map((v, i) =>
-    `Variant ${i + 1} "${v}": show ${ciriBentukVarian(v)}, in the color named in the variant, presented on ${SUASANA_VARIAN[i % SUASANA_VARIAN.length]}.`,
+  if (opts?.pov) {
+    const rincian = varian.map((v, i) =>
+      `Variant ${i + 1} "${v}": show ${ciriBentukVarian(v)}, in the color named in the variant, presented on ${SUASANA_VARIAN[i % SUASANA_VARIAN.length]}.`,
+    ).join(' ')
+    return [
+      `VARIANT SHOWCASE: this product comes in ${varian.length} variants and ALL of them must be shown one by one, in this order: ${daftar}. `
+      + 'The hands lift and show each variant one by one close to the camera — hold it up so its shape details are clearly visible, turn it slightly, then a clear hard cut to the next variant in its new setting. Still ONLY hands visible, no face or person. '
+      + rincian + ' '
+      + 'SHAPE MUST CHANGE WITH THE TYPE: each variant is a DIFFERENT garment/product cut exactly as its type says — when the type differs, the shape differs too; never show the same garment in a different color and call it another type. '
+      + 'SCENE MUST CHANGE WITH EVERY VARIANT: the background, surface, and lighting are clearly different for each variant as described above, with a clean hard cut between variants — never keep the same table/background for the whole video. '
+      + 'Give each variant enough screen time to be clearly seen and recognized before moving to the next; never show two variants morphing into each other, and never skip a variant. '
+      + 'Brand identity, logo placement, fabric/material quality, and overall product quality stay consistent across variants — only the color, the type/shape, and the scene change as listed. '
+      + 'The product stays large, sharp, and the main focus in every variant. '
+      + 'Do not burn variant names as text into the video; the narration names them.',
+    ].join('\n')
+  }
+  const segmen = segmenVarianAffiliate(varian, opts?.durasiDetik)
+  const durasi = segmen[segmen.length - 1].selesai
+  const aksiSegmen = opts?.berjalan
+    ? 'she walks SLOWLY toward the camera (visible slow steps, gentle body sway, background scenery moving past her) in a waist-up MEDIUM SHOT, face LARGE facing the camera, TALKING with clearly moving lips in lip-sync the whole segment'
+    : 'she faces the camera in a waist-up MEDIUM SHOT, face LARGE, TALKING with clearly moving lips in lip-sync the whole segment while wearing/showing the variant'
+  const barisSegmen = segmen.map((sg, i) =>
+    `SEGMENT ${i + 1} (${formatDetikPrompt(sg.mulai)}-${formatDetikPrompt(sg.selesai)}s) — HARD CUT IN: ${aksiSegmen}, wearing EXACTLY variant ${i + 1} "${sg.varian}": ${ciriBentukVarian(sg.varian)}, in the exact color named in the variant, the outfit filling her torso large, sharp, and clearly readable; background: ${LATAR_BERORANG_VARIAN[i % LATAR_BERORANG_VARIAN.length]}, clearly different from every other segment.`,
   ).join(' ')
-  const aksi = opts?.pov
-    ? 'The hands lift and show each variant one by one close to the camera — hold it up so its shape details are clearly visible, turn it slightly, then a clear hard cut to the next variant in its new setting. Still ONLY hands visible, no face or person.'
-    : opts?.berjalan
-      ? 'The model WALKS SLOWLY toward the camera wearing each variant one by one in a waist-up MEDIUM SHOT, face large, facing the camera and TALKING with clearly moving lips the whole time — at most a brief slight shoulder angle so the outfit shape details are visible while her face and mouth stay fully visible, then a clear hard cut to the next variant outfit in its new setting (outfit and background change, same person, same face, same hairstyle). Never a distant full-body shot, never turning her back, never a silent closed-mouth smile.'
-      : 'The model shows each variant one by one in a waist-up MEDIUM SHOT, face large — wearing/holding it facing the camera and TALKING with clearly moving lips so its shape details are clearly visible, then a clear hard cut to the next variant in its new setting (outfit/product and background change, same person, same face). Never a silent pose or closed-mouth smile.'
   return [
-    `VARIANT SHOWCASE: this product comes in ${varian.length} variants and ALL of them must be shown one by one, in this order: ${daftar}. `
-    + aksi + ' '
-    + rincian + ' '
+    `VARIANT SHOWCASE — MANDATORY SEGMENT TIMELINE: this ${formatDetikPrompt(durasi)}-second video has exactly ${varian.length} segments, one per variant, in this order: ${daftar}. `
+    + 'Lip-sync talking'
+    + (opts?.berjalan ? ', slow walking, ' : ', ')
+    + 'the outfit change, and the background change are ALL equally mandatory in EVERY segment — none may be dropped or traded for another. '
+    + barisSegmen + ' '
+    + 'At every segment hard cut BOTH the outfit AND the background visibly change to the next segment exactly as listed; the same person, same face, and same hairstyle continue across all segments, and she never stops talking with moving lips at the cuts. '
+    + 'OUTFIT MUST BE EXACTLY THE SEGMENT VARIANT: the color and type named in the variant are what she wears in that segment (a black t-shirt segment is truly black, a white t-shirt segment is truly white, a blue shirt segment is a blue collared button-up shirt). '
+    + 'STRICTLY NEVER one neutral cream/beige/grey knit top or any same outfit for the whole video, never a plain top that hides which variant is being shown. '
     + 'SHAPE MUST CHANGE WITH THE TYPE: each variant is a DIFFERENT garment/product cut exactly as its type says — when the type differs, the shape differs too; never show the same garment in a different color and call it another type. '
-    + 'SCENE MUST CHANGE WITH EVERY VARIANT: the background, surface, and lighting are clearly different for each variant as described above, with a clean hard cut between variants — never keep the same table/background for the whole video. '
-    + 'Give each variant enough screen time to be clearly seen and recognized before moving to the next; never show two variants morphing into each other, and never skip a variant. '
-    + 'Brand identity, logo placement, fabric/material quality, and overall product quality stay consistent across variants — only the color, the type/shape, and the scene change as listed. '
-    + 'The product stays large, sharp, and the main focus in every variant. '
+    + 'SCENE MUST CHANGE WITH EVERY SEGMENT: background and lighting are clearly different in each segment as listed — never keep the same background for the whole video. '
+    + 'Never show two variants morphing into each other, never skip or merge a segment, and never a distant full-body shot, turning her back, or a silent closed-mouth smile. '
+    + 'Brand identity, logo placement, fabric/material quality, and overall product quality stay consistent across segments — only the outfit color/type and the background change as listed. '
     + 'Do not burn variant names as text into the video; the narration names them.',
   ].join('\n')
 }
 
-/** Panduan script (Indonesia) agar narasi menyebut pilihan varian + CTA. */
-export function panduanVarianProdukAffiliate(varianInput?: string | string[] | null): string {
+/**
+ * Panduan script (Indonesia) agar narasi menyebut pilihan varian + CTA.
+ * Berorang/berjalan: VIDEO_PROMPT wajib struktur segmen berwaktu per
+ * varian (outfit + latar per segmen + bicara lip-sync), selaras timeline
+ * stagingVarianProdukAffiliate supaya video_prompt AI tidak menenggelamkan
+ * ganti outfit/latar. POV tetap panduan lama.
+ */
+export function panduanVarianProdukAffiliate(
+  varianInput?: string | string[] | null,
+  opts?: { pov?: boolean; berjalan?: boolean; durasiDetik?: number },
+): string {
   const varian = parseVarianProdukAffiliate(varianInput)
   if (varian.length < 2) return ''
-  return `PAMER VARIAN: produk ini punya ${varian.length} varian: ${varian.join(', ')}. Narasi WAJIB menyebut pilihan warna/tipe ini secara natural (boleh diringkas "ada warna hitam, putih, sampai kemeja biru" bila kata terbatas) supaya penonton tahu pilihannya lengkap, sejalan urutan varian yang ditampilkan video, lalu tutup CTA affiliate seperti biasa. VIDEO_PROMPT harus menampilkan varian berganti satu per satu sesuai urutan itu, tiap varian terbaca jelas, BENTUK mengikuti tipe varian (kemeja berkerah berkancing, kaos kerah bulat tanpa kancing, hoodie bertudung berkantong, dst — bukan pakaian sama ganti warna), dan suasana/latar/cahaya berganti jelas tiap varian dengan potongan transisi yang tegas.`
+  const dasar = `PAMER VARIAN: produk ini punya ${varian.length} varian: ${varian.join(', ')}. Narasi WAJIB menyebut pilihan warna/tipe ini secara natural (boleh diringkas "ada warna hitam, putih, sampai kemeja biru" bila kata terbatas) supaya penonton tahu pilihannya lengkap, sejalan urutan varian yang ditampilkan video, lalu tutup CTA affiliate seperti biasa. VIDEO_PROMPT harus menampilkan varian berganti satu per satu sesuai urutan itu, tiap varian terbaca jelas, BENTUK mengikuti tipe varian (kemeja berkerah berkancing, kaos kerah bulat tanpa kancing, hoodie bertudung berkantong, dst — bukan pakaian sama ganti warna), dan suasana/latar/cahaya berganti jelas tiap varian dengan potongan transisi yang tegas.`
+  if (opts?.pov) return dasar
+  const formatId = (n: number) => formatDetikPrompt(n).replace('.', ',')
+  const segmen = segmenVarianAffiliate(varian, opts?.durasiDetik)
+    .map((sg, i) => `segmen ${i + 1} detik ${formatId(sg.mulai)}-${formatId(sg.selesai)}: outfit persis varian "${sg.varian}" besar terbaca memenuhi torso, latar berbeda jelas dari segmen lain, `
+      + (opts?.berjalan ? 'model berjalan pelan ke arah kamera medium shot pinggang ke atas sambil BERBICARA lip-sync mulut bergerak' : 'model medium shot pinggang ke atas BERBICARA lip-sync mulut bergerak sambil memakai/menunjukkan varian itu'))
+    .join('; ')
+  return dasar
+    + ` VIDEO_PROMPT WAJIB STRUKTUR SEGMEN BERWAKTU (tulis persis urutan ini, hard cut antar segmen): ${segmen}. `
+    + 'Lip-sync, '
+    + (opts?.berjalan ? 'jalan pelan, ' : '')
+    + 'ganti outfit, dan ganti latar SEMUA wajib sekaligus di tiap segmen — jangan korbankan salah satu. '
+    + 'DILARANG satu outfit netral krem/beige/abu atau atasan rajut yang sama sepanjang video; outfit tiap segmen wajib persis warna+tipe variannya (kaos hitam benar-benar hitam, kemeja biru berkerah berkancing).'
 }

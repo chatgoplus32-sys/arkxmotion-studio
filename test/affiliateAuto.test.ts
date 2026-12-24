@@ -712,7 +712,10 @@ test('pamer varian produk: ganti warna/tipe satu per satu, POV + berorang (clien
   // Berorang: model berganti outfit/varian, wajah tetap sama.
   const orang = promptKonsistensiAffiliate({ ...dasar, style: 'Product Review', productVariants: varian.join('\n') })
   assert.match(orang, /VARIANT SHOWCASE/)
-  assert.match(orang, /model shows each variant one by one/)
+  assert.match(orang, /VARIANT SHOWCASE — MANDATORY SEGMENT TIMELINE/)
+  assert.match(orang, /SEGMENT 1 \(0-5s\) — HARD CUT IN:[\s\S]*wearing EXACTLY variant 1 "Kaos Hitam"/)
+  assert.match(orang, /SEGMENT 3 \(10-15s\)[\s\S]*wearing EXACTLY variant 3 "Kemeja Biru": a collared button-up shirt/)
+  assert.match(orang, /STRICTLY NEVER one neutral cream\/beige\/grey knit top/)
   assert.match(orang, /same face/)
   assert.equal(promptKonsistensiAffiliateServer({ ...dasar, style: 'Product Review', productVariants: varian.join('\n') }), orang)
   // Tipe lain ikut ciri bentuknya (hoodie bertudung, celana berkaki dua).
@@ -733,9 +736,16 @@ test('pamer varian model berjalan: medium shot berbicara ganti outfit tiap varia
   const jalan = promptKonsistensiAffiliate({ ...dasar, style: 'Pamer Varian Model Berjalan', productVariants: varian })
   assert.match(jalan, /WALKING MODEL SHOWCASE/)
   assert.match(jalan, /walks SLOWLY toward the camera in a MEDIUM SHOT framed from the waist up/)
-  assert.match(jalan, /model WALKS SLOWLY toward the camera wearing each variant one by one in a waist-up MEDIUM SHOT/)
-  assert.match(jalan, /Variant 3 "Kemeja Biru": show a collared button-up shirt/)
-  assert.match(jalan, /SCENE MUST CHANGE WITH EVERY VARIANT/)
+  assert.match(jalan, /VARIANT SHOWCASE — MANDATORY SEGMENT TIMELINE/)
+  assert.match(jalan, /SEGMENT 1 \(0-5s\) — HARD CUT IN: she walks SLOWLY toward the camera[\s\S]*wearing EXACTLY variant 1 "Kaos Hitam": a plain t-shirt/)
+  assert.match(jalan, /SEGMENT 2 \(5-10s\)[\s\S]*wearing EXACTLY variant 2 "Kaos Putih"/)
+  assert.match(jalan, /SEGMENT 3 \(10-15s\)[\s\S]*wearing EXACTLY variant 3 "Kemeja Biru"/)
+  assert.match(jalan, /variant 3 "Kemeja Biru": a collared button-up shirt — pointed shirt collar, a visible row of buttons/)
+  assert.match(jalan, /SCENE MUST CHANGE WITH EVERY SEGMENT/)
+  assert.match(jalan, /At every segment hard cut BOTH the outfit AND the background visibly change/)
+  assert.match(jalan, /STRICTLY NEVER one neutral cream\/beige\/grey knit top or any same outfit for the whole video/)
+  assert.match(jalan, /EQUAL PRIORITY, NOTHING CANCELS ANYTHING/)
+  assert.match(jalan, /background scenery clearly moving past her/)
   assert.match(jalan, /face, hairstyle, and identity stay EXACTLY the same/)
   assert.match(jalan, /same face/)
   assert.match(jalan, /LIP-SYNC IS MANDATORY[\s\S]*mouth opens and closes clearly articulating every syllable[\s\S]*never a closed-mouth smile/)
@@ -766,7 +776,8 @@ test('lip-sync berorang: blok pembuka medium shot berbicara + pengulangan penutu
   assert.match(jalan, /NEVER a full-body head-to-toe shot/)
   assert.match(jalan, /never a closed-mouth smile, never a still\/frozen mouth/)
   assert.match(jalan, /never turning her back to the camera/)
-  assert.match(jalan, /overrides any conflicting staging/)
+  assert.match(jalan, /EQUAL PRIORITY, NOTHING CANCELS ANYTHING: lip-sync talking, slow walking toward the camera, the outfit\/product variant changing at every segment hard cut/)
+  assert.doesNotMatch(jalan, /overrides any conflicting staging/)
   assert.doesNotMatch(jalan, /full body visible head to toe|friendly smile|full-body distance/)
   // Pengulangan penutup sesudah SAY EXACTLY THIS.
   const idxSay = jalan.indexOf('SAY EXACTLY THIS')
@@ -805,6 +816,66 @@ test('lip-sync berorang: blok pembuka medium shot berbicara + pengulangan penutu
     assert.match(p, /voiceover only/)
     assert.equal(promptKonsistensiAffiliateServer({ ...dasar, style, productVariants: varian }), p)
   }
+})
+
+test('segmen varian berwaktu: timeline per jumlah varian/durasi, outfit+latar+lip-sync tiap segmen (client = server)', async () => {
+  const { segmenVarianAffiliate } = await import('../shared/affiliatePov.ts')
+  // Timeline dibagi rata sesuai durasi; durasi kosong = 15 (default lama).
+  assert.deepEqual(segmenVarianAffiliate(['Kaos Hitam', 'Kaos Putih', 'Kemeja Biru'], 15), [
+    { varian: 'Kaos Hitam', mulai: 0, selesai: 5 },
+    { varian: 'Kaos Putih', mulai: 5, selesai: 10 },
+    { varian: 'Kemeja Biru', mulai: 10, selesai: 15 },
+  ])
+  assert.deepEqual(segmenVarianAffiliate(['A', 'B', 'C', 'D'], 10).map((x) => [x.mulai, x.selesai]),
+    [[0, 2.5], [2.5, 5], [5, 7.5], [7.5, 10]])
+  assert.deepEqual(segmenVarianAffiliate(['A', 'B'], 5).map((x) => [x.mulai, x.selesai]), [[0, 2.5], [2.5, 5]])
+  assert.equal(segmenVarianAffiliate(['A', 'B'])[1].selesai, 15)
+  assert.deepEqual(segmenVarianAffiliate([], 15), [])
+
+  const dasar = { videoPrompt: 'Show the outfit', script: 'Warnanya lengkap', cta: 'Cek keranjang kuning', namaProduk: 'Kaos Brand X', adaKarakter: true, adaProduk: true }
+  const varian = ['Kaos Hitam', 'Kaos Putih', 'Kemeja Biru']
+  // Berjalan 15 dtk: 3 segmen 0-5/5-10/10-15, tiap segmen jalan + lip-sync
+  // + outfit persis variannya + latar berbeda; larangan outfit netral sama.
+  const jalan = promptKonsistensiAffiliate({ ...dasar, style: 'Pamer Varian Model Berjalan', productVariants: varian, durationSeconds: 15 })
+  for (const [rentang, nama] of [['0-5s', 'Kaos Hitam'], ['5-10s', 'Kaos Putih'], ['10-15s', 'Kemeja Biru']] as const) {
+    const seg = jalan.slice(jalan.indexOf(`SEGMENT`), jalan.length)
+    assert.match(seg, new RegExp(`\\(${rentang.replace('-', '\\-')}\\) — HARD CUT IN: she walks SLOWLY toward the camera[\\s\\S]*?TALKING with clearly moving lips in lip-sync[\\s\\S]*?wearing EXACTLY variant \\d "${nama}"[\\s\\S]*?background:`), `segmen ${rentang} lengkap`)
+  }
+  assert.match(jalan, /exactly 3 segments, one per variant/)
+  assert.match(jalan, /Lip-sync talking, slow walking, the outfit change, and the background change are ALL equally mandatory in EVERY segment/)
+  assert.match(jalan, /a black t-shirt segment is truly black, a white t-shirt segment is truly white, a blue shirt segment is a blue collared button-up shirt/)
+  assert.match(jalan, /SEGMENT TIMELINE IS EQUALLY MANDATORY/)
+  assert.match(jalan, /same face, hairstyle, skin tone \(her outfit changes per segment exactly as listed above\)/)
+  assert.doesNotMatch(jalan, /skin tone, and outfit/)
+  assert.equal(promptKonsistensiAffiliateServer({ ...dasar, style: 'Pamer Varian Model Berjalan', productVariants: varian, durationSeconds: 15 }), jalan)
+  // Durasi lain ikut timeline-nya (10 dtk 2 varian = 0-5/5-10).
+  const jalan10 = promptKonsistensiAffiliate({ ...dasar, style: 'Pamer Varian Model Berjalan', productVariants: ['Kaos Hitam', 'Kemeja Biru'], durationSeconds: 10 })
+  assert.match(jalan10, /SEGMENT 1 \(0-5s\)/)
+  assert.match(jalan10, /SEGMENT 2 \(5-10s\)/)
+  assert.equal(promptKonsistensiAffiliateServer({ ...dasar, style: 'Pamer Varian Model Berjalan', productVariants: ['Kaos Hitam', 'Kemeja Biru'], durationSeconds: 10 }), jalan10)
+  // Berorang pamer varian (bukan berjalan): segmen sama, tanpa jalan,
+  // lip-sync + outfit + latar tetap wajib tiap segmen.
+  const orang = promptKonsistensiAffiliate({ ...dasar, style: 'Product Review', productVariants: varian, durationSeconds: 15 })
+  assert.match(orang, /SEGMENT 1 \(0-5s\) — HARD CUT IN: she faces the camera[\s\S]*?TALKING with clearly moving lips in lip-sync[\s\S]*?wearing EXACTLY variant 1 "Kaos Hitam"/)
+  assert.match(orang, /EQUAL PRIORITY, NOTHING CANCELS ANYTHING: lip-sync talking, the outfit\/product variant changing/)
+  assert.doesNotMatch(orang, /walks SLOWLY toward the camera \(visible slow steps/)
+  assert.equal(promptKonsistensiAffiliateServer({ ...dasar, style: 'Product Review', productVariants: varian, durationSeconds: 15 }), orang)
+  // Panduan Gemini selaras segmen: berjalan + berorang menyebut timeline
+  // detik/outfit/latar/lip-sync; POV tetap panduan lama tanpa segmen.
+  const gj = panduanNarasiAffiliate('Pamer Varian Model Berjalan', 15, varian)
+  assert.match(gj, /VIDEO_PROMPT WAJIB STRUKTUR SEGMEN BERWAKTU/)
+  assert.match(gj, /segmen 1 detik 0-5: outfit persis varian "Kaos Hitam"/)
+  assert.match(gj, /segmen 3 detik 10-15: outfit persis varian "Kemeja Biru"[^;]*berjalan pelan[^;]*BERBICARA lip-sync/)
+  assert.match(gj, /DILARANG satu outfit netral krem\/beige\/abu atau atasan rajut yang sama sepanjang video/)
+  const go = panduanNarasiAffiliate('Product Review', 15, varian)
+  assert.match(go, /segmen 2 detik 5-10: outfit persis varian "Kaos Putih"/)
+  const gp = panduanNarasiAffiliate('Review POV', 15, varian)
+  assert.doesNotMatch(gp, /STRUKTUR SEGMEN BERWAKTU/)
+  // POV utuh: tanpa segmen berorang, tetap tangan saja + voiceover.
+  const pov = promptKonsistensiAffiliate({ ...dasar, style: 'Review POV', productVariants: varian, durationSeconds: 15 })
+  assert.doesNotMatch(pov, /SEGMENT \d|MANDATORY SEGMENT TIMELINE|EQUAL PRIORITY/)
+  assert.match(pov, /hands lift and show each variant one by one/)
+  assert.equal(promptKonsistensiAffiliateServer({ ...dasar, style: 'Review POV', productVariants: varian, durationSeconds: 15 }), pov)
 })
 
 test('panduan narasi pamer varian + menu UI/API varian terdaftar', () => {
