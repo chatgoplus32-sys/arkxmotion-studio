@@ -27,7 +27,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { promisify } from 'node:util'
 import { MAX_TEXT_CHARS, TTS_MODEL, mintaGeminiTts, wavDariJawabanTts } from './geminiTts.js'
-import { recordStudioUsage, studioDailyCap, studioGeminiKey, studioUsageToday } from './studioAi.js'
+import { pesanBatasStudioAi, recordStudioUsage, studioGeminiKey, studioQuotaStatus } from './studioAi.js'
 
 const execFileAsync = promisify(execFile)
 
@@ -299,8 +299,9 @@ export async function campurNarasiKeVideo(video: Buffer, wav: Buffer): Promise<B
 export async function buatVoiceoverAffiliate(userId: number, text: string): Promise<Buffer> {
   const apiKey = studioGeminiKey()
   if (!apiKey) throw new Error('TTS belum dikonfigurasi admin (kunci Gemini AI Studio kosong)')
-  if (studioUsageToday(userId) >= studioDailyCap()) {
-    throw new Error('Batas harian AI Studio habis — narasi TTS dilewati hari ini')
+  const kuotaAi = studioQuotaStatus(userId)
+  if (kuotaAi.tercapai) {
+    throw new Error(`${pesanBatasStudioAi(kuotaAi.terpakai, kuotaAi.batas)} Narasi voiceover dilewati hari ini.`)
   }
   const mulai = Date.now()
   let res: globalThis.Response | null = null

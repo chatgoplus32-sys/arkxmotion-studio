@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import db from '../server/db.ts'
 import { deteksiMarketplace, urlValid, countValid, characterImageValid, httpsUrlValid, resultUrlValid, varianScriptError, pulihkanVarianMacet, AFFILIATE_STYLES, normalisasiUrlProduk, produkDuplikat, batasProdukError, batasCampaignError, batasScriptError, batasVideoError, hitungScriptHariIni, catatScriptHariIni, hitungVideoHariIni, catatVideoHariIni, MAKS_PRODUK_PER_USER, MAKS_CAMPAIGN_PER_PRODUK, MAKS_SCRIPT_PER_HARI, MAKS_VIDEO_PER_HARI } from '../server/routes/affiliateAuto.ts'
-import { urutanMediaAffiliate, promptKonsistensiAffiliate, varianAntrean, sanitasiNamaFile, namaFileVideoAffiliate, validasiDaftarVarian, varianScriptTidakLengkap, durasiVideoAffiliate, maksKataScriptAffiliate, targetKataNarasiAffiliate, DURASI_VIDEO_AFFILIATE, panduanNarasiAffiliate, aturanAntiOverclaim, deteksiOverclaim, deteksiOverclaimDenganProduk, sertifikatTerdukungOlehProduk, narasiKepanjangan, rapikanNarasiAffiliate, estimasiDetikBaca, DAFTAR_OUTFIT_PRESET_AFFILIATE, outfitUntukUrutan, gayaPovAffiliate } from '../src/lib/affiliateAuto.ts'
+import { urutanMediaAffiliate, promptKonsistensiAffiliate, varianAntrean, sanitasiNamaFile, namaFileVideoAffiliate, validasiDaftarVarian, varianScriptTidakLengkap, durasiVideoAffiliate, maksKataScriptAffiliate, targetKataNarasiAffiliate, DURASI_VIDEO_AFFILIATE, panduanNarasiAffiliate, aturanAntiOverclaim, deteksiOverclaim, deteksiOverclaimDenganProduk, sertifikatTerdukungOlehProduk, narasiKepanjangan, rapikanNarasiAffiliate, estimasiDetikBaca, DAFTAR_OUTFIT_PRESET_AFFILIATE, outfitUntukUrutan, gayaPovAffiliate, tampilanKuotaAffiliate } from '../src/lib/affiliateAuto.ts'
 import { promptKonsistensiAffiliateServer } from '../server/lib/affiliateBulkWorker.ts'
 
 after(() => bersihkanTempDb())
@@ -857,4 +857,58 @@ test('audit final: rapikan narasi AI, outfit tak tabrakan varian, berjalan tanpa
   assert.match(cleaner, /loudnorm=I=-16:TP=-1\.5:LRA=11/)
   const relay = fs.readFileSync(new URL('../server/routes/nexabot.ts', import.meta.url), 'utf8')
   assert.match(relay, /startsWith\('affiliate-auto-'\)/)
+})
+
+test('kuota affiliate dan batas AI Studio dilabeli terpisah, tidak saling mengklaim', () => {
+  // Kasus live 2026-12-24: kuota affiliate script 95 tersisa tapi batas AI
+  // Studio 100/100 -> script ditolak. Tampilan harus jujur soal keduanya.
+  const tercapai = tampilanKuotaAffiliate({
+    sisaScript: 95, sisaVideo: 95,
+    aiStudio: { terpakai: 100, batas: 100, sisa: 0, tercapai: true },
+  })
+  assert.match(tercapai.barisKuota!, /Kuota affiliate hari ini: script 95 tersisa · video 95 tersisa/)
+  assert.match(tercapai.barisAi!, /Batas AI server hari ini: habis \(100\/100\)/)
+  assert.match(tercapai.peringatan!, /script AI baru belum bisa dibuat/)
+  assert.match(tercapai.peringatan!, /narasi voiceover/)
+  assert.match(tercapai.peringatan!, /belum bisa dipakai untuk script AI/)
+  assert.equal(tercapai.scriptBisa, false)
+
+  // Kunci Gemini pribadi: script tetap bisa, narasi tetap terdampak.
+  const pribadi = tampilanKuotaAffiliate({
+    sisaScript: 95, sisaVideo: 95, adaKunciPribadi: true,
+    aiStudio: { terpakai: 100, batas: 100, sisa: 0, tercapai: true },
+  })
+  assert.equal(pribadi.scriptBisa, true)
+  assert.match(pribadi.peringatan!, /API Gemini pribadi/)
+  assert.match(pribadi.peringatan!, /narasi voiceover/)
+
+  // Belum tercapai: sisa AI ditampilkan apa adanya, tanpa peringatan.
+  const aman = tampilanKuotaAffiliate({
+    sisaScript: 95, sisaVideo: 90,
+    aiStudio: { terpakai: 30, batas: 100, sisa: 70, tercapai: false },
+  })
+  assert.match(aman.barisAi!, /Batas AI server hari ini: 70 tersisa/)
+  assert.equal(aman.peringatan, null)
+  assert.equal(aman.scriptBisa, true)
+
+  // Kuota affiliate script habis tetap mengunci walau AI server masih ada.
+  const habis = tampilanKuotaAffiliate({
+    sisaScript: 0, sisaVideo: 90,
+    aiStudio: { terpakai: 30, batas: 100, sisa: 70, tercapai: false },
+  })
+  assert.equal(habis.scriptBisa, false)
+
+  // Seal: summary server membawa status AI member ini, halaman memakainya
+  // untuk menonaktifkan tombol + pesan error klik sama dengan relay.
+  const rute = fs.readFileSync(new URL('../server/routes/affiliateAuto.ts', import.meta.url), 'utf8')
+  assert.match(rute, /aiStudio: studioQuotaStatus\(userId\)/)
+  const halaman = fs.readFileSync(new URL('../src/pages/AffiliateAutomation.tsx', import.meta.url), 'utf8')
+  assert.match(halaman, /tampilanKuotaAffiliate\(\{/)
+  assert.match(halaman, /!kuotaTampil\.scriptBisa/)
+  assert.match(halaman, /Batas AI Studio hari ini tercapai \(\$\{summary\.aiStudio\.terpakai\}\/\$\{summary\.aiStudio\.batas\}\)\. Coba lagi besok\./)
+  assert.doesNotMatch(halaman, /Kuota hari ini:\{sisaScriptHariIni/)
+  const relay = fs.readFileSync(new URL('../server/routes/studioAi.ts', import.meta.url), 'utf8')
+  assert.match(relay, /pesanBatasStudioAi\(used, cap\)/)
+  const narasi = fs.readFileSync(new URL('../server/lib/affiliateNarasi.ts', import.meta.url), 'utf8')
+  assert.match(narasi, /pesanBatasStudioAi\(kuotaAi\.terpakai, kuotaAi\.batas\)/)
 })

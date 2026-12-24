@@ -471,3 +471,57 @@ export function validasiDaftarVarian(variants: VarianScriptInput[]): string | nu
   }
   return null
 }
+
+/** Status batas harian AI Studio dari server (member ini saja). */
+export interface KuotaAiStudioAffiliate {
+  terpakai: number
+  batas: number
+  sisa: number
+  tercapai: boolean
+}
+
+export interface TampilanKuotaAffiliate {
+  /** Baris kuota affiliate (script/video), null bila data belum ada. */
+  barisKuota: string | null
+  /** Baris batas AI server, dibedakan labelnya dari kuota affiliate. */
+  barisAi: string | null
+  /** Peringatan jujur bila batas AI tercapai, null bila aman. */
+  peringatan: string | null
+  /** Script AI masih bisa jalan (kuota affiliate ada + AI server/pribadi bisa). */
+  scriptBisa: boolean
+}
+
+/**
+ * Dua kuota berbeda jangan dicampur tampilannya: kuota affiliate membatasi
+ * jumlah script/video per hari, sedangkan batas AI Studio membatasi
+ * panggilan Gemini server (script AI + narasi voiceover). Bukti live
+ * 2026-12-24: halaman bilang "script 95 tersisa" padahal script ditolak
+ * batas AI Studio 100/100. Di sini keduanya dilabeli terpisah, dan saat
+ * batas AI tercapai halaman tidak lagi mengklaim sisa script bisa dipakai
+ * (kecuali member punya API Gemini pribadi untuk script-nya; narasi
+ * voiceover tetap memakai AI server).
+ */
+export function tampilanKuotaAffiliate(opts: {
+  sisaScript: number | null
+  sisaVideo: number | null
+  aiStudio?: KuotaAiStudioAffiliate | null
+  adaKunciPribadi?: boolean
+}): TampilanKuotaAffiliate {
+  const { sisaScript, sisaVideo, aiStudio } = opts
+  const aiTercapai = !!aiStudio?.tercapai
+  const scriptBisa = (sisaScript ?? 1) > 0 && (!aiTercapai || !!opts.adaKunciPribadi)
+  const barisKuota = sisaScript != null || sisaVideo != null
+    ? `Kuota affiliate hari ini:${sisaScript != null ? ` script ${sisaScript} tersisa` : ''}${sisaVideo != null ? ` · video ${sisaVideo} tersisa` : ''}`
+    : null
+  const barisAi = aiStudio
+    ? aiTercapai
+      ? `Batas AI server hari ini: habis (${aiStudio.terpakai}/${aiStudio.batas})`
+      : `Batas AI server hari ini: ${aiStudio.sisa} tersisa (untuk script AI + narasi voiceover)`
+    : null
+  const peringatan = aiTercapai
+    ? opts.adaKunciPribadi
+      ? 'Batas AI server hari ini tercapai. Script AI masih bisa jalan memakai API Gemini pribadi kamu, tapi narasi voiceover video memakai AI server sehingga mungkin dilewati hari ini. Video dari script yang sudah ada tetap bisa digenerate. Coba lagi besok.'
+      : 'Batas AI server hari ini tercapai, jadi script AI baru belum bisa dibuat dan narasi voiceover video mungkin dilewati hari ini — sisa kuota affiliate di atas belum bisa dipakai untuk script AI. Video dari script yang sudah ada tetap bisa digenerate. Coba lagi besok.'
+    : null
+  return { barisKuota, barisAi, peringatan, scriptBisa }
+}

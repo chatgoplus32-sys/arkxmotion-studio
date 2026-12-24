@@ -16,6 +16,7 @@ import {
   BulkRunAktifError,
 } from '../lib/affiliateBulkWorker.js'
 import { bulkCookieEligible } from '../lib/nexabotAccounts.js'
+import { studioQuotaStatus } from '../lib/studioAi.js'
 import { parseVarianProdukAffiliate } from '../../shared/affiliatePov.js'
 import {
   addSocialConnection, listSocialConnections, deleteSocialConnection,
@@ -276,6 +277,9 @@ router.get('/summary', authenticateToken, (req: AuthRequest, res: Response) => {
     scriptCap: MAKS_SCRIPT_PER_HARI,
     videoHariIni: hitungVideoHariIni(userId),
     videoCap: MAKS_VIDEO_PER_HARI,
+    // Batas harian AI Studio member ini (script Gemini server + TTS narasi)
+    // — terpisah dari kuota affiliate di atas; UI wajib membedakannya.
+    aiStudio: studioQuotaStatus(userId),
   })
 })
 

@@ -18,7 +18,9 @@ import {
   studioDailyCap,
   studioEntitlement,
   studioGeminiKey,
+  pesanBatasStudioAi,
   studioModelOrder,
+  studioQuotaStatus,
   studioUsageToday,
 } from '../lib/studioAi.js'
 
@@ -39,8 +41,9 @@ router.get('/status', (_req, res: Response) => {
 router.get('/usage', authenticateToken, (req: AuthRequest, res: Response) => {
   const userId = req.user?.id
   const ent = studioEntitlement(userId)
-  const dailyCap = studioDailyCap()
-  const used = userId ? studioUsageToday(userId) : 0
+  const kuota = userId ? studioQuotaStatus(userId) : { terpakai: 0, batas: studioDailyCap(), sisa: studioDailyCap(), tercapai: false }
+  const dailyCap = kuota.batas
+  const used = kuota.terpakai
   res.setHeader('Cache-Control', 'no-store')
   res.json({
     ok: true,
@@ -49,7 +52,8 @@ router.get('/usage', authenticateToken, (req: AuthRequest, res: Response) => {
     reason: ent.reason,
     dailyCap,
     used,
-    remaining: Math.max(0, dailyCap - used),
+    remaining: kuota.sisa,
+    tercapai: kuota.tercapai,
   })
 })
 
@@ -95,7 +99,7 @@ router.post('/v1beta/models/:target', authenticateToken, async (req: AuthRequest
     if (used >= cap) {
       return res
         .status(429)
-        .json(geminiError(429, `Batas AI Studio hari ini tercapai (${used}/${cap}). Coba lagi besok.`, 'RESOURCE_EXHAUSTED'))
+        .json(geminiError(429, pesanBatasStudioAi(used, cap), 'RESOURCE_EXHAUSTED'))
     }
   }
 

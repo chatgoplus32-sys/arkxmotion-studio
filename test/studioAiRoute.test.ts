@@ -23,7 +23,7 @@ process.env.GEMINI_API_KEY = ''
 
 const db = (await import('../server/db.js')).default as any
 const studioRoutes = (await import('../server/routes/studioAi.js')).default
-const { resetStudioModelCooldown, STUDIO_FALLBACK_MODELS } = await import('../server/lib/studioAi.js')
+const { resetStudioModelCooldown, STUDIO_FALLBACK_MODELS, studioQuotaStatus, pesanBatasStudioAi } = await import('../server/lib/studioAi.js')
 
 const FREE_ID = 11
 const PRO_ID = 12
@@ -270,4 +270,27 @@ test('kegagalan upstream tetap dijawab sebagai kesalahan Gemini, bukan 500 polos
   const json = (await res.json()) as any
   assert.equal(res.status, 400)
   assert.match(json.error.message, /API key not valid/)
+})
+
+test('status kuota AI Studio per member: tercapai vs belum, pesan sama dengan 429', async () => {
+  db.prepare(
+    "INSERT INTO app_settings (key, value, updated_at) VALUES ('studio_ai_daily_cap', '2', CURRENT_TIMESTAMP)",
+  ).run()
+  const now = Date.now()
+  const ins = db.prepare(
+    'INSERT INTO studio_ai_usage (user_id, model, method, status, ms, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+  )
+  ins.run(PRO_ID, 'gemini-3-flash-preview', 'generateContent', 200, 10, now)
+  // Member lain tidak ikut terhitung.
+  ins.run(ADMIN_ID, 'gemini-3-flash-preview', 'generateContent', 200, 10, now)
+
+  assert.deepEqual(studioQuotaStatus(PRO_ID), { terpakai: 1, batas: 2, sisa: 1, tercapai: false })
+  ins.run(PRO_ID, 'gemini-tts', 'tts', 200, 10, now)
+  assert.deepEqual(studioQuotaStatus(PRO_ID), { terpakai: 2, batas: 2, sisa: 0, tercapai: true })
+  assert.equal(pesanBatasStudioAi(2, 2), 'Batas AI Studio hari ini tercapai (2/2). Coba lagi besok.')
+
+  const res = await post('gemini-3-flash-preview:generateContent', proToken)
+  const json = (await res.json()) as any
+  assert.equal(res.status, 429)
+  assert.equal(json.error.message, pesanBatasStudioAi(2, 2))
 })

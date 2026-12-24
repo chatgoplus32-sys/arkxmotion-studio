@@ -10,7 +10,7 @@ import {
 import { refundNexabotWallet, fetchNexabotWallet, nexabotFreeForModel, NEXABOT_PRICE_FALLBACK } from '@/lib/nexabotWallet'
 import { rememberPendingCharge } from '@/lib/pendingCharges'
 import { uploadBlobToCdn } from '@/lib/cdn'
-import { promptKonsistensiAffiliate, urutanMediaAffiliate, varianAntrean, sanitasiNamaFile, namaFileVideoAffiliate, varianScriptTidakLengkap, DURASI_VIDEO_AFFILIATE, durasiVideoAffiliate, maksKataScriptAffiliate, targetKataNarasiAffiliate, panduanNarasiAffiliate, aturanAntiOverclaim, deteksiOverclaim, deteksiOverclaimDenganProduk, narasiKepanjangan, rapikanNarasiAffiliate, estimasiDetikBaca, outfitUntukUrutan, gayaPovAffiliate, gayaBerjalanAffiliate, parseVarianProdukAffiliate, MAKS_VARIAN_PRODUK_AFFILIATE } from '@/lib/affiliateAuto'
+import { promptKonsistensiAffiliate, urutanMediaAffiliate, varianAntrean, sanitasiNamaFile, namaFileVideoAffiliate, varianScriptTidakLengkap, DURASI_VIDEO_AFFILIATE, durasiVideoAffiliate, maksKataScriptAffiliate, targetKataNarasiAffiliate, panduanNarasiAffiliate, aturanAntiOverclaim, deteksiOverclaim, deteksiOverclaimDenganProduk, narasiKepanjangan, rapikanNarasiAffiliate, tampilanKuotaAffiliate, type KuotaAiStudioAffiliate, estimasiDetikBaca, outfitUntukUrutan, gayaPovAffiliate, gayaBerjalanAffiliate, parseVarianProdukAffiliate, MAKS_VARIAN_PRODUK_AFFILIATE } from '@/lib/affiliateAuto'
 import { startGenerationTask, removeActiveTask, throwIfGenerationStopped, GenerationStoppedError } from '@/lib/backgroundTasks'
 import { putarGemini, kunciGeminiPribadi } from '@/lib/geminiRotation'
 import { runNexabotJobWithSessionFallback } from '@/pages/image-to-video/nexabotSessionFallback'
@@ -27,7 +27,7 @@ interface Variant { id: number; campaign_id: number; hook: string; script: strin
 interface SocialConnection { id: number; platform: string; label: string; external_id: string; created_at: string }
 interface ScheduledPost { id: number; variant_id: number; platform: string; caption: string; scheduled_at: string; status: string; posted_url: string; error: string; attempts: number }
 interface BulkRun { id: number; status: string; total: number; selesai: number; berhasil: number; gagal: number; log_lines: string[]; error: string }
-interface Summary { products: number; campaigns: number; variants: number; done: number; failed: number; generating: number; scriptHariIni?: number; scriptCap?: number; videoHariIni?: number; videoCap?: number }
+interface Summary { products: number; campaigns: number; variants: number; done: number; failed: number; generating: number; scriptHariIni?: number; scriptCap?: number; videoHariIni?: number; videoCap?: number; aiStudio?: KuotaAiStudioAffiliate }
 
 /** Satu panggilan Gemini maksimal sekian varian — massal dipecah per chunk ini. */
 const VARIAN_PER_PANGGILAN_SCRIPT = 10
@@ -383,6 +383,10 @@ export default function AffiliateAutomationPage() {
       : MAKS_VARIAN_PER_HARI
     if (sisaKuota <= 0) {
       toast(`Kuota script hari ini habis (maks ${summary?.scriptCap ?? MAKS_VARIAN_PER_HARI}/hari). Coba lagi besok.`, 'error')
+      return
+    }
+    if (summary?.aiStudio?.tercapai && kunciGeminiPribadi().length === 0) {
+      toast(`Batas AI Studio hari ini tercapai (${summary.aiStudio.terpakai}/${summary.aiStudio.batas}). Coba lagi besok.`, 'error')
       return
     }
     const jumlah = Math.min(MAKS_VARIAN_PER_HARI, sisaKuota, Math.max(1, Math.floor(Number(countText)) || 1))
@@ -857,6 +861,12 @@ export default function AffiliateAutomationPage() {
     ? Math.max(0, summary.videoCap - summary.videoHariIni)
     : null
   const maksJumlahVarian = Math.min(MAKS_VARIAN_PER_HARI, sisaScriptHariIni ?? MAKS_VARIAN_PER_HARI)
+  const kuotaTampil = tampilanKuotaAffiliate({
+    sisaScript: sisaScriptHariIni,
+    sisaVideo: sisaVideoHariIni,
+    aiStudio: summary?.aiStudio ?? null,
+    adaKunciPribadi: kunciGeminiPribadi().length > 0,
+  })
   const jumlahVideoSiapUnduh = variants.filter((v) => v.result_url || unduhanSementara[v.id]).length
 
   return (
@@ -1036,10 +1046,11 @@ export default function AffiliateAutomationPage() {
               className="w-28"
               aria-label="Jumlah varian yang dibuat"
             />
-            {(sisaScriptHariIni != null || sisaVideoHariIni != null) && (
-              <p className="text-xs text-muted-foreground mt-1">
-                Kuota hari ini:{sisaScriptHariIni != null ? ` script ${sisaScriptHariIni} tersisa` : ''}{sisaVideoHariIni != null ? ` · video ${sisaVideoHariIni} tersisa` : ''}
-              </p>
+            {kuotaTampil.barisKuota && (
+              <p className="text-xs text-muted-foreground mt-1">{kuotaTampil.barisKuota}</p>
+            )}
+            {kuotaTampil.barisAi && (
+              <p className={`text-xs mt-0.5 ${summary?.aiStudio?.tercapai ? 'text-amber-400 font-semibold' : 'text-muted-foreground'}`}>{kuotaTampil.barisAi}</p>
             )}</div>
           {campaignId && (() => {
             const camp = campaigns.find((c) => c.id === campaignId)
@@ -1070,9 +1081,13 @@ export default function AffiliateAutomationPage() {
           >
             🛡 Anti Overclaim {antiOverclaim ? 'ON' : 'OFF'}
           </button>
-          <Button onClick={generateScript} disabled={!campaignId || !!busy || maksJumlahVarian <= 0}>
+          <Button onClick={generateScript} disabled={!campaignId || !!busy || maksJumlahVarian <= 0 || !kuotaTampil.scriptBisa}
+            title={!kuotaTampil.scriptBisa && summary?.aiStudio?.tercapai ? 'Batas AI server hari ini tercapai — coba lagi besok' : undefined}>
             {busy === 'script' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />} Generate script AI
           </Button>
+          {kuotaTampil.peringatan && (
+            <p className="w-full rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2 text-xs text-amber-300">⚠️ {kuotaTampil.peringatan}</p>
+          )}
           {!campaignId && <span className="text-xs text-muted-foreground">Pilih campaign dulu.</span>}
           {campaignId && varianAntrean(variants).length > 0 && (
             <>

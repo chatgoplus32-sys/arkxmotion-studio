@@ -123,6 +123,33 @@ export function studioUsageToday(userId: number): number {
   return Number(row?.n) || 0
 }
 
+export interface StudioQuotaStatus {
+  /** Panggilan AI server yang sudah tercatat untuk member ini (rolling 24 jam). */
+  terpakai: number
+  /** Batas harian AI Studio per member (app_settings, bukan kuota affiliate). */
+  batas: number
+  sisa: number
+  tercapai: boolean
+}
+
+/**
+ * Status batas harian AI Studio milik member ini saja. Ini sumber kuota
+ * KEDUA yang terpisah dari kuota affiliate (script/video per hari): script
+ * Gemini lewat relay server dan TTS narasi sama-sama memotong batas ini,
+ * jadi UI harus menampilkannya terpisah supaya tidak mengklaim sisa kuota
+ * affiliate yang sebenarnya tidak bisa dipakai.
+ */
+export function studioQuotaStatus(userId: number): StudioQuotaStatus {
+  const batas = studioDailyCap()
+  const terpakai = studioUsageToday(userId)
+  return { terpakai, batas, sisa: Math.max(0, batas - terpakai), tercapai: terpakai >= batas }
+}
+
+/** Pesan batas tercapai yang sama di semua jalur (relay, narasi, UI). */
+export function pesanBatasStudioAi(terpakai: number, batas: number): string {
+  return `Batas AI Studio hari ini tercapai (${terpakai}/${batas}). Coba lagi besok.`
+}
+
 export function recordStudioUsage(
   userId: number,
   model: string,
