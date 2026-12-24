@@ -1114,7 +1114,8 @@ export default function AffiliateAutomationPage() {
             {parseVarianProdukAffiliate(varianProduk).length > Math.floor(campaign.video_duration / 2.5) && <p className="text-xs text-amber-500 mt-1">⚠ {parseVarianProdukAffiliate(varianProduk).length} varian dalam video {campaign.video_duration} detik itu padat (tiap varian kurang dari 2,5 detik) — kurangi varian atau pakai durasi 15 detik agar tiap varian terbaca.</p>}
           </div>
           <div><Label>Bahasa</Label><Input value={campaign.language} onChange={(e) => setCampaign({ ...campaign, language: e.target.value })} /></div>
-          <div><Label>Catatan karakter</Label><Input value={campaign.character_note} onChange={(e) => setCampaign({ ...campaign, character_note: e.target.value })} placeholder="mis. model Yogi, pria 30an" /></div>
+          <div><Label>Catatan karakter</Label><Input value={campaign.character_note} onChange={(e) => setCampaign({ ...campaign, character_note: e.target.value })} placeholder="mis. model Yogi, pria 30an" />
+            <p className="text-xs text-muted-foreground mt-1">Sebutkan jenis kelamin di sini bila tidak memakai foto karakter (mis. “pria 30an” / “wanita 25an”) — model akan mengikutinya. Bila memakai foto, jenis kelamin orang di foto yang dipertahankan.</p></div>
           <div><Label>Foto karakter (model)</Label>
             <label className="mt-1 inline-flex cursor-pointer items-center gap-2 text-xs text-primary">
               <ImagePlus className="h-4 w-4" /> Upload foto karakter

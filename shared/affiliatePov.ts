@@ -603,6 +603,17 @@ function potongRingkas(teks: string, maks: number): string {
  * meta. Satu builder shared = paritas client/server. POV tidak memakai
  * builder ini (voiceover tangan saja, tidak berubah).
  */
+/**
+ * Apakah catatan karakter menyebut laki-laki? Dipakai builder berorang
+ * agar subjek tidak dikunci "wanita" secara hardcoded — keluhan pengguna
+ * 24 Des 2026: foto karakter laki-laki yang di-upload berubah jadi wanita
+ * karena pembuka prompt selalu mulai "Seorang wanita Indonesia...".
+ * Tanpa catatan & tanpa foto, default lama (wanita) dipertahankan.
+ */
+export function karakterPriaAffiliate(catatan?: string | null): boolean {
+  return /\b(pria|laki-laki|laki laki|cowok|male|man)\b/i.test(String(catatan || ''))
+}
+
 export function susunPromptBerorangAffiliate(opts: {
   videoPrompt: string
   script: string
@@ -644,15 +655,26 @@ export function susunPromptBerorangAffiliate(opts: {
   const dialog = [scriptRapi && ctaRapi && !/[.!?…]$/.test(scriptRapi) ? `${scriptRapi}.` : scriptRapi, ctaRapi]
     .filter(Boolean).join(' ')
 
+  // Subjek mengikuti orang di foto referensi / catatan karakter — JANGAN
+  // kunci "wanita": foto laki-laki harus tetap jadi pria (keluhan 24 Des
+  // 2026). Default wanita hanya bila tidak ada foto karakter dan catatan
+  // tidak menyebut pria (perilaku lama untuk campaign tanpa referensi).
+  const priaDariCatatan = karakterPriaAffiliate(opts.catatanKarakter)
+  const subjek = priaDariCatatan
+    ? 'Seorang pria Indonesia'
+    : opts.adaKarakter
+      ? 'Orang yang sama persis seperti di foto referensi pertama'
+      : 'Seorang wanita Indonesia'
+
   const pembuka = `Video vertikal 9:16 selama ${formatDetikId(durasi)} detik, satu klip utuh. `
     + (hanger
-      ? `Seorang presenter Indonesia berbicara langsung ke kamera memperkenalkan produk ini, wajahnya besar dan jelas. Pakaian presenter sendiri tetap sama persis sepanjang video; yang berganti hanya pakaian di hanger kayu. Latar terang yang sama, cahaya berubah ringan saja. `
+      ? `Seorang presenter ${priaDariCatatan ? 'pria ' : ''}Indonesia berbicara langsung ke kamera memperkenalkan produk ini, wajahnya besar dan jelas. Pakaian presenter sendiri tetap sama persis sepanjang video; yang berganti hanya pakaian di hanger kayu. Latar terang yang sama, cahaya berubah ringan saja. `
       : berjalan
       // Bukti live 17:27 WIB: framing pinggang ke atas diam di tengah,
       // jalan tidak terlihat. Lutut ke atas: langkah kaki terlihat
       // bergantian, tubuh bergerak maju, wajah tetap besar di atas.
-      ? `Seorang wanita Indonesia berjalan pelan ke arah kamera sambil berbicara langsung ke kamera memperkenalkan produk ini. Kamera memperlihatkan seluruh badannya dari kepala sampai kaki utuh di dalam frame (kaki dan langkahnya tidak terpotong tepi bawah frame), wajahnya tetap besar dan jelas di bagian atas frame, kedua kakinya terlihat melangkah bergantian dan tubuhnya bergerak maju mendekat, latar bergerak melewatinya, dan kamera mundur halus mengikuti langkahnya — ia benar-benar berjalan, bukan berdiri diam. `
-      : `Seorang wanita Indonesia berbicara langsung ke kamera memperkenalkan produk ini, wajahnya besar dan jelas, produk ditunjukkan di samping wajahnya tanpa menutupi mulut. `)
+      ? `${subjek} berjalan pelan ke arah kamera sambil berbicara langsung ke kamera memperkenalkan produk ini. Kamera memperlihatkan seluruh badannya dari kepala sampai kaki utuh di dalam frame (kaki dan langkahnya tidak terpotong tepi bawah frame), wajahnya tetap besar dan jelas di bagian atas frame, kedua kakinya terlihat melangkah bergantian dan tubuhnya bergerak maju mendekat, latar bergerak melewatinya, dan kamera mundur halus mengikuti langkahnya — ia benar-benar berjalan, bukan berdiri diam. `
+      : `${subjek} berbicara langsung ke kamera memperkenalkan produk ini, wajahnya besar dan jelas, produk ditunjukkan di samping wajahnya tanpa menutupi mulut. `)
 
   let adegan: string
   // Baris dialog ber-timestamp pola Dracin (terbukti persis): satu-satunya
@@ -729,7 +751,10 @@ export function susunPromptBerorangAffiliate(opts: {
 
   const referensi = [
     opts.adaKarakter
-      ? `Wajah dan rambutnya sama persis seperti foto referensi ${opts.adaProduk ? 'pertama' : 'wanita itu'}${hanger ? ', pakaian presenter sendiri tetap sama seperti di foto itu dan pakaian di hanger mengikuti varian yang disebut di atas' : pamerVarian ? ', pakaiannya mengikuti perubahan yang disebut di atas' : outfit ? ', pakaiannya mengikuti yang disebut di atas' : ', termasuk pakaiannya'}.`
+      ? `Wajah dan rambutnya sama persis seperti foto referensi ${opts.adaProduk ? 'pertama' : priaDariCatatan ? 'pria itu' : 'orang itu'}${hanger ? ', pakaian presenter sendiri tetap sama seperti di foto itu dan pakaian di hanger mengikuti varian yang disebut di atas' : pamerVarian ? ', pakaiannya mengikuti perubahan yang disebut di atas' : outfit ? ', pakaiannya mengikuti yang disebut di atas' : ', termasuk pakaiannya'} — orangnya sama persis, tidak berubah.`
+      : '',
+    (opts.catatanKarakter || '').trim()
+      ? `Catatan karakter: ${potongRingkas(opts.catatanKarakter, 200)}.`
       : '',
     opts.adaProduk
       ? `${hanger ? 'Pakaian di hanger' : 'Produknya'} sama persis seperti foto referensi ${opts.adaKarakter ? 'kedua' : 'produk itu'} — desain, label, dan bahannya sama${pamerVarian ? ', warna dan bentuknya berubah mengikuti tiap varian yang disebut' : ''}, terlihat jelas.`

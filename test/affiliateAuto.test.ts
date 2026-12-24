@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import db from '../server/db.ts'
 import { deteksiMarketplace, urlValid, countValid, characterImageValid, httpsUrlValid, resultUrlValid, varianScriptError, pulihkanVarianMacet, AFFILIATE_STYLES, normalisasiUrlProduk, produkDuplikat, batasProdukError, batasCampaignError, batasScriptError, batasVideoError, hitungScriptHariIni, catatScriptHariIni, hitungVideoHariIni, catatVideoHariIni, MAKS_PRODUK_PER_USER, MAKS_CAMPAIGN_PER_PRODUK, MAKS_SCRIPT_PER_HARI, MAKS_VIDEO_PER_HARI } from '../server/routes/affiliateAuto.ts'
-import { urutanMediaAffiliate, promptKonsistensiAffiliate, varianAntrean, sanitasiNamaFile, namaFileVideoAffiliate, validasiDaftarVarian, varianScriptTidakLengkap, durasiVideoAffiliate, maksKataScriptAffiliate, targetKataNarasiAffiliate, DURASI_VIDEO_AFFILIATE, panduanNarasiAffiliate, aturanAntiOverclaim, deteksiOverclaim, deteksiOverclaimDenganProduk, sertifikatTerdukungOlehProduk, narasiKepanjangan, rapikanNarasiAffiliate, sanitasiScriptVarianAffiliate, sanitasiCaptionVarianAffiliate, estimasiDetikBaca, DAFTAR_OUTFIT_PRESET_AFFILIATE, outfitUntukUrutan, gayaPovAffiliate, gayaHangerAffiliate, tampilanKuotaAffiliate, parseFotoProdukAffiliate, MAKS_FOTO_PRODUK_AFFILIATE } from '../src/lib/affiliateAuto.ts'
+import { urutanMediaAffiliate, promptKonsistensiAffiliate, varianAntrean, sanitasiNamaFile, namaFileVideoAffiliate, validasiDaftarVarian, varianScriptTidakLengkap, durasiVideoAffiliate, maksKataScriptAffiliate, targetKataNarasiAffiliate, DURASI_VIDEO_AFFILIATE, panduanNarasiAffiliate, aturanAntiOverclaim, deteksiOverclaim, deteksiOverclaimDenganProduk, sertifikatTerdukungOlehProduk, narasiKepanjangan, rapikanNarasiAffiliate, sanitasiScriptVarianAffiliate, sanitasiCaptionVarianAffiliate, estimasiDetikBaca, DAFTAR_OUTFIT_PRESET_AFFILIATE, outfitUntukUrutan, gayaPovAffiliate, gayaHangerAffiliate, tampilanKuotaAffiliate, parseFotoProdukAffiliate, MAKS_FOTO_PRODUK_AFFILIATE, karakterPriaAffiliate } from '../src/lib/affiliateAuto.ts'
 import { promptKonsistensiAffiliateServer } from '../server/lib/affiliateBulkWorker.ts'
 
 after(() => bersihkanTempDb())
@@ -219,6 +219,32 @@ test('prompt konsistensi menyesuaikan foto referensi', () => {
   const tanpa = promptKonsistensiAffiliate({ ...dasar, adaKarakter: false, adaProduk: false })
   assert.doesNotMatch(tanpa, /foto referensi/)
   assert.ok(tanpa.startsWith('Video vertikal 9:16 selama 15 detik, satu klip utuh. Seorang wanita Indonesia berbicara langsung ke kamera'))
+})
+
+test('gender karakter mengikuti foto/catatan: laki-laki tidak jadi wanita (keluhan 24 Des 2026)', () => {
+  assert.equal(karakterPriaAffiliate('model Yogi, pria 30an'), true)
+  assert.equal(karakterPriaAffiliate('Cowok umur 25'), true)
+  assert.equal(karakterPriaAffiliate('wanita 25an'), false)
+  assert.equal(karakterPriaAffiliate(''), false)
+  assert.equal(karakterPriaAffiliate(undefined), false)
+  const dasar = { videoPrompt: 'Show the outfit', script: 'Warnanya lengkap', cta: 'Cek keranjang kuning', namaProduk: 'Kaos Brand X', adaKarakter: true, adaProduk: true }
+  const varian = ['Kaos Hitam', 'Kaos Putih']
+  // Foto karakter ada (tanpa catatan): subjek = orang di foto, tidak ada "wanita".
+  const fotoSaja = promptKonsistensiAffiliate({ ...dasar, style: 'Pamer Varian Model Berjalan', productVariants: varian })
+  assert.ok(fotoSaja.startsWith('Video vertikal 9:16 selama 15 detik, satu klip utuh. Orang yang sama persis seperti di foto referensi pertama berjalan pelan'))
+  assert.doesNotMatch(fotoSaja, /Seorang wanita/)
+  assert.match(fotoSaja, /orangnya sama persis, tidak berubah/)
+  // Catatan menyebut pria: pembuka pria + catatan ikut masuk prompt (sebelumnya
+  // catatanKarakter tidak pernah masuk builder berorang sama sekali).
+  const pria = promptKonsistensiAffiliate({ ...dasar, style: 'Pamer Varian Model Berjalan', productVariants: varian, catatanKarakter: 'model Yogi, pria 30an' })
+  assert.ok(pria.startsWith('Video vertikal 9:16 selama 15 detik, satu klip utuh. Seorang pria Indonesia berjalan pelan'))
+  assert.ok(pria.includes('Catatan karakter: model Yogi, pria 30an'))
+  assert.equal(promptKonsistensiAffiliateServer({ ...dasar, style: 'Pamer Varian Model Berjalan', productVariants: varian, catatanKarakter: 'model Yogi, pria 30an' }), pria, 'paritas server')
+  const hangerPria = promptKonsistensiAffiliate({ ...dasar, style: 'Pamer Varian Pegang Hanger', productVariants: varian, catatanKarakter: 'pria 28 tahun' })
+  assert.match(hangerPria, /Seorang presenter pria Indonesia berbicara/)
+  // Tanpa foto tapi catatan pria: tetap pria (bukan default wanita).
+  const tanpaFoto = promptKonsistensiAffiliate({ ...dasar, adaKarakter: false, adaProduk: false, catatanKarakter: 'pria 25 tahun' })
+  assert.ok(tanpaFoto.startsWith('Video vertikal 9:16 selama 15 detik, satu klip utuh. Seorang pria Indonesia berbicara'))
 })
 
 test('prompt outfit: ganti kostum+nuansa per varian, wajah/produk tetap konsisten', () => {
@@ -803,7 +829,7 @@ test('pamer varian model berjalan: medium shot berbicara ganti outfit tiap varia
   const jalan = promptKonsistensiAffiliate({ ...dasar, style: 'Pamer Varian Model Berjalan', productVariants: varian })
   // Prompt NATURAL: wanita sama jalan pelan sambil bicara, transisi
   // outfit mulus di detik ke-5/ke-10 tanpa berhenti, dialog persis.
-  assert.ok(jalan.startsWith('Video vertikal 9:16 selama 15 detik, satu klip utuh. Seorang wanita Indonesia berjalan pelan ke arah kamera sambil berbicara langsung ke kamera'), 'adegan natural membuka prompt')
+  assert.ok(jalan.startsWith('Video vertikal 9:16 selama 15 detik, satu klip utuh. Orang yang sama persis seperti di foto referensi pertama berjalan pelan ke arah kamera sambil berbicara langsung ke kamera'), 'adegan natural membuka prompt (subjek mengikuti foto referensi, bukan hardcoded wanita)')
   assert.match(jalan, /dari kepala sampai kaki utuh di dalam frame \(kaki dan langkahnya tidak terpotong tepi bawah frame\), wajahnya tetap besar dan jelas di bagian atas frame, kedua kakinya terlihat melangkah bergantian/)
   assert.match(jalan, /Dari detik 0 sampai 5, pakaiannya Kaos Hitam \(kaos polos kerah bulat lengan pendek tanpa kancing\) dengan latar dinding studio krem polos/)
   assert.match(jalan, /Tepat di detik ke-5, tanpa berhenti berjalan dan berbicara, pakaiannya berubah mulus menjadi Kaos Putih/)
@@ -1290,7 +1316,10 @@ test('dialog persis: hanya dialog yang bisa diucapkan, script dipadatkan ke targ
     deskripsiProduk: 'kaos hitam putih biru', catatanKarakter: 'sebut kaos putih', adaKarakter: true, adaProduk: true,
     style: 'Pamer Varian Pegang Hanger', productVariants: ['Kemeja Marun', 'Kemeja Hijau Sage'],
   })
-  assert.doesNotMatch(hanger, /Kaos Polos Brand Contoh|kaos hitam putih biru|sebut kaos putih|Show shirts/)
+  // Nama/deskripsi produk & video_prompt mentah tidak boleh bocor ke prompt;
+  // catatanKarakter SENGAJA masuk (mis. penanda gender "pria 30an") sejak
+  // perbaikan keluhan karakter laki-laki jadi wanita (24 Des 2026).
+  assert.doesNotMatch(hanger, /Kaos Polos Brand Contoh|kaos hitam putih biru|Show shirts/)
   assert.match(hanger, /DIALOG \(bahasa ucapan: Bahasa Indonesia\)\. Ucapkan persis baris ini saja, tidak lebih:/)
   assert.match(hanger, /0–4,5 dtk: presenter berkata:/)
   assert.match(hanger, /9–15 dtk: presenter berkata: "Dapatkan sekarang Rp99\.000 saja\."/)
