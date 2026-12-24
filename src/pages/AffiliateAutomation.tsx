@@ -10,7 +10,7 @@ import {
 import { refundNexabotWallet, fetchNexabotWallet, nexabotFreeForModel, NEXABOT_PRICE_FALLBACK } from '@/lib/nexabotWallet'
 import { rememberPendingCharge } from '@/lib/pendingCharges'
 import { uploadBlobToCdn } from '@/lib/cdn'
-import { promptKonsistensiAffiliate, urutanMediaAffiliate, varianAntrean, sanitasiNamaFile, namaFileVideoAffiliate, varianScriptTidakLengkap, DURASI_VIDEO_AFFILIATE, durasiVideoAffiliate, maksKataScriptAffiliate, targetKataNarasiAffiliate, panduanNarasiAffiliate, aturanAntiOverclaim, deteksiOverclaim, deteksiOverclaimDenganProduk, narasiKepanjangan, rapikanNarasiAffiliate, tampilanKuotaAffiliate, type KuotaAiStudioAffiliate, estimasiDetikBaca, outfitUntukUrutan, gayaPovAffiliate, gayaBerjalanAffiliate, parseVarianProdukAffiliate, MAKS_VARIAN_PRODUK_AFFILIATE, rencanaKlipSegmenAffiliate, promptKlipSegmenAffiliate, MAKS_RETRY_SEGMEN_AFFILIATE } from '@/lib/affiliateAuto'
+import { promptKonsistensiAffiliate, urutanMediaAffiliate, varianAntrean, sanitasiNamaFile, namaFileVideoAffiliate, varianScriptTidakLengkap, DURASI_VIDEO_AFFILIATE, durasiVideoAffiliate, maksKataScriptAffiliate, targetKataNarasiAffiliate, panduanNarasiAffiliate, aturanAntiOverclaim, deteksiOverclaim, deteksiOverclaimDenganProduk, narasiKepanjangan, rapikanNarasiAffiliate, tampilanKuotaAffiliate, type KuotaAiStudioAffiliate, estimasiDetikBaca, outfitUntukUrutan, gayaPovAffiliate, gayaBerjalanAffiliate, parseVarianProdukAffiliate, MAKS_VARIAN_PRODUK_AFFILIATE } from '@/lib/affiliateAuto'
 import { startGenerationTask, removeActiveTask, throwIfGenerationStopped, GenerationStoppedError } from '@/lib/backgroundTasks'
 import { putarGemini, kunciGeminiPribadi } from '@/lib/geminiRotation'
 import { runNexabotJobWithSessionFallback } from '@/pages/image-to-video/nexabotSessionFallback'
@@ -590,78 +590,7 @@ export default function AffiliateAutomationPage() {
         style: camp?.style,
         productVariants: camp?.product_variants,
       })
-      // Arsitektur klip segmen: pamer varian berorang/berjalan digenerate
-      // satu klip per varian (satu outfit + potongan dialog), retry hanya
-      // segmen yang gagal, lalu digabung server jadi video final. Tarif
-      // member tetap satu potongan; tiket /start sah untuk job segmen.
-      const rencanaSegmen = rencanaKlipSegmenAffiliate({
-        style: camp?.style,
-        varianProduk: camp?.product_variants,
-        script: v.script,
-        cta: v.cta,
-        durasiDetik: durasiVideoAffiliate(camp?.video_duration),
-      })
-      const generateSegmen = async (): Promise<string> => {
-        const urls: string[] = []
-        for (const klip of rencanaSegmen) {
-          const promptKlip = promptKlipSegmenAffiliate(klip, {
-            berjalan: gayaBerjalanAffiliate(camp?.style),
-            namaProduk: prod?.name || 'produk',
-            deskripsiProduk: prod?.description,
-            catatanKarakter: camp?.character_note,
-            adaKarakter: !!ref.karakter,
-            adaProduk: !!ref.produk,
-          })
-          let urlKlip = ''
-          let galatTerakhir: unknown = null
-          for (let coba = 1; coba <= MAKS_RETRY_SEGMEN_AFFILIATE + 1 && !urlKlip; coba++) {
-            try {
-              throwIfGenerationStopped(taskId)
-              setStatus(`Segmen ${klip.indeks + 1}/${rencanaSegmen.length} (${klip.varian})${coba > 1 ? ` — percobaan ${coba}` : ''}…`)
-              urlKlip = await runNexabotJobWithSessionFallback<string>(
-                async (auth, via) => {
-                  setStatus(`Segmen ${klip.indeks + 1}/${rencanaSegmen.length} (${klip.varian}) — mengirim ke ARKX Nxbot (${via})…`)
-                  const submit = await runWithNexabotThrottleRetry(
-                    () => submitNexabot(
-                      { mode: model, prompt: promptKlip, ratio: 2, resolution: 720, duration: klip.durasiGenerate, ...(ref.media.length ? { media: ref.media } : {}) },
-                      auth,
-                      { onRetry: ({ message, delayMs }) => setStatus(`${message} — submit diulang dalam ${Math.ceil(delayMs / 1000)}s…`) },
-                    ),
-                    { onThrottle: (detik) => setStatus(`Server ARKX Nxbot dibatasi upstream — menunggu ${detik}s…`) },
-                  )
-                  if (!submit.ok || !submit.jobId) throw new Error(submit.error || 'ARKX Nxbot gagal membuat job segmen.')
-                  await pollNexabotJob(submit.jobId, auth, (msg) => setStatus(`Segmen ${klip.indeks + 1}/${rencanaSegmen.length} (${klip.varian}): ${msg}`), {
-                    onRetry: ({ message, delayMs }) => setStatus(`${message} — coba lagi dalam ${Math.ceil(delayMs / 1000)}s…`),
-                  })
-                  throwIfGenerationStopped(taskId)
-                  setStatus(`Segmen ${klip.indeks + 1}/${rencanaSegmen.length} (${klip.varian}) — menyimpan klip…`)
-                  const saved = await saveNexabotResult(submit.jobId, auth, `affiliate-auto-segmen-${submit.jobId}.mp4`)
-                  if (!saved.ok || !saved.url) throw new Error(saved.error || 'Klip segmen tidak tersimpan ke server.')
-                  return saved.url
-                },
-                { master: true, ticket: tiket, hooks: { log: (m, l) => console.log('[affiliate-auto]', l || 'info', m), notify: () => {} } },
-              )
-            } catch (e: any) {
-              galatTerakhir = e
-              if (e instanceof GenerationStoppedError) throw e
-            }
-          }
-          if (!urlKlip) {
-            throw new Error(`Segmen ${klip.indeks + 1}/${rencanaSegmen.length} (${klip.varian}) gagal setelah ${MAKS_RETRY_SEGMEN_AFFILIATE + 1} percobaan: ${String((galatTerakhir as any)?.message || galatTerakhir || 'tidak diketahui')}`)
-          }
-          urls.push(urlKlip)
-        }
-        setStatus('Menggabungkan klip segmen jadi video final…')
-        const gabung = await api(`/variants/${v.id}/merge-segments`, { method: 'POST', body: JSON.stringify({ urls }) })
-        if (!gabung?.url) throw new Error('Penggabungan klip segmen tidak mengembalikan URL hasil.')
-        if (gabung.narasi && !gabung.narasi.applied) {
-          toast(`Video selesai, tapi narasi gagal ditangani (${gabung.narasi.reason || 'tanpa keterangan'}) — cek suara videonya`, 'error')
-        } else if (gabung.narasi?.sumber === 'tts-fallback') {
-          toast(`Video selesai — audio asli segmen nyaris bisu, narasi memakai voiceover cadangan (${gabung.narasi.reason || 'fallback TTS'})`, 'error')
-        }
-        return gabung.url as string
-      }
-      const url = rencanaSegmen.length ? await generateSegmen() : await runNexabotJobWithSessionFallback<string>(
+      const url = await runNexabotJobWithSessionFallback<string>(
         async (auth, via) => {
           setStatus(`Mengirim video ke ARKX Nxbot (${via})…`)
           const submit = await runWithNexabotThrottleRetry(
@@ -1011,7 +940,7 @@ export default function AffiliateAutomationPage() {
             <p className="text-xs text-muted-foreground mt-1">Biaya tetap Rp 150/video berapa pun durasinya. Maks 15 detik — batas Omni Flash (20/30 detik ditolak). Script voiceover dibuat menyesuaikan durasi.</p></div>
           <div className="sm:col-span-2">
             <Label>🎨 Pamer varian produk (warna &amp; tipe) — opsional</Label>
-            <p className="text-xs text-muted-foreground mt-1 mb-2">Produkmu punya banyak warna/tipe? Isi daftarnya, mis. Kaos Hitam, Kaos Putih, Kemeja Biru. Video akan menampilkan varian berganti satu per satu dengan suasana berbeda — bisa digabung gaya POV (tangan mengangkat tiap varian) maupun gaya ada orangnya (model berganti outfit). Isi minimal 2 varian, maks {MAKS_VARIAN_PRODUK_AFFILIATE}. Kosongkan bila tidak perlu. Gaya ada orangnya/model berjalan digenerate per klip segmen varian lalu digabung — biaya member tetap Rp 150/video final.</p>
+            <p className="text-xs text-muted-foreground mt-1 mb-2">Produkmu punya banyak warna/tipe? Isi daftarnya, mis. Kaos Hitam, Kaos Putih, Kemeja Biru. Video akan menampilkan varian berganti satu per satu dengan suasana berbeda — bisa digabung gaya POV (tangan mengangkat tiap varian) maupun gaya ada orangnya (model berganti outfit). Isi minimal 2 varian, maks {MAKS_VARIAN_PRODUK_AFFILIATE}. Kosongkan bila tidak perlu.</p>
             <div className="space-y-2">
               {varianProduk.map((v, i) => (
                 <div key={i} className="flex gap-2">

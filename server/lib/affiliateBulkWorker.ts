@@ -92,8 +92,7 @@ import {
   STALE_GENERATING_MINUTES,
 } from '../routes/affiliateAuto.js'
 import { deteksiOverclaimDenganProduk } from '../../shared/affiliateOverclaim.js'
-import { gayaPovAffiliate, stagingPovAffiliate, gayaBerjalanAffiliate, stagingBerjalanAffiliate, stagingLipSyncAffiliate, blokUcapanAffiliate, parseVarianProdukAffiliate, stagingVarianProdukAffiliate, promptIntiVarianBerorangAffiliate, susunPromptBerorangAffiliate, rencanaKlipSegmenAffiliate, promptKlipSegmenAffiliate, biayaKlipSegmenAffiliate, type KlipSegmenAffiliate } from '../../shared/affiliatePov.js'
-import { jalankanKlipSegmenAffiliate, gabungKlipSegmenAffiliate, SegmenTidakRetryError } from './affiliateSegmen.js'
+import { gayaPovAffiliate, stagingPovAffiliate, gayaBerjalanAffiliate, stagingBerjalanAffiliate, stagingLipSyncAffiliate, blokUcapanAffiliate, parseVarianProdukAffiliate, stagingVarianProdukAffiliate, promptIntiVarianBerorangAffiliate, susunPromptBerorangAffiliate } from '../../shared/affiliatePov.js'
 import { outfitUntukUrutan } from '../../shared/affiliateOutfit.js'
 import { isAdminUser } from './nexabotChargeTicket.js'
 
@@ -621,9 +620,6 @@ export interface BulkDeps {
    *  overlay. Opsional di deps supaya stub test lama tetap jalan;
    *  default produksi memakai jaminNarasiAffiliate. */
   narasi?: (buf: Buffer, userId: number, script: string, cta: string, style?: string) => Promise<HasilNarasiAffiliate>
-  /** Gabung klip segmen pamer varian jadi video final. Opsional di deps
-   *  supaya stub test lama tetap jalan; default ffmpeg server. */
-  gabungSegmen?: (buffers: Buffer[], rencana: KlipSegmenAffiliate[]) => Promise<Buffer>
   /** Simpan buffer video ke R2/disk; kembalikan URL publik permanen. */
   simpan: (buf: Buffer, nama: string) => Promise<string>
   ambilMedia: (url: string, label: string) => Promise<{ media?: string; gagal?: string }>
@@ -665,7 +661,6 @@ export function buatDepsDefault(): BulkDeps {
     unduh: (taskId, accountId) => fetchNexabotOmniDownloadSession(taskId, accountId),
     bersihkan: (buf) => cleanVideoWatermark(buf, { normalisasiAudio: true }),
     narasi: (buf, userId, script, cta, style) => jaminNarasiAffiliate(buf, { userId, script, cta, style }),
-    gabungSegmen: (buffers, rencana) => gabungKlipSegmenAffiliate(buffers, rencana),
     simpan: simpanHasilDefault,
     ambilMedia: (url, label) => ambilMediaReferensi(url, label),
     cekKelayakanKunci: (userId) => bulkCookieEligible(userId),
@@ -896,146 +891,6 @@ export async function prosesSatuVarianBulk(
   // tidak menunggu selamanya bila pool macet.
   const tenggatLane = Date.now() + BULK_MAKS_TUNGGU_LANE_MS
 
-  // ── Arsitektur klip segmen: pamer varian berorang/berjalan >=2 varian
-  //    dipecah satu klip per varian (satu outfit + satu latar + potongan
-  //    dialog), digabung hard cut. Tarif member tetap satu potongan per
-  //    video final; biaya upstream = jumlah segmen generate Omni.
-  const rencanaSegmen = rencanaKlipSegmenAffiliate({
-    style: campaign.style,
-    varianProduk: campaign.product_variants,
-    script: variant.script,
-    cta: variant.cta,
-    durasiDetik: durasiVideoAffiliate(campaign.video_duration),
-  })
-  const jalankanSegmenBulk = async (): Promise<'selesai' | 'gagal'> => {
-    const biaya = biayaKlipSegmenAffiliate(rencanaSegmen.length)
-    tambahLogBulkRun(runId, `Klip segmen: ${rencanaSegmen.length} klip (${rencanaSegmen.map((k) => k.varian).join(' → ')}) = ${biaya.jumlahGenerate}x generate Omni per video final: ${label}`)
-    try {
-      const hasil = await jalankanKlipSegmenAffiliate(rencanaSegmen, async (klip) => {
-        const prompt = promptKlipSegmenAffiliate(klip, {
-          berjalan: gayaBerjalanAffiliate(campaign.style),
-          namaProduk: product.name || 'produk',
-          deskripsiProduk: product.description,
-          catatanKarakter: campaign.character_note,
-          adaKarakter: !!media.karakter,
-          adaProduk: !!media.produk,
-        })
-        const validasi = validateOmniFlashPayload({
-          mode: media.media.length ? 'i2v' : 't2v',
-          prompt,
-          aspect_ratio: '9:16',
-          resolution: 720,
-          duration: klip.durasiGenerate,
-          ...(media.media.length ? { media: media.media } : {}),
-        })
-        if (validasi.ok === false) throw new SegmenTidakRetryError(validasi.error)
-        let submit = await deps.submit(validasi.payload)
-        while (submit.ok === false && submit.code === 'MODEL_BUSY') {
-          const tunggu = await tungguLaneBebas(deps, runId, Date.now() + BULK_MAKS_TUNGGU_LANE_MS)
-          if (tunggu === 'berhenti') throw new BulkBerhentiError('Antrean dihentikan')
-          if (tunggu === 'tenggat') throw new Error('Semua jalur ARKX Nxbot sibuk lebih dari 10 menit')
-          submit = await deps.submit(validasi.payload)
-        }
-        if (submit.ok === false) {
-          // Submit ambigu mungkin sudah membuat job — retry akan membuat
-          // job ganda, jadi segmen ini tidak di-retry (pola lama: refund).
-          if (submit.ambiguous) throw new SegmenTidakRetryError(`ARKX Nxbot: ${submit.error}`)
-          throw new Error(`ARKX Nxbot: ${submit.error}`)
-        }
-        jobId = submit.upstreamTaskId
-        accountId = submit.accountId
-        simpanCurrent(runId, { current_upstream_job_id: jobId, current_upstream_account_id: accountId })
-        catatJobBulk(runId, variant.id, { upstream_job_id: jobId, upstream_account_id: accountId })
-        if (!(submit.completed && submit.resultUrl)) {
-          const mulaiPoll = Date.now()
-          for (;;) {
-            if (runHarusBerhenti(runId)) throw new BulkBerhentiError('Antrean dihentikan')
-            let status: NexabotStatusResult
-            try {
-              status = await deps.pollStatus(jobId, accountId)
-            } catch (e: any) {
-              console.warn(`[affiliate-bulk] poll segmen ${jobId} gagal:`, e?.message || e)
-              status = { state: 'unknown' }
-            }
-            if (status.state === 'success') break
-            if (status.state === 'failed') throw new Error(`ARKX Nxbot: ${status.error || 'render gagal'}`)
-            if (Date.now() - mulaiPoll > deps.maksPollMs) {
-              throw new Error(`ARKX Nxbot polling timeout segmen (${Math.round(deps.maksPollMs / 60000)} menit, job ${jobId})`)
-            }
-            sentuhBulkRun(runId)
-            sentuhVarianGenerating(variant.id, userId)
-            await deps.tidur(jedaPollBulkBerikutnya(Date.now() - mulaiPoll, deps.jedaPollMs))
-          }
-        }
-        sentuhVarianGenerating(variant.id, userId)
-        const res = await deps.unduh(jobId, accountId)
-        if (!res) throw new Error('Hasil klip segmen tidak bisa diunduh dari ARKX Nxbot.')
-        return bacaBufferTerbatas(res)
-      }, {
-        gabung: deps.gabungSegmen,
-        log: (baris) => tambahLogBulkRun(runId, baris),
-        tidakRetry: (e) => e instanceof BulkBerhentiError,
-      })
-      tambahLogBulkRun(runId, `Klip segmen tergabung (${hasil.totalGenerate}x generate, percobaan ${hasil.percobaan.join('/')}): ${label}`)
-      const lepasUnduh = await semaphoreUnduh.acquire()
-      try {
-        let buf = hasil.buffer
-        try {
-          const bersih = await deps.bersihkan(buf)
-          buf = bersih.buffer
-          tambahLogBulkRun(runId, bersih.applied
-            ? `Watermark dibersihkan (${bersih.via === 'gemini-exact' ? 'exact Gemini' : 'blur region'}): ${label}`
-            : `Watermark tidak dibersihkan (${bersih.reason || bersih.via}) — video asli disimpan: ${label}`)
-        } catch (e: any) {
-          tambahLogBulkRun(runId, `Pembersih watermark gagal (${String(e?.message || e).slice(0, 120)}) — video asli disimpan: ${label}`)
-        }
-        try {
-          const hasilNarasi = await (deps.narasi
-            || ((b: Buffer, u: number, s: string, c: string, st?: string) => jaminNarasiAffiliate(b, { userId: u, script: s, cta: c, style: st })))(
-            buf, userId, variant.script, variant.cta, campaign.style,
-          )
-          buf = hasilNarasi.buffer
-          tambahLogBulkRun(runId, !hasilNarasi.applied
-            ? `Narasi TIDAK tertangani (${hasilNarasi.reason || 'tanpa keterangan'}) — video disimpan apa adanya: ${label}`
-            : hasilNarasi.sumber === 'omni'
-              ? `Narasi dialog asli Omni 1.2 per segmen dipertahankan (lip-sync, tanpa TTS overlay)${hasilNarasi.reason ? ` — ${hasilNarasi.reason}` : ''}: ${label}`
-              : `Narasi fallback TTS overlay dicampur (${hasilNarasi.reason || 'audio asli nyaris bisu'}): ${label}`)
-        } catch (e: any) {
-          tambahLogBulkRun(runId, `Penanganan narasi gagal (${String(e?.message || e).slice(0, 120)}) — video disimpan apa adanya: ${label}`)
-        }
-        const url = await deps.simpan(buf, `affiliate-auto-segmen-${variant.id}.mp4`)
-        if (!selesaikanVarian(variant.id, userId, url, { runId, jobId })) {
-          throw new Error(resultUrlValid(url)
-            ? 'Status varian berubah di tengah generate dan tidak bisa dipulihkan.'
-            : `URL hasil tidak valid (${ringkasUrlHasil(url)}).`)
-        }
-        notifGenerateSelesai(userId, variant.id, usageId)
-        tambahLogBulkRun(runId, `Selesai: ${label}`)
-        return 'selesai'
-      } finally {
-        lepasUnduh()
-      }
-    } catch (e: any) {
-      deps.refund(usageId)
-      if (e instanceof BulkBerhentiError) {
-        gagalkanVarian(variant.id, userId, 'Antrean dihentikan — generate varian ini dibatalkan dan saldo direfund.')
-        tambahLogBulkRun(runId, `Dihentikan: ${label} — saldo direfund`)
-        throw e
-      }
-      gagalkanVarian(variant.id, userId, String(e?.message || e).slice(0, 500))
-      tambahLogBulkRun(runId, `Gagal: ${label} — ${String(e?.message || e).slice(0, 200)}`)
-      return 'gagal'
-    }
-  }
-  if (diResume && rencanaSegmen.length) {
-    // Buffer klip segmen tidak dipersist: restart di tengah segmen
-    // mengulang segmen dari awal TANPA potong saldo lagi (usage lama
-    // dipakai). Biaya upstream segmen yang sudah jadi sebelum restart
-    // hangus — batas jujur arsitektur ini, dicatat di log run.
-    tambahLogBulkRun(runId, `Resume klip segmen dari awal tanpa potong saldo lagi (klip sebelum restart tidak tersimpan): ${label}`)
-    return jalankanSegmenBulk()
-  }
-
   if (!diResume) {
     // Varian `generating` yang bukan milik run ini: segar -> dilewati
     // (generate satuan di tab lain); kedaluwarsa -> reset ke failed dulu
@@ -1144,8 +999,6 @@ export async function prosesSatuVarianBulk(
         return 'gagal'
       }
     }
-
-    if (rencanaSegmen.length) return jalankanSegmenBulk()
 
     // ── Submit lewat session cookie akun ARKX Nxbot (pool server, cookie-only).
     const prompt = promptKonsistensiAffiliateServer({

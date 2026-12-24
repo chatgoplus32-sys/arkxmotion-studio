@@ -449,12 +449,6 @@ if (!nexabotUsageColumns.some(c => c.name === 'premium_credit')) {
 if (!nexabotUsageColumns.some(c => c.name === 'premium_lot_id')) {
   db.exec('ALTER TABLE nexabot_usage ADD COLUMN premium_lot_id INTEGER NOT NULL DEFAULT 0')
 }
-// Arsitektur klip segmen affiliate: satu potongan member (satu usage)
-// sah untuk beberapa job segmen terbatas (segmen x percobaan). Default 1
-// = perilaku lama satu potongan satu job.
-if (!nexabotUsageColumns.some(c => c.name === 'segment_jobs_allowed')) {
-  db.exec('ALTER TABLE nexabot_usage ADD COLUMN segment_jobs_allowed INTEGER NOT NULL DEFAULT 1')
-}
 
 // ─── Tiket pembayaran relay ARKX Nxbot ────────────────────────────────────────
 // Relay menyuntikkan kredensial server (kunci/sesi induk), jadi ia harus bisa
@@ -476,10 +470,6 @@ db.exec(`
     updated_at INTEGER NOT NULL
   )
 `)
-const nexabotTicketColumns = db.prepare("PRAGMA table_info(nexabot_charge_ticket)").all() as { name: string }[]
-if (!nexabotTicketColumns.some(c => c.name === 'jobs_used')) {
-  db.exec('ALTER TABLE nexabot_charge_ticket ADD COLUMN jobs_used INTEGER NOT NULL DEFAULT 0')
-}
 
 // ─── Wallet ARKX SV labs (token, bukan Rp) ────────────────────────────────────────
 // 1 token = Rp 1.700 (lihat shared/pricing.ts). `balance` dihitung dalam

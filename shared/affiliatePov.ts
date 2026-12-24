@@ -493,9 +493,9 @@ export function negativePromptAffiliate(opts?: { berjalan?: boolean; pamerVarian
     + 'closed-mouth smile pose, still or frozen mouth while speech plays, looking away from the camera, turning her back to the camera, silent b-roll, beauty pose instead of talking; '
     + (opts?.berjalan ? 'standing still in one spot, static background, distant full-body runway shot, spin hiding her face or mouth; ' : 'distant full-body shot with a small face; ')
     + (opts?.pamerVarian
-      ? 'any outfit outside the segment variant list — no leather jacket, no pink jacket, no trench coat, no sweater, no blazer, no coat, no knit top, no other fashion look; the same outfit across segments, the same background across segments, outfit or background not changing at a hard cut; '
+      ? 'any outfit outside the phase variant list — no leather jacket, no pink jacket, no trench coat, no sweater, no blazer, no coat, no knit top, no other fashion look; the same outfit across phases, the same background across phases, outfit or background not changing at a transition second, gradual morphing outfit change, pausing or restarting the dialogue at a transition; '
       : 'outfit changing between frames, face or hairstyle changing between frames; ')
-    + 'face, hairstyle or identity changing between segments, non-Indonesian presenter; '
+    + 'face, hairstyle or identity changing between phases or across a transition, non-Indonesian presenter; '
     + 'morphing between variants, repeated actions, looping, freezing, glitches; distorted faces, deformed hands, extra fingers, blurry, cartoon, anime, CGI look.'
 }
 
@@ -528,8 +528,6 @@ export function susunPromptBerorangAffiliate(opts: {
   adaProduk: boolean
   berjalan?: boolean
   varianProduk?: string[]
-  /** Deskripsi presenter identik persis (klip segmen tanpa foto karakter). */
-  presenterTetap?: string
 }): string {
   const varian = parseVarianProdukAffiliate(opts.varianProduk)
   const pamerVarian = varian.length >= 2
@@ -539,15 +537,14 @@ export function susunPromptBerorangAffiliate(opts: {
   const segmen = pamerVarian ? segmenVarianAffiliate(varian, durasi) : []
   const outfit = (opts.outfit || '').trim()
   const produk = `${opts.namaProduk}${opts.deskripsiProduk ? `. ${opts.deskripsiProduk}` : ''}`
-  const presenterTetap = (opts.presenterTetap || '').trim()
 
   const stage = berjalan
-    ? `SCENE STAGE (first frame, non-negotiable): a bright Indonesian studio. One Indonesian woman presenter is ALREADY walking slowly toward the camera and speaking to the camera from the very first frame, mid-step and mid-sentence, presenting ${opts.namaProduk}. MEDIUM SHOT framed from mid-thigh up so her walking steps are visible, her face LARGE in the upper frame, facing the camera. The walking is visible: natural slow steps, gentle body sway, background scenery moving past her, camera tracking backward smoothly. This is an Indonesian seller presenting her product while walking and talking, NOT a fashion runway and NOT a silent pose.${presenterTetap ? ` PRESENTER (identical in every clip): ${presenterTetap}` : ''}`
-    : `SCENE STAGE (first frame, non-negotiable): a bright Indonesian studio. One Indonesian woman presenter faces the camera and is ALREADY speaking to the camera from the very first frame, mid-sentence, presenting ${opts.namaProduk} beside her face/body without ever covering her mouth. MEDIUM SHOT framed from the waist up, her face LARGE and clearly visible. This is an Indonesian seller talking about her product, NOT a silent beauty pose and NOT silent b-roll.${presenterTetap ? ` PRESENTER (identical in every clip): ${presenterTetap}` : ''}`
+    ? `SCENE STAGE (first frame, non-negotiable): a bright Indonesian studio. One Indonesian woman presenter is ALREADY walking slowly toward the camera and speaking to the camera from the very first frame, mid-step and mid-sentence, presenting ${opts.namaProduk}. MEDIUM SHOT framed from mid-thigh up so her walking steps are visible, her face LARGE in the upper frame, facing the camera. The walking is visible: natural slow steps, gentle body sway, background scenery moving past her, camera tracking backward smoothly. This is an Indonesian seller presenting her product while walking and talking, NOT a fashion runway and NOT a silent pose.`
+    : `SCENE STAGE (first frame, non-negotiable): a bright Indonesian studio. One Indonesian woman presenter faces the camera and is ALREADY speaking to the camera from the very first frame, mid-sentence, presenting ${opts.namaProduk} beside her face/body without ever covering her mouth. MEDIUM SHOT framed from the waist up, her face LARGE and clearly visible. This is an Indonesian seller talking about her product, NOT a silent beauty pose and NOT silent b-roll.`
 
   const hardRules = `HARD RULES: vertical 9:16, exactly ${formatDetikPrompt(durasi)} seconds`
     + (pamerVarian
-      ? `, exactly ${segmen.length} hard-cut segments as listed in the ACTION TIMELINE — no other cuts, no transitions, no fade in or fade out. `
+      ? `, ONE single continuous clip and ONE continuous performance: exactly ${segmen.length} outfit phases in the ACTION TIMELINE, joined ONLY by the instant in-prompt outfit transitions at the listed seconds (match cut on her step or small shoulder turn) — no other cuts, no fade in or fade out, never a restart of the performance. `
       : ', ONE continuous shot, no cuts, no transitions, no fade in or fade out. ')
     + 'NO text or subtitles on screen — absolutely NO burned-in text, timecode, timestamp, name labels, lower thirds, HUD, camera overlay or watermark in any frame. '
     + 'Only the presenter is on screen; no other people anywhere in frame. Her mouth stays clearly visible and uncovered the whole video.'
@@ -555,20 +552,20 @@ export function susunPromptBerorangAffiliate(opts: {
   const wardrobe = pamerVarian
     ? segmen.map((sg, i) => {
         const warna = warnaVarianEn(sg.varian)
-        return `segment ${i + 1} ONLY a ${warna ? `${warna} ` : ''}${ciriSingkatVarian(sg.varian)} ("${sg.varian}")${warna ? `, her whole torso ${warna}` : ''}`
+        return `phase ${i + 1} ONLY a ${warna ? `${warna} ` : ''}${ciriSingkatVarian(sg.varian)} ("${sg.varian}")${warna ? `, her whole torso ${warna}` : ''}`
       }).join('; ')
     : ''
-  const continuity = 'CONTINUITY LOCK (same in EVERY segment of this video): the presenter keeps the EXACT same face, hairstyle, hair color, skin tone and body in every frame'
+  const continuity = 'CONTINUITY LOCK (same in EVERY phase of this video): the presenter keeps the EXACT same face, hairstyle, hair color, skin tone and body in every frame'
     + (opts.adaKarakter ? ' as her reference photo' : '')
     + '. '
     + (pamerVarian
-      ? `WARDROBE LOCK: her outfit in each segment is EXACTLY and ONLY the segment variant — ${wardrobe}. No other top, jacket, coat, sweater or fashion look may appear in any segment; the outfit and the background change ONLY at the segment hard cuts, exactly as listed. `
+      ? `WARDROBE LOCK: her outfit in each phase is EXACTLY and ONLY the phase variant — ${wardrobe}. No other top, jacket, coat, sweater or fashion look may appear in any phase; the outfit and the background change ONLY at the listed transition seconds, instantly and completely, exactly as listed. Her face, hairstyle, hair color, skin tone and body are EXACTLY the same immediately before and immediately after every transition — the same woman continues, only her outfit and background change. `
       : outfit
         ? `WARDROBE LOCK: her clothing is changed to exactly this outfit for the whole video: ${outfit} — no costume change between frames. `
         : 'WARDROBE LOCK: she keeps the exact same outfit in every frame — no costume change between frames. ')
     + (opts.adaProduk
       ? 'The product keeps the exact same design, label, logo and material quality as its reference photo'
-        + (pamerVarian ? '; each segment changes its color AND garment shape exactly as listed — a shirt variant looks like a shirt, not the reference garment recolored.' : ', same shape/design and colors, unchanged in every frame.')
+        + (pamerVarian ? '; each phase changes its color AND garment shape exactly as listed — a shirt variant looks like a shirt, not the reference garment recolored.' : ', same shape/design and colors, unchanged in every frame.')
       : `The product is ${produk}, large, sharp and clearly readable.`)
 
   const languageLock = 'SPOKEN LANGUAGE LOCK: every spoken word must be Bahasa Indonesia with a natural Indonesian accent. The presenter is an Indonesian woman in Indonesia speaking Indonesian to Indonesian buyers. NO English words at all.'
@@ -578,18 +575,22 @@ export function susunPromptBerorangAffiliate(opts: {
   const referensi = (opts.adaKarakter || opts.adaProduk)
     ? 'REFERENCE IMAGES (upload in this order): '
       + [
-          opts.adaKarakter ? 'FIRST reference photo = the presenter; keep her face, hairstyle, body and identity identical to it in every frame' + (pamerVarian ? ' (her outfit is ONLY each segment variant listed above)' : outfit ? ' (her outfit follows the WARDROBE LOCK above)' : ', including her outfit') + '.' : '',
+          opts.adaKarakter ? 'FIRST reference photo = the presenter; keep her face, hairstyle, body and identity identical to it in every frame' + (pamerVarian ? ' (her outfit is ONLY each phase variant listed above)' : outfit ? ' (her outfit follows the WARDROBE LOCK above)' : ', including her outfit') + '.' : '',
           opts.adaProduk ? `${opts.adaKarakter ? 'SECOND' : 'FIRST'} reference photo = the product ${produk}; keep the same product as in the reference photo — same design, label and material, clearly visible and recognizable${pamerVarian ? ' in every variant' : ' in every frame'}.` : '',
         ].filter(Boolean).join(' ')
       + ' The presenter is Indonesian.'
-    : `PRESENTER: ${presenterTetap || 'one Indonesian woman seller'}${opts.catatanKarakter ? ` (${opts.catatanKarakter})` : ''}, same face and hairstyle in every segment. PRODUCT: ${produk}.`
+    : `PRESENTER: one Indonesian woman seller${opts.catatanKarakter ? ` (${opts.catatanKarakter})` : ''}, same face and hairstyle in every phase. PRODUCT: ${produk}.`
 
   const timeline = pamerVarian
-    ? `ACTION TIMELINE (exactly ${formatDetikPrompt(durasi)} seconds; hard cut at every segment change; she keeps ${berjalan ? 'walking and ' : ''}talking across the cuts, no idle time):\n`
+    ? `ACTION TIMELINE (exactly ${formatDetikPrompt(durasi)} seconds; ONE continuous ${berjalan ? 'walk-and-talk' : 'talk'} performance in a single clip; she never stops ${berjalan ? 'walking or ' : ''}talking, no idle time, no pause at the transitions):\n`
       + segmen.map((sg, i) => {
           const warna = warnaVarianEn(sg.varian)
-          return `${formatDetikPrompt(sg.mulai)}–${formatDetikPrompt(sg.selesai)} s: HARD CUT IN. She ${berjalan ? 'walks SLOWLY toward the camera (visible steps, gentle sway, background moving past her; camera tracks backward)' : 'faces the camera'}, TALKING with clearly moving lips in lip-sync, wearing EXACTLY variant ${i + 1} "${sg.varian}": ONLY a ${warna ? `${warna} ` : ''}${ciriSingkatVarian(sg.varian)}${warna ? `, her whole torso ${warna}` : ''}; background: ${LATAR_SINGKAT_VARIAN[i % LATAR_SINGKAT_VARIAN.length]}, clearly different from every other segment.`
+          const transisi = i === 0
+            ? 'START already mid-performance'
+            : `TRANSITION at exactly ${formatDetikPrompt(sg.mulai)} s: mid-${berjalan ? 'step with a small shoulder turn' : 'sentence with a small shoulder turn'}, an instant match cut changes ONLY her outfit and background — same woman, same face, same hairstyle, same position and framing, ${berjalan ? 'walking and ' : ''}talking continue without any pause and the dialogue flows smoothly across the transition`
+          return `${formatDetikPrompt(sg.mulai)}–${formatDetikPrompt(sg.selesai)} s: ${transisi}. She ${berjalan ? 'walks SLOWLY toward the camera (visible steps, gentle sway, background moving past her; camera tracks backward)' : 'faces the camera'}, TALKING with clearly moving lips in lip-sync, wearing EXACTLY variant ${i + 1} "${sg.varian}": ONLY a ${warna ? `${warna} ` : ''}${ciriSingkatVarian(sg.varian)}${warna ? `, her whole torso ${warna}` : ''}; background: ${LATAR_SINGKAT_VARIAN[i % LATAR_SINGKAT_VARIAN.length]}, clearly different from every other phase.`
         }).join('\n')
+      + `\nTRANSITION RULE: this is ONE narration explaining the product from start to finish — the dialogue below is spoken as one unbroken explanation across every outfit transition, never restarted, never repeated, never interrupted by the outfit change.`
     : berjalan
       ? `ACTION TIMELINE (exactly ${formatDetikPrompt(durasi)} seconds): 0–${formatDetikPrompt(durasi)} s: she walks SLOWLY toward the camera the whole time (visible steps, gentle sway, background scenery moving past her; camera tracks backward keeping the mid-thigh-up framing), TALKING to the camera with clearly moving lips in lip-sync, outfit large, sharp and clearly readable while she walks. Never standing still, never a spin that hides her face or mouth.${opts.videoPrompt.trim() ? ` Staging detail: ${opts.videoPrompt.trim()}` : ''}`
       : `ACTION TIMELINE (exactly ${formatDetikPrompt(durasi)} seconds): 0–${formatDetikPrompt(durasi)} s: she faces the camera presenting the product, TALKING the whole time with clearly moving lips in lip-sync, natural hand gestures, product beside her face/body never covering her mouth.${opts.videoPrompt.trim() ? ` Staging detail: ${opts.videoPrompt.trim()}` : ''}`
@@ -609,214 +610,4 @@ export function susunPromptBerorangAffiliate(opts: {
     audio,
     negativePromptAffiliate({ berjalan, pamerVarian }),
   ].join('\n\n')
-}
-
-// ─── Arsitektur klip segmen pamer varian berorang/berjalan ──────────────────
-//
-// Bukti live beruntun 24 Des 2026: SATU generate 15 detik yang menuntut
-// 3 outfit + latar berganti + dialog Indonesia persis selalu mengarang
-// dialog/outfit (fashion vlog Inggris, lalu karangan Indonesia lain,
-// outfit abu/navy/krem) meski pola prompt Dracin. Dracin berhasil karena
-// per scene hanya SATU adegan + character sheet referensi. Jadi pamer
-// varian berorang/berjalan (>=2 varian) dipecah jadi KLIP PER SEGMEN:
-// tiap klip satu outfit persis variannya, satu latar, potongan dialog
-// segmen itu saja, lip-sync native Omni 1.2 — lalu digabung hard cut.
-// POV dan gaya tanpa varian TIDAK memakai arsitektur ini.
-
-/** Deskripsi presenter identik persis di tiap klip segmen bila tidak ada
- *  foto karakter — satu-satunya jangkar konsistensi wajah antar klip. */
-export const PRESENTER_TETAP_SEGMEN_AFFILIATE =
-  'the same Indonesian woman in her late 20s, warm light-brown skin, long straight black hair parted in the middle falling past her shoulders, natural makeup, friendly expressive face'
-
-/** Retry maksimal per klip segmen (di luar percobaan pertama). */
-export const MAKS_RETRY_SEGMEN_AFFILIATE = 2
-
-export interface KlipSegmenAffiliate {
-  /** Indeks segmen mulai 0. */
-  indeks: number
-  varian: string
-  /** Detik mulai segmen di video final. */
-  mulai: number
-  /** Detik selesai segmen di video final. */
-  selesai: number
-  /** Durasi tampil segmen di video final (total durasi / jumlah varian). */
-  durasiSegmen: number
-  /** Durasi yang disubmit ke Omni 1.2 — upstream hanya menerima 5/10/15
-   *  detik, jadi klip digenerate pada durasi sah terkecil yang menampung
-   *  segmen (minimal 5) lalu DIPOTONG ke durasiSegmen saat penggabungan. */
-  durasiGenerate: 5 | 10 | 15
-  /** Potongan script segmen ini (tanpa CTA kecuali segmen terakhir). */
-  scriptSegmen: string
-  /** CTA — hanya segmen terakhir, kosong di segmen lain. */
-  ctaSegmen: string
-  /** Dialog lengkap segmen (scriptSegmen + CTA segmen terakhir). */
-  dialog: string
-  /** Latar tunggal klip ini. */
-  latar: string
-}
-
-function hitungKataTeks(teks: string): number {
-  return String(teks || '').trim().split(/\s+/).filter(Boolean).length
-}
-
-/**
- * Bagi script jadi `jumlah` potongan proporsional kata, mengutamakan
- * batas kalimat terdekat dari titik bagi ideal; CTA dicadangkan utuh di
- * potongan terakhir (jatah kata potongan terakhir dikurangi kata CTA
- * supaya total dialog tiap segmen seimbang). Gabungan semua potongan +
- * CTA = script+CTA persis, tanpa kata hilang/bertambah.
- */
-export function bagiDialogSegmenAffiliate(
-  script: string,
-  cta: string | undefined,
-  jumlah: number,
-): { scriptSegmen: string; ctaSegmen: string }[] {
-  const n = Math.max(1, Math.floor(jumlah) || 1)
-  const ctaBersih = String(cta || '').replace(/\s+/g, ' ').trim()
-  const kataScript = String(script || '').replace(/\s+/g, ' ').trim().split(/\s+/).filter(Boolean)
-  if (n === 1) return [{ scriptSegmen: kataScript.join(' '), ctaSegmen: ctaBersih }]
-  const kataCta = hitungKataTeks(ctaBersih)
-  const total = kataScript.length + kataCta
-  // Batas kata kumulatif ideal per segmen (script saja; segmen terakhir
-  // menampung sisa script + seluruh CTA).
-  const batasIdeal: number[] = []
-  for (let i = 1; i < n; i++) batasIdeal.push(Math.round((total * i) / n))
-  // Indeks kata yang mengakhiri kalimat (tanda baca akhir) — kandidat batas.
-  const akhirKalimat = new Set<number>()
-  kataScript.forEach((k, i) => { if (/[.!?…]["')\]]?$/.test(k)) akhirKalimat.add(i + 1) })
-  const batas: number[] = []
-  let sebelumnya = 0
-  for (let i = 0; i < n - 1; i++) {
-    const ideal = Math.min(Math.max(batasIdeal[i], sebelumnya + 1), Math.max(sebelumnya + 1, kataScript.length - (n - 1 - i)))
-    // Batas kalimat terdekat dari ideal (dalam jendela wajar) menang atas
-    // potongan tengah kalimat; kalau tidak ada, potong di kata ideal.
-    let dipilih = ideal
-    let jarakTerbaik = Infinity
-    for (const kandidat of akhirKalimat) {
-      if (kandidat <= sebelumnya || kandidat > kataScript.length - (n - 1 - i)) continue
-      const jarak = Math.abs(kandidat - ideal)
-      if (jarak < jarakTerbaik && jarak <= 2) {
-        jarakTerbaik = jarak
-        dipilih = kandidat
-      }
-    }
-    batas.push(dipilih)
-    sebelumnya = dipilih
-  }
-  const potongan: { scriptSegmen: string; ctaSegmen: string }[] = []
-  let mulai = 0
-  for (let i = 0; i < n; i++) {
-    const selesai = i < batas.length ? batas[i] : kataScript.length
-    potongan.push({
-      scriptSegmen: kataScript.slice(mulai, selesai).join(' '),
-      ctaSegmen: i === n - 1 ? ctaBersih : '',
-    })
-    mulai = selesai
-  }
-  return potongan
-}
-
-/** Apakah campaign memakai arsitektur klip segmen: berorang/berjalan
- *  (bukan POV) dengan >=2 varian produk. */
-export function pakaiKlipSegmenAffiliate(style?: string | null, varianInput?: string | string[] | null): boolean {
-  return !gayaPovAffiliate(style) && parseVarianProdukAffiliate(varianInput).length >= 2
-}
-
-/**
- * Rencana klip segmen satu video final: satu klip per varian, durasi
- * tampil dibagi rata, dialog dibagi proporsional kata (CTA di klip
- * terakhir), latar bergilir. Kosong bila bukan mode segmen.
- */
-export function rencanaKlipSegmenAffiliate(opts: {
-  style?: string | null
-  varianProduk?: string | string[] | null
-  script: string
-  cta?: string
-  durasiDetik?: number
-}): KlipSegmenAffiliate[] {
-  if (!pakaiKlipSegmenAffiliate(opts.style, opts.varianProduk)) return []
-  const varian = parseVarianProdukAffiliate(opts.varianProduk)
-  const segmen = segmenVarianAffiliate(varian, opts.durasiDetik)
-  const dialog = bagiDialogSegmenAffiliate(opts.script, opts.cta, varian.length)
-  const durasiTotal = segmen[segmen.length - 1].selesai
-  return segmen.map((sg, i) => {
-    const durasiSegmen = durasiTotal / varian.length
-    const durasiGenerate = (durasiSegmen <= 5 ? 5 : durasiSegmen <= 10 ? 10 : 15) as 5 | 10 | 15
-    const d = dialog[i] || { scriptSegmen: '', ctaSegmen: '' }
-    return {
-      indeks: i,
-      varian: sg.varian,
-      mulai: sg.mulai,
-      selesai: sg.selesai,
-      durasiSegmen,
-      durasiGenerate,
-      scriptSegmen: d.scriptSegmen,
-      ctaSegmen: d.ctaSegmen,
-      dialog: [d.scriptSegmen, d.ctaSegmen].filter(Boolean).join(' '),
-      latar: LATAR_SINGKAT_VARIAN[i % LATAR_SINGKAT_VARIAN.length],
-    }
-  })
-}
-
-/**
- * Prompt SATU klip segmen: satu outfit persis variannya, satu latar,
- * potongan dialog segmen itu saja — pola Dracin satu adegan. Tidak ada
- * sebutan varian/dialog segmen lain. Foto karakter (bila ada) jadi
- * referensi wajah tiap klip; tanpa foto, deskripsi presenter identik
- * persis di semua klip. Durasi prompt = durasi tampil segmen (dialog
- * dipacing mengisi jendela itu); submit memakai durasiGenerate dan
- * ekor klip dipotong saat penggabungan.
- */
-export function promptKlipSegmenAffiliate(
-  klip: KlipSegmenAffiliate,
-  opts: {
-    berjalan?: boolean
-    namaProduk: string
-    deskripsiProduk?: string
-    catatanKarakter?: string
-    adaKarakter: boolean
-    adaProduk: boolean
-  },
-): string {
-  const warna = warnaVarianEn(klip.varian)
-  const outfit = `ONLY a ${warna ? `${warna} ` : ''}${ciriSingkatVarian(klip.varian)} ("${klip.varian}")${warna ? `, her whole torso ${warna}` : ''} — this exact outfit for the whole clip, no other top, jacket, coat, sweater or fashion look`
-  return susunPromptBerorangAffiliate({
-    videoPrompt: `Background for this single clip: ${klip.latar}, clearly visible behind her the whole clip.`,
-    script: klip.scriptSegmen,
-    cta: klip.ctaSegmen || undefined,
-    durationSeconds: klip.durasiSegmen,
-    namaProduk: opts.namaProduk,
-    deskripsiProduk: opts.deskripsiProduk,
-    catatanKarakter: opts.catatanKarakter,
-    outfit,
-    adaKarakter: opts.adaKarakter,
-    adaProduk: opts.adaProduk,
-    berjalan: opts.berjalan,
-    varianProduk: [],
-    presenterTetap: opts.adaKarakter ? undefined : PRESENTER_TETAP_SEGMEN_AFFILIATE,
-  })
-}
-
-export interface BiayaSegmenAffiliate {
-  /** Jumlah generate Omni per video final (tanpa retry). */
-  jumlahGenerate: number
-  /** Kredit upstream pay-as-you-go per video final (0,3 cr/generate Omni
-   *  Flash 1.2; jalur session Unlimited tidak memotong kredit). */
-  kreditUpstream: number
-  /** Batas atas generate bila tiap segmen retry maksimal. */
-  maksGenerateDenganRetry: number
-  maksKreditDenganRetry: number
-}
-
-/** Biaya upstream arsitektur segmen — tarif member TIDAK diubah di sini;
- *  angka ini untuk laporan ke Citra sebelum tarif diputuskan ulang. */
-export function biayaKlipSegmenAffiliate(jumlahSegmen: number): BiayaSegmenAffiliate {
-  const n = Math.max(0, Math.floor(jumlahSegmen) || 0)
-  const maks = n * (1 + MAKS_RETRY_SEGMEN_AFFILIATE)
-  return {
-    jumlahGenerate: n,
-    kreditUpstream: Math.round(n * 0.3 * 100) / 100,
-    maksGenerateDenganRetry: maks,
-    maksKreditDenganRetry: Math.round(maks * 0.3 * 100) / 100,
-  }
 }
