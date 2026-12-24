@@ -1,4 +1,4 @@
-// Seal affiliate automation: gaya POV tangan saja + menu pamer varian produk.
+// Seal affiliate automation: gaya POV tangan saja, menu pamer varian warna/tipe.
 import { bersihkanTempDb } from './helpers/tempDb.ts'
 import test, { after } from 'node:test'
 import assert from 'node:assert/strict'
