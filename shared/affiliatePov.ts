@@ -655,15 +655,17 @@ export function susunPromptBerorangAffiliate(opts: {
   const dialog = [scriptRapi && ctaRapi && !/[.!?…]$/.test(scriptRapi) ? `${scriptRapi}.` : scriptRapi, ctaRapi]
     .filter(Boolean).join(' ')
 
-  // Subjek mengikuti orang di foto referensi / catatan karakter — JANGAN
-  // kunci "wanita": foto laki-laki harus tetap jadi pria (keluhan 24 Des
-  // 2026). Default wanita hanya bila tidak ada foto karakter dan catatan
-  // tidak menyebut pria (perilaku lama untuk campaign tanpa referensi).
-  const priaDariCatatan = karakterPriaAffiliate(opts.catatanKarakter)
-  const subjek = priaDariCatatan
-    ? 'Seorang pria Indonesia'
-    : opts.adaKarakter
-      ? 'Orang yang sama persis seperti di foto referensi pertama'
+  // PATOKAN UTAMA: foto referensi. Bila foto karakter ada, subjek SELALU
+  // "orang yang sama persis seperti di foto referensi pertama" — laki-laki
+  // dari foto tetap pria, wanita dari foto tetap wanita (aturan pemilik,
+  // 24 Des 2026; sebelumnya hardcoded "wanita" membuat karakter laki-laki
+  // berubah jadi wanita). Catatan karakter hanya menentukan gender bila
+  // TIDAK ada foto; tanpa keduanya default lama (wanita) dipertahankan.
+  const priaDariCatatan = !opts.adaKarakter && karakterPriaAffiliate(opts.catatanKarakter)
+  const subjek = opts.adaKarakter
+    ? 'Orang yang sama persis seperti di foto referensi pertama'
+    : priaDariCatatan
+      ? 'Seorang pria Indonesia'
       : 'Seorang wanita Indonesia'
 
   const pembuka = `Video vertikal 9:16 selama ${formatDetikId(durasi)} detik, satu klip utuh. `
@@ -751,7 +753,7 @@ export function susunPromptBerorangAffiliate(opts: {
 
   const referensi = [
     opts.adaKarakter
-      ? `Wajah dan rambutnya sama persis seperti foto referensi ${opts.adaProduk ? 'pertama' : priaDariCatatan ? 'pria itu' : 'orang itu'}${hanger ? ', pakaian presenter sendiri tetap sama seperti di foto itu dan pakaian di hanger mengikuti varian yang disebut di atas' : pamerVarian ? ', pakaiannya mengikuti perubahan yang disebut di atas' : outfit ? ', pakaiannya mengikuti yang disebut di atas' : ', termasuk pakaiannya'} — orangnya sama persis, tidak berubah.`
+      ? `Wajah dan rambutnya sama persis seperti foto referensi ${opts.adaProduk ? 'pertama' : 'orang itu'}${hanger ? ', pakaian presenter sendiri tetap sama seperti di foto itu dan pakaian di hanger mengikuti varian yang disebut di atas' : pamerVarian ? ', pakaiannya mengikuti perubahan yang disebut di atas' : outfit ? ', pakaiannya mengikuti yang disebut di atas' : ', termasuk pakaiannya'} — orangnya sama persis, tidak berubah.`
       : '',
     (opts.catatanKarakter || '').trim()
       ? `Catatan karakter: ${potongRingkas(opts.catatanKarakter, 200)}.`

@@ -234,14 +234,17 @@ test('gender karakter mengikuti foto/catatan: laki-laki tidak jadi wanita (keluh
   assert.ok(fotoSaja.startsWith('Video vertikal 9:16 selama 15 detik, satu klip utuh. Orang yang sama persis seperti di foto referensi pertama berjalan pelan'))
   assert.doesNotMatch(fotoSaja, /Seorang wanita/)
   assert.match(fotoSaja, /orangnya sama persis, tidak berubah/)
-  // Catatan menyebut pria: pembuka pria + catatan ikut masuk prompt (sebelumnya
-  // catatanKarakter tidak pernah masuk builder berorang sama sekali).
+  // PATOKAN = foto referensi (aturan pemilik): foto ada -> subjek selalu
+  // orang di foto, catatan hanya pelengkap dan tidak mengalahkan foto.
+  // Catatan tetap ikut masuk prompt (sebelumnya catatanKarakter tidak
+  // pernah masuk builder berorang sama sekali).
   const pria = promptKonsistensiAffiliate({ ...dasar, style: 'Pamer Varian Model Berjalan', productVariants: varian, catatanKarakter: 'model Yogi, pria 30an' })
-  assert.ok(pria.startsWith('Video vertikal 9:16 selama 15 detik, satu klip utuh. Seorang pria Indonesia berjalan pelan'))
+  assert.ok(pria.startsWith('Video vertikal 9:16 selama 15 detik, satu klip utuh. Orang yang sama persis seperti di foto referensi pertama berjalan pelan'))
   assert.ok(pria.includes('Catatan karakter: model Yogi, pria 30an'))
   assert.equal(promptKonsistensiAffiliateServer({ ...dasar, style: 'Pamer Varian Model Berjalan', productVariants: varian, catatanKarakter: 'model Yogi, pria 30an' }), pria, 'paritas server')
   const hangerPria = promptKonsistensiAffiliate({ ...dasar, style: 'Pamer Varian Pegang Hanger', productVariants: varian, catatanKarakter: 'pria 28 tahun' })
-  assert.match(hangerPria, /Seorang presenter pria Indonesia berbicara/)
+  assert.match(hangerPria, /Seorang presenter Indonesia berbicara/)
+  assert.doesNotMatch(hangerPria, /presenter pria/)
   // Tanpa foto tapi catatan pria: tetap pria (bukan default wanita).
   const tanpaFoto = promptKonsistensiAffiliate({ ...dasar, adaKarakter: false, adaProduk: false, catatanKarakter: 'pria 25 tahun' })
   assert.ok(tanpaFoto.startsWith('Video vertikal 9:16 selama 15 detik, satu klip utuh. Seorang pria Indonesia berbicara'))
