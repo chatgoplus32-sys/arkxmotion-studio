@@ -10,7 +10,7 @@ import {
 import { refundNexabotWallet, fetchNexabotWallet, nexabotFreeForModel, NEXABOT_PRICE_FALLBACK } from '@/lib/nexabotWallet'
 import { rememberPendingCharge } from '@/lib/pendingCharges'
 import { uploadBlobToCdn } from '@/lib/cdn'
-import { promptKonsistensiAffiliate, urutanMediaAffiliate, varianAntrean, sanitasiNamaFile, namaFileVideoAffiliate, varianScriptTidakLengkap, DURASI_VIDEO_AFFILIATE, durasiVideoAffiliate, maksKataScriptAffiliate, panduanNarasiAffiliate, aturanAntiOverclaim, deteksiOverclaim, deteksiOverclaimDenganProduk, narasiKepanjangan, rapikanNarasiAffiliate, estimasiDetikBaca, outfitUntukUrutan, gayaPovAffiliate, gayaBerjalanAffiliate, parseVarianProdukAffiliate, MAKS_VARIAN_PRODUK_AFFILIATE } from '@/lib/affiliateAuto'
+import { promptKonsistensiAffiliate, urutanMediaAffiliate, varianAntrean, sanitasiNamaFile, namaFileVideoAffiliate, varianScriptTidakLengkap, DURASI_VIDEO_AFFILIATE, durasiVideoAffiliate, maksKataScriptAffiliate, targetKataNarasiAffiliate, panduanNarasiAffiliate, aturanAntiOverclaim, deteksiOverclaim, deteksiOverclaimDenganProduk, narasiKepanjangan, rapikanNarasiAffiliate, estimasiDetikBaca, outfitUntukUrutan, gayaPovAffiliate, gayaBerjalanAffiliate, parseVarianProdukAffiliate, MAKS_VARIAN_PRODUK_AFFILIATE } from '@/lib/affiliateAuto'
 import { startGenerationTask, removeActiveTask, throwIfGenerationStopped, GenerationStoppedError } from '@/lib/backgroundTasks'
 import { putarGemini, kunciGeminiPribadi } from '@/lib/geminiRotation'
 import { runNexabotJobWithSessionFallback } from '@/pages/image-to-video/nexabotSessionFallback'
@@ -1054,8 +1054,8 @@ export default function AffiliateAutomationPage() {
             const camp = campaigns.find((c) => c.id === campaignId)
             const durasi = durasiVideoAffiliate(camp?.video_duration)
             return (
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-border px-3 py-1 text-[11px] font-semibold text-muted-foreground" title="Script dibuat untuk mengisi durasi video ini">
-                🎬 Narasi {durasi} dtk · maks {maksKataScriptAffiliate(durasi)} kata · {camp?.style || 'UGC Product'}
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-border px-3 py-1 text-[11px] font-semibold text-muted-foreground" title="Script dibuat mengisi durasi video ini: hook di awal, CTA di akhir, narasi selesai bersama video">
+                🎬 Narasi {durasi} dtk · target {targetKataNarasiAffiliate(durasi).min}–{targetKataNarasiAffiliate(durasi).target} kata (maks {maksKataScriptAffiliate(durasi)}) · {camp?.style || 'UGC Product'}
               </span>
             )
           })()}

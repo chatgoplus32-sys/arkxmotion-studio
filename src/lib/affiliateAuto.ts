@@ -136,29 +136,53 @@ export function durasiVideoAffiliate(value: unknown): DurasiVideoAffiliate {
 }
 
 /**
- * Kecepatan baca narasi Indonesia yang aman (kata/detik).
- * 2,2 kata/detik (33 kata / 15 dtk) ternyata terlalu padat: hasil video
- * 15 detik memotong kata terakhir. 1,8 kata/detik masih mepet karena
- * pacing bicara model video sendiri tidak bisa dikontrol (jeda antar
- * beat + artikulasi lipsync). 1,5 kata/detik menyisakan ruang napas
- * nyata supaya script+CTA selesai SEBELUM detik terakhir — tidak ada
- * narasi terpotong (keputusan operator 22 Des 2026).
+ * Kecepatan bicara natural narasi affiliate Indonesia (kata/detik).
+ * Sejak narasi dijamin lewat TTS overlay (bukan lagi mengandalkan model
+ * video mengucapkan script), pacing bisa dikontrol di finishing: tempo
+ * diperlambat/dipercepat wajar + jeda antar kalimat, CTA di dekat akhir.
+ * Anggaran lama 1,5 kata/detik membuat narasi selesai di tengah video
+ * (bukti live 24 Des 2026: 17 kata di video 15 detik sudah CTA di ~detik
+ * 7, separuh video tanpa narasi — keluhan Citra). Sekarang script
+ * diarahkan MENDEKATI target kata supaya narasi mengisi ~85-95% durasi
+ * dengan kecepatan natural ~2,2-2,7 kata/detik, bukan sekadar di bawah
+ * batas atas.
  */
-export const KATA_PER_DETIK_NARASI = 1.5
+export const KATA_PER_DETIK_NARASI = 2.4
 
-/**
- * Batas kata script voiceover untuk satu durasi video (konservatif supaya
- * TIDAK ADA kata terpotong): 5 detik → 7 kata, 10 detik → 15 kata,
- * 15 detik → 22 kata (lantai, tidak dibulatkan ke atas). Input di luar
- * daftar (mis. 20/30 lama) dinormalisasi dulu ke 15, jadi skrip tidak
- * pernah dibuat lebih panjang dari video yang benar-benar bisa
- * digenerate.
- */
-export function maksKataScriptAffiliate(durasiDetik: number): number {
-  return Math.max(1, Math.floor(KATA_PER_DETIK_NARASI * durasiVideoAffiliate(durasiDetik)))
+export interface TargetKataNarasiAffiliate {
+  /** Di bawah ini narasi terasa kosong/terlalu cepat selesai. */
+  min: number
+  /** Target penulisan script+CTA. */
+  target: number
+  /** Batas atas aman; di atas ini generate dikunci (rawan terpotong). */
+  maks: number
 }
 
-/** Perkiraan detik yang dibutuhkan untuk membacakan narasi (1,5 kata/detik). */
+/**
+ * Target kata script+CTA per durasi (revisi pacing 24 Des 2026):
+ * 5 dtk → min 8, target 10, maks 11; 10 dtk → 17/20/24;
+ * 15 dtk → 26/31/36. Target = (durasi-0,5) × ~2,15 kata/detik supaya
+ * ucapan + jeda antar kalimat mengisi durasi dan CTA jatuh di 2-3 detik
+ * terakhir; maks = (durasi-0,4) × 2,5 kata/detik (masih bisa dikejar
+ * tempo TTS tanpa terdengar terburu-buru). Input di luar daftar
+ * (mis. 20/30 lama) dinormalisasi dulu ke 15.
+ */
+export function targetKataNarasiAffiliate(durasiDetik: number): TargetKataNarasiAffiliate {
+  const d = durasiVideoAffiliate(durasiDetik)
+  const target = Math.round((d - 0.5) * 2.15)
+  return {
+    min: Math.floor(target * 0.85),
+    target,
+    maks: Math.max(1, Math.floor((d - 0.4) * 2.5)),
+  }
+}
+
+/** Batas atas aman kata script+CTA (lihat targetKataNarasiAffiliate). */
+export function maksKataScriptAffiliate(durasiDetik: number): number {
+  return targetKataNarasiAffiliate(durasiDetik).maks
+}
+
+/** Perkiraan detik membacakan narasi kecepatan natural (2,4 kata/detik, belum termasuk jeda antar kalimat). */
 export function estimasiDetikBaca(teks: string): number {
   const kata = String(teks || '').trim().split(/\s+/).filter(Boolean).length
   return Math.round((kata / KATA_PER_DETIK_NARASI) * 10) / 10
@@ -217,9 +241,9 @@ export function rapikanNarasiAffiliate(
 /** Struktur beat narasi untuk satu durasi video (detik): hook → inti → CTA. */
 function beatNarasi(durasiDetik: number): string {
   const d = durasiVideoAffiliate(durasiDetik)
-  if (d === 5) return '0-1,5 dtk hook, 1,5-4 dtk inti pesan, 4-5 dtk CTA singkat'
-  if (d === 10) return '0-2 dtk hook, 2-7 dtk inti/cerita, 7-10 dtk CTA'
-  return '0-3 dtk hook, 3-11 dtk inti/cerita, 11-15 dtk CTA'
+  if (d === 5) return '0-1,5 dtk hook, 1,5-3,5 dtk inti pesan, 3,5-5 dtk CTA singkat di akhir'
+  if (d === 10) return '0-2 dtk hook, 2-7,5 dtk inti/cerita, 7,5-10 dtk CTA di akhir'
+  return '0-3 dtk hook, 3-12 dtk inti/cerita, 12-15 dtk CTA di akhir'
 }
 
 /** Panduan gaya narasi per "model" konten (UGC, Demo, Review, …). */
@@ -244,16 +268,16 @@ const PANDUAN_NARASI: Record<string, string> = {
  */
 export function panduanNarasiAffiliate(style: string, durasiDetik: number, productVariants?: string | string[]): string {
   const d = durasiVideoAffiliate(durasiDetik)
-  const kata = maksKataScriptAffiliate(d)
+  const { min, target, maks } = targetKataNarasiAffiliate(d)
   const gaya = PANDUAN_NARASI[style] || 'Narasi natural sesuai gaya konten, mengalir, tanpa klaim berlebihan.'
-  const hook = Math.max(4, Math.round(kata * 0.2))
-  const cta = Math.max(3, Math.round(kata * 0.18))
-  const inti = kata - hook - cta
+  const hook = Math.max(4, Math.round(target * 0.2))
+  const cta = Math.max(3, Math.round(target * 0.15))
+  const inti = target - hook - cta
   return [
-    `DURASI: video ${d} detik. Script voiceover MAKSIMAL ${kata} kata (1,5 kata/detik, bahasa Indonesia) — WAJIB selesai sebelum detik terakhir supaya TIDAK ADA kata yang terpotong. Kalimat terakhir harus utuh, bukan menggantung.`,
-    `STRUKTUR ${d} DETIK: ${beatNarasi(d)}. Frasa antar beat harus nyambung (ada jembatan kalimat), tidak melompat topik.`,
-    `TOTAL kata yang DIUCAPKAN = script + CTA ≤ ${kata}. Ini anggaran gabungan: kalau script memakai ${kata - cta} kata, CTA maks ${cta} kata. Jangan melebihi.`,
-    `JATAH KATA per bagian: hook ≤ ${hook} kata (1 kalimat pendek, WAJIB jadi kalimat pertama script — jangan diulang di tempat lain), inti ≤ ${inti} kata, CTA ≤ ${cta} kata (1 kalimat). Setiap kalimat maks 12 kata dan satu klausa — hindari kalimat majemuk panjang yang bikin cepat.`,
+    `DURASI: video ${d} detik. Script voiceover TARGET ${target} kata (rentang ${min}-${maks} kata, MAKSIMAL ${maks} kata, bahasa Indonesia) — tulis MENDEKATI target, JANGAN jauh di bawah ${min} kata: narasi harus mengisi hampir seluruh durasi video dengan kecepatan bicara natural, bukan selesai di tengah lalu video jalan tanpa suara. WAJIB selesai sebelum detik terakhir supaya TIDAK ADA kata yang terpotong. Kalimat terakhir harus utuh, bukan menggantung.`,
+    `STRUKTUR ${d} DETIK: ${beatNarasi(d)}. Hook di awal, isi di tengah, CTA kalimat TERAKHIR di dekat akhir video — jangan taruh CTA di tengah. Frasa antar beat harus nyambung (ada jembatan kalimat), tidak melompat topik. Tulis 3-5 kalimat pendek terpisah (hook, 1-3 kalimat inti, CTA) supaya ada jeda napas natural antar kalimat.`,
+    `TOTAL kata yang DIUCAPKAN = script + CTA, target ${target} kata dan ≤ ${maks} kata. Ini anggaran gabungan: kalau script memakai ${target - cta} kata, CTA sekitar ${cta} kata. Jangan melebihi ${maks} kata, dan jangan kurang dari ${min} kata.`,
+    `JATAH KATA per bagian (dari target ${target}): hook sekitar ${hook} kata (1 kalimat pendek, WAJIB jadi kalimat pertama script — jangan diulang di tempat lain), inti sekitar ${inti} kata, CTA sekitar ${cta} kata (1 kalimat terakhir). Setiap kalimat maks 12 kata dan satu klausa — hindari kalimat majemuk panjang yang bikin cepat. Isi inti dengan detail konkret dari data produk (warna/tipe/harga/cara pakai) supaya kata cukup tanpa mengarang klaim.`,
     `GAYA "${style}": ${gaya}`,
     `VIDEO_PROMPT: bahasa Inggris, video vertikal 9:16 tepat ${d} detik, sebutkan 3 beat adegan yang mengikuti narasi (hook → inti → CTA), tampilkan produk konsisten, tanpa teks di dalam video.` + (gayaPovAffiliate(style) ? ' GAYA POV WAJIB: kamera sudut pandang orang pertama melihat ke bawah ke meja/produk, HANYA tangan (dan lengan bawah seperlunya) yang masuk frame membuka kemasan/memegang dan menunjukkan produk; TIDAK ada wajah, kepala, badan, orang lain, atau cermin; produk fokus utama dan terbaca jelas.' : gayaBerjalanAffiliate(style) ? ' GAYA MODEL BERJALAN WAJIB: model yang sama berjalan catwalk santai ke arah kamera (seluruh badan terlihat), berputar menunjukkan outfit, outfit berganti tiap varian warna/tipe dengan bentuk mengikuti tipenya, suasana/latar berganti jelas tiap varian, wajah model tetap sama.' : ''),
     'Narasi boleh menyebut nama produk dan harga HANYA dari data produk; sisanya gunakan kata kerja yang wajar ("bisa dipakai untuk", "dirancang untuk", "cocok kalau").',

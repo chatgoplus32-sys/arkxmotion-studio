@@ -57,12 +57,151 @@ export function hitungTempoNarasi(durasiVoiceover: number, durasiVideo: number):
   return durasiVoiceover / target
 }
 
-export function filterCampurNarasi(opts: { adaAudioAsli: boolean; tempo?: number }): string {
+/** Tempo paling lambat yang masih terdengar wajar (bukan slow-motion). */
+export const TEMPO_MIN_NARASI = 0.8
+/** Jeda antar kalimat biasa paling lama sebelum terasa kosong. */
+export const JEDA_MAKS_ANTAR_KALIMAT = 1.0
+
+export interface PacingNarasi {
+  tempo: number
+  /** Jeda sesudah tiap segmen kecuali segmen terakhir (detik). */
+  jeda: number[]
+  mulai: number
+  selesai: number
+  /** Detik mulai segmen terakhir (CTA). */
+  ctaMulai: number
+}
+
+/**
+ * Pacing narasi supaya MENGISI durasi video (revisi 24 Des 2026: narasi
+ * 17 kata di video 15 detik selesai ~detik 7, CTA kepagian, separuh
+ * video tanpa suara). Kombinasi tiga tuas, tidak ada stretch ekstrem:
+ * tempo diperlambat paling jauh 0,8x, jeda antar kalimat didistribusikan
+ * (jeda sebelum CTA paling besar supaya CTA jatuh di 2-3 detik
+ * terakhir), dan narasi selesai 0,4 detik sebelum video berakhir.
+ * Voiceover kepanjangan dipercepat secukupnya supaya kata terakhir
+ * tidak terpotong. Segmen = kalimat-kalimat TTS (terakhir = CTA).
+ */
+export function hitungPacingNarasi(durasiSegmen: number[], durasiVideo: number): PacingNarasi {
+  const segmen = (durasiSegmen || []).filter((d) => Number.isFinite(d) && d > 0)
+  const bicara = segmen.reduce((a, b) => a + b, 0)
+  if (!segmen.length || !(durasiVideo > 1) || !(bicara > 0)) {
+    return { tempo: 1, jeda: segmen.slice(1).map(() => 0), mulai: 0, selesai: bicara, ctaMulai: 0 }
+  }
+  const mulai = Math.min(0.15, durasiVideo * 0.03)
+  const targetSelesai = durasiVideo - 0.4
+  const jendela = targetSelesai - mulai
+  const n = segmen.length
+  let tempo: number
+  let jeda: number[]
+  if (n === 1) {
+    tempo = bicara > jendela ? Math.min(bicara / jendela, 2.5) : Math.max(TEMPO_MIN_NARASI, Math.min(1, bicara / jendela))
+    jeda = []
+  } else if (bicara >= jendela) {
+    jeda = segmen.slice(1).map(() => 0.18)
+    tempo = Math.min(bicara / Math.max(0.1, jendela - jeda.reduce((a, b) => a + b, 0)), 2.5)
+  } else {
+    // Perlambat secukupnya (maks 0,8x) menuju ~90% jendela, sisanya jeda.
+    tempo = Math.max(TEMPO_MIN_NARASI, Math.min(1, bicara / (jendela * 0.9)))
+    const sisa = Math.max(0, jendela - bicara / tempo)
+    const bobot = segmen.slice(1).map((_, i) => (i === n - 2 ? 2 : 1))
+    const totalBobot = bobot.reduce((a, b) => a + b, 0)
+    jeda = bobot.map((b) => (sisa * b) / totalBobot)
+    // Jeda antar kalimat biasa dibatasi; kelebihannya pindah ke jeda
+    // sebelum CTA (produk tetap ditampilkan, CTA tetap di akhir).
+    let kelebihan = 0
+    jeda = jeda.map((j, i) => {
+      if (i < jeda.length - 1 && j > JEDA_MAKS_ANTAR_KALIMAT) {
+        kelebihan += j - JEDA_MAKS_ANTAR_KALIMAT
+        return JEDA_MAKS_ANTAR_KALIMAT
+      }
+      return j
+    })
+    jeda[jeda.length - 1] += kelebihan
+  }
+  const selesai = mulai + bicara / tempo + jeda.reduce((a, b) => a + b, 0)
+  const ctaMulai = n === 1
+    ? mulai
+    : mulai + segmen.slice(0, -1).reduce((a, d) => a + d / tempo, 0) + jeda.reduce((a, b) => a + b, 0)
+  return { tempo, jeda, mulai, selesai, ctaMulai }
+}
+
+export interface SegmenSuara { mulai: number; selesai: number }
+
+/**
+ * Segmen bicara dari daftar silence TTS: potong jeda hening antar
+ * kalimat supaya jeda pacing bisa disisipkan di antaranya. Segmen
+ * sangat pendek (<0,35 dtk, mis. kata terpisah) digabung ke tetangganya.
+ */
+export function segmenDariSilence(
+  silence: SegmenSuara[],
+  durasiTotal: number,
+): SegmenSuara[] {
+  if (!(durasiTotal > 0)) return []
+  const hening = (silence || [])
+    .filter((s) => Number.isFinite(s.mulai) && Number.isFinite(s.selesai) && s.selesai > s.mulai)
+    .sort((a, b) => a.mulai - b.mulai)
+  const mentah: SegmenSuara[] = []
+  let kursor = 0
+  for (const h of hening) {
+    if (h.mulai > kursor) mentah.push({ mulai: kursor, selesai: Math.min(h.mulai, durasiTotal) })
+    kursor = Math.max(kursor, h.selesai)
+  }
+  if (kursor < durasiTotal) mentah.push({ mulai: kursor, selesai: durasiTotal })
+  const segmen: SegmenSuara[] = []
+  for (const s of mentah) {
+    const pad = 0.04
+    const seg = { mulai: Math.max(0, s.mulai - pad), selesai: Math.min(durasiTotal, s.selesai + pad) }
+    if (seg.selesai - seg.mulai < 0.35 && segmen.length) {
+      segmen[segmen.length - 1].selesai = seg.selesai
+    } else if (seg.selesai > seg.mulai) {
+      segmen.push(seg)
+    }
+  }
+  if (segmen.length > 1 && segmen[segmen.length - 1].selesai - segmen[segmen.length - 1].mulai < 0.35) {
+    segmen[segmen.length - 2].selesai = segmen[segmen.length - 1].selesai
+    segmen.pop()
+  }
+  const totalBicara = segmen.reduce((a, s) => a + (s.selesai - s.mulai), 0)
+  // Deteksi tidak meyakinkan (terlalu banyak potongan / bicara terlalu
+  // sedikit): jangan segmentasi, pakai jalur tempo saja.
+  if (segmen.length > 8 || totalBicara < durasiTotal * 0.55) return []
+  return segmen
+}
+
+export function filterCampurNarasi(opts: {
+  adaAudioAsli: boolean
+  tempo?: number
+  mulaiDetik?: number
+  segmen?: SegmenSuara[]
+  jeda?: number[]
+}): string {
   const tempo = Number(opts.tempo)
-  const atempo = Number.isFinite(tempo) && tempo > 1.01
-    ? `atempo=${Math.min(tempo, 3).toFixed(3)},`
-    : ''
-  const vo = `[1:a]${atempo}loudnorm=I=-16:TP=-1.5:LRA=11,apad[vo]`
+  const tempoValid = Number.isFinite(tempo) && tempo > 0 ? Math.min(Math.max(tempo, 0.5), 3) : 1
+  const atempo = Math.abs(tempoValid - 1) > 0.01 ? `atempo=${tempoValid.toFixed(3)},` : ''
+  const mulaiMs = Math.round(Math.max(0, Number(opts.mulaiDetik) || 0) * 1000)
+  const adelay = mulaiMs > 0 ? `adelay=${mulaiMs}|${mulaiMs},` : ''
+  let vo: string
+  const segmen = (opts.segmen || []).filter((s) => s.selesai > s.mulai)
+  if (segmen.length >= 2) {
+    const jeda = opts.jeda || []
+    const pisah = segmen.map((_, i) => `[s${i}]`).join('')
+    const bagian: string[] = [`[1:a]asplit=${segmen.length}${pisah}`]
+    const urutan: string[] = []
+    segmen.forEach((s, i) => {
+      bagian.push(`[s${i}]atrim=start=${s.mulai.toFixed(3)}:end=${s.selesai.toFixed(3)},asetpts=PTS-STARTPTS,${atempo}aformat=sample_rates=48000:channel_layouts=stereo[v${i}]`)
+      urutan.push(`[v${i}]`)
+      const j = Number(jeda[i])
+      if (i < segmen.length - 1 && Number.isFinite(j) && j > 0.01) {
+        bagian.push(`anullsrc=r=48000:cl=stereo,atrim=0:${j.toFixed(3)},asetpts=PTS-STARTPTS[p${i}]`)
+        urutan.push(`[p${i}]`)
+      }
+    })
+    bagian.push(`${urutan.join('')}concat=n=${urutan.length}:v=0:a=1,${adelay}loudnorm=I=-16:TP=-1.5:LRA=11,apad[vo]`)
+    vo = bagian.join(';')
+  } else {
+    vo = `[1:a]${atempo}${adelay}loudnorm=I=-16:TP=-1.5:LRA=11,apad[vo]`
+  }
   if (!opts.adaAudioAsli) return `${vo};[vo]anull[a]`
   return `[0:a]volume=0.12[bg];${vo};[bg][vo]amix=inputs=2:duration=first:dropout_transition=0[a]`
 }
@@ -84,10 +223,36 @@ async function probeMedia(file: string): Promise<{ duration: number; hasAudio: b
   }
 }
 
+/** Deteksi segmen kalimat voiceover dari jeda hening antar kalimat TTS. */
+async function deteksiSegmenSuara(file: string, durasiTotal: number): Promise<SegmenSuara[]> {
+  try {
+    const { stderr } = await execFileAsync('ffmpeg', [
+      '-v', 'info', '-i', file, '-af', 'silencedetect=noise=-38dB:d=0.18', '-f', 'null', '-',
+    ], { timeout: 30000, maxBuffer: 4 * 1024 * 1024 })
+    const silence: SegmenSuara[] = []
+    let mulai: number | null = null
+    for (const baris of String(stderr).split('\n')) {
+      const s = baris.match(/silence_start:\s*([\d.]+)/)
+      const e = baris.match(/silence_end:\s*([\d.]+)/)
+      if (s) mulai = Number(s[1])
+      if (e && mulai !== null) {
+        silence.push({ mulai, selesai: Number(e[1]) })
+        mulai = null
+      }
+    }
+    if (mulai !== null) silence.push({ mulai, selesai: durasiTotal })
+    return segmenDariSilence(silence, durasiTotal)
+  } catch {
+    return []
+  }
+}
+
 /**
  * Campur WAV voiceover ke buffer video MP4. Video disalin (copy), audio
- * hasil AAC 160k. Voiceover yang lebih panjang dari video dipercepat
- * (atempo maks 1,6x) supaya kata terakhir tidak terpotong.
+ * hasil AAC 160k. Pacing mengisi durasi video: tempo wajar (0,8x-1x
+ * untuk memperlambat, dipercepat bila kepanjangan) + jeda antar kalimat
+ * hasil deteksi silence, CTA (kalimat terakhir) di dekat akhir, narasi
+ * selesai 0,4 detik sebelum video berakhir.
  */
 export async function campurNarasiKeVideo(video: Buffer, wav: Buffer): Promise<Buffer> {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'arkx-narasi-'))
@@ -99,10 +264,22 @@ export async function campurNarasiKeVideo(video: Buffer, wav: Buffer): Promise<B
     fs.writeFileSync(voFile, wav)
     const infoVideo = await probeMedia(inFile)
     const infoVo = await probeMedia(voFile)
-    const tempo = hitungTempoNarasi(infoVo.duration, infoVideo.duration)
+    const segmen = infoVideo.duration > 1
+      ? await deteksiSegmenSuara(voFile, infoVo.duration)
+      : []
+    const pacing = hitungPacingNarasi(
+      segmen.length >= 2 ? segmen.map((s) => s.selesai - s.mulai) : [infoVo.duration],
+      infoVideo.duration,
+    )
     const args = [
       '-y', '-i', inFile, '-i', voFile,
-      '-filter_complex', filterCampurNarasi({ adaAudioAsli: infoVideo.hasAudio, tempo }),
+      '-filter_complex', filterCampurNarasi({
+        adaAudioAsli: infoVideo.hasAudio,
+        tempo: pacing.tempo,
+        mulaiDetik: pacing.mulai,
+        segmen: segmen.length >= 2 ? segmen : undefined,
+        jeda: pacing.jeda,
+      }),
       '-map', '0:v:0', '-map', '[a]',
       '-c:v', 'copy', '-c:a', 'aac', '-b:a', '160k',
       ...(infoVideo.duration > 0 ? ['-t', String(infoVideo.duration)] : []),

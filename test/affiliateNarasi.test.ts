@@ -17,6 +17,8 @@ const {
   teksNarasiAffiliate,
   filterCampurNarasi,
   hitungTempoNarasi,
+  hitungPacingNarasi,
+  segmenDariSilence,
   campurNarasiKeVideo,
   jaminNarasiAffiliate,
 } = await import('../server/lib/affiliateNarasi.ts')
@@ -137,9 +139,119 @@ test('anti-overclaim + anggaran kata aktif di panduan gaya POV/varian/berjalan',
   for (const gaya of ['Unboxing POV', 'Review POV', 'Pamer Varian Model Berjalan']) {
     const panduan = panduanNarasiAffiliate(gaya, 15, ['Kaos Hitam', 'Kaos Putih', 'Kemeja Biru'])
     assert.match(panduan, /ATURAN ANTI OVERCLAIM/, gaya)
-    assert.match(panduan, /MAKSIMAL 22 kata/, gaya)
+    assert.match(panduan, /TARGET 31 kata/, gaya)
+    assert.match(panduan, /MAKSIMAL 36 kata/, gaya)
+    assert.match(panduan, /CTA kalimat TERAKHIR di dekat akhir/, gaya)
     assert.match(panduan, /WAJIB selesai sebelum detik terakhir/, gaya)
   }
 })
 
 // retrigger deploy narasi affiliate
+
+test('pacing: narasi pendek 17 kata di video 15 dtk tidak selesai di tengah, CTA di akhir', () => {
+  // Contoh live Citra: hook+inti+CTA TTS total bicara ~6,5 dtk.
+  const pacing = hitungPacingNarasi([1.6, 3.4, 1.5], 15)
+  assert.ok(pacing.tempo >= 0.8 && pacing.tempo <= 1, `tempo ${pacing.tempo} harus wajar`)
+  assert.ok(Math.abs(pacing.selesai - 14.6) < 0.05, `selesai ${pacing.selesai} harus ~14,6`)
+  assert.ok(pacing.ctaMulai >= 12, `CTA mulai ${pacing.ctaMulai} harus di 3 detik terakhir`)
+  assert.ok(pacing.jeda[0] <= 1.0, 'jeda antar kalimat biasa dibatasi 1 dtk')
+  assert.ok(pacing.jeda[1] > pacing.jeda[0], 'jeda sebelum CTA paling besar')
+})
+
+test('pacing: script target 31 kata mengisi durasi dengan tempo+jeda wajar', () => {
+  // 31 kata @ ~2,6 kata/dtk TTS energik = ~11,9 dtk bicara.
+  const pacing = hitungPacingNarasi([2.3, 4.6, 3.1, 1.9], 15)
+  assert.ok(pacing.tempo >= 0.8 && pacing.tempo <= 1)
+  assert.ok(Math.abs(pacing.selesai - 14.6) < 0.05)
+  assert.ok(pacing.ctaMulai >= 12 && pacing.ctaMulai <= 13.5, `CTA mulai ${pacing.ctaMulai}`)
+  assert.ok(pacing.jeda.every((j) => j <= 1.6), `jeda ${pacing.jeda} tidak boleh kosong lama`)
+  // Durasi lain ikut mengisi: 10 kata @5 dtk, 20 kata @10 dtk.
+  const p5 = hitungPacingNarasi([1.5, 1.4, 0.9], 5)
+  assert.ok(Math.abs(p5.selesai - 4.6) < 0.05 && p5.ctaMulai >= 3.4)
+  const p10 = hitungPacingNarasi([2.0, 3.8, 1.9], 10)
+  assert.ok(Math.abs(p10.selesai - 9.6) < 0.05 && p10.ctaMulai >= 7.4)
+})
+
+test('pacing: voiceover kepanjangan dipercepat tuntas, tidak terpotong', () => {
+  const pacing = hitungPacingNarasi([5, 8, 4], 15)
+  assert.ok(pacing.tempo > 1)
+  assert.ok(Math.abs(pacing.selesai - 14.6) < 0.05, `selesai ${pacing.selesai}`)
+  const satu = hitungPacingNarasi([20], 15)
+  assert.ok(Math.abs(satu.selesai - 14.6) < 0.05)
+  // Satu segmen pendek: diperlambat maks 0,8x, tidak stretch ekstrem.
+  const pendek = hitungPacingNarasi([6.5], 15)
+  assert.equal(pendek.tempo, 0.8)
+})
+
+test('segmenDariSilence: kalimat terpisah, potongan pendek digabung, deteksi ragu ditolak', () => {
+  const segmen = segmenDariSilence(
+    [{ mulai: 1.6, selesai: 1.95 }, { mulai: 5.3, selesai: 5.7 }],
+    7.2,
+  )
+  assert.equal(segmen.length, 3)
+  assert.ok(Math.abs(segmen[2].selesai - 7.2) < 0.01)
+  assert.deepEqual(segmenDariSilence([{ mulai: 0.2, selesai: 6.8 }], 7.2), [])
+  assert.deepEqual(segmenDariSilence([], 0), [])
+})
+
+test('filter pacing tersegmentasi: jeda disisipkan, tempo lambat wajar, CTA segmen terakhir', () => {
+  const pacing = hitungPacingNarasi([1.6, 3.4, 1.5], 15)
+  const filter = filterCampurNarasi({
+    adaAudioAsli: true,
+    tempo: pacing.tempo,
+    mulaiDetik: pacing.mulai,
+    segmen: [
+      { mulai: 0, selesai: 1.6 },
+      { mulai: 1.95, selesai: 5.35 },
+      { mulai: 5.7, selesai: 7.2 },
+    ],
+    jeda: pacing.jeda,
+  })
+  assert.match(filter, /asplit=3/)
+  assert.match(filter, /atempo=0\.800/)
+  assert.match(filter, /anullsrc=r=48000:cl=stereo/)
+  assert.match(filter, /concat=n=5:v=0:a=1/)
+  assert.match(filter, /adelay=150\|150/)
+  assert.match(filter, /volume=0\.12/)
+})
+
+test('campuran ffmpeg pacing lokal: voiceover pendek + jeda mengisi video 15 dtk, suara ada di akhir', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'arkx-pacing-test-'))
+  try {
+    const videoFile = path.join(dir, 'video.mp4')
+    const voFile = path.join(dir, 'vo.wav')
+    await execFileAsync('ffmpeg', [
+      '-v', 'error', '-y',
+      '-f', 'lavfi', '-i', 'color=c=blue:s=144x256:r=10:d=15',
+      '-f', 'lavfi', '-i', 'sine=frequency=220:duration=15',
+      '-filter:a', 'volume=0.03', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest', videoFile,
+    ])
+    // Voiceover 3 kalimat nada berbeda dipisah hening, total ~6,5 dtk.
+    await execFileAsync('ffmpeg', [
+      '-v', 'error', '-y',
+      '-f', 'lavfi', '-i', 'sine=frequency=660:duration=1.6',
+      '-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo',
+      '-f', 'lavfi', '-i', 'sine=frequency=770:duration=3.4',
+      '-f', 'lavfi', '-i', 'sine=frequency=880:duration=1.5',
+      '-filter_complex',
+      '[1:a]atrim=0:0.35[s1];[1:a]atrim=0:0.35[s2];[0:a][s1][2:a][s2][3:a]concat=n=5:v=0:a=1[a]',
+      '-map', '[a]', voFile,
+    ])
+    const hasil = await campurNarasiKeVideo(fs.readFileSync(videoFile), fs.readFileSync(voFile))
+    const outFile = path.join(dir, 'out.mp4')
+    fs.writeFileSync(outFile, hasil)
+    const { stdout } = await execFileAsync('ffprobe', [
+      '-v', 'error', '-show_format', '-of', 'json', outFile,
+    ])
+    assert.ok(Math.abs(Number(JSON.parse(stdout).format.duration) - 15) < 0.6)
+    // Potongan 12,5-14,5 dtk (wilayah CTA) harus berisi suara jelas,
+    // bukan hening seperti pacing lama yang selesai di detik ~7.
+    const { stderr } = await execFileAsync('ffmpeg', [
+      '-i', outFile, '-ss', '12.5', '-t', '2', '-af', 'volumedetect', '-f', 'null', '-',
+    ]).catch((e: any) => ({ stderr: String(e?.stderr || '') }))
+    const mean = Number(stderr.match(/mean_volume:\s*(-?[\d.]+) dB/)?.[1])
+    assert.ok(Number.isFinite(mean) && mean > -35, `CTA di akhir harus terdengar (mean ${mean} dB)`)
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})

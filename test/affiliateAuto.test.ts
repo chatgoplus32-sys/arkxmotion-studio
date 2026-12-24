@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import db from '../server/db.ts'
 import { deteksiMarketplace, urlValid, countValid, characterImageValid, httpsUrlValid, resultUrlValid, varianScriptError, pulihkanVarianMacet, AFFILIATE_STYLES, normalisasiUrlProduk, produkDuplikat, batasProdukError, batasCampaignError, batasScriptError, batasVideoError, hitungScriptHariIni, catatScriptHariIni, hitungVideoHariIni, catatVideoHariIni, MAKS_PRODUK_PER_USER, MAKS_CAMPAIGN_PER_PRODUK, MAKS_SCRIPT_PER_HARI, MAKS_VIDEO_PER_HARI } from '../server/routes/affiliateAuto.ts'
-import { urutanMediaAffiliate, promptKonsistensiAffiliate, varianAntrean, sanitasiNamaFile, namaFileVideoAffiliate, validasiDaftarVarian, varianScriptTidakLengkap, durasiVideoAffiliate, maksKataScriptAffiliate, DURASI_VIDEO_AFFILIATE, panduanNarasiAffiliate, aturanAntiOverclaim, deteksiOverclaim, deteksiOverclaimDenganProduk, sertifikatTerdukungOlehProduk, narasiKepanjangan, rapikanNarasiAffiliate, estimasiDetikBaca, DAFTAR_OUTFIT_PRESET_AFFILIATE, outfitUntukUrutan, gayaPovAffiliate } from '../src/lib/affiliateAuto.ts'
+import { urutanMediaAffiliate, promptKonsistensiAffiliate, varianAntrean, sanitasiNamaFile, namaFileVideoAffiliate, validasiDaftarVarian, varianScriptTidakLengkap, durasiVideoAffiliate, maksKataScriptAffiliate, targetKataNarasiAffiliate, DURASI_VIDEO_AFFILIATE, panduanNarasiAffiliate, aturanAntiOverclaim, deteksiOverclaim, deteksiOverclaimDenganProduk, sertifikatTerdukungOlehProduk, narasiKepanjangan, rapikanNarasiAffiliate, estimasiDetikBaca, DAFTAR_OUTFIT_PRESET_AFFILIATE, outfitUntukUrutan, gayaPovAffiliate } from '../src/lib/affiliateAuto.ts'
 import { promptKonsistensiAffiliateServer } from '../server/lib/affiliateBulkWorker.ts'
 
 after(() => bersihkanTempDb())
@@ -481,20 +481,23 @@ test('durasi video affiliate: pilihan 5/10/15 (Omni Flash menolak 20/30), normal
   assert.equal(durasiVideoAffiliate('20'), 15)
   assert.equal(durasiVideoAffiliate(25), 15)
   assert.equal(durasiVideoAffiliate(undefined), 15)
-  // Budget 22 Des 2026: 1,5 kata/detik (lantai) — pacing model video tidak
-  // bisa dikontrol, jadi script+CTA harus selesai SEBELUM detik terakhir.
-  assert.equal(maksKataScriptAffiliate(5), 7)
-  assert.equal(maksKataScriptAffiliate(10), 15)
-  assert.equal(maksKataScriptAffiliate(15), 22)
-  assert.equal(maksKataScriptAffiliate(20), 22)
-  assert.equal(maksKataScriptAffiliate(30), 22)
-  assert.equal(maksKataScriptAffiliate(99), 22)
-  assert.equal(estimasiDetikBaca('satu dua tiga empat lima enam tujuh delapan sembilan'), 6)
+  // Revisi pacing 24 Des 2026: narasi TTS overlay mengisi durasi dengan
+  // kecepatan natural; target kata mendekati isi penuh, maks batas aman.
+  assert.deepEqual(targetKataNarasiAffiliate(5), { min: 8, target: 10, maks: 11 })
+  assert.deepEqual(targetKataNarasiAffiliate(10), { min: 17, target: 20, maks: 24 })
+  assert.deepEqual(targetKataNarasiAffiliate(15), { min: 26, target: 31, maks: 36 })
+  assert.equal(maksKataScriptAffiliate(5), 11)
+  assert.equal(maksKataScriptAffiliate(10), 24)
+  assert.equal(maksKataScriptAffiliate(15), 36)
+  assert.equal(maksKataScriptAffiliate(20), 36)
+  assert.equal(maksKataScriptAffiliate(30), 36)
+  assert.equal(maksKataScriptAffiliate(99), 36)
+  assert.equal(estimasiDetikBaca('satu dua tiga empat lima enam tujuh delapan sembilan'), 3.8)
   assert.equal(narasiKepanjangan('satu dua tiga', 15), null)
-  // CTA ikut dihitung: 28 kata script + 4 CTA = 32 > 22.
-  const lebih = narasiKepanjangan(Array.from({ length: 28 }, (_, i) => 'kata' + i).join(' '), 15, 'beli sekarang di keranjang')
+  // CTA ikut dihitung: 34 kata script + 4 CTA = 38 > 36.
+  const lebih = narasiKepanjangan(Array.from({ length: 34 }, (_, i) => 'kata' + i).join(' '), 15, 'beli sekarang di keranjang')
   assert.ok(lebih)
-  assert.deepEqual([lebih!.kata, lebih!.maks, lebih!.kelebihan], [32, 22, 10])
+  assert.deepEqual([lebih!.kata, lebih!.maks, lebih!.kelebihan], [38, 36, 2])
 })
 
 test('route campaign menyimpan dan mengubah durasi video', () => {
@@ -529,7 +532,10 @@ test('input Jumlah varian: kosong dibiarkan saat diketik, bukan Number("") jadi 
 test('narasi affiliate mengikuti durasi video dan gaya konten', () => {
   const n15 = panduanNarasiAffiliate('UGC Product', 15)
   assert.ok(n15.includes('15 detik'))
-  assert.ok(n15.includes('22 kata'), 'batas kata 15 dtk harus 22')
+  assert.ok(n15.includes('TARGET 31 kata'), 'target kata 15 dtk harus 31')
+  assert.ok(n15.includes('rentang 26-36 kata'), 'rentang kata 15 dtk harus 26-36')
+  assert.ok(n15.includes('JANGAN jauh di bawah 26 kata'), 'script tidak boleh terlalu pendek')
+  assert.ok(n15.includes('CTA kalimat TERAKHIR di dekat akhir'), 'CTA harus di akhir')
   assert.ok(n15.includes('script + CTA'), 'anggaran harus gabungan script+CTA')
   assert.ok(n15.includes('kalimat pertama script'), 'hook tidak boleh diulang')
   assert.ok(n15.includes('0-3 dtk hook'))
@@ -538,7 +544,7 @@ test('narasi affiliate mengikuti durasi video dan gaya konten', () => {
   assert.ok(n15.includes('nyambung'), 'harus meminta frasa antar beat nyambung')
   // Gaya lain dapat panduan berbeda, durasi lain diskalakan.
   const demo = panduanNarasiAffiliate('Product Demo', 10)
-  assert.ok(demo.includes('10 detik') && demo.includes('15 kata'))
+  assert.ok(demo.includes('10 detik') && demo.includes('TARGET 20 kata'))
   assert.ok(demo.includes('langkah demi langkah'))
   assert.notEqual(demo, panduanNarasiAffiliate('Storytelling', 10))
   // Durasi lama 20/30 dinormalisasi ke 15.
@@ -606,7 +612,7 @@ test('halaman affiliate memakai panduan durasi + tombol anti overclaim', () => {
   assert.match(halaman, /setAntiOverclaim\(\(v\) => !v\)/)
   assert.match(halaman, /Anti Overclaim \{antiOverclaim \? 'ON' : 'OFF'\}/)
   assert.match(halaman, /deteksiOverclaimDenganProduk\(\[v\.hook, v\.script, v\.cta, v\.caption, v\.hashtags\]/)
-  assert.match(halaman, /Narasi \{durasi\} dtk · maks \{maksKataScriptAffiliate\(durasi\)\} kata/)
+  assert.match(halaman, /Narasi \{durasi\} dtk · target \{targetKataNarasiAffiliate\(durasi\)\.min\}–\{targetKataNarasiAffiliate\(durasi\)\.target\} kata \(maks \{maksKataScriptAffiliate\(durasi\)\}\)/)
 })
 
 test('segel: resultUrlValid menerima URL absolut aplikasi sendiri berpath r2-file', async () => {
@@ -764,9 +770,9 @@ test('panduan narasi pamer varian + menu UI/API varian terdaftar', () => {
 })
 
 test('audit final: rapikan narasi AI, outfit tak tabrakan varian, berjalan tanpa varian, loudnorm affiliate', () => {
-  // Bukti live: script AI 24 kata untuk batas 22 (15 dtk) dirapikan, CTA utuh.
+  // Script AI melebihi maks baru 36 kata (15 dtk) dirapikan, CTA utuh.
   const rapi = rapikanNarasiAffiliate(
-    'Cari outfit harian? Tersedia kaos hitam, putih, sampai kemeja biru yang nyaman dipakai setiap hari untuk semua aktivitasmu.',
+    'Cari outfit harian yang nyaman? Tersedia kaos hitam, kaos putih, sampai kemeja biru berkerah yang nyaman dipakai setiap hari untuk semua aktivitasmu di rumah, di kantor, maupun saat jalan santai bersama teman dan keluarga tercinta.',
     'Harganya cuma sembilan puluh sembilan ribu rupiah!',
     15,
   )

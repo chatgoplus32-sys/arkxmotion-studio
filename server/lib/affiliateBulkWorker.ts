@@ -160,20 +160,24 @@ export function durasiVideoAffiliate(value: unknown): DurasiVideoAffiliate {
 }
 
 /**
- * Cermin batas kata narasi di src/lib/affiliateAuto.ts (server tidak
- * mengimpor lib frontend; paritas dijaga test): 1,5 kata/detik, lantai —
- * 15 detik → maks 22 kata termasuk CTA. Varian yang melebihi batas
- * digagalkan worker SEBELUM klaim/potong saldo supaya tidak ada narasi
- * yang terpotong di video jadi.
+ * Cermin batas atas kata narasi di src/lib/affiliateAuto.ts (server tidak
+ * mengimpor lib frontend; paritas dijaga test): maks = (durasi-0,4) × 2,5
+ * kata/detik — 5 dtk → 11, 10 dtk → 24, 15 dtk → 36 kata termasuk CTA.
+ * Target penulisan (26-31 kata @15 dtk) ada di panduanNarasiAffiliate;
+ * di sini hanya batas atas yang digagalkan worker SEBELUM klaim/potong
+ * saldo supaya tidak ada narasi yang terpotong di video jadi. Script
+ * pendek lama tetap lolos — pacing campuran yang mengisinya.
  */
-export const KATA_PER_DETIK_NARASI_SERVER = 1.5
+export function maksKataNarasiServer(durasiDetik: number): number {
+  return Math.max(1, Math.floor((durasiVideoAffiliate(durasiDetik) - 0.4) * 2.5))
+}
 export function narasiKepanjanganServer(
   script: string,
   cta: string,
   durasiDetik: number,
 ): { kata: number; maks: number } | null {
   const kata = `${script || ''} ${cta || ''}`.trim().split(/\s+/).filter(Boolean).length
-  const maks = Math.max(1, Math.floor(KATA_PER_DETIK_NARASI_SERVER * durasiVideoAffiliate(durasiDetik)))
+  const maks = maksKataNarasiServer(durasiDetik)
   return kata > maks ? { kata, maks } : null
 }
 
