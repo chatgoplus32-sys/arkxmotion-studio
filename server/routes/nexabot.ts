@@ -5,6 +5,7 @@ import { authenticateToken, AuthRequest } from '../middleware/auth.js'
 import { MAX_UPLOAD_BYTES, resolveMediaType, takeUploadSlot } from '../lib/uploadGuards.js'
 import { diskPublicUrl, storeMedia } from '../lib/mediaStorage.js'
 import { cleanVideoIfVideo } from '../lib/watermarkCleaner.js'
+import { jaminNarasiAffiliate } from '../lib/affiliateNarasi.js'
 import { cleanVideoWithPython } from '../lib/watermarkPython.js'
 import db from '../db.js'
 import { alertGenerateBerhasil } from '../lib/alerts.js'
@@ -2656,6 +2657,28 @@ async function simpanHasilJob(
       console.warn(`[nexabot-local] save ${jobId} pembersih watermark gagal — video asli disimpan:`, e?.message || e)
     }
 
+    // Jaminan narasi Affiliate Automation (jalur satuan): klien mengirim
+    // teks script+CTA, server mencampur track voiceover TTS di finishing
+    // (audio asli di-ducking). Model video bisa mengabaikan perintah ucapan
+    // di prompt — tanpa ini narasi bisa tidak terdengar sama sekali.
+    // Hanya untuk hasil affiliate (nama file affiliate-auto-*) + teks wajar;
+    // gagal TTS tidak menggagalkan simpan, statusnya dilaporkan ke klien.
+    let narasi: { applied: boolean; reason?: string } | undefined
+    const teksNarasi = typeof req.body?.narasi === 'string' ? req.body.narasi.trim().slice(0, 600) : ''
+    if (teksNarasi && String(req.body?.filename || '').startsWith('affiliate-auto-') && String(mimeHasil).startsWith('video/')) {
+      const hasilNarasi = await jaminNarasiAffiliate(bufferHasil, { userId, script: teksNarasi })
+      narasi = { applied: hasilNarasi.applied, ...(hasilNarasi.reason ? { reason: hasilNarasi.reason } : {}) }
+      if (hasilNarasi.applied) {
+        bufferHasil = hasilNarasi.buffer
+        extHasil = 'mp4'
+        mimeHasil = 'video/mp4'
+      }
+      console.log(
+        `[nexabot-local] save ${jobId} narasi affiliate: ` +
+        (hasilNarasi.applied ? 'voiceover TTS dicampur' : `TIDAK dicampur (${hasilNarasi.reason || 'tanpa keterangan'})`),
+      )
+    }
+
     const stored = await storeMedia(bufferHasil, { ext: extHasil, mimeType: mimeHasil })
     const url = stored.cdnUrl || diskPublicUrl(req, stored.key)
     try {
@@ -2669,7 +2692,7 @@ async function simpanHasilJob(
     } catch { /* notifikasi tidak boleh menggagalkan simpan */ }
     if (markNexabotJobFinished(jobId)) console.log(`[nexabot-local] simpan ${jobId} sukses — kunci lane dilepas`)
     console.log(`[nexabot-local] save ${jobId} → ${stored.storage} ${(bufferHasil.length / 1024 / 1024).toFixed(1)} MB`)
-    return res.status(200).json({ ok: true, url, key: stored.key, storage: stored.storage, bytes: bufferHasil.length, watermark })
+    return res.status(200).json({ ok: true, url, key: stored.key, storage: stored.storage, bytes: bufferHasil.length, watermark, ...(narasi ? { narasi } : {}) })
   } catch (err: any) {
     const cause = nexabotErrorCause(err)
     console.error(`[nexabot-local] save error:`, err.message, cause ? `(cause: ${cause})` : '')

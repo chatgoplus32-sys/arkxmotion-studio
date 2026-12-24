@@ -2034,8 +2034,11 @@ export async function saveNexabotResult(
   authOverride: NexabotAuth | string,
   filename?: string,
   /** Override path relay simpan bila bukan `/save/:id` (Seedance). */
-  path?: string
-): Promise<{ ok: boolean; url?: string; error?: string; watermark?: { applied: boolean; via: string } }> {
+  path?: string,
+  /** Teks narasi affiliate (script+CTA): server mencampur voiceover TTS
+   *  ke video di tahap simpan supaya narasi pasti terdengar. */
+  opts?: { narasi?: string }
+): Promise<{ ok: boolean; url?: string; error?: string; watermark?: { applied: boolean; via: string }; narasi?: { applied: boolean; reason?: string } }> {
   const auth = fillAuthFromStorage(normalizeAuth(authOverride))
   const { apiKey, cookies } = normalizeValues(auth)
   if (!apiKey && !cookies && !auth.master) return { ok: false, error: 'ARKX Nxbot: tidak ada API key / cookie session yang valid' }
@@ -2051,7 +2054,7 @@ export async function saveNexabotResult(
         Authorization: `Bearer ${appToken}`,
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify({ filename: filename || undefined }),
+      body: JSON.stringify({ filename: filename || undefined, narasi: opts?.narasi || undefined }),
     })
 
     const data = await res.json().catch(() => null)
@@ -2089,6 +2092,7 @@ export async function saveNexabotResult(
       ok: true,
       url: finalUrl,
       watermark,
+      narasi: data.narasi && typeof data.narasi === 'object' ? data.narasi : undefined,
     }
   } catch (err: any) {
     return { ok: false, error: err?.message || String(err) }

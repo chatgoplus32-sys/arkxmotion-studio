@@ -64,6 +64,7 @@ function depsStub(overrides: Partial<BulkDeps> = {}) {
     simpan: 0,
     simpanBuf: [] as number[][],
     bersihkan: 0,
+    narasi: [] as string[],
     media: 0,
     ketersediaan: 0,
   }
@@ -80,6 +81,7 @@ function depsStub(overrides: Partial<BulkDeps> = {}) {
       return new Response(new Uint8Array([1, 2, 3]), { headers: { 'content-type': 'video/mp4' } })
     },
     bersihkan: async (buf: Buffer) => { calls.bersihkan += 1; return { buffer: buf, applied: true, via: 'gemini-exact' as const } },
+    narasi: async (buf: Buffer, _userId: number, script: string, cta: string) => { calls.narasi.push(`${script}|${cta}`); return { buffer: buf, applied: true } },
     simpan: async (buf: Buffer) => { calls.simpan += 1; calls.simpanBuf.push([...buf]); return 'https://bucket.test.r2.dev/video.mp4' },
     ambilMedia: async () => { calls.media += 1; return {} },
     cekKelayakanKunci: () => ({ ok: true, reason: 'ok' }),
@@ -257,6 +259,9 @@ test('hasil generate dibersihkan dari watermark sebelum disimpan sebagai done', 
   // Yang disimpan adalah buffer HASIL cleaner, bukan buffer mentah unduhan.
   assert.deepEqual(calls.simpanBuf, [[9, 9, 9]])
   assert.ok(bacaBulkRunUntukKlien(akhir).log_lines.some((l) => l.includes('Watermark dibersihkan (exact Gemini)')))
+  // Jaminan narasi bulk: voiceover TTS script+CTA dicampur sebelum simpan.
+  assert.equal(calls.narasi.length, 1)
+  assert.ok(bacaBulkRunUntukKlien(akhir).log_lines.some((l) => l.includes('Narasi voiceover dicampur')))
 })
 
 test('outfit otomatis bulk: varian kosong diisi preset bergilir, outfit manual tidak ditimpa', async () => {

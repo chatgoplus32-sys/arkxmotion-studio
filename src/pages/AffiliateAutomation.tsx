@@ -601,8 +601,18 @@ export default function AffiliateAutomationPage() {
           })
           throwIfGenerationStopped(taskId)
           setStatus('Menyimpan video ke server…')
-          const saved = await saveNexabotResult(submit.jobId, auth, `affiliate-auto-${submit.jobId}.mp4`)
-          if (saved.ok && saved.url) return saved.url
+          // Narasi script+CTA dikirim ke relay simpan: server mencampur
+          // voiceover TTS supaya narasi PASTI terdengar (model video bisa
+          // mengabaikan perintah ucapan di prompt).
+          const saved = await saveNexabotResult(submit.jobId, auth, `affiliate-auto-${submit.jobId}.mp4`, undefined, {
+            narasi: [v.script.trim(), (v.cta || '').trim()].filter(Boolean).join(' '),
+          })
+          if (saved.ok && saved.url) {
+            if (saved.narasi && !saved.narasi.applied) {
+              toast(`Video selesai, tapi narasi voiceover gagal dicampur (${saved.narasi.reason || 'tanpa keterangan'}) — cek suara videonya`, 'error')
+            }
+            return saved.url
+          }
           const unduh = await downloadNexabotResult(submit.jobId, auth)
           if (!unduh.ok || !unduh.url) throw new Error(unduh.error || 'Hasil video tidak bisa diunduh.')
           const urlUnduh = unduh.url

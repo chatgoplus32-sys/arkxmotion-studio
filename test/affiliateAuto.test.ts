@@ -729,7 +729,7 @@ test('pamer varian model berjalan: catwalk ganti outfit tiap varian, wajah sama 
   assert.match(jalan, /SCENE MUST CHANGE WITH EVERY VARIANT/)
   assert.match(jalan, /face, hairstyle, and identity stay EXACTLY the same/)
   assert.match(jalan, /same face/)
-  assert.match(jalan, /mouth visibly articulates every word in natural lip-sync/)
+  assert.match(jalan, /LIP-SYNC IS MANDATORY[\s\S]*mouth opens and closes clearly articulating every syllable[\s\S]*never a closed-mouth smile/)
   assert.doesNotMatch(jalan, /ONLY hands visible/)
   assert.equal(promptKonsistensiAffiliateServer({ ...dasar, style: 'Pamer Varian Model Berjalan', productVariants: varian }), jalan)
   // Panduan narasi + whitelist + label UI terdaftar.

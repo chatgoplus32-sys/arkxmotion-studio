@@ -7,6 +7,7 @@
 export { aturanAntiOverclaim, deteksiOverclaim, deteksiOverclaimDenganProduk, sertifikatTerdukungOlehProduk } from '../../shared/affiliateOverclaim.js'
 export { DAFTAR_OUTFIT_PRESET_AFFILIATE, outfitUntukUrutan } from '../../shared/affiliateOutfit.js'
 import { gayaPovAffiliate, stagingPovAffiliate, gayaBerjalanAffiliate, stagingBerjalanAffiliate, parseVarianProdukAffiliate, stagingVarianProdukAffiliate, panduanVarianProdukAffiliate } from '../../shared/affiliatePov.js'
+import { aturanAntiOverclaim } from '../../shared/affiliateOverclaim.js'
 export { gayaPovAffiliate, gayaBerjalanAffiliate, GAYA_UNBOXING_POV, GAYA_REVIEW_POV, GAYA_PAMER_VARIAN_BERJALAN, parseVarianProdukAffiliate, MAKS_VARIAN_PRODUK_AFFILIATE } from '../../shared/affiliatePov.js'
 
 export interface ReferensiAffiliate {
@@ -98,8 +99,8 @@ export function promptKonsistensiAffiliate(opts: {
     + infoDurasi
     + (adaKarakter
       ? (berjalan
-        ? 'The model walks toward the camera and keeps her face visible to the camera while walking and turning, and her mouth visibly articulates every word in natural lip-sync with these lines. '
-        : 'The character faces the camera the whole time, holding/showing the product, and her mouth visibly articulates every word in natural lip-sync with these lines. ')
+        ? 'LIP-SYNC IS MANDATORY: the model walks toward the camera and keeps her face visible to the camera while walking and turning, and her mouth opens and closes clearly articulating every syllable of these lines in natural lip-sync for the WHOLE video — never a closed-mouth smile, never a still mouth while the narration plays. '
+        : 'LIP-SYNC IS MANDATORY: the character faces the camera the whole time, holding/showing the product, and her mouth opens and closes clearly articulating every syllable of these lines in natural lip-sync for the WHOLE video — never a closed-mouth smile, never a still mouth while the narration plays. ')
       : 'A clear Indonesian voiceover speaks these lines; the voice is the only speech track. ')
     + 'The voice must be LOUD, clear, and in the foreground — narration is the main audio track, never quiet or buried under music or ambience. '
     + 'Finish speaking completely BEFORE the final second — the last word must end before the video ends, never cut off mid-word or mid-sentence. Background music optional but must stay quiet under the voice.',
@@ -256,6 +257,10 @@ export function panduanNarasiAffiliate(style: string, durasiDetik: number, produ
     `GAYA "${style}": ${gaya}`,
     `VIDEO_PROMPT: bahasa Inggris, video vertikal 9:16 tepat ${d} detik, sebutkan 3 beat adegan yang mengikuti narasi (hook → inti → CTA), tampilkan produk konsisten, tanpa teks di dalam video.` + (gayaPovAffiliate(style) ? ' GAYA POV WAJIB: kamera sudut pandang orang pertama melihat ke bawah ke meja/produk, HANYA tangan (dan lengan bawah seperlunya) yang masuk frame membuka kemasan/memegang dan menunjukkan produk; TIDAK ada wajah, kepala, badan, orang lain, atau cermin; produk fokus utama dan terbaca jelas.' : gayaBerjalanAffiliate(style) ? ' GAYA MODEL BERJALAN WAJIB: model yang sama berjalan catwalk santai ke arah kamera (seluruh badan terlihat), berputar menunjukkan outfit, outfit berganti tiap varian warna/tipe dengan bentuk mengikuti tipenya, suasana/latar berganti jelas tiap varian, wajah model tetap sama.' : ''),
     'Narasi boleh menyebut nama produk dan harga HANYA dari data produk; sisanya gunakan kata kerja yang wajar ("bisa dipakai untuk", "dirancang untuk", "cocok kalau").',
+    // Anti-overclaim SELALU aktif di panduan semua gaya (termasuk POV,
+    // pamer varian, model berjalan) — fitur baru hanya menambah cara
+    // tampil, bukan melonggarkan aturan klaim.
+    aturanAntiOverclaim(),
     panduanVarianProdukAffiliate(productVariants),
   ].filter(Boolean).join('\n')
 }

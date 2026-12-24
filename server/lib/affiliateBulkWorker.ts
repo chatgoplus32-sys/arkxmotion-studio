@@ -83,6 +83,7 @@ import { potongSaldoNexabotServer } from '../routes/nexabotWallet.js'
 import { autoRefundUsage } from './autoRefund.js'
 import { storeMedia, DISK_FILE_BASE } from './mediaStorage.js'
 import { cleanVideoWatermark, type CleanVideoResult } from './watermarkCleaner.js'
+import { jaminNarasiAffiliate, type HasilNarasiAffiliate } from './affiliateNarasi.js'
 import { createNotification } from './notifications.js'
 import {
   batasVideoError,
@@ -531,8 +532,8 @@ export function promptKonsistensiAffiliateServer(opts: {
     + infoDurasi
     + (adaKarakter
       ? (berjalan
-        ? 'The model walks toward the camera and keeps her face visible to the camera while walking and turning, and her mouth visibly articulates every word in natural lip-sync with these lines. '
-        : 'The character faces the camera the whole time, holding/showing the product, and her mouth visibly articulates every word in natural lip-sync with these lines. ')
+        ? 'LIP-SYNC IS MANDATORY: the model walks toward the camera and keeps her face visible to the camera while walking and turning, and her mouth opens and closes clearly articulating every syllable of these lines in natural lip-sync for the WHOLE video — never a closed-mouth smile, never a still mouth while the narration plays. '
+        : 'LIP-SYNC IS MANDATORY: the character faces the camera the whole time, holding/showing the product, and her mouth opens and closes clearly articulating every syllable of these lines in natural lip-sync for the WHOLE video — never a closed-mouth smile, never a still mouth while the narration plays. ')
       : 'A clear Indonesian voiceover speaks these lines; the voice is the only speech track. ')
     + 'The voice must be LOUD, clear, and in the foreground — narration is the main audio track, never quiet or buried under music or ambience. '
     + 'Finish speaking completely BEFORE the final second — the last word must end before the video ends, never cut off mid-word or mid-sentence. Background music optional but must stay quiet under the voice.',
@@ -580,6 +581,10 @@ export interface BulkDeps {
    *  reverse-alpha per frame, fallback blur region katalog; applied=false
    *  berarti buffer asli dikembalikan apa adanya. */
   bersihkan: (buf: Buffer) => Promise<CleanVideoResult>
+  /** Jamin narasi script+CTA terdengar (TTS overlay + ducking audio asli).
+   *  Opsional di deps supaya stub test lama tetap jalan; default produksi
+   *  memakai jaminNarasiAffiliate. Gagal = video asli + reason, bukan error. */
+  narasi?: (buf: Buffer, userId: number, script: string, cta: string) => Promise<HasilNarasiAffiliate>
   /** Simpan buffer video ke R2/disk; kembalikan URL publik permanen. */
   simpan: (buf: Buffer, nama: string) => Promise<string>
   ambilMedia: (url: string, label: string) => Promise<{ media?: string; gagal?: string }>
@@ -620,6 +625,7 @@ export function buatDepsDefault(): BulkDeps {
     pollStatus: (taskId, accountId) => fetchNexabotOmniStatusSession(taskId, accountId),
     unduh: (taskId, accountId) => fetchNexabotOmniDownloadSession(taskId, accountId),
     bersihkan: (buf) => cleanVideoWatermark(buf, { normalisasiAudio: true }),
+    narasi: (buf, userId, script, cta) => jaminNarasiAffiliate(buf, { userId, script, cta }),
     simpan: simpanHasilDefault,
     ambilMedia: (url, label) => ambilMediaReferensi(url, label),
     cekKelayakanKunci: (userId) => bulkCookieEligible(userId),
@@ -1084,6 +1090,26 @@ export async function prosesSatuVarianBulk(
           )
         } catch (e: any) {
           tambahLogBulkRun(runId, `Pembersih watermark gagal (${String(e?.message || e).slice(0, 120)}) — video asli disimpan: ${label}`)
+        }
+        // Jaminan narasi: model video bisa mengabaikan perintah ucapan di
+        // prompt (audio keras tapi tanpa suara script — live 24 Des 2026).
+        // Track voiceover TTS script+CTA dicampur di sini untuk SEMUA gaya,
+        // audio asli di-ducking supaya tidak dobel. Gagal TTS bukan gagal
+        // varian: video tetap disimpan, kegagalannya tercatat di log run.
+        try {
+          const hasilNarasi = await (deps.narasi
+            || ((b: Buffer, u: number, s: string, c: string) => jaminNarasiAffiliate(b, { userId: u, script: s, cta: c })))(
+            buf, userId, variant.script, variant.cta,
+          )
+          buf = hasilNarasi.buffer
+          tambahLogBulkRun(
+            runId,
+            hasilNarasi.applied
+              ? `Narasi voiceover dicampur (TTS script+CTA): ${label}`
+              : `Narasi voiceover TIDAK dicampur (${hasilNarasi.reason || 'tanpa keterangan'}) — video disimpan apa adanya: ${label}`,
+          )
+        } catch (e: any) {
+          tambahLogBulkRun(runId, `Campuran narasi gagal (${String(e?.message || e).slice(0, 120)}) — video disimpan apa adanya: ${label}`)
         }
         const url = await deps.simpan(buf, `affiliate-auto-${jobId}.mp4`)
         if (!selesaikanVarian(variant.id, userId, url, { runId, jobId })) {
