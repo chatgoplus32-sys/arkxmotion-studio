@@ -83,7 +83,8 @@ import { potongSaldoNexabotServer } from '../routes/nexabotWallet.js'
 import { autoRefundUsage } from './autoRefund.js'
 import { storeMedia, DISK_FILE_BASE } from './mediaStorage.js'
 import { cleanVideoWatermark, type CleanVideoResult } from './watermarkCleaner.js'
-import { jaminNarasiAffiliate, type HasilNarasiAffiliate } from './affiliateNarasi.js'
+import { jaminNarasiAffiliate, maksKataNarasiAffiliateServer, targetKataNarasiAffiliateServer, type HasilNarasiAffiliate } from './affiliateNarasi.js'
+import { fetchAman, UnduhAmanError } from './unduhAman.js'
 import { createNotification } from './notifications.js'
 import {
   batasVideoError,
@@ -161,16 +162,16 @@ export function durasiVideoAffiliate(value: unknown): DurasiVideoAffiliate {
 }
 
 /**
- * Cermin batas atas kata narasi di src/lib/affiliateAuto.ts (server tidak
- * mengimpor lib frontend; paritas dijaga test): maks = (durasi-0,4) × 2,5
- * kata/detik — 5 dtk → 11, 10 dtk → 24, 15 dtk → 36 kata termasuk CTA.
- * Target penulisan (21-24 kata @15 dtk) ada di panduanNarasiAffiliate;
- * di sini hanya batas atas yang digagalkan worker SEBELUM klaim/potong
- * saldo supaya tidak ada narasi yang terpotong di video jadi. Script
- * pendek lama tetap lolos — pacing campuran yang mengisinya.
+ * Batas kata narasi server selaras klien (audit ketat 25 Des 2026):
+ * maks script+CTA 5 dtk=9, 10 dtk=17, 15 dtk=26; target 7/15/23.
+ * Di atas maks worker menggagalkan SEBELUM klaim/potong saldo supaya
+ * CTA tidak terpotong di video jadi.
  */
+export function targetKataNarasiServer(durasiDetik: number): { target: number; maks: number } {
+  return targetKataNarasiAffiliateServer(durasiVideoAffiliate(durasiDetik))
+}
 export function maksKataNarasiServer(durasiDetik: number): number {
-  return Math.max(1, Math.floor((durasiVideoAffiliate(durasiDetik) - 0.4) * 2.5))
+  return maksKataNarasiAffiliateServer(durasiVideoAffiliate(durasiDetik))
 }
 export function narasiKepanjanganServer(
   script: string,
@@ -548,11 +549,18 @@ export function promptKonsistensiAffiliateServer(opts: {
   const baris: string[] = intiVarian
     ? [promptIntiVarianBerorangAffiliate(varianProduk, { berjalan, durasiDetik: opts.durationSeconds })]
     : lipSyncBerorang ? [stagingLipSyncAffiliate({ berjalan, pamerVarian })] : []
-  if (!intiVarian) baris.push(opts.videoPrompt.trim())
+  // POV: video_prompt AI TIDAK disertakan — isinya sering menyebut nama
+  // produk/brand asing dari hasil generate script dan menenggelamkan
+  // staging tangan-saja; adegan POV cukup dari staging + foto referensi.
+  if (!intiVarian && !pov) baris.push(opts.videoPrompt.trim())
   if (pov) baris.push(stagingPovAffiliate(opts.style))
   if (berjalan && !intiVarian) baris.push(stagingBerjalanAffiliate(pamerVarian))
   if (pamerVarian && pov) baris.push(stagingVarianProdukAffiliate(varianProduk, { pov, berjalan, durasiDetik: opts.durationSeconds }))
-  if (pov && (opts.jumlahFotoProduk || 0) > 1) {
+  if (pov && opts.fotoStoryboard) {
+    // Jumlah panel storyboard tidak diketahui server — jangan dikarang
+    // dari daftar varian; sebut gambarnya apa adanya.
+    baris.push('The product reference is ONE storyboard image exactly as uploaded — show the product exactly as it appears in that image; do not invent extra panels or product variants beyond those named above.')
+  } else if (pov && (opts.jumlahFotoProduk || 0) > 1) {
     baris.push(opts.fotoStoryboard
       ? (pamerVarian
         ? `The product storyboard is ONE image containing side-by-side panels in variant order (left to right: ${varianProduk.slice(0, opts.jumlahFotoProduk).map((v, i) => `${['1st', '2nd', '3rd'][i] || `${i + 1}th`} = ${v}`).join(', ')}) — show each variant exactly as its panel.`
@@ -589,7 +597,9 @@ export function promptKonsistensiAffiliateServer(opts: {
   if (outfit) {
     baris.push(`OUTFIT & NUANCE: ${outfit} — the character's clothing MUST be changed to this outfit (ignore the outfit in the reference photo; keep her face and identity exactly the same), and the scene, lighting and mood must follow this description. The product stays exactly the same.`)
   }
-  baris.push(`Product: ${opts.namaProduk}${opts.deskripsiProduk ? `. ${opts.deskripsiProduk}` : ''}`)
+  // POV juga tanpa baris nama/deskripsi produk (nama asing di prompt
+  // membuat model mengarang label/brand lain); produk dikunci foto.
+  if (!pov) baris.push(`Product: ${opts.namaProduk}${opts.deskripsiProduk ? `. ${opts.deskripsiProduk}` : ''}`)
   if (opts.catatanKarakter && !pov) baris.push(`Character note: ${opts.catatanKarakter}`)
   // Ucapan dikunci PERSIS di akhir prompt (paling diingat model).
   // Berorang: dialog native Omni 1.2 diucapkan model sendiri supaya
@@ -606,26 +616,35 @@ export function promptKonsistensiAffiliateServer(opts: {
 }
 
 /** Ambil satu foto referensi (URL https) jadi data URI base64 untuk i2v.
- *  Gagal (CORS/timeout/bukan gambar/terlalu besar) -> { gagal } supaya
- *  generate lanjut tanpa referensi itu, seperti mediaFoto di frontend. */
+ *  Lewat fetchAman/unduhAman: SSRF guard (https saja, IP privat/metadata
+ *  diblokir, DNS semua alamat harus publik, redirect manual divalidasi
+ *  tiap hop) + batas streaming 3MB berhenti di tengah body, bukan
+ *  arrayBuffer() tanpa batas. URL foto diisi member, jadi server tidak
+ *  boleh diarahkan ke alamat internal. Gagal -> { gagal } dengan alasan;
+ *  pemanggil memutuskan fatal/tidak (siapkanMediaBulk). */
 export async function ambilMediaReferensi(
   url: string,
   label: string,
-  fetchFn: typeof fetch = fetch,
+  opsi?: typeof fetch | { fetchImpl?: typeof fetch; lookup?: (hostname: string) => Promise<Array<{ address: string }>> },
 ): Promise<{ media?: string; gagal?: string }> {
   if (!url) return {}
+  const fetchImpl = typeof opsi === 'function' ? opsi : opsi?.fetchImpl
+  const lookup = typeof opsi === 'function' ? undefined : opsi?.lookup
   try {
-    const res = await fetchFn(url, { signal: AbortSignal.timeout(15000) })
-    if (!res.ok) return { gagal: `${label} gagal diambil (HTTP ${res.status})` }
-    const tipe = res.headers.get('content-type') || ''
+    const hasil = await fetchAman(url, {
+      maksBytes: BULK_MAKS_MEDIA_BYTES,
+      timeoutMs: 15_000,
+      appUrl: (process.env.APP_URL || 'https://arkxmotion-studio.win').replace(/\/+$/, ''),
+      ...(fetchImpl ? { fetchImpl } : {}),
+      ...(lookup ? { lookup } : {}),
+    })
+    const tipe = hasil.contentType || ''
     if (tipe && !tipe.startsWith('image/')) return { gagal: `${label} bukan gambar (${tipe})` }
-    const buf = Buffer.from(await res.arrayBuffer())
-    if (buf.length > BULK_MAKS_MEDIA_BYTES) {
-      return { gagal: `${label} terlalu besar (${(buf.length / 1024 / 1024).toFixed(1)}MB, maks 3MB)` }
-    }
-    const mime = tipe.split(';')[0].trim() || 'image/jpeg'
-    return { media: `data:${mime};base64,${buf.toString('base64')}` }
+    if (!hasil.buffer.length) return { gagal: `${label} kosong (0 byte)` }
+    const mime = tipe || 'image/jpeg'
+    return { media: `data:${mime};base64,${hasil.buffer.toString('base64')}` }
   } catch (e: any) {
+    if (e instanceof UnduhAmanError && e.status) return { gagal: `${label} gagal diambil (HTTP ${e.status})` }
     if (e?.name === 'TimeoutError') return { gagal: `${label} timeout saat diambil (15 detik)` }
     return { gagal: `${label} gagal diambil (${e?.message || 'tidak bisa diakses'})` }
   }
@@ -649,7 +668,7 @@ export interface BulkDeps {
    *  dipertahankan (fallback TTS hanya bila nyaris bisu), POV = TTS
    *  overlay. Opsional di deps supaya stub test lama tetap jalan;
    *  default produksi memakai jaminNarasiAffiliate. */
-  narasi?: (buf: Buffer, userId: number, script: string, cta: string, style?: string) => Promise<HasilNarasiAffiliate>
+  narasi?: (buf: Buffer, userId: number, script: string, cta: string, style?: string, durasiDetik?: number) => Promise<HasilNarasiAffiliate>
   /** Simpan buffer video ke R2/disk; kembalikan URL publik permanen. */
   simpan: (buf: Buffer, nama: string) => Promise<string>
   ambilMedia: (url: string, label: string) => Promise<{ media?: string; gagal?: string }>
@@ -690,7 +709,7 @@ export function buatDepsDefault(): BulkDeps {
     pollStatus: (taskId, accountId) => fetchNexabotOmniStatusSession(taskId, accountId),
     unduh: (taskId, accountId) => fetchNexabotOmniDownloadSession(taskId, accountId),
     bersihkan: (buf) => cleanVideoWatermark(buf, { normalisasiAudio: true }),
-    narasi: (buf, userId, script, cta, style) => jaminNarasiAffiliate(buf, { userId, script, cta, style }),
+    narasi: (buf, userId, script, cta, style, durasiDetik) => jaminNarasiAffiliate(buf, { userId, script, cta, style, durationSeconds: durasiDetik }),
     simpan: simpanHasilDefault,
     ambilMedia: (url, label) => ambilMediaReferensi(url, label),
     cekKelayakanKunci: (userId) => bulkCookieEligible(userId),
@@ -714,7 +733,7 @@ function ambilVarian(id: number, userId: number): VarianBulk | null {
  * Sama aturannya dengan POST /variants/:id/start (boleh generate ulang varian
  * `done`; hanya `generating` yang ditolak).
  */
-export function klaimVarianBulk(userId: number, variantId: number): { ok: true } | { ok: false; error: string; capHabis?: boolean } {
+export function klaimVarianBulk(userId: number, variantId: number): { ok: true; hari: string } | { ok: false; error: string; capHabis?: boolean } {
   return db.transaction(() => {
     const batas = batasVideoError(userId)
     if (batas) return { ok: false as const, error: batas.error, capHabis: true as const }
@@ -726,8 +745,31 @@ export function klaimVarianBulk(userId: number, variantId: number): { ok: true }
       return { ok: false as const, error: 'Varian sedang digenerate atau tidak ditemukan' }
     }
     catatVideoHariIni(userId)
-    return { ok: true as const }
+    const hari = (db.prepare("SELECT date('now', '+7 hours') AS hari").get() as { hari: string }).hari
+    return { ok: true as const, hari }
   })()
+}
+
+/**
+ * Kembalikan 1 kuota video harian yang dicatat klaim, untuk kegagalan
+ * SEBELUM generate benar-benar mulai (lane timeout, saldo gagal, cookie
+ * tidak layak, validasi/submit ditolak, berhenti saat menunggu lane):
+ * kuota tidak boleh hangus untuk video yang tidak pernah dibuat.
+ * `hari` = hari pencatatan klaim (WIB) supaya pengembalian lintas
+ * tengah malam tidak mengurangi kuota hari berikutnya.
+ */
+export function kembalikanKuotaVideoBulk(userId: number, hari?: string): void {
+  if (hari) {
+    db.prepare(
+      `UPDATE affiliate_auto_daily_usage SET jumlah = MAX(0, jumlah - 1)
+       WHERE user_id = ? AND hari = ? AND jenis = 'video' AND jumlah > 0`,
+    ).run(userId, hari)
+  } else {
+    db.prepare(
+      `UPDATE affiliate_auto_daily_usage SET jumlah = MAX(0, jumlah - 1)
+       WHERE user_id = ? AND hari = date('now', '+7 hours') AND jenis = 'video' AND jumlah > 0`,
+    ).run(userId)
+  }
 }
 
 function gagalkanVarian(variantId: number, userId: number, error: string): void {
@@ -839,6 +881,11 @@ export interface MediaBulk {
   jumlahFotoProduk: number
   /** Media yang benar-benar dikirim — selalu <= 2 item. */
   media: string[]
+  /** Foto referensi yang terdaftar gagal diambil / grid gagal digabung:
+   *  run HARUS gagal jelas sebelum klaim/potong saldo. Melanjutkan tanpa
+   *  foto itu menggeser label varian (foto ke-3 terbaca varian ke-2) dan
+   *  member membayar video produk yang salah. */
+  gagalFatal?: string
 }
 
 /** Siapkan foto referensi sekali per run (bukan per varian). */
@@ -848,52 +895,78 @@ export async function siapkanMediaBulk(
   deps: BulkDeps,
 ): Promise<MediaBulk & { gagal: string[] }> {
   const daftarProduk = parseFotoProdukAffiliate(product.image_urls || product.image_url || '')
-  // Storyboard upload pengguna (satu gambar berisi panel 3 foto produk)
-  // diutamakan: terkirim sebagai SATU media produk, total tetap <= 2.
-  // Gagal mengambilnya -> jatuh ke jalur foto satuan/grid biasa di bawah.
+  const pov = gayaPovAffiliate(campaign.style)
+  const ambilKarakter = () => pov
+    ? Promise.resolve<{ media?: string; gagal?: string }>({})
+    : deps.ambilMedia(campaign.character_image_url || '', 'Foto karakter')
+  // Storyboard upload pengguna (satu gambar berisi panel foto produk)
+  // diutamakan: terkirim sebagai SATU media produk apa adanya, total
+  // tetap <= 2. Jumlah panelnya TIDAK diketahui server dan tidak boleh
+  // dikarang dari daftar varian/foto satuan — jumlahFotoProduk=1 dan
+  // prompt menyebut gambarnya apa adanya. Gagal mengambilnya -> jatuh
+  // ke jalur foto satuan/grid biasa di bawah.
   const storyboardUrl = (product.storyboard_url || '').trim()
   let gagalStoryboard: string | undefined
   if (storyboardUrl) {
     const [karakter, board] = await Promise.all([
-      gayaPovAffiliate(campaign.style) ? Promise.resolve<{ media?: string; gagal?: string }>({}) : deps.ambilMedia(campaign.character_image_url || '', 'Foto karakter'),
+      ambilKarakter(),
       deps.ambilMedia(storyboardUrl, 'Foto storyboard produk'),
     ])
     if (board.media) {
-      const produkList = [board.media]
-      const media = [karakter.media, ...produkList].filter((m): m is string => !!m)
-      const gagal = [karakter.gagal, board.gagal].filter((g): g is string => !!g)
+      const gagal = [karakter.gagal].filter((g): g is string => !!g)
+      const gagalFatal = !pov && campaign.character_image_url && karakter.gagal
+        ? `${karakter.gagal} — perbaiki URL foto karakter lalu jalankan lagi (generate tidak dilanjutkan tanpa referensi karakter).`
+        : undefined
       return {
-        karakter: karakter.media, produk: produkList[0], produkList,
+        karakter: karakter.media, produk: board.media, produkList: [board.media],
         digabungFotoProduk: false, storyboard: true,
-        jumlahFotoProduk: Math.max(daftarProduk.length, parseVarianProdukAffiliate(campaign.product_variants).length, 1),
-        media, gagal,
+        jumlahFotoProduk: 1,
+        media: gagalFatal ? [] : [karakter.media, board.media].filter((m): m is string => !!m),
+        gagal, gagalFatal,
       }
     }
     gagalStoryboard = board.gagal
   }
   const [karakter, ...produkSatu] = await Promise.all([
-    gayaPovAffiliate(campaign.style) ? Promise.resolve<{ media?: string; gagal?: string }>({}) : deps.ambilMedia(campaign.character_image_url || '', 'Foto karakter'),
-    // Tanpa foto produk sama sekali, ambilMedia('') tetap dipanggil seperti
-    // jalur lama supaya pesan gagalnya tidak berubah.
-    ...(daftarProduk.length ? daftarProduk : ['']).map((url, i) => deps.ambilMedia(url, i === 0 ? 'Foto produk' : `Foto produk ${i + 1}`)),
+    ambilKarakter(),
+    ...daftarProduk.map((url, i) => deps.ambilMedia(url, i === 0 ? 'Foto produk' : `Foto produk ${i + 1}`)),
   ])
-  const gagal = [karakter.gagal, gagalStoryboard, ...produkSatu.map((p) => p.gagal)].filter((g): g is string => !!g)
-  const produkList = produkSatu.map((p) => p.media).filter((m): m is string => !!m)
+  const gagal = [karakter.gagal, gagalStoryboard, ...produkSatu.map((x) => x.gagal)].filter((g): g is string => !!g)
+  // Foto yang TERDAFTAR tapi gagal diambil = fatal: daftar yang tersisa
+  // terkompresi dan label grid/prompt bergeser ke varian yang salah.
+  // Tanpa foto terdaftar sama sekali tetap boleh t2v.
+  const gagalTerdaftar: string[] = []
+  if (!pov && campaign.character_image_url && karakter.gagal) gagalTerdaftar.push(karakter.gagal)
+  produkSatu.forEach((x) => { if (x.gagal) gagalTerdaftar.push(x.gagal) })
+  if (gagalTerdaftar.length) {
+    return {
+      karakter: karakter.media, produk: undefined, produkList: [],
+      digabungFotoProduk: false, storyboard: false, jumlahFotoProduk: 0,
+      media: [], gagal,
+      gagalFatal: `${gagalTerdaftar.join('; ')} — perbaiki URL foto lalu jalankan lagi (generate tidak dilanjutkan supaya label varian tidak bergeser).`,
+    }
+  }
+  const produkList = produkSatu.map((x) => x.media).filter((m): m is string => !!m)
   // Batas upstream sesi cookie terbukti live: >2 media per job i2v gagal
   // render instan (1–2 sukses). Bila karakter+foto produk melebihi 2,
   // seluruh foto produk digabung satu gambar grid berdampingan (urutan
   // varian kiri→kanan, prompt menyebutnya) sehingga media terkirim <= 2.
-  // Gagal menggabung -> kirim 2 media pertama supaya job tetap jalan.
+  // Gagal menggabung = fatal juga: memotong ke 2 media pertama membuang
+  // varian terakhir diam-diam sementara prompt tetap menjanjikannya.
   let media = [karakter.media, ...produkList].filter((m): m is string => !!m)
   let digabungFotoProduk = false
   if (media.length > 2 && produkList.length > 1) {
     const grid = await gabungFotoJadiGrid(produkList)
-    if (grid) {
-      media = [karakter.media, grid].filter((m): m is string => !!m)
-      digabungFotoProduk = true
-    } else {
-      media = media.slice(0, 2)
+    if (!grid) {
+      return {
+        karakter: karakter.media, produk: produkList[0], produkList,
+        digabungFotoProduk: false, storyboard: false, jumlahFotoProduk: produkList.length,
+        media: [], gagal,
+        gagalFatal: 'Foto produk gagal digabung jadi grid (batas upstream 2 media/job) — periksa format foto produk lalu jalankan lagi.',
+      }
     }
+    media = [karakter.media, grid].filter((m): m is string => !!m)
+    digabungFotoProduk = true
   }
   return { karakter: karakter.media, produk: produkList[0], produkList, digabungFotoProduk, storyboard: false, jumlahFotoProduk: produkList.length, media, gagal }
 }
@@ -945,7 +1018,7 @@ async function tungguLaneBebas(deps: BulkDeps, runId: number, tenggat: number): 
  * pre-check + retry submit digabung), baru digagalkan + refund bila
  * tenggat lewat.
  */
-export async function prosesSatuVarianBulk(
+async function prosesSatuVarianBulkDalam(
   runId: number,
   variant: VarianBulk,
   media: MediaBulk,
@@ -974,6 +1047,15 @@ export async function prosesSatuVarianBulk(
   // + retry submit MODEL_BUSY. Dihitung sekali per varian supaya varian
   // tidak menunggu selamanya bila pool macet.
   const tenggatLane = Date.now() + BULK_MAKS_TUNGGU_LANE_MS
+  const durasiVarian = durasiVideoAffiliate(campaign.video_duration)
+  // Kuota video harian dicatat saat klaim; kegagalan sebelum job
+  // upstream terbentuk wajib mengembalikannya (sekali saja).
+  let kuotaHari: string | null = null
+  const pulihkanKuota = () => {
+    if (!kuotaHari) return
+    kembalikanKuotaVideoBulk(userId, kuotaHari)
+    kuotaHari = null
+  }
 
   if (!diResume) {
     // Varian `generating` yang bukan milik run ini: segar -> dilewati
@@ -989,6 +1071,14 @@ export async function prosesSatuVarianBulk(
         if (!job.upstream_job_id && job.usage_id) {
           deps.refund(job.usage_id)
           simpanCurrent(runId, { current_usage_id: null })
+        }
+        if (!job.upstream_job_id) {
+          // Klaim lama mencatat kuota tapi job tidak pernah terbentuk;
+          // kembalikan supaya klaim ulang di bawah tidak menghitung dobel.
+          const hariLama = variant.updated_at
+            ? (db.prepare("SELECT date(?, '+7 hours') AS hari").get(variant.updated_at) as { hari: string } | undefined)?.hari
+            : undefined
+          kembalikanKuotaVideoBulk(userId, hariLama)
         }
         catatJobBulk(runId, variant.id, { upstream_job_id: '', upstream_account_id: '', usage_id: null, status: 'running' })
         gagalkanVarian(variant.id, userId, 'Generate sebelumnya terhenti — dicoba ulang oleh antrean.')
@@ -1006,7 +1096,6 @@ export async function prosesSatuVarianBulk(
     // + CTA yang melebihi anggaran kata untuk durasi video pasti
     // terpotong di hasil — gagalkan sekarang dengan pesan yang bisa
     // ditindak (persingkat script/CTA lalu Retry), tanpa memotong saldo.
-    const durasiVarian = durasiVideoAffiliate(campaign.video_duration)
     // Peringatan overclaim di log run (tidak memblokir — toggle Anti
     // Overclaim adalah pilihan operator di UI; server mencatat supaya
     // varian berisiko terlihat di audit, bukan lolos diam-diam).
@@ -1043,6 +1132,7 @@ export async function prosesSatuVarianBulk(
       tambahLogBulkRun(runId, `Dilewati: ${label} — ${klaim.error}`)
       return 'dilewati'
     }
+    kuotaHari = klaim.hari
     simpanCurrent(runId, { current_variant_id: variant.id, current_upstream_job_id: '', current_upstream_account_id: '', current_usage_id: null })
     catatJobBulk(runId, variant.id)
 
@@ -1052,13 +1142,26 @@ export async function prosesSatuVarianBulk(
     //    (belum ada yang dipotong).
     const tungguAwal = await tungguLaneBebas(deps, runId, tenggatLane)
     if (tungguAwal === 'berhenti') {
+      pulihkanKuota()
       gagalkanVarian(variant.id, userId, 'Antrean dihentikan — generate varian ini dibatalkan.')
       tambahLogBulkRun(runId, `Dihentikan: ${label}`)
       throw new BulkBerhentiError('Antrean dihentikan')
     }
     if (tungguAwal === 'tenggat') {
+      pulihkanKuota()
       gagalkanVarian(variant.id, userId, 'Semua jalur ARKX Nxbot sibuk lebih dari 10 menit — saldo tidak dipotong, coba lagi nanti.')
       tambahLogBulkRun(runId, `Gagal: ${label} — semua jalur ARKX Nxbot sibuk lebih dari 10 menit`)
+      return 'gagal'
+    }
+
+    // ── Kelayakan sesi cookie server SEBELUM potong saldo (semua user,
+    //    termasuk admin bila cookie pool belum diatur): cookie gagal =
+    //    kuota kembali, saldo tidak pernah tersentuh.
+    const layak = deps.cekKelayakanKunci(userId)
+    if (!layak.ok) {
+      pulihkanKuota()
+      gagalkanVarian(variant.id, userId, layak.reason)
+      tambahLogBulkRun(runId, `Gagal: ${label} — ${layak.reason}`)
       return 'gagal'
     }
 
@@ -1066,6 +1169,7 @@ export async function prosesSatuVarianBulk(
     if (!admin) {
       const potong = deps.potongSaldo(userId, media.media.length ? 'i2v' : 't2v')
       if (potong.ok === false) {
+        pulihkanKuota()
         gagalkanVarian(variant.id, userId, potong.error)
         tambahLogBulkRun(runId, `Gagal: ${label} — ${potong.error}`)
         return 'gagal'
@@ -1073,15 +1177,6 @@ export async function prosesSatuVarianBulk(
       usageId = potong.usageId
       simpanCurrent(runId, { current_usage_id: usageId })
       catatJobBulk(runId, variant.id, { usage_id: usageId })
-
-      // ── Kelayakan sesi cookie server (aturan yang sama dengan relay).
-      const layak = deps.cekKelayakanKunci(userId)
-      if (!layak.ok) {
-        deps.refund(usageId)
-        gagalkanVarian(variant.id, userId, layak.reason)
-        tambahLogBulkRun(runId, `Gagal: ${label} — ${layak.reason}`)
-        return 'gagal'
-      }
     }
 
     // ── Submit lewat session cookie akun ARKX Nxbot (pool server, cookie-only).
@@ -1112,6 +1207,7 @@ export async function prosesSatuVarianBulk(
       ...(media.media.length ? { media: media.media } : {}),
     })
     if (validasi.ok === false) {
+      pulihkanKuota()
       deps.refund(usageId)
       gagalkanVarian(variant.id, userId, validasi.error)
       tambahLogBulkRun(runId, `Gagal: ${label} — ${validasi.error}`)
@@ -1124,12 +1220,14 @@ export async function prosesSatuVarianBulk(
     while (submit.ok === false && submit.code === 'MODEL_BUSY') {
       const tunggu = await tungguLaneBebas(deps, runId, tenggatLane)
       if (tunggu === 'berhenti') {
+        pulihkanKuota()
         deps.refund(usageId)
         gagalkanVarian(variant.id, userId, 'Antrean dihentikan — generate varian ini dibatalkan dan saldo direfund.')
         tambahLogBulkRun(runId, `Dihentikan: ${label} — saldo direfund`)
         throw new BulkBerhentiError('Antrean dihentikan')
       }
       if (tunggu === 'tenggat') {
+        pulihkanKuota()
         deps.refund(usageId)
         gagalkanVarian(variant.id, userId, 'Semua jalur ARKX Nxbot sibuk lebih dari 10 menit — saldo direfund, coba lagi nanti.')
         tambahLogBulkRun(runId, `Gagal: ${label} — semua jalur ARKX Nxbot sibuk lebih dari 10 menit`)
@@ -1141,6 +1239,7 @@ export async function prosesSatuVarianBulk(
       // Gagal pasti maupun ambigu: refund. Pada kasus ambigu job id tidak
       // diketahui sehingga videonya tidak bisa diambil lagi; menahan uang
       // user lebih buruk daripada refund + Retry.
+      pulihkanKuota()
       deps.refund(usageId)
       gagalkanVarian(variant.id, userId, `ARKX Nxbot: ${submit.error}`)
       tambahLogBulkRun(runId, `Gagal: ${label} — ${submit.error}`)
@@ -1192,38 +1291,28 @@ export async function prosesSatuVarianBulk(
       // ditahan penuh di memori, jadi unduhan tidak boleh ikut
       // konkurensi varian (N besar + video 200 MB = OOM).
       const lepasUnduh = await semaphoreUnduh.acquire()
+      // Stop dihormati juga di finishing (unduh/narasi/bersihkan/simpan
+      // bisa lama): cek di tiap tahap, bukan hanya saat poll — user yang
+      // menekan berhenti tidak membayar video yang tidak dimintanya lagi.
+      const cekBerhentiFinishing = () => {
+        if (runHarusBerhenti(runId)) throw new BulkBerhentiError('Antrean dihentikan')
+      }
       try {
+        cekBerhentiFinishing()
         const res = await deps.unduh(jobId, accountId)
         if (!res) throw new Error('Hasil video tidak bisa diunduh dari ARKX Nxbot.')
         const bufMentah = await bacaBufferTerbatas(res)
-        // Bersihkan watermark SEBELUM disimpan sebagai hasil final — di
-        // dalam semaphore unduhan yang sama, supaya video yang sedang
-        // dibersihkan (CPU + dua buffer di memori) ikut terbatasi 2 proses.
-        // Gagal bersih BUKAN gagal varian: video sudah dibayar, jadi video
-        // asli tetap disimpan dan kegagalannya dicatat di log run.
+        cekBerhentiFinishing()
+        // Narasi SEBELUM pembersih watermark: cleaner menjalankan
+        // loudnorm -16 LUFS yang mengangkat audio nyaris bisu melewati
+        // ambang probe, sehingga fallback TTS berorang tidak akan
+        // pernah terpicu bila probe membaca buffer hasil loudnorm.
+        // POV tangan tetap TTS overlay; gagal narasi bukan gagal varian.
         let buf = bufMentah
         try {
-          const bersih = await deps.bersihkan(bufMentah)
-          buf = bersih.buffer
-          tambahLogBulkRun(
-            runId,
-            bersih.applied
-              ? `Watermark dibersihkan (${bersih.via === 'gemini-exact' ? 'exact Gemini' : 'blur region'}): ${label}`
-              : `Watermark tidak dibersihkan (${bersih.reason || bersih.via}) — video asli disimpan: ${label}`,
-          )
-        } catch (e: any) {
-          tambahLogBulkRun(runId, `Pembersih watermark gagal (${String(e?.message || e).slice(0, 120)}) — video asli disimpan: ${label}`)
-        }
-        // Narasi sesuai gaya: berorang mengucapkan dialog sendiri lewat
-        // audio native Omni 1.2 (suara asli dipertahankan, tanpa TTS
-        // overlay/ducking supaya lip-sync sinkron; fallback TTS hanya
-        // bila audio asli nyaris bisu). POV tangan tetap TTS overlay.
-        // Gagal narasi bukan gagal varian: video tetap disimpan dan
-        // alasannya tercatat di log run.
-        try {
           const hasilNarasi = await (deps.narasi
-            || ((b: Buffer, u: number, s: string, c: string, st?: string) => jaminNarasiAffiliate(b, { userId: u, script: s, cta: c, style: st })))(
-            buf, userId, variant.script, variant.cta, campaign.style,
+            || ((b: Buffer, u: number, sc: string, c: string, st?: string, d?: number) => jaminNarasiAffiliate(b, { userId: u, script: sc, cta: c, style: st, durationSeconds: d })))(
+            buf, userId, variant.script, variant.cta, campaign.style, durasiVarian,
           )
           buf = hasilNarasi.buffer
           tambahLogBulkRun(
@@ -1239,10 +1328,26 @@ export async function prosesSatuVarianBulk(
         } catch (e: any) {
           tambahLogBulkRun(runId, `Penanganan narasi gagal (${String(e?.message || e).slice(0, 120)}) — video disimpan apa adanya: ${label}`)
         }
+        cekBerhentiFinishing()
+        // Bersihkan watermark SEBELUM disimpan sebagai hasil final — di
+        // dalam semaphore unduhan yang sama. Gagal bersih BUKAN gagal
+        // varian: video sudah dibayar, video asli tetap disimpan.
+        try {
+          const bersih = await deps.bersihkan(buf)
+          buf = bersih.buffer
+          tambahLogBulkRun(
+            runId,
+            bersih.applied
+              ? `Watermark dibersihkan (${bersih.via === 'gemini-exact' ? 'exact Gemini' : 'blur region'}): ${label}`
+              : `Watermark tidak dibersihkan (${bersih.reason || bersih.via}) — video asli disimpan: ${label}`,
+          )
+        } catch (e: any) {
+          tambahLogBulkRun(runId, `Pembersih watermark gagal (${String(e?.message || e).slice(0, 120)}) — video asli disimpan: ${label}`)
+        }
+        cekBerhentiFinishing()
         const url = await deps.simpan(buf, `affiliate-auto-${jobId}.mp4`)
+        cekBerhentiFinishing()
         if (!selesaikanVarian(variant.id, userId, url, { runId, jobId })) {
-          // Bedakan dua sebabnya di pesan/log — sebelumnya keduanya digabung
-          // jadi satu kalimat sehingga tidak bisa ditriage dari laporan user.
           throw new Error(resultUrlValid(url)
             ? `Status varian berubah di tengah generate dan tidak bisa dipulihkan (job ${jobId}).`
             : `URL hasil tidak valid (${ringkasUrlHasil(url)}) (job ${jobId}).`)
@@ -1252,6 +1357,11 @@ export async function prosesSatuVarianBulk(
         return 'selesai'
       } catch (e: any) {
         deps.refund(usageId)
+        if (e instanceof BulkBerhentiError) {
+          gagalkanVarian(variant.id, userId, 'Antrean dihentikan — generate varian ini dibatalkan dan saldo direfund.')
+          tambahLogBulkRun(runId, `Dihentikan: ${label} — saldo direfund`)
+          throw e
+        }
         gagalkanVarian(variant.id, userId, String(e?.message || e).slice(0, 500))
         tambahLogBulkRun(runId, `Gagal: ${label} — ${String(e?.message || e).slice(0, 160)} (job ${jobId})`)
         return 'gagal'
@@ -1275,6 +1385,38 @@ export async function prosesSatuVarianBulk(
     sentuhBulkRun(runId)
     sentuhVarianGenerating(variant.id, userId)
     await deps.tidur(jedaPollBulkBerikutnya(Date.now() - mulaiPoll, deps.jedaPollMs))
+  }
+}
+
+/**
+ * Proses satu varian dengan jaring pengaman error tak terduga: exception
+ * apa pun sesudah potong saldo (submit melempar, DB, dsb.) wajib refund
+ * dan — bila job upstream belum terbentuk — mengembalikan kuota harian.
+ * Varian yang sudah `done` tidak pernah direfund. BulkBerhentiError /
+ * BulkCapHabisError sudah menangani refund+kuotanya sendiri di dalam.
+ */
+export async function prosesSatuVarianBulk(
+  runId: number,
+  variant: VarianBulk,
+  media: MediaBulk,
+  campaign: { name: string; character_note: string; video_duration?: number; style?: string; product_variants?: string },
+  product: { name: string; description: string },
+  deps: BulkDeps,
+): Promise<'selesai' | 'gagal' | 'dilewati'> {
+  try {
+    return await prosesSatuVarianBulkDalam(runId, variant, media, campaign, product, deps)
+  } catch (e: any) {
+    if (e instanceof BulkBerhentiError || e instanceof BulkCapHabisError) throw e
+    try {
+      const run = ambilBulkRun(runId)
+      const segar = run ? ambilVarian(variant.id, run.user_id) : null
+      const job = ambilJobBulk(runId, variant.id)
+      if (run && segar && segar.status !== 'done' && job) {
+        if (job.usage_id) deps.refund(job.usage_id)
+        if (!job.upstream_job_id && segar.status === 'generating') kembalikanKuotaVideoBulk(run.user_id)
+      }
+    } catch { /* cleanup tidak boleh menelan error aslinya */ }
+    throw e
   }
 }
 
@@ -1358,8 +1500,15 @@ export async function prosesBulkRun(runId: number, deps: BulkDeps): Promise<void
     media = { media: [], produkList: [], jumlahFotoProduk: 0, gagal: [`Foto referensi gagal disiapkan (${e?.message || e})`] }
   }
   run = ambilBulkRun(runId) ?? run
-  if (media.gagal.length) tambahLogBulkRun(runId, `Foto referensi gagal: ${media.gagal.join('; ')} — generate lanjut tanpa referensi itu`)
-  else if (media.media.length) tambahLogBulkRun(runId, 'Foto referensi: ' + [media.karakter && 'karakter', media.produkList.length && (media.storyboard ? `storyboard produk (${media.jumlahFotoProduk} panel)` : `produk x${media.produkList.length}${media.digabungFotoProduk ? ' (digabung grid 1 gambar — batas upstream 2 media/job)' : ''}`)].filter(Boolean).join(' + '))
+  if (media.gagalFatal) {
+    // Foto terdaftar gagal/grid gagal: gagalkan run jelas SEBELUM klaim
+    // & potong saldo — melanjutkan menggeser label varian.
+    tambahLogBulkRun(runId, `Gagal: ${media.gagalFatal}`)
+    akhiriBulkRun(runId, 'failed', media.gagalFatal)
+    return
+  }
+  if (media.gagal.length) tambahLogBulkRun(runId, `Foto referensi gagal: ${media.gagal.join('; ')} — memakai foto satuan sebagai gantinya`)
+  else if (media.media.length) tambahLogBulkRun(runId, 'Foto referensi: ' + [media.karakter && 'karakter', media.produkList.length && (media.storyboard ? 'storyboard produk (1 gambar apa adanya)' : `produk x${media.produkList.length}${media.digabungFotoProduk ? ' (digabung grid 1 gambar — batas upstream 2 media/job)' : ''}`)].filter(Boolean).join(' + '))
   else tambahLogBulkRun(runId, 'Tanpa foto referensi (t2v) — upload foto produk/karakter agar lebih konsisten')
   if (run.status === 'stopping') {
     akhiriBulkRun(runId, 'stopped', 'Antrean dihentikan sebelum varian pertama.')
@@ -1396,6 +1545,7 @@ export async function prosesBulkRun(runId: number, deps: BulkDeps): Promise<void
   let indeks = 0
   let berhenti = false
   let capHabis = false
+  let capPesan = ''
   let melebihiUmur = false
 
   // Ambil tugas berikutnya untuk satu pekerja. Cek status run tiap kali —
@@ -1414,6 +1564,7 @@ export async function prosesBulkRun(runId: number, deps: BulkDeps): Promise<void
   }
 
   async function pekerja(): Promise<void> {
+    try {
     for (;;) {
       if (berhenti || capHabis || melebihiUmur) return
       const item = ambilTugasBerikutnya()
@@ -1435,19 +1586,31 @@ export async function prosesBulkRun(runId: number, deps: BulkDeps): Promise<void
         berhenti = true
         return
       }
-      if (hasil === 'cap-habis') {
+      if (typeof hasil === 'object') {
         capHabis = true
+        capPesan = hasil.capHabis
         return
       }
+    }
+    } catch (e: any) {
+      // Satu pekerja crash tidak boleh menutup run selagi pekerja lain
+      // masih in-flight (Promise.all menolak -> akhiriBulkRun dini).
+      console.error('[affiliate-bulk] pekerja gagal tak terduga:', e?.message || e)
     }
   }
 
   await Promise.all(Array.from({ length: konkurensi }, () => pekerja()))
 
+  // Run hanya ditutup di sini, sesudah SEMUA pekerja selesai — pekerja
+  // yang kena stop/cap tidak menutup run bagi varian in-flight lain.
   const runAkhir = ambilBulkRun(runId)
   if (!runAkhir || runAkhir.status === 'done' || runAkhir.status === 'stopped' || runAkhir.status === 'failed') return
-  if (runAkhir.status === 'stopping') {
+  if (berhenti || runAkhir.status === 'stopping') {
     akhiriBulkRun(runId, 'stopped', 'Antrean dihentikan.')
+    return
+  }
+  if (capHabis) {
+    akhiriBulkRun(runId, 'done', capPesan)
     return
   }
   if (melebihiUmur) {
@@ -1468,7 +1631,7 @@ async function prosesVarianDenganAkhir(
   campaign: { name: string; character_note: string; video_duration?: number; style?: string },
   product: { name: string; description: string },
   deps: BulkDeps,
-): Promise<'lanjut' | 'berhenti' | 'cap-habis'> {
+): Promise<'lanjut' | 'berhenti' | { capHabis: string }> {
   try {
     const hasil = await prosesSatuVarianBulk(runId, variant, media, campaign, product, deps)
     hitungBulkRun(runId, hasil)
@@ -1481,13 +1644,14 @@ async function prosesVarianDenganAkhir(
       // prosesSatuVarianBulk — hitung supaya progres tidak menggantung.
       tandaiJobBulk(runId, variant.id, 'failed')
       hitungBulkRun(runId, 'gagal')
-      akhiriBulkRun(runId, 'stopped', 'Antrean dihentikan.')
+      // TIDAK menutup run di sini: pekerja lain mungkin masih in-flight
+      // dan harus menyelesaikan refund/finishing-nya sendiri dulu.
       return 'berhenti'
     }
     if (e instanceof BulkCapHabisError) {
       tambahLogBulkRun(runId, `Berhenti: ${e.message} — sisa varian bisa dilanjutkan besok.`)
-      akhiriBulkRun(runId, 'done', e.message)
-      return 'cap-habis'
+      // Varian in-flight lain tetap diselesaikan; run ditutup loop utama.
+      return { capHabis: e.message }
     }
     // Error tak terduga di satu varian (mis. DB) — jangan matikan antrean.
     console.error('[affiliate-bulk] varian gagal tak terduga:', variant.id, e?.message || e)

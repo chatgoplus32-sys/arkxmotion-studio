@@ -13,9 +13,11 @@ import {
   pilihVarianBulkRun,
   tambahLogBulkRun,
   durasiVideoAffiliate,
+  narasiKepanjanganServer,
   BulkRunAktifError,
 } from '../lib/affiliateBulkWorker.js'
 import { bulkCookieEligible } from '../lib/nexabotAccounts.js'
+import { restorePremiumUnits } from '../lib/nexabotPremium.js'
 import { studioQuotaStatus } from '../lib/studioAi.js'
 import { parseVarianProdukAffiliate, parseFotoProdukAffiliate } from '../../shared/affiliatePov.js'
 import {
@@ -504,15 +506,30 @@ router.post('/campaigns/:id/scripts', authenticateToken, (req: AuthRequest, res:
  *  status "Selesai" tidak bisa dipalsukan dari klien dan `result_url` tidak
  *  bisa diisi URL sembarangan. */
 const STATUS_VARIAN_KLIEN = ['draft', 'queued', 'failed']
+
+/** Field yang tidak boleh diubah selagi varian `generating`: mengubah
+ *  status/script di tengah generate membuat hasil & refund tidak lagi
+ *  cocok dengan yang dibayar. Caption/hashtag tetap boleh. */
+export const FIELD_TERLARANG_SAAT_GENERATING = ['status', 'hook', 'script', 'cta', 'outfit', 'video_prompt', 'error'] as const
+export function patchVarianGeneratingError(status: string, body: any): string | null {
+  if (status !== 'generating') return null
+  const field = FIELD_TERLARANG_SAAT_GENERATING.find((f) => body?.[f] !== undefined)
+  return field
+    ? `Varian sedang digenerate — ${field} tidak bisa diubah sampai generate selesai/gagal (pakai endpoint /fail untuk menandai gagal + refund).`
+    : null
+}
+
 router.patch('/variants/:id', authenticateToken, (req: AuthRequest, res: Response) => {
   const id = idValid(req.params.id)
   const milik = id && db.prepare('SELECT * FROM affiliate_auto_variant WHERE id = ? AND user_id = ?').get(id, req.user!.id) as any
   if (!milik) return res.status(404).json({ error: 'Varian tidak ditemukan' })
+  const terlarang = patchVarianGeneratingError(milik.status, req.body)
+  if (terlarang) return res.status(409).json({ error: terlarang })
   if (req.body?.result_url !== undefined) {
     return res.status(400).json({ error: 'result_url hanya ditulis lewat jalur generate (endpoint /complete)' })
   }
   const status = req.body?.status === undefined ? milik.status : String(req.body.status)
-  if (!STATUS_VARIAN_KLIEN.includes(status)) {
+  if (milik.status !== 'generating' && !STATUS_VARIAN_KLIEN.includes(status)) {
     return res.status(400).json({ error: "Status varian tidak valid (klien hanya boleh draft/queued/failed; 'done' dan 'generating' ditulis server)" })
   }
   db.prepare(
@@ -563,6 +580,16 @@ router.post('/variants/:id/start', authenticateToken, (req: AuthRequest, res: Re
   if (!milik) return res.status(404).json({ error: 'Varian tidak ditemukan' })
   if (milik.status === 'generating') {
     return res.status(400).json({ error: 'Varian sedang digenerate' })
+  }
+  // Panjang narasi dicek server sebelum potong saldo/kuota (selaras
+  // bulk & klien: maks 9/17/26 kata untuk 5/10/15 detik termasuk CTA).
+  const campaignStart = campaignMilik(req.user!.id, milik.campaign_id)
+  const durasiStart = durasiVideoAffiliate(campaignStart?.video_duration)
+  const narasiLebih = narasiKepanjanganServer(milik.script, milik.cta, durasiStart)
+  if (narasiLebih) {
+    return res.status(400).json({
+      error: `Narasi kepanjangan: ${narasiLebih.kata} kata (maks ${narasiLebih.maks} untuk video ${durasiStart} detik) — persingkat script/CTA lalu coba lagi. Saldo dan kuota tidak dipotong.`,
+    })
   }
   // Model hanya menentukan tarif (i2v/t2v sama-sama tarif standar) dan
   // dicatat di baris usage; nilai selain itu dianggap t2v.
@@ -669,10 +696,108 @@ router.post('/variants/:id/complete', authenticateToken, (req: AuthRequest, res:
   res.json({ variant: varianMilik(req.user!.id, id) })
 })
 
-router.delete('/variants/:id', authenticateToken, (req: AuthRequest, res: Response) => {
+export type HasilGagalVarianSingle =
+  | { ok: false; status: number; error: string }
+  | { ok: true; variant: any; refunded: number; premiumRefunded: number; sudahGagal: boolean }
+
+/**
+ * Tandai varian satuan gagal + refund tiketnya — paritas bulk untuk
+ * kegagalan SESUDAH job upstream terbentuk (poll timeout, unduh gagal,
+ * /complete ditolak). Refund klien biasa (/nexabot/refund) menolak tiket
+ * `consumed`, jadi tanpa jalur ini saldo member hangus padahal tidak ada
+ * video. Idempoten: transisi varian + refund usage dalam satu transaksi,
+ * usage hanya `used` sekali — panggilan kedua refunded=0, tidak dobel.
+ * Pengaman: varian milik user, status generating (atau failed yang belum
+ * direfund, mis. ditandai macet), usage milik user model i2v/t2v dan
+ * dibuat dalam jendela generate varian ini. Varian `done` tidak pernah
+ * bisa di-fail/refund lewat sini.
+ */
+export function gagalkanVarianSingle(
+  userId: number,
+  variantId: number,
+  usageId: number | null,
+  error: string,
+): HasilGagalVarianSingle {
+  return db.transaction((): HasilGagalVarianSingle => {
+    const milik = varianMilik(userId, variantId)
+    if (!milik) return { ok: false, status: 404, error: 'Varian tidak ditemukan' }
+    if (milik.status === 'done') {
+      return { ok: false, status: 409, error: 'Varian sudah selesai — tidak bisa ditandai gagal/direfund.' }
+    }
+    if (milik.status !== 'generating' && milik.status !== 'failed') {
+      return { ok: false, status: 409, error: 'Hanya varian yang sedang digenerate (atau gagal belum direfund) yang bisa ditandai gagal.' }
+    }
+    const sudahGagal = milik.status === 'failed'
+    let refunded = 0
+    let premiumRefunded = 0
+    if (usageId) {
+      const usage = db.prepare(
+        `SELECT id, cost, premium_credit, premium_lot_id, status,
+                CAST((julianday(created_at) - julianday(?)) * 86400000 AS INTEGER) AS selisih_ms
+         FROM nexabot_usage WHERE id = ? AND user_id = ? AND model IN ('i2v', 't2v')`,
+      ).get(milik.updated_at, usageId, userId) as
+        | { id: number; cost: number; premium_credit: number; premium_lot_id: number; status: string; selisih_ms: number }
+        | undefined
+      if (!usage) return { ok: false, status: 400, error: 'usage_id tidak ditemukan untuk akun ini.' }
+      // Tiket /start dibuat sesaat sebelum status generating ditulis;
+      // varian failed (macet/timeout) updated_at-nya bisa jauh sesudah
+      // tiket. Di luar jendela itu tiket bukan milik generate ini.
+      const jendelaMs = sudahGagal ? 2 * 60 * 60 * 1000 : 10 * 60 * 1000
+      if (Math.abs(usage.selisih_ms) > jendelaMs) {
+        return { ok: false, status: 400, error: 'usage_id bukan tiket generate varian ini.' }
+      }
+      if (usage.status === 'used') {
+        const changed = db.prepare(
+          "UPDATE nexabot_usage SET status = 'refunded' WHERE id = ? AND status = 'used'",
+        ).run(usage.id)
+        if (changed.changes > 0) {
+          if (Number(usage.premium_credit) > 0) {
+            if (restorePremiumUnits(Number(usage.premium_lot_id), Number(usage.premium_credit))) {
+              premiumRefunded = Number(usage.premium_credit)
+            }
+          } else if (usage.cost > 0) {
+            db.prepare(
+              'UPDATE nexabot_balance SET balance = balance + ?, updated_at = CURRENT_TIMESTAMP WHERE user_id = ?',
+            ).run(usage.cost, userId)
+            refunded = usage.cost
+          }
+        }
+      }
+    }
+    db.prepare(
+      "UPDATE affiliate_auto_variant SET status = 'failed', error = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND user_id = ? AND status IN ('generating', 'failed')",
+    ).run(teks(error, 500) || 'Generate gagal — silakan Retry.', variantId, userId)
+    return { ok: true, variant: varianMilik(userId, variantId), refunded, premiumRefunded, sudahGagal }
+  })()
+}
+
+router.post('/variants/:id/fail', authenticateToken, (req: AuthRequest, res: Response) => {
   const id = idValid(req.params.id)
   if (!id) return res.status(404).json({ error: 'Varian tidak ditemukan' })
-  const info = db.prepare('DELETE FROM affiliate_auto_variant WHERE id = ? AND user_id = ?').run(id, req.user!.id)
+  const usageId = req.body?.usage_id === undefined || req.body?.usage_id === null
+    ? null
+    : idValid(req.body.usage_id)
+  if (req.body?.usage_id !== undefined && req.body?.usage_id !== null && !usageId) {
+    return res.status(400).json({ error: 'usage_id tidak valid' })
+  }
+  const hasil = gagalkanVarianSingle(req.user!.id, id, usageId, teks(req.body?.error, 500))
+  if (hasil.ok === false) return res.status(hasil.status).json({ error: hasil.error })
+  res.json({
+    variant: hasil.variant,
+    refunded: hasil.refunded,
+    premium_refunded_units: hasil.premiumRefunded,
+    sudah_gagal: hasil.sudahGagal,
+  })
+})
+
+router.delete('/variants/:id', authenticateToken, (req: AuthRequest, res: Response) => {
+  const id = idValid(req.params.id)
+  const milik = id ? varianMilik(req.user!.id, id) : null
+  if (!id || !milik) return res.status(404).json({ error: 'Varian tidak ditemukan' })
+  if (milik.status === 'generating') {
+    return res.status(409).json({ error: 'Varian sedang digenerate — tidak bisa dihapus sampai generate selesai/gagal.' })
+  }
+  const info = db.prepare("DELETE FROM affiliate_auto_variant WHERE id = ? AND user_id = ? AND status != 'generating'").run(id, req.user!.id)
   if (!info.changes) return res.status(404).json({ error: 'Varian tidak ditemukan' })
   res.json({ ok: true })
 })

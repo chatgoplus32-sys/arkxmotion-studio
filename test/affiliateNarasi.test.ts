@@ -25,6 +25,10 @@ const {
   modeNarasiAffiliate,
   parseInfoAudioAsliAffiliate,
   alasanFallbackTtsAffiliate,
+  filterCampurNarasiDuaSuara,
+  pangkasNarasiAman,
+  targetKataNarasiAffiliateServer,
+  buatVoiceoverAffiliate,
 } = await import('../server/lib/affiliateNarasi.ts')
 
 test('teks narasi = script + CTA persis, yang kosong dilewati', () => {
@@ -71,16 +75,16 @@ test('jamin narasi: script+CTA kosong -> dilewati aman dengan reason', async () 
   assert.equal(ttsDipanggil, false)
 })
 
-test('jamin narasi: teks persis script+CTA yang dikirim ke TTS', async () => {
-  let teksTerkirim = ''
+test('jamin narasi: script & CTA di-TTS terpisah persis (CTA bisa ditempatkan di akhir)', async () => {
+  const teksTerkirim: string[] = []
   const hasil = await jaminNarasiAffiliate(Buffer.from([7]), { userId: 9, script: 'Kaos hitam putih biru.', cta: 'Cek keranjang kuning.', style: 'Unboxing POV' }, {
-    buatVoiceover: async (_userId, text) => { teksTerkirim = text; return Buffer.from([8]) },
-    campur: async (video, wav) => Buffer.concat([video, wav]),
+    buatVoiceover: async (_userId, text) => { teksTerkirim.push(text); return Buffer.from([teksTerkirim.length]) },
+    campur: async (video, wav, wavCta) => Buffer.concat([video, wav, wavCta || Buffer.alloc(0)]),
   })
-  assert.equal(teksTerkirim, 'Kaos hitam putih biru. Cek keranjang kuning.')
+  assert.deepEqual(teksTerkirim, ['Kaos hitam putih biru.', 'Cek keranjang kuning.'])
   assert.equal(hasil.applied, true)
   assert.equal(hasil.sumber, 'tts')
-  assert.deepEqual([...hasil.buffer], [7, 8])
+  assert.deepEqual([...hasil.buffer], [7, 1, 2])
 })
 
 
@@ -108,19 +112,19 @@ test('berorang: suara asli Omni terdengar -> dipertahankan, TTS tidak dipanggil'
 })
 
 test('berorang: audio asli nyaris bisu -> fallback TTS overlay + alasan tercatat', async () => {
-  let teksTerkirim = ''
+  const teksTerkirim: string[] = []
   const hasil = await jaminNarasiAffiliate(Buffer.from([7]), {
     userId: 1, script: 'Kaos hitam ini nyaman.', cta: 'Cek keranjang.', style: 'Product Review',
   }, {
     probeAudioAsli: async () => ({ adaAudio: true, durasiDetik: 15, meanDb: -52, maxDb: -35, heningDetik: 14.5 }),
-    buatVoiceover: async (_u, text) => { teksTerkirim = text; return Buffer.from([8]) },
-    campur: async (video, wav) => Buffer.concat([video, wav]),
+    buatVoiceover: async (_u, text) => { teksTerkirim.push(text); return Buffer.from([teksTerkirim.length]) },
+    campur: async (video, wav, wavCta) => Buffer.concat([video, wav, wavCta || Buffer.alloc(0)]),
   })
   assert.equal(hasil.applied, true)
   assert.equal(hasil.sumber, 'tts-fallback')
   assert.match(hasil.reason || '', /fallback TTS overlay: audio asli nyaris bisu/)
-  assert.equal(teksTerkirim, 'Kaos hitam ini nyaman. Cek keranjang.')
-  assert.deepEqual([...hasil.buffer], [7, 8])
+  assert.deepEqual(teksTerkirim, ['Kaos hitam ini nyaman.', 'Cek keranjang.'])
+  assert.deepEqual([...hasil.buffer], [7, 1, 2])
 })
 
 test('berorang: probe gagal -> suara asli dipertahankan, bukan ditimpa TTS', async () => {
@@ -215,14 +219,14 @@ test('anti-overclaim + anggaran kata aktif di panduan gaya POV/varian/berjalan',
   const { panduanNarasiAffiliate } = await import('../src/lib/affiliateAuto.ts')
   for (const gaya of ['Unboxing POV', 'Review POV', 'Pamer Varian Model Berjalan']) {
     const panduan = panduanNarasiAffiliate(gaya, 15, ['Kaos Hitam', 'Kaos Putih', 'Kemeja Biru'])
-    assert.match(panduan, /ATURAN ANTI OVERCLAIM/, gaya)
-    assert.match(panduan, /TARGET 17-20 kata/, gaya)
-    assert.match(panduan, /HOOK MENJUAL/, gaya)
+    assert.match(panduan, /ANTI OVERCLAIM|DILARANG klaim|Narasi boleh menyebut nama produk/, gaya)
+    assert.match(panduan, /TARGET 20-23 kata/, gaya)
+    assert.match(panduan, /HOOK (MENJUAL|PENASARAN)/, gaya)
     assert.match(panduan, /MAKSIMAL 26 kata/, gaya)
-    assert.match(panduan, /Jatah script = 20 dikurangi kata CTA/, gaya)
+    assert.match(panduan, /Jatah script = 23 dikurangi kata CTA/, gaya)
     assert.match(panduan, /KALIMAT HARUS LENGKAP/, gaya)
-    assert.match(panduan, /CTA kalimat TERAKHIR di dekat akhir/, gaya)
-    assert.match(panduan, /WAJIB selesai sebelum detik terakhir/, gaya)
+    assert.match(panduan, /CTA kalimat terakhir|CTA di akhir/, gaya)
+    assert.match(panduan, /WAJIB selesai (sebelum detik terakhir|paling lambat)/, gaya)
   }
 })
 
@@ -258,9 +262,13 @@ test('pacing: voiceover kepanjangan dipercepat tuntas, tidak terpotong', () => {
   assert.ok(Math.abs(pacing.selesai - 14.6) < 0.05, `selesai ${pacing.selesai}`)
   const satu = hitungPacingNarasi([20], 15)
   assert.ok(Math.abs(satu.selesai - 14.6) < 0.05)
-  // Satu segmen pendek: diperlambat maks 0,8x, tidak stretch ekstrem.
+  // Satu segmen pendek (segmentasi silence gagal): diperlambat maks
+  // 0,8x DAN mulai digeser supaya tetap selesai di durasi-0,4 dengan
+  // CTA di akhir — bukan selesai di tengah video.
   const pendek = hitungPacingNarasi([6.5], 15)
   assert.equal(pendek.tempo, 0.8)
+  assert.ok(Math.abs(pendek.selesai - 14.6) < 0.05, `selesai ${pendek.selesai} harus 14,6`)
+  assert.ok(pendek.ctaMulai > 6, `mulai digeser ke ${pendek.ctaMulai}`)
 })
 
 test('segmenDariSilence: kalimat terpisah, potongan pendek digabung, deteksi ragu ditolak', () => {
@@ -333,5 +341,117 @@ test('campuran ffmpeg pacing lokal: voiceover pendek + jeda mengisi video 15 dtk
     assert.ok(Number.isFinite(mean) && mean > -35, `CTA di akhir harus terdengar (mean ${mean} dB)`)
   } finally {
     fs.rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+// ── Audit ketat 25 Des 2026 ─────────────────────────────────────────────
+
+test('audit: batas kata server 9/17/26 target 7/15/23 + pangkas aman CTA utuh', async () => {
+  assert.deepEqual(targetKataNarasiAffiliateServer(5), { target: 7, maks: 9 })
+  assert.deepEqual(targetKataNarasiAffiliateServer(10), { target: 15, maks: 17 })
+  assert.deepEqual(targetKataNarasiAffiliateServer(15), { target: 23, maks: 26 })
+  const scriptPanjang = Array.from({ length: 30 }, (_, i) => `kata${i}`).join(' ') + ' dengan'
+  const cta = 'Cek keranjang kuning sekarang.'
+  const hasil = pangkasNarasiAman(scriptPanjang, cta, 15)
+  assert.ok(hasil)
+  assert.equal(hasil.cta, cta, 'CTA utuh persis')
+  assert.equal(hasil.dipangkas, true)
+  assert.ok(hasil.kata <= 26, `total ${hasil.kata} <= 26`)
+  assert.ok(!/\bdengan\.$/.test(hasil.script), 'kata gantung ekor dibuang')
+  // CTA sendiri kepanjangan: ditolak (null), bukan dipotong.
+  assert.equal(pangkasNarasiAman('halo', Array.from({ length: 27 }, () => 'beli').join(' '), 15), null)
+  // Jamin narasi: kepanjangan dipangkas sebelum TTS, CTA utuh terkirim.
+  const terkirim: string[] = []
+  const jamin = await jaminNarasiAffiliate(Buffer.from([1]), {
+    userId: 1, script: scriptPanjang, cta, style: 'Review POV', durationSeconds: 15,
+  }, {
+    buatVoiceover: async (_u, text) => { terkirim.push(text); return Buffer.from([2]) },
+    campur: async (video, wav, wavCta) => Buffer.concat([video, wav, wavCta || Buffer.alloc(0)]),
+  })
+  assert.equal(jamin.applied, true)
+  assert.match(jamin.reason || '', /dipangkas aman/)
+  assert.equal(terkirim[1], cta)
+  assert.ok(terkirim.join(' ').split(/\s+/).length <= 26)
+  // CTA kepanjangan: applied false + alasan jelas, TTS tidak dipanggil.
+  let tts = false
+  const tolak = await jaminNarasiAffiliate(Buffer.from([1]), {
+    userId: 1, script: 'halo', cta: Array.from({ length: 27 }, () => 'beli').join(' '),
+    style: 'Review POV', durationSeconds: 15,
+  }, { buatVoiceover: async () => { tts = true; return Buffer.alloc(0) } })
+  assert.equal(tolak.applied, false)
+  assert.match(tolak.reason || '', /CTA kepanjangan/)
+  assert.equal(tts, false)
+})
+
+test('audit: filter dua suara menempatkan CTA sesudah jeda, loudnorm, ducking', () => {
+  const pacing = hitungPacingNarasi([3, 1.5], 15)
+  assert.ok(Math.abs(pacing.selesai - 14.6) < 0.05)
+  assert.ok(pacing.ctaMulai >= 12.5, `CTA mulai ${pacing.ctaMulai}`)
+  const filter = filterCampurNarasiDuaSuara({
+    adaAudioAsli: true, tempo: pacing.tempo, mulaiDetik: pacing.mulai, jedaSebelumCta: pacing.jeda[0],
+  })
+  assert.match(filter, /\[1:a\]/)
+  assert.match(filter, /\[2:a\]/)
+  assert.match(filter, /anullsrc=r=48000:cl=stereo/)
+  assert.match(filter, /concat=n=3:v=0:a=1/)
+  assert.match(filter, /loudnorm=I=-16/)
+  assert.match(filter, /volume=0\.12/)
+})
+
+test('audit: campuran dua voiceover ffmpeg — script di awal, CTA selesai di akhir', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'arkx-narasi-dua-'))
+  try {
+    const videoFile = path.join(dir, 'video.mp4')
+    const scriptFile = path.join(dir, 'script.wav')
+    const ctaFile = path.join(dir, 'cta.wav')
+    await execFileAsync('ffmpeg', [
+      '-v', 'error', '-y',
+      '-f', 'lavfi', '-i', 'color=c=blue:s=144x256:r=10:d=10',
+      '-f', 'lavfi', '-i', 'sine=frequency=220:duration=10',
+      '-filter:a', 'volume=0.03', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest', videoFile,
+    ])
+    await execFileAsync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'sine=frequency=660:duration=2', scriptFile])
+    await execFileAsync('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', 'sine=frequency=880:duration=1', ctaFile])
+    const hasil = await campurNarasiKeVideo(
+      fs.readFileSync(videoFile), fs.readFileSync(scriptFile), fs.readFileSync(ctaFile),
+    )
+    const outFile = path.join(dir, 'out.mp4')
+    fs.writeFileSync(outFile, hasil)
+    const meanDi = async (ss: string, t: string) => {
+      const { stderr } = await execFileAsync('ffmpeg', [
+        '-i', outFile, '-ss', ss, '-t', t, '-af', 'volumedetect', '-f', 'null', '-',
+      ]).catch((e: any) => ({ stderr: String(e?.stderr || '') }))
+      return Number(stderr.match(/mean_volume:\s*(-?[\d.]+) dB/)?.[1])
+    }
+    assert.ok(await meanDi('0.2', '1.5') > -35, 'script terdengar di awal')
+    assert.ok(await meanDi('8.4', '1.1') > -35, 'CTA terdengar di akhir (selesai ~9,6)')
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('audit: kuota TTS reservasi atomik — cap tercapai ditolak sebelum upstream', async () => {
+  const db = (await import('../server/db.ts')).default as any
+  const userId = Number(db.prepare(
+    "INSERT INTO users (email, password, name) VALUES ('tts-kuota@test.local', 'x', 'U')",
+  ).run().lastInsertRowid)
+  db.prepare(
+    "INSERT INTO app_settings (key, value) VALUES ('studio_ai_daily_cap', '1') ON CONFLICT(key) DO UPDATE SET value = '1'",
+  ).run()
+  db.prepare(
+    "INSERT INTO app_settings (key, value) VALUES ('studio_gemini_key', 'kunci-test') ON CONFLICT(key) DO UPDATE SET value = 'kunci-test'",
+  ).run()
+  db.prepare(
+    "INSERT INTO studio_ai_usage (user_id, model, method, status, ms, created_at) VALUES (?, 'm', 'tts', 200, 1, ?)",
+  ).run(userId, Date.now())
+  try {
+    await assert.rejects(
+      () => buatVoiceoverAffiliate(userId, 'halo'),
+      /Batas AI Studio/,
+    )
+    const n = db.prepare('SELECT COUNT(*) n FROM studio_ai_usage WHERE user_id = ?').get(userId).n
+    assert.equal(n, 1, 'reservasi gagal tidak menambah baris')
+  } finally {
+    db.prepare("DELETE FROM app_settings WHERE key IN ('studio_ai_daily_cap', 'studio_gemini_key')").run()
   }
 })

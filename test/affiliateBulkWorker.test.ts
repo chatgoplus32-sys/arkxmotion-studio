@@ -105,9 +105,10 @@ test('siapkanMediaBulk: foto produk jamak maks 3 urut varian + karakter konsiste
     deps,
   )
   // Stub mengembalikan "data:<url>" (BUKAN data URI base64 valid) sehingga
-  // penggabungan grid gagal dan media terpotong ke 2 pertama — perilaku
-  // cadangan yang disengaja (batas upstream: maks 2 media/job).
-  assert.deepEqual(tiga.media, ['data:https://x/karakter.jpg', 'data:https://x/1.jpg'], 'grid gagal di stub -> 2 media pertama (ke-4 tetap dipotong parse)')
+  // penggabungan grid gagal — sekarang FATAL jelas, bukan memotong ke 2
+  // media pertama diam-diam (varian terakhir hilang, label bergeser).
+  assert.deepEqual(tiga.media, [], 'grid gagal -> tidak ada media yang dikirim')
+  assert.match(tiga.gagalFatal || '', /grid/)
   assert.equal(tiga.digabungFotoProduk, false)
   assert.equal(tiga.produkList.length, 3)
   assert.equal(tiga.produk, 'data:https://x/1.jpg')
@@ -178,7 +179,7 @@ test('siapkanMediaBulk: storyboard upload diutamakan sebagai satu media produk; 
   )
   assert.equal(board.storyboard, true)
   assert.equal(board.media.length, 2, 'karakter + storyboard = 2 media')
-  assert.equal(board.jumlahFotoProduk, 3, 'panel storyboard dipetakan ke 3 varian')
+  assert.equal(board.jumlahFotoProduk, 1, 'jumlah panel storyboard tidak dikarang dari varian — 1 gambar apa adanya')
   assert.ok(terpanggil.includes('https://x/board.jpg'), 'storyboard diambil')
   assert.ok(!terpanggil.includes('https://x/2.jpg'), 'foto satuan tidak ikut diambil bila storyboard berhasil')
 
@@ -188,7 +189,7 @@ test('siapkanMediaBulk: storyboard upload diutamakan sebagai satu media produk; 
     deps,
   )
   assert.equal(povBoard.media.length, 1, 'POV storyboard saja = 1 media')
-  assert.equal(povBoard.jumlahFotoProduk, 2, 'jumlah panel dari daftar varian bila foto satuan kosong')
+  assert.equal(povBoard.jumlahFotoProduk, 1, 'storyboard POV juga 1 gambar apa adanya')
 
   const rusak = await siapkanMediaBulk(
     { character_image_url: '', style: 'Review POV' },
@@ -343,13 +344,18 @@ test('durasiVideoAffiliate: hanya 5/10/15 yang lolos, sisanya default 15', () =>
   assert.equal(durasiVideoAffiliate('tiga puluh'), 15)
 })
 
-test('narasiKepanjanganServer: cermin maks pacing baru (36 kata @15 dtk termasuk CTA)', () => {
-  const pas = Array.from({ length: 32 }, () => 'kata').join(' ')
+test('narasiKepanjanganServer: maks selaras klien 9/17/26, target 7/15/23', async () => {
+  const { targetKataNarasiServer } = await import('../server/lib/affiliateBulkWorker.ts')
+  assert.deepEqual(targetKataNarasiServer(5), { target: 7, maks: 9 })
+  assert.deepEqual(targetKataNarasiServer(10), { target: 15, maks: 17 })
+  assert.deepEqual(targetKataNarasiServer(15), { target: 23, maks: 26 })
+  const pas = Array.from({ length: 22 }, () => 'kata').join(' ')
   const cta = 'beli sekarang di keranjang'
-  assert.equal(narasiKepanjanganServer(pas, cta, 15), null, '32+4=36 kata pas di batas')
+  assert.equal(narasiKepanjanganServer(pas, cta, 15), null, '22+4=26 kata pas di batas')
   const lebih = narasiKepanjanganServer(`${pas} tambahan`, cta, 15)
-  assert.deepEqual(lebih, { kata: 37, maks: 36 })
-  assert.deepEqual(narasiKepanjanganServer(pas, cta, 10), { kata: 36, maks: 24 })
+  assert.deepEqual(lebih, { kata: 27, maks: 26 })
+  assert.deepEqual(narasiKepanjanganServer(pas, cta, 10), { kata: 26, maks: 17 })
+  assert.deepEqual(narasiKepanjanganServer(pas, cta, 5), { kata: 26, maks: 9 })
   // Script pendek lama tetap lolos (pacing campuran yang mengisinya).
   assert.equal(narasiKepanjanganServer('kaos hitam putih biru', 'cek keranjang', 15), null)
 })
@@ -532,21 +538,44 @@ test('klaimVarianBulk menolak saat cap harian habis dan mengembalikan capHabis',
   assert.equal(varianDb(ids[0]).status, 'draft')
 })
 
-test('ambilMediaReferensi: gambar jadi data URI, bukan gambar dan oversize ditolak dengan alasan', async () => {
+test('ambilMediaReferensi: fetchAman SSRF guard + batas streaming 3MB', async () => {
+  const lookupPublik = async () => [{ address: '93.184.216.34' }]
   const gambar = new Response(new Uint8Array([0xff, 0xd8, 0xff]), { headers: { 'content-type': 'image/jpeg' } })
-  const ok = await ambilMediaReferensi('https://cdn.test/foto.jpg', 'Foto produk', async () => gambar)
+  const ok = await ambilMediaReferensi('https://cdn.test/foto.jpg', 'Foto produk', { fetchImpl: async () => gambar, lookup: lookupPublik })
   assert.match(ok.media || '', /^data:image\/jpeg;base64,/)
   assert.equal(ok.gagal, undefined)
 
   const bukanGambar = new Response('<!doctype html>', { headers: { 'content-type': 'text/html' } })
-  const gagal1 = await ambilMediaReferensi('https://cdn.test/x', 'Foto produk', async () => bukanGambar)
+  const gagal1 = await ambilMediaReferensi('https://cdn.test/x', 'Foto produk', { fetchImpl: async () => bukanGambar, lookup: lookupPublik })
   assert.match(gagal1.gagal || '', /bukan gambar/)
 
   const besar = new Response(new Uint8Array(4 * 1024 * 1024), { headers: { 'content-type': 'image/jpeg' } })
-  const gagal2 = await ambilMediaReferensi('https://cdn.test/big.jpg', 'Foto produk', async () => besar)
+  const gagal2 = await ambilMediaReferensi('https://cdn.test/big.jpg', 'Foto produk', { fetchImpl: async () => besar, lookup: lookupPublik })
   assert.match(gagal2.gagal || '', /terlalu besar/)
 
-  const kosong = await ambilMediaReferensi('', 'Foto produk', async () => gambar)
+  // SSRF: IP metadata/privat, http, dan DNS yang resolve ke privat
+  // ditolak SEBELUM fetch dipanggil.
+  let fetchDipanggil = false
+  const fetchSpy = async () => { fetchDipanggil = true; return gambar }
+  for (const url of ['https://169.254.169.254/latest/meta-data/', 'https://127.0.0.1/admin', 'http://cdn.test/foto.jpg', 'https://localhost/foto.jpg']) {
+    const r = await ambilMediaReferensi(url, 'Foto produk', { fetchImpl: fetchSpy as any, lookup: lookupPublik })
+    assert.ok(r.gagal, `${url} harus ditolak`)
+    assert.equal(r.media, undefined)
+  }
+  const dnsPrivat = await ambilMediaReferensi('https://cdn.test/foto.jpg', 'Foto produk', {
+    fetchImpl: fetchSpy as any, lookup: async () => [{ address: '10.0.0.5' }],
+  })
+  assert.ok(dnsPrivat.gagal, 'DNS privat harus ditolak')
+  assert.equal(fetchDipanggil, false, 'fetch tidak boleh dipanggil untuk URL terlarang')
+
+  // Redirect ke alamat internal juga divalidasi ulang per hop.
+  const redirect = await ambilMediaReferensi('https://cdn.test/foto.jpg', 'Foto produk', {
+    fetchImpl: async () => new Response(null, { status: 302, headers: { location: 'https://169.254.169.254/x' } }),
+    lookup: lookupPublik,
+  })
+  assert.ok(redirect.gagal, 'redirect ke metadata harus ditolak')
+
+  const kosong = await ambilMediaReferensi('', 'Foto produk', { fetchImpl: async () => gambar, lookup: lookupPublik })
   assert.deepEqual(kosong, {})
 })
 
@@ -892,4 +921,218 @@ test('url hasil tidak valid: pesan membedakan sebab, varian failed + refund', as
   assert.equal(varianDb(ids[0]).status, 'failed')
   assert.match(varianDb(ids[0]).error, /URL hasil tidak valid \(cdn\.nexabot\.example\/video\.mp4\)/)
   assert.equal(calls.refund.length, 1)
+})
+
+// ── Audit ketat 25 Des 2026 ─────────────────────────────────────────────
+
+function kuotaVideo(userId: number): number {
+  const row = db.prepare(
+    "SELECT jumlah FROM affiliate_auto_daily_usage WHERE user_id = ? AND hari = date('now', '+7 hours') AND jenis = 'video'",
+  ).get(userId) as { jumlah: number } | undefined
+  return row?.jumlah ?? 0
+}
+
+test('audit: foto produk kedua gagal -> run gagal jelas, tanpa potong/submit (label tidak bergeser)', async () => {
+  const { userId, productId, campaignId, ids } = seedCampaign(1)
+  db.prepare('UPDATE affiliate_auto_product SET image_urls = ? WHERE id = ?')
+    .run(JSON.stringify(['https://x/1.jpg', 'https://x/2.jpg', 'https://x/3.jpg']), productId)
+  const run = buatBulkRun(userId, campaignId, 1)
+  const { deps, calls } = depsStub({
+    ambilMedia: async (url: string, label: string) => (url.includes('/2.jpg')
+      ? { gagal: `${label} gagal diambil (HTTP 404)` }
+      : { media: 'data:image/jpeg;base64,/9j/' }),
+  })
+  await prosesBulkRun(run.id, deps)
+  const akhir = ambilBulkRun(run.id) as BulkRunRow
+  assert.equal(akhir.status, 'failed')
+  assert.match(akhir.error, /Foto produk 2/)
+  assert.equal(calls.deduct, 0, 'saldo tidak dipotong')
+  assert.equal(calls.submit, 0, 'tidak ada submit dengan label bergeser')
+  assert.equal(varianDb(ids[0]).status, 'draft', 'varian tidak diklaim')
+  assert.equal(kuotaVideo(userId), 0, 'kuota tidak tercatat')
+})
+
+test('audit: kuota kembali bila saldo gagal / cookie gagal / submit ditolak', async () => {
+  for (const skenario of ['saldo', 'cookie', 'submit'] as const) {
+    const { userId, campaignId, ids } = seedCampaign(1)
+    const run = buatBulkRun(userId, campaignId, 1)
+    const overrides: Partial<BulkDeps> = skenario === 'saldo'
+      ? { potongSaldo: () => ({ ok: false as const, error: 'Saldo tidak cukup' }) }
+      : skenario === 'cookie'
+        ? { cekKelayakanKunci: () => ({ ok: false, reason: 'Sesi cookie belum diatur admin' }) }
+        : { submit: async () => ({ ok: false as const, status: 400, code: 'GENERATE_REJECTED' as const, error: 'ditolak' }) }
+    const { deps, calls } = depsStub(overrides)
+    await prosesBulkRun(run.id, deps)
+    assert.equal(varianDb(ids[0]).status, 'failed', skenario)
+    assert.equal(kuotaVideo(userId), 0, `kuota harus kembali: ${skenario}`)
+    if (skenario === 'cookie') assert.equal(calls.deduct, 0, 'cookie dicek sebelum potong saldo')
+    if (skenario === 'submit') assert.equal(calls.refund.length, 1, 'submit ditolak = refund')
+  }
+})
+
+test('audit: lane timeout 10 menit -> gagal, saldo & kuota tidak hangus', async () => {
+  const { userId, campaignId, ids } = seedCampaign(1)
+  const run = buatBulkRun(userId, campaignId, 1)
+  const nowAsli = Date.now
+  let now = nowAsli()
+  Date.now = () => now
+  try {
+    const { deps, calls } = depsStub({
+      cekKetersediaan: () => ({ ok: false, retryAfterSeconds: 20 }),
+      tidur: async (ms: number) => { now += ms },
+    })
+    await prosesBulkRun(run.id, deps)
+    assert.equal(varianDb(ids[0]).status, 'failed')
+    assert.match(varianDb(ids[0]).error, /sibuk lebih dari 10 menit/)
+    assert.equal(calls.deduct, 0)
+    assert.equal(kuotaVideo(userId), 0, 'kuota lane timeout harus kembali')
+  } finally {
+    Date.now = nowAsli
+  }
+})
+
+test('audit: error tak terduga sesudah potong saldo -> refund + kuota kembali', async () => {
+  const { userId, campaignId, ids } = seedCampaign(1)
+  const run = buatBulkRun(userId, campaignId, 1)
+  const { deps, calls } = depsStub({
+    submit: async () => { throw new Error('jaringan putus total') },
+  })
+  await prosesBulkRun(run.id, deps)
+  assert.equal(varianDb(ids[0]).status, 'failed')
+  assert.equal(calls.refund.length, 1, 'potongan harus direfund')
+  assert.equal(kuotaVideo(userId), 0, 'job belum terbentuk: kuota kembali')
+  assert.equal((ambilBulkRun(run.id) as BulkRunRow).status, 'done', 'antrean tidak mati')
+})
+
+test('audit: stop di finishing dihormati — refund, tidak disimpan, run stopped', async () => {
+  const { userId, campaignId, ids } = seedCampaign(1)
+  const run = buatBulkRun(userId, campaignId, 1)
+  const urutan: string[] = []
+  const { deps, calls } = depsStub({
+    narasi: async (buf: Buffer) => {
+      urutan.push('narasi')
+      // User menekan berhenti selagi finishing berjalan.
+      db.prepare("UPDATE affiliate_auto_bulk_run SET status = 'stopping' WHERE id = ?").run(run.id)
+      return { buffer: buf, applied: true, sumber: 'omni' as const }
+    },
+    bersihkan: async (buf: Buffer) => { urutan.push('bersihkan'); return { buffer: buf, applied: true, via: 'gemini-exact' as const } },
+  })
+  await prosesBulkRun(run.id, deps)
+  assert.equal(varianDb(ids[0]).status, 'failed')
+  assert.equal(calls.refund.length, 1)
+  assert.equal(calls.simpan, 0, 'hasil tidak disimpan sesudah stop')
+  assert.equal((ambilBulkRun(run.id) as BulkRunRow).status, 'stopped')
+})
+
+test('audit: narasi/probe sebelum loudnorm cleaner (urutan finishing)', async () => {
+  const { campaignId } = seedCampaign(1)
+  const run = buatBulkRun((db.prepare('SELECT user_id FROM affiliate_auto_campaign WHERE id = ?').get(campaignId) as any).user_id, campaignId, 1)
+  const urutan: string[] = []
+  const { deps } = depsStub({
+    narasi: async (buf: Buffer) => { urutan.push('narasi'); return { buffer: buf, applied: true, sumber: 'omni' as const } },
+    bersihkan: async (buf: Buffer) => { urutan.push('bersihkan'); return { buffer: buf, applied: true, via: 'gemini-exact' as const } },
+  })
+  await prosesBulkRun(run.id, deps)
+  assert.deepEqual(urutan, ['narasi', 'bersihkan'], 'probe audio asli harus sebelum loudnorm')
+})
+
+test('audit: cap habis tidak menutup pekerja lain yang in-flight', async () => {
+  const { userId, campaignId, ids } = seedCampaign(3)
+  db.prepare(
+    "INSERT INTO affiliate_auto_daily_usage (user_id, hari, jenis, jumlah) VALUES (?, date('now', '+7 hours'), 'video', 99)",
+  ).run(userId)
+  const run = buatBulkRun(userId, campaignId, 3)
+  const { deps, calls } = depsStub({ konkurensi: 2 })
+  await prosesBulkRun(run.id, deps)
+  const akhir = ambilBulkRun(run.id) as BulkRunRow
+  assert.equal(akhir.status, 'done')
+  assert.equal(akhir.berhasil, 1, 'varian in-flight tetap selesai, bukan direfund cap')
+  assert.deepEqual(calls.refund, [])
+  assert.equal(varianDb(ids[0]).status, 'done')
+  assert.equal(kuotaVideo(userId), 100)
+})
+
+test('audit: prompt POV server tanpa video_prompt dan nama produk asing', () => {
+  const prompt = promptKonsistensiAffiliateServer({
+    videoPrompt: 'Cinematic ad for BrandAsingXYZ sneakers with logo close-up',
+    script: 'Sepatu ini ringan banget dipakai harian.',
+    cta: 'Cek keranjang kuning.',
+    namaProduk: 'BrandAsingXYZ',
+    deskripsiProduk: 'Deskripsi BrandAsingXYZ',
+    adaKarakter: false,
+    adaProduk: true,
+    jumlahFotoProduk: 1,
+    style: 'Review POV',
+  })
+  assert.ok(!prompt.includes('BrandAsingXYZ'), 'nama produk asing tidak boleh masuk prompt POV')
+  assert.ok(!prompt.includes('Cinematic ad'), 'video_prompt tidak boleh masuk prompt POV')
+  assert.match(prompt, /POV|first-person|hands/i)
+})
+
+test('audit HTTP: guard generating, /start cek panjang, /fail refund idempoten sesudah job', async () => {
+  process.env.JWT_SECRET = 'test-secret-audit-ketat'
+  const express = (await import('express')).default
+  const jwt = (await import('jsonwebtoken')).default
+  const router = (await import('../server/routes/affiliateAuto.ts')).default
+  const app = express()
+  app.use(express.json())
+  app.use('/api/affiliate-auto', router)
+  const server = app.listen(0, '127.0.0.1')
+  await new Promise<void>((resolve) => server.once('listening', resolve))
+  const base = `http://127.0.0.1:${(server.address() as any).port}`
+  try {
+    const { userId, campaignId, ids } = seedCampaign(1)
+    db.prepare('INSERT INTO nexabot_balance (user_id, balance) VALUES (?, 1000) ON CONFLICT(user_id) DO UPDATE SET balance = 1000').run(userId)
+    const token = jwt.sign({ id: userId, email: 'a@test.local', role: 'member' }, process.env.JWT_SECRET)
+    const api = async (method: string, path: string, body?: unknown) => {
+      const res = await fetch(`${base}${path}`, {
+        method,
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: body === undefined ? undefined : JSON.stringify(body),
+      })
+      return { status: res.status, data: await res.json().catch(() => ({})) as any }
+    }
+    // Script kepanjangan (30 kata > maks 26 @15 dtk): /start menolak
+    // sebelum potong saldo/kuota.
+    db.prepare('UPDATE affiliate_auto_variant SET script = ?, cta = ? WHERE id = ?')
+      .run(Array.from({ length: 28 }, () => 'kata').join(' '), 'cek keranjang', ids[0])
+    const panjang = await api('POST', `/api/affiliate-auto/variants/${ids[0]}/start`, { model: 't2v' })
+    assert.equal(panjang.status, 400)
+    assert.match(panjang.data.error, /maks 26/)
+    assert.equal(varianDb(ids[0]).status, 'draft')
+    assert.equal(kuotaVideo(userId), 0)
+    assert.equal((db.prepare('SELECT balance FROM nexabot_balance WHERE user_id = ?').get(userId) as any).balance, 1000)
+
+    // Script wajar: /start memotong + generating.
+    db.prepare("UPDATE affiliate_auto_variant SET script = 'Kaos ini nyaman dipakai harian.', cta = 'Cek keranjang kuning.' WHERE id = ?").run(ids[0])
+    const mulai = await api('POST', `/api/affiliate-auto/variants/${ids[0]}/start`, { model: 't2v' })
+    assert.equal(mulai.status, 200, JSON.stringify(mulai.data))
+    const usageId = mulai.data.usage_id
+    assert.ok(usageId > 0)
+    assert.equal((db.prepare('SELECT balance FROM nexabot_balance WHERE user_id = ?').get(userId) as any).balance, 850)
+
+    // Guard generating: ubah script/status + hapus ditolak, caption boleh.
+    assert.equal((await api('PATCH', `/api/affiliate-auto/variants/${ids[0]}`, { script: 'diganti' })).status, 409)
+    assert.equal((await api('PATCH', `/api/affiliate-auto/variants/${ids[0]}`, { status: 'failed' })).status, 409)
+    assert.equal((await api('DELETE', `/api/affiliate-auto/variants/${ids[0]}`)).status, 409)
+    assert.equal((await api('PATCH', `/api/affiliate-auto/variants/${ids[0]}`, { caption: 'caption baru' })).status, 200)
+    assert.equal(varianDb(ids[0]).status, 'generating')
+    assert.equal(varianDb(ids[0]).script, 'Kaos ini nyaman dipakai harian.')
+
+    // /fail sesudah job (timeout/unduh/complete): refund sekali saja.
+    const gagal1 = await api('POST', `/api/affiliate-auto/variants/${ids[0]}/fail`, { usage_id: usageId, error: 'polling timeout' })
+    assert.equal(gagal1.status, 200, JSON.stringify(gagal1.data))
+    assert.equal(gagal1.data.refunded, 150)
+    assert.equal(varianDb(ids[0]).status, 'failed')
+    assert.equal((db.prepare('SELECT balance FROM nexabot_balance WHERE user_id = ?').get(userId) as any).balance, 1000)
+    const gagal2 = await api('POST', `/api/affiliate-auto/variants/${ids[0]}/fail`, { usage_id: usageId, error: 'polling timeout' })
+    assert.equal(gagal2.status, 200)
+    assert.equal(gagal2.data.refunded, 0, 'refund kedua tidak dobel')
+    assert.equal((db.prepare('SELECT balance FROM nexabot_balance WHERE user_id = ?').get(userId) as any).balance, 1000)
+    // Sesudah gagal, hapus boleh lagi.
+    assert.equal((await api('DELETE', `/api/affiliate-auto/variants/${ids[0]}`)).status, 200)
+    assert.ok(campaignId > 0)
+  } finally {
+    await new Promise<void>((resolve) => server.close(() => resolve()))
+  }
 })

@@ -21,6 +21,10 @@
  * terdengar, bukan isi ucapannya; audio musik keras tanpa ucapan tidak
  * terdeteksi sebagai gagal (tidak ada transkripsi di jalur ini), jadi
  * ambangnya konservatif supaya ucapan asli yang pelan tidak ditimpa.
+ * PENTING: probe harus membaca buffer SEBELUM loudnorm pembersih
+ * watermark (-16 LUFS mengangkat audio nyaris bisu melewati ambang,
+ * fallback tidak akan pernah terpicu) — pemanggil menangani narasi
+ * dulu, baru membersihkan watermark.
  *
  * Biaya TTS (POV/fallback): kunci Gemini server (operator), tercatat di
  * studio_ai_usage dan ikut batas harian AI Studio. Tarif member tidak
@@ -33,7 +37,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { promisify } from 'node:util'
 import { MAX_TEXT_CHARS, TTS_MODEL, mintaGeminiTts, wavDariJawabanTts } from './geminiTts.js'
-import { pesanBatasStudioAi, recordStudioUsage, studioGeminiKey, studioQuotaStatus } from './studioAi.js'
+import { finalizeStudioUsage, pesanBatasStudioAi, reserveStudioUsage, studioGeminiKey } from './studioAi.js'
 import { gayaPovAffiliate } from '../../shared/affiliatePov.js'
 
 const execFileAsync = promisify(execFile)
@@ -45,6 +49,70 @@ export const DELIVERY_NARASI_AFFILIATE = 'energetic'
 /** Teks yang diucapkan persis: script + CTA (yang kosong dilewati). */
 export function teksNarasiAffiliate(script?: string | null, cta?: string | null): string {
   return [String(script || '').trim(), String(cta || '').trim()].filter(Boolean).join(' ')
+}
+
+/**
+ * Anggaran kata script+CTA selaras klien (audit ketat 25 Des 2026):
+ * maks 5 dtk=9, 10 dtk=17, 15 dtk=26; target penulisan 7/15/23.
+ * Di atas maks ucapan rawan terpotong sebelum CTA selesai, jadi server
+ * menolak di /start & bulk sebelum potong saldo, dan finishing hanya
+ * memangkas script (CTA tidak pernah dipotong) untuk jalur lama/resume.
+ */
+export function targetKataNarasiAffiliateServer(durasiDetik: number): { target: number; maks: number } {
+  const d = [5, 10, 15].includes(Number(durasiDetik)) ? Number(durasiDetik) : 15
+  return { 5: { target: 7, maks: 9 }, 10: { target: 15, maks: 17 }, 15: { target: 23, maks: 26 } }[d as 5 | 10 | 15]
+}
+export function maksKataNarasiAffiliateServer(durasiDetik: number): number {
+  return targetKataNarasiAffiliateServer(durasiDetik).maks
+}
+export function hitungKataNarasi(teks: string): number {
+  return String(teks || '').trim().split(/\s+/).filter(Boolean).length
+}
+
+const KATA_GANTUNG_AKHIR_NARASI = new Set([
+  'dengan', 'dan', 'atau', 'untuk', 'yang', 'di', 'ke', 'dari', 'pada',
+  'dalam', 'buat', 'agar', 'supaya', 'karena', 'tapi', 'tetapi', 'namun',
+  'lebih', 'sangat', 'bisa', 'akan', 'saat', 'ketika', 'kalau',
+  'jika', 'seperti', 'sebagai', 'oleh', 'tanpa', 'hingga', 'sampai',
+])
+
+export interface NarasiDipangkas { script: string; cta: string; dipangkas: boolean; kata: number; maks: number }
+
+/**
+ * Pangkas narasi kepanjangan secara aman: hanya script yang dipotong
+ * (kata gantung di ekor dibuang, kalimat ditutup), CTA utuh persis.
+ * Null bila CTA sendiri melebihi maks — itu harus ditolak, bukan
+ * dipotong diam-diam. Tanpa durasi dikenal tidak ada pemangkasan.
+ */
+export function pangkasNarasiAman(
+  script?: string | null,
+  cta?: string | null,
+  durasiDetik?: number | null,
+): NarasiDipangkas | null {
+  const scriptRapi = String(script || '').trim()
+  const ctaRapi = String(cta || '').trim()
+  if (!durasiDetik || ![5, 10, 15].includes(Number(durasiDetik))) {
+    return { script: scriptRapi, cta: ctaRapi, dipangkas: false, kata: hitungKataNarasi(`${scriptRapi} ${ctaRapi}`), maks: 0 }
+  }
+  const maks = maksKataNarasiAffiliateServer(Number(durasiDetik))
+  const kataCta = hitungKataNarasi(ctaRapi)
+  if (kataCta > maks) return null
+  const kata = hitungKataNarasi(scriptRapi) + kataCta
+  if (kata <= maks) return { script: scriptRapi, cta: ctaRapi, dipangkas: false, kata, maks }
+  const jatahScript = maks - kataCta
+  let kataScript = scriptRapi.split(/\s+/).filter(Boolean).slice(0, jatahScript)
+  while (kataScript.length > 1 && KATA_GANTUNG_AKHIR_NARASI.has(
+    kataScript[kataScript.length - 1].toLowerCase().replace(/[^a-z-]/g, ''),
+  )) kataScript = kataScript.slice(0, -1)
+  let scriptBaru = kataScript.join(' ').replace(/[,;:]+$/, '')
+  if (scriptBaru && !/[.!?…]$/.test(scriptBaru)) scriptBaru += '.'
+  return {
+    script: scriptBaru,
+    cta: ctaRapi,
+    dipangkas: true,
+    kata: hitungKataNarasi(scriptBaru) + kataCta,
+    maks,
+  }
 }
 
 /**
@@ -126,11 +194,18 @@ export function hitungPacingNarasi(durasiSegmen: number[], durasiVideo: number):
     })
     jeda[jeda.length - 1] += kelebihan
   }
-  const selesai = mulai + bicara / tempo + jeda.reduce((a, b) => a + b, 0)
+  // Satu segmen (segmentasi silence gagal / hanya CTA): tempo lambat
+  // saja tidak cukup mengisi durasi, jadi mulai digeser supaya ucapan
+  // TETAP selesai di durasi-0,4 dan CTA berada di akhir, bukan selesai
+  // di tengah video.
+  const mulaiAkhir = n === 1
+    ? Math.max(mulai, targetSelesai - bicara / tempo)
+    : mulai
+  const selesai = mulaiAkhir + bicara / tempo + jeda.reduce((a, b) => a + b, 0)
   const ctaMulai = n === 1
-    ? mulai
-    : mulai + segmen.slice(0, -1).reduce((a, d) => a + d / tempo, 0) + jeda.reduce((a, b) => a + b, 0)
-  return { tempo, jeda, mulai, selesai, ctaMulai }
+    ? mulaiAkhir
+    : mulaiAkhir + segmen.slice(0, -1).reduce((a, d) => a + d / tempo, 0) + jeda.reduce((a, b) => a + b, 0)
+  return { tempo, jeda, mulai: mulaiAkhir, selesai, ctaMulai }
 }
 
 export interface SegmenSuara { mulai: number; selesai: number }
@@ -213,6 +288,41 @@ export function filterCampurNarasi(opts: {
   return `[0:a]volume=0.12[bg];${vo};[bg][vo]amix=inputs=2:duration=first:dropout_transition=0[a]`
 }
 
+/**
+ * Filter campuran dua voiceover terpisah: [1:a]=script, [2:a]=CTA.
+ * CTA adalah input sendiri sehingga posisinya pasti: jeda sebelum CTA
+ * menyerap sisa durasi dan CTA selesai di durasi-0,4 — tidak bergantung
+ * pada segmentasi silence yang bisa gagal (audit ketat: segmentasi
+ * gagal dulu membuat CTA selesai di tengah video).
+ */
+export function filterCampurNarasiDuaSuara(opts: {
+  adaAudioAsli: boolean
+  tempo?: number
+  mulaiDetik?: number
+  jedaSebelumCta?: number
+}): string {
+  const tempo = Number(opts.tempo)
+  const tempoValid = Number.isFinite(tempo) && tempo > 0 ? Math.min(Math.max(tempo, 0.5), 3) : 1
+  const atempo = Math.abs(tempoValid - 1) > 0.01 ? `atempo=${tempoValid.toFixed(3)},` : ''
+  const mulaiMs = Math.round(Math.max(0, Number(opts.mulaiDetik) || 0) * 1000)
+  const adelay = mulaiMs > 0 ? `adelay=${mulaiMs}|${mulaiMs},` : ''
+  const jeda = Number(opts.jedaSebelumCta)
+  const bagian = [
+    `[1:a]${atempo}aformat=sample_rates=48000:channel_layouts=stereo[v0]`,
+    `[2:a]${atempo}aformat=sample_rates=48000:channel_layouts=stereo[v1]`,
+  ]
+  const urutan = ['[v0]']
+  if (Number.isFinite(jeda) && jeda > 0.01) {
+    bagian.push(`anullsrc=r=48000:cl=stereo,atrim=0:${jeda.toFixed(3)},asetpts=PTS-STARTPTS[p0]`)
+    urutan.push('[p0]')
+  }
+  urutan.push('[v1]')
+  bagian.push(`${urutan.join('')}concat=n=${urutan.length}:v=0:a=1,${adelay}loudnorm=I=-16:TP=-1.5:LRA=11,apad[vo]`)
+  const vo = bagian.join(';')
+  if (!opts.adaAudioAsli) return `${vo};[vo]anull[a]`
+  return `[0:a]volume=0.12[bg];${vo};[bg][vo]amix=inputs=2:duration=first:dropout_transition=0[a]`
+}
+
 export type ModeNarasiAffiliate = 'pov-tts' | 'berorang-omni'
 export type SumberNarasiAffiliate = 'tts' | 'omni' | 'tts-fallback' | 'asli'
 
@@ -274,16 +384,42 @@ async function deteksiSegmenSuara(file: string, durasiTotal: number): Promise<Se
  * hasil deteksi silence, CTA (kalimat terakhir) di dekat akhir, narasi
  * selesai 0,4 detik sebelum video berakhir.
  */
-export async function campurNarasiKeVideo(video: Buffer, wav: Buffer): Promise<Buffer> {
+export async function campurNarasiKeVideo(video: Buffer, wav: Buffer, wavCta?: Buffer): Promise<Buffer> {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'arkx-narasi-'))
   const inFile = path.join(dir, 'in.mp4')
   const voFile = path.join(dir, 'vo.wav')
+  const ctaFile = path.join(dir, 'cta.wav')
   const outFile = path.join(dir, 'out.mp4')
   try {
     fs.writeFileSync(inFile, video)
     fs.writeFileSync(voFile, wav)
+    if (wavCta?.length) fs.writeFileSync(ctaFile, wavCta)
     const infoVideo = await probeMedia(inFile)
     const infoVo = await probeMedia(voFile)
+    // Dua voiceover (script + CTA terpisah): pacing dua segmen pasti,
+    // CTA selesai di durasi-0,4 tanpa segmentasi silence.
+    if (wavCta?.length) {
+      const infoCta = await probeMedia(ctaFile)
+      const pacingDua = hitungPacingNarasi([infoVo.duration, infoCta.duration], infoVideo.duration)
+      const argsDua = [
+        '-y', '-i', inFile, '-i', voFile, '-i', ctaFile,
+        '-filter_complex', filterCampurNarasiDuaSuara({
+          adaAudioAsli: infoVideo.hasAudio,
+          tempo: pacingDua.tempo,
+          mulaiDetik: pacingDua.mulai,
+          jedaSebelumCta: pacingDua.jeda[0] || 0,
+        }),
+        '-map', '0:v:0', '-map', '[a]',
+        '-c:v', 'copy', '-c:a', 'aac', '-b:a', '160k',
+        ...(infoVideo.duration > 0 ? ['-t', String(infoVideo.duration)] : []),
+        '-movflags', '+faststart',
+        outFile,
+      ]
+      await execFileAsync('ffmpeg', ['-v', 'error', ...argsDua], { timeout: 5 * 60 * 1000, maxBuffer: 4 * 1024 * 1024 })
+      const hasilDua = fs.readFileSync(outFile)
+      if (!hasilDua.length) throw new Error('Hasil campuran narasi kosong')
+      return hasilDua
+    }
     const segmen = infoVideo.duration > 1
       ? await deteksiSegmenSuara(voFile, infoVo.duration)
       : []
@@ -319,9 +455,11 @@ export async function campurNarasiKeVideo(video: Buffer, wav: Buffer): Promise<B
 export async function buatVoiceoverAffiliate(userId: number, text: string): Promise<Buffer> {
   const apiKey = studioGeminiKey()
   if (!apiKey) throw new Error('TTS belum dikonfigurasi admin (kunci Gemini AI Studio kosong)')
-  const kuotaAi = studioQuotaStatus(userId)
-  if (kuotaAi.tercapai) {
-    throw new Error(`${pesanBatasStudioAi(kuotaAi.terpakai, kuotaAi.batas)} Narasi voiceover dilewati hari ini.`)
+  // Reservasi kuota atomik SEBELUM upstream (bukan cek-lalu-catat):
+  // generate paralel tidak bisa sama-sama lolos melewati cap harian.
+  const reservasi = reserveStudioUsage(userId, TTS_MODEL, 'tts')
+  if (reservasi.ok === false) {
+    throw new Error(`${pesanBatasStudioAi(reservasi.terpakai, reservasi.batas)} Narasi voiceover dilewati hari ini.`)
   }
   const mulai = Date.now()
   let res: globalThis.Response | null = null
@@ -342,7 +480,7 @@ export async function buatVoiceoverAffiliate(userId: number, text: string): Prom
     }
     if (coba < 2) await new Promise((r) => setTimeout(r, 1500 * (coba + 1)))
   }
-  recordStudioUsage(userId, TTS_MODEL, 'tts', res?.status ?? 0, Date.now() - mulai)
+  finalizeStudioUsage(reservasi.id, TTS_MODEL, res?.status ?? 0, Date.now() - mulai)
   if (!res) throw galatTerakhir || new Error('TTS tidak menjawab')
   if (!res.ok) throw new Error(`TTS gagal (HTTP ${res.status})`)
   const wav = wavDariJawabanTts(await res.json().catch(() => null))
@@ -435,7 +573,7 @@ export async function probeAudioAsliAffiliate(video: Buffer): Promise<InfoAudioA
 
 export interface DepsNarasiAffiliate {
   buatVoiceover?: (userId: number, text: string) => Promise<Buffer>
-  campur?: (video: Buffer, wav: Buffer) => Promise<Buffer>
+  campur?: (video: Buffer, wav: Buffer, wavCta?: Buffer) => Promise<Buffer>
   probeAudioAsli?: (video: Buffer) => Promise<InfoAudioAsliAffiliate>
 }
 
@@ -453,16 +591,41 @@ export interface DepsNarasiAffiliate {
  */
 export async function jaminNarasiAffiliate(
   video: Buffer,
-  opts: { userId: number; script?: string | null; cta?: string | null; style?: string | null; mode?: ModeNarasiAffiliate },
+  opts: { userId: number; script?: string | null; cta?: string | null; style?: string | null; mode?: ModeNarasiAffiliate; durationSeconds?: number | null },
   deps: DepsNarasiAffiliate = {},
 ): Promise<HasilNarasiAffiliate> {
   const teks = teksNarasiAffiliate(opts.script, opts.cta)
   if (!teks) return { buffer: video, applied: false, sumber: 'asli', reason: 'script+CTA kosong — tidak ada narasi untuk diucapkan' }
+  // Kepanjangan untuk durasinya: pangkas script saja, CTA utuh; CTA
+  // sendiri kepanjangan -> tolak jelas (bukan terpotong diam-diam).
+  // Penolakan utama tetap di /start & bulk sebelum potong saldo; ini
+  // jaring pengaman finishing untuk script lama/resume.
+  const rapi = pangkasNarasiAman(opts.script, opts.cta, opts.durationSeconds)
+  if (!rapi) {
+    return {
+      buffer: video, applied: false, sumber: 'asli',
+      reason: `CTA kepanjangan untuk video ${opts.durationSeconds} detik (maks ${maksKataNarasiAffiliateServer(Number(opts.durationSeconds))} kata termasuk script) — persingkat CTA lalu Retry`,
+    }
+  }
   const mode = opts.mode || modeNarasiAffiliate(opts.style)
+  const catatanPangkas = rapi.dipangkas
+    ? `narasi dipangkas aman ke ${rapi.kata}/${rapi.maks} kata (CTA utuh)`
+    : ''
   const campurTts = async (sumber: 'tts' | 'tts-fallback', alasan?: string): Promise<HasilNarasiAffiliate> => {
-    const wav = await (deps.buatVoiceover || buatVoiceoverAffiliate)(opts.userId, teks)
-    const buffer = await (deps.campur || campurNarasiKeVideo)(video, wav)
-    return { buffer, applied: true, sumber, ...(alasan ? { reason: alasan } : {}) }
+    const buatVo = deps.buatVoiceover || buatVoiceoverAffiliate
+    // Script dan CTA di-TTS terpisah supaya CTA bisa ditempatkan pasti
+    // di akhir (selesai durasi-0,4) walau segmentasi silence gagal.
+    let buffer: Buffer
+    if (rapi.script && rapi.cta) {
+      const wavScript = await buatVo(opts.userId, rapi.script)
+      const wavCta = await buatVo(opts.userId, rapi.cta)
+      buffer = await (deps.campur || campurNarasiKeVideo)(video, wavScript, wavCta)
+    } else {
+      const wav = await buatVo(opts.userId, teksNarasiAffiliate(rapi.script, rapi.cta))
+      buffer = await (deps.campur || campurNarasiKeVideo)(video, wav)
+    }
+    const reason = [alasan, catatanPangkas].filter(Boolean).join('; ')
+    return { buffer, applied: true, sumber, ...(reason ? { reason } : {}) }
   }
   try {
     if (mode === 'berorang-omni') {
@@ -478,7 +641,7 @@ export async function jaminNarasiAffiliate(
         }
       }
       const alasan = alasanFallbackTtsAffiliate(info)
-      if (!alasan) return { buffer: video, applied: true, sumber: 'omni' }
+      if (!alasan) return { buffer: video, applied: true, sumber: 'omni', ...(catatanPangkas ? { reason: catatanPangkas } : {}) }
       return await campurTts('tts-fallback', `fallback TTS overlay: ${alasan}`)
     }
     return await campurTts('tts')

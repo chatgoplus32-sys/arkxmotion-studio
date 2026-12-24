@@ -4,11 +4,52 @@
 
 // Deteksi + aturan anti-overclaim tinggal bersama server di modul shared
 // supaya pola klien dan worker tidak pernah meleset satu sama lain.
-export { aturanAntiOverclaim, deteksiOverclaim, deteksiOverclaimDenganProduk, sertifikatTerdukungOlehProduk } from '../../shared/affiliateOverclaim.js'
+export { sertifikatTerdukungOlehProduk } from '../../shared/affiliateOverclaim.js'
+import { aturanAntiOverclaim as aturanAntiOverclaimDasar, deteksiOverclaim as deteksiOverclaimDasar, sertifikatTerdukungOlehProduk } from '../../shared/affiliateOverclaim.js'
+
+/**
+ * Aturan anti-overclaim: aturan bersama + kategori yang dulu meleset
+ * (superlatif ejaan kata "nomor satu", janji "hasil nyata", dukungan
+ * "kata dokter"). Hanya masuk prompt bila toggle Anti Overclaim ON —
+ * panduanNarasiAffiliate tidak lagi menyelipkannya diam-diam saat OFF.
+ */
+export function aturanAntiOverclaim(): string {
+  return aturanAntiOverclaimDasar()
+    + ' 8. DILARANG juga superlatif ejaan kata ("nomor satu", "paling ampuh"), janji "hasil nyata/terbukti hasilnya", dan dukungan palsu berbentuk "kata dokter", "menurut dokter/ahli", atau "dokter bilang" — kecuali tertulis persis di data produk.'
+}
+
+const POLA_OVERCLAIM_TAMBAHAN: { label: string; re: RegExp }[] = [
+  { label: 'superlatif', re: /\b(nomor\s+satu|no\.?\s*satu|number\s+one|#\s*1)\b/i },
+  { label: 'hasil nyata', re: /\b(hasil\s+nyata|terbukti\s+hasilnya|hasilnya\s+terbukti|bukti\s+nyata)\b/i },
+  { label: 'dukungan dokter/ahli', re: /\b(kata|menurut|anjuran|saran|rekomendasi)\s+(para\s+)?(dokter|ahli|dermatolog|klinik)\b|\b(dokter|ahli)\s+(bilang|mengatakan|menyarankan|merekomendasikan)\b/i },
+]
+
+/** Deteksi overclaim bersama + pola tambahan di atas (label unik). */
+export function deteksiOverclaim(...teks: (string | null | undefined)[]): string[] {
+  const hasil = deteksiOverclaimDasar(...teks)
+  const isi = teks.filter(Boolean).join(' \n ')
+  for (const { label, re } of POLA_OVERCLAIM_TAMBAHAN) {
+    if (re.test(isi) && !hasil.includes(label)) hasil.push(label)
+  }
+  return hasil
+}
+
+/** deteksiOverclaim dengan pengecualian sertifikat terdukung data produk. */
+export function deteksiOverclaimDenganProduk(
+  teks: (string | null | undefined)[],
+  konteksProduk: string,
+): string[] {
+  const hasil = deteksiOverclaim(...teks)
+  if (hasil.includes('izin/sertifikat') && konteksProduk
+    && sertifikatTerdukungOlehProduk(teks.filter(Boolean).join(' '), konteksProduk)) {
+    return hasil.filter((l) => l !== 'izin/sertifikat')
+  }
+  return hasil
+}
 export { DAFTAR_OUTFIT_PRESET_AFFILIATE, outfitUntukUrutan } from '../../shared/affiliateOutfit.js'
-import { gayaPovAffiliate, stagingPovAffiliate, gayaBerjalanAffiliate, gayaHangerAffiliate, stagingBerjalanAffiliate, stagingLipSyncAffiliate, blokUcapanAffiliate, parseVarianProdukAffiliate, stagingVarianProdukAffiliate, promptIntiVarianBerorangAffiliate, panduanVarianProdukAffiliate, susunPromptBerorangAffiliate } from '../../shared/affiliatePov.js'
-import { aturanAntiOverclaim } from '../../shared/affiliateOverclaim.js'
-export { gayaPovAffiliate, gayaBerjalanAffiliate, gayaHangerAffiliate, GAYA_UNBOXING_POV, GAYA_REVIEW_POV, GAYA_PAMER_VARIAN_BERJALAN, GAYA_PAMER_VARIAN_HANGER, parseVarianProdukAffiliate, MAKS_VARIAN_PRODUK_AFFILIATE, parseFotoProdukAffiliate, MAKS_FOTO_PRODUK_AFFILIATE, karakterPriaAffiliate } from '../../shared/affiliatePov.js'
+import { gayaPovAffiliate, stagingPovAffiliate, gayaBerjalanAffiliate, gayaHangerAffiliate, stagingBerjalanAffiliate, stagingLipSyncAffiliate, blokUcapanAffiliate, parseVarianProdukAffiliate, stagingVarianProdukAffiliate, promptIntiVarianBerorangAffiliate, panduanVarianProdukAffiliate, susunPromptBerorangAffiliate, targetKataNarasiAffiliate, varianEfektifAffiliate, hookPenasaranAffiliate, hookGenerikAffiliate, dialogVarianAffiliate, jatahKataHookAffiliate, jatahKataCtaAffiliate, deadlineUcapanAffiliate, KATA_PER_DETIK_NARASI_AFFILIATE, hitungKataAffiliate } from '../../shared/affiliatePov.js'
+export { gayaPovAffiliate, gayaBerjalanAffiliate, gayaHangerAffiliate, GAYA_UNBOXING_POV, GAYA_REVIEW_POV, GAYA_PAMER_VARIAN_BERJALAN, GAYA_PAMER_VARIAN_HANGER, parseVarianProdukAffiliate, MAKS_VARIAN_PRODUK_AFFILIATE, parseFotoProdukAffiliate, MAKS_FOTO_PRODUK_AFFILIATE, karakterPriaAffiliate, karakterWanitaAffiliate, catatanKarakterAmanAffiliate, targetKataNarasiAffiliate, varianEfektifAffiliate, hookPenasaranAffiliate, hookGenerikAffiliate, dialogVarianAffiliate, jatahKataHookAffiliate, jatahKataCtaAffiliate, deadlineUcapanAffiliate } from '../../shared/affiliatePov.js'
+export type { TargetKataNarasiAffiliate, VarianEfektifAffiliate } from '../../shared/affiliatePov.js'
 
 export interface ReferensiAffiliate {
   /** Data URI foto karakter/model (subjek utama) bila berhasil diambil. */
@@ -113,16 +154,18 @@ export function promptKonsistensiAffiliate(opts: {
   const baris: string[] = intiVarian
     ? [promptIntiVarianBerorangAffiliate(varianProduk, { berjalan, durasiDetik: opts.durationSeconds })]
     : lipSyncBerorang ? [stagingLipSyncAffiliate({ berjalan, pamerVarian })] : []
-  if (!intiVarian) baris.push(opts.videoPrompt.trim())
-  if (pov) baris.push(stagingPovAffiliate(opts.style))
+  // POV: video_prompt AI tidak disertakan (kutipan/nama asing di dalamnya
+  // bisa menyisipkan dialog/brand lain); adegan cukup staging + referensi.
+  if (!intiVarian && !pov) baris.push(opts.videoPrompt.trim())
+  if (pov) baris.push(stagingPovAffiliate(opts.style, opts.latarSeed))
   if (berjalan && !intiVarian) baris.push(stagingBerjalanAffiliate(pamerVarian))
-  if (pamerVarian && pov) baris.push(stagingVarianProdukAffiliate(varianProduk, { pov, berjalan, durasiDetik: opts.durationSeconds }))
-  if (pov && (opts.jumlahFotoProduk || 0) > 1) {
-    baris.push(opts.fotoStoryboard
-      ? (pamerVarian
-        ? `The product storyboard is ONE image containing side-by-side panels in variant order (left to right: ${varianProduk.slice(0, opts.jumlahFotoProduk).map((v, i) => `${['1st', '2nd', '3rd'][i] || `${i + 1}th`} = ${v}`).join(', ')}) — show each variant exactly as its panel.`
-        : 'The product storyboard is ONE image containing side-by-side panels of the product colors/types (left to right) — show every variant exactly as its panel.')
-      : opts.fotoProdukDigabung
+  if (pamerVarian && pov) baris.push(stagingVarianProdukAffiliate(varianProduk, { pov, berjalan, durasiDetik: opts.durationSeconds, latarSeed: opts.latarSeed, kataCta: hitungKataAffiliate(opts.cta || '') || undefined }))
+  if (pov && opts.fotoStoryboard) {
+    // Jumlah panel storyboard tidak diketahui — jangan dikarang dari
+    // daftar varian; sebut gambarnya apa adanya (paritas server).
+    baris.push('The product reference is ONE storyboard image exactly as uploaded — show the product exactly as it appears in that image; do not invent extra panels or product variants beyond those named above.')
+  } else if (pov && (opts.jumlahFotoProduk || 0) > 1) {
+    baris.push(opts.fotoProdukDigabung
       ? (pamerVarian
         ? `The product reference photos are combined side by side into ONE grid image (left to right in variant order: ${varianProduk.slice(0, opts.jumlahFotoProduk).map((v, i) => `${['1st', '2nd', '3rd'][i] || `${i + 1}th`} = ${v}`).join(', ')}) — show each variant exactly as its section of the grid.`
         : 'The product reference photos are combined side by side into ONE grid image (left to right) — show every color/type exactly as its section of the grid.')
@@ -154,7 +197,9 @@ export function promptKonsistensiAffiliate(opts: {
   if (outfit) {
     baris.push(`OUTFIT & NUANCE: ${outfit} — the character's clothing MUST be changed to this outfit (ignore the outfit in the reference photo; keep her face and identity exactly the same), and the scene, lighting and mood must follow this description. The product stays exactly the same.`)
   }
-  baris.push(`Product: ${opts.namaProduk}${opts.deskripsiProduk ? `. ${opts.deskripsiProduk}` : ''}`)
+  // POV juga tanpa baris nama/deskripsi produk (nama asing membuat model
+  // mengarang label lain); produk dikunci foto referensi.
+  if (!pov) baris.push(`Product: ${opts.namaProduk}${opts.deskripsiProduk ? `. ${opts.deskripsiProduk}` : ''}`)
   if (opts.catatanKarakter && !pov) baris.push(`Character note: ${opts.catatanKarakter}`)
   // Ucapan dikunci PERSIS di akhir prompt (paling diingat model).
   // Berorang: dialog native Omni 1.2 diucapkan model sendiri supaya
@@ -198,60 +243,24 @@ export function durasiVideoAffiliate(value: unknown): DurasiVideoAffiliate {
 }
 
 /**
- * Kecepatan bicara natural narasi affiliate Indonesia (kata/detik).
- * Berorang: dialog diucapkan model Omni 1.2 sendiri (lip-sync satu
- * sumber); POV: TTS overlay dengan pacing finishing. Keduanya memakai
- * anggaran kata yang sama supaya ucapan mengisi durasi.
- * Anggaran lama 1,5 kata/detik membuat narasi selesai di tengah video
- * (bukti live 24 Des 2026: 17 kata di video 15 detik sudah CTA di ~detik
- * 7, separuh video tanpa narasi — keluhan Citra). Anggaran 2,4 kata/detik
- * berikutnya membuat narasi TERPOTONG di akhir (keluhan yang sama di
- * sore hari): tempo bicara native Omni efektif hanya ~1,6-1,9 kata/detik
- * setelah jeda napas antar kalimat + transisi outfit/latar antar segmen.
- * Sekarang target DIKURANGI lagi (15 dtk: 20 kata) supaya seluruh ucapan
- * selesai ~2 detik sebelum video berakhir, bukan di detik terakhir.
+ * Kecepatan bicara natural narasi affiliate Indonesia: 1,6 kata/detik
+ * efektif (termasuk jeda napas + transisi outfit/latar). Deadline
+ * ucapan = durasi-0,8 detik; target kata script+CTA = deadline x 1,6:
+ * 5 dtk -> 7, 10 dtk -> 15, 15 dtk -> 23 kata. Estimasi UI memakai
+ * angka yang sama supaya tidak menjanjikan tempo lebih cepat dari
+ * yang benar-benar diucapkan model/TTS. Definisi bersama client+server
+ * ada di shared/affiliatePov.ts (targetKataNarasiAffiliate diimpor ulang).
  */
-export const KATA_PER_DETIK_NARASI = 1.9
-
-export interface TargetKataNarasiAffiliate {
-  /** Di bawah ini narasi terasa kosong/terlalu cepat selesai. */
-  min: number
-  /** Target penulisan script+CTA. */
-  target: number
-  /** Batas atas aman; di atas ini generate dikunci (rawan terpotong). */
-  maks: number
-}
-
-/**
- * Target kata script+CTA per durasi (revisi kedua 24 Des 2026):
- * 5 dtk → min 6, target 7, maks 9; 10 dtk → 11/13/17;
- * 15 dtk → 17/20/26. Penurunan dari 21/24/36 di pagi hari karena narasi
- * tetap terpotong di akhir video: tempo efektif Omni native (termasuk
- * jeda transisi outfit/latar antar segmen) hanya ~1,6-1,9 kata/detik,
- * jadi 24 kata @15 dtk baru selesai di detik ~14-16. Dengan target 20
- * kata ucapan selesai sekitar detik ke-13 dan CTA utuh, sisanya ruang
- * napas penutup. Maks aman ikut diturunkan (kunci generate edit manual).
- * Input di luar daftar dinormalisasi ke 15.
- */
-export function targetKataNarasiAffiliate(durasiDetik: number): TargetKataNarasiAffiliate {
-  const d = durasiVideoAffiliate(durasiDetik)
-  const peta: Record<number, TargetKataNarasiAffiliate> = {
-    5: { min: 6, target: 7, maks: 9 },
-    10: { min: 11, target: 13, maks: 17 },
-    15: { min: 17, target: 20, maks: 26 },
-  }
-  return peta[d] || peta[15]
-}
+export const KATA_PER_DETIK_NARASI = KATA_PER_DETIK_NARASI_AFFILIATE
 
 /** Batas atas aman kata script+CTA (lihat targetKataNarasiAffiliate). */
 export function maksKataScriptAffiliate(durasiDetik: number): number {
-  return targetKataNarasiAffiliate(durasiDetik).maks
+  return targetKataNarasiAffiliate(durasiVideoAffiliate(durasiDetik)).maks
 }
 
-/** Perkiraan detik membacakan narasi kecepatan natural (1,9 kata/detik efektif termasuk jeda antar kalimat). */
+/** Perkiraan detik membacakan narasi (1,6 kata/detik efektif). */
 export function estimasiDetikBaca(teks: string): number {
-  const kata = String(teks || '').trim().split(/\s+/).filter(Boolean).length
-  return Math.round((kata / KATA_PER_DETIK_NARASI) * 10) / 10
+  return Math.round((hitungKataAffiliate(teks) / KATA_PER_DETIK_NARASI) * 10) / 10
 }
 
 /**
@@ -299,82 +308,193 @@ function tutupKalimatUtuh(teks: string, tandaAkhir = '.'): string {
 const WARNA_TIPE_VARIAN = new Set([
   'hitam', 'putih', 'biru', 'merah', 'marun', 'hijau', 'sage', 'kuning',
   'oranye', 'ungu', 'pink', 'cokelat', 'coklat', 'krem', 'beige', 'abu',
-  'navy', 'tosca', 'mint', 'lavender', 'lilac', 'emas', 'perak', 'khaki',
-  'olive', 'burgundy', 'coral', 'peach', 'mustard', 'fuchsia', 'magenta',
-  'cyan', 'turquoise', 'kaos', 'kemeja', 'hoodie', 'polo', 'jaket',
-  'sweater', 'cardigan', 'blus', 'blouse', 'gamis', 'dress', 'gaun', 'rok',
-  'celana', 'hijab', 'kerudung', 'sepatu', 'sandal', 'tas', 'topi',
+  'abu-abu', 'merah-muda', 'navy', 'tosca', 'mint', 'lavender',
+  'lilac', 'emas', 'perak', 'gold', 'silver', 'denim', 'terracotta',
+  'terakota', 'khaki', 'olive', 'burgundy', 'coral', 'peach', 'mustard',
+  'fuchsia', 'magenta', 'cyan', 'turquoise', 'kaos', 'kemeja', 'hoodie',
+  'polo', 'jaket', 'blazer', 'outer', 'sweater', 'cardigan', 'blus',
+  'blouse', 'gamis', 'dress', 'gaun', 'rok', 'celana', 'hijab', 'kerudung',
+  'sepatu', 'sandal', 'tas', 'topi', 'bag', 'shirt', 'shoes',
 ])
 
+/** Token dasar: imbuhan -nya dibuang ("hitamnya" -> "hitam", "kemejanya" -> "kemeja"). */
+function tokenDasarNarasi(token: string): string {
+  return token.length > 4 && token.endsWith('nya') ? token.slice(0, -3) : token
+}
+
+/**
+ * Token narasi ternormalisasi: kata hubung abu-abu/merah-muda dipecah
+ * jadi token penyusunnya supaya cocok dengan varian "Abu Abu"/"Merah
+ * Muda" maupun sebaliknya, dan imbuhan -nya dinormalisasi.
+ */
 function tokenNarasi(teks: string): string[] {
-  return String(teks || '').toLowerCase().replace(/[^a-z0-9\s-]/g, ' ').split(/\s+/).filter(Boolean)
+  return String(teks || '').toLowerCase().replace(/[^a-z0-9\s-]/g, ' ')
+    .split(/[\s-]+/).filter(Boolean).map(tokenDasarNarasi)
+}
+
+/** Pecah kalimat tanpa membelah harga "Rp99.000" di titik ribuan. */
+function pecahKalimatAffiliate(teks: string): string[] {
+  return (String(teks || '').match(/(?:[^.!?]|\.(?=\d))+[.!?]?/g) || [])
+    .map((k) => k.trim()).filter(Boolean)
+}
+
+/** Normalisasi nama untuk pencocokan sebutan: "Abu-Abu" == "Abu Abu". */
+function normalisasiSebutanAffiliate(teks: string): string {
+  return String(teks || '').toLowerCase().replace(/-/g, ' ').replace(/\s+/g, ' ').trim()
+}
+
+function tokenDiizinkanVarian(varian: string[]): Set<string> {
+  return new Set(varian.flatMap((v) => tokenNarasi(v)))
+}
+
+function adaWarnaTipeAsing(teks: string, diizinkan: Set<string>): boolean {
+  return tokenNarasi(String(teks || '').replace(/keranjang kuning/gi, 'keranjang'))
+    .some((t) => WARNA_TIPE_VARIAN.has(t) && !diizinkan.has(t))
+}
+
+/**
+ * Ekstrak harga persis dari teks ("Rp99.000", "Rp 99 ribu", "99rb",
+ * "sembilan puluh sembilan ribu" tidak ditebak). Null bila tidak ada.
+ */
+export function ekstrakHargaAffiliate(teks?: string | null): string | null {
+  const t = String(teks || '')
+  const rp = /rp\s?\d(?:[\d.]*\d)?(?:\s?(?:ribu|rb|juta|jt))?/i.exec(t)
+  if (rp) return rp[0].replace(/\s+/g, ' ').trim()
+  const ribu = /\b\d(?:[\d.]*\d)?\s?(?:ribu|rb)\b/i.exec(t)
+  return ribu ? ribu[0].replace(/\s+/g, ' ').trim() : null
 }
 
 /**
  * Validasi script terhadap daftar varian campaign (audit final 24 Des
  * 2026: campaign Kemeja Marun/Hijau Sage tapi script AI menyebut
  * hitam/putih/kemeja biru). Script sah hanya bila menyebut NAMA VARIAN
- * PERSIS lengkap BERURUTAN dan tidak menyebut warna/tipe asing.
- * Bila tidak sah, script dibangun ulang deterministik: hook bersih
- * (tanpa varian asing) + kalimat pilihan berisi nama varian persis
- * berurutan + kalimat harga bersih bila ada — CTA tidak disentuh di
- * sini. Mengembalikan script apa adanya bila sudah sah / varian <2.
+ * EFEKTIF PERSIS lengkap BERURUTAN, tidak menyebut warna/tipe asing
+ * (termasuk blazer/outer/gold/silver/denim/terracotta dan bentuk
+ * berimbuhan -nya), tidak menyebut varian yang tidak tampil, dan —
+ * bila varian terpotong durasi — mengungkap jujur "Baru k/n tampil.".
+ * Bila tidak sah, script dibangun ulang deterministik: hook penasaran
+ * (atau hook bersih spesifik) + kalimat pilihan varian efektif +
+ * pengungkapan jujur; kalimat varian tidak pernah dibuang walau
+ * anggaran sempit. CTA tidak disentuh di sini.
  */
 export function sanitasiScriptVarianAffiliate(
   script: string,
   productVariants?: string | string[],
   jatahKata = Number.POSITIVE_INFINITY,
+  opts?: { durasiDetik?: number; kataCta?: number; seed?: number },
 ): string {
   const varian = parseVarianProdukAffiliate(productVariants)
-  const s = String(script || '').replace(/\s+/g, ' ').trim()
+  const s = String(script || '').replace(/["\u201c\u201d]/g, '').replace(/\s+/g, ' ').trim()
   if (varian.length < 2 || !s) return s
-  const diizinkan = new Set(varian.flatMap((v) => tokenNarasi(v)))
-  const asing = (teks: string) => tokenNarasi(teks.replace(/keranjang kuning/gi, 'keranjang')).some((t) => WARNA_TIPE_VARIAN.has(t) && !diizinkan.has(t))
-  const rendah = s.toLowerCase()
+  const { efektif, terlewat } = Number.isFinite(jatahKata) || opts?.durasiDetik
+    ? varianEfektifAffiliate(varian, opts?.durasiDetik ?? 15, opts?.kataCta)
+    : { efektif: varian, terlewat: [] as string[] }
+  const diizinkan = tokenDiizinkanVarian(efektif)
+  const asing = (teks: string) => adaWarnaTipeAsing(teks, diizinkan)
+    || terlewat.some((v) => normalisasiSebutanAffiliate(teks).includes(normalisasiSebutanAffiliate(v)))
+  const rendah = normalisasiSebutanAffiliate(s)
   let posisi = -1
   let berurutan = true
-  for (const v of varian) {
-    const idx = rendah.indexOf(v.toLowerCase(), posisi + 1)
+  for (const v of efektif) {
+    const idx = rendah.indexOf(normalisasiSebutanAffiliate(v), posisi + 1)
     if (idx < 0) { berurutan = false; break }
     posisi = idx
   }
-  if (berurutan && !asing(s)) return s
-  const kalimat = (s.match(/[^.!?]+[.!?]?/g) || []).map((k) => k.trim()).filter(Boolean)
+  const jujur = !terlewat.length
+    || rendah.includes(`${efektif.length}/${varian.length}`)
+    || new RegExp(`${efektif.length}\\s+dari\\s+${varian.length}\\s+varian`).test(rendah)
+  if (berurutan && jujur && !asing(s)) return s
+  const kalimat = pecahKalimatAffiliate(s)
   const bersih = kalimat.filter((k) => !asing(k))
-  const hook = bersih.find((k) => !varian.some((v) => k.toLowerCase().includes(v.toLowerCase()))
-    && !/\brp\b|ribu|harga|promo|diskon/i.test(k))
-  const harga = bersih.find((k) => /\brp\b|ribu|harga|promo|diskon/i.test(k))
-  const daftar = varian.length === 2
-    ? `${varian[0]} dan ${varian[1]}`
-    : `${varian.slice(0, -1).join(', ')}, dan ${varian[varian.length - 1]}`
-  const pilihan = `Pilihannya ada ${daftar}.`
-  const hitung = (t: string) => t.split(/\s+/).filter(Boolean).length
-  const bagian = [hook, pilihan, harga].filter(Boolean) as string[]
-  while (bagian.length > 1 && hitung(bagian.join(' ')) > jatahKata) {
-    // Buang harga dulu, lalu hook; kalimat varian persis tidak dibuang.
-    const idxHarga = harga ? bagian.indexOf(harga) : -1
-    if (idxHarga >= 0) bagian.splice(idxHarga, 1)
-    else if (hook && bagian[0] === hook) bagian.shift()
+  const hookBersih = bersih.find((k) => !efektif.some((v) => normalisasiSebutanAffiliate(k).includes(normalisasiSebutanAffiliate(v)))
+    && !/\brp\b|ribu|harga|promo|diskon/i.test(k)
+    && !hookGenerikAffiliate(k, efektif))
+  const hook = hookBersih && hitungKataAffiliate(hookBersih) <= jatahKataHookAffiliate(opts?.durasiDetik ?? 15).maks + 2
+    ? hookBersih
+    : hookPenasaranAffiliate({ varian: efektif, durasiDetik: opts?.durasiDetik, seed: opts?.seed, totalVarian: varian.length })
+  const daftar = efektif.length === 2
+    ? `${efektif[0]} dan ${efektif[1]}`
+    : `${efektif.slice(0, -1).join(', ')}, dan ${efektif[efektif.length - 1]}`
+  const pilihan = `Ada ${daftar}.`
+  const pengungkap = terlewat.length && !hook.includes(`${efektif.length}/${varian.length}`)
+    ? `Baru ${efektif.length}/${varian.length} tampil.`
+    : null
+  const bagian = [hook, pilihan, pengungkap].filter(Boolean) as string[]
+  // Kalimat varian + pengungkapan dilindungi utuh; yang boleh gugur
+  // hanya hook bersih panjang bila anggaran mustahil.
+  while (bagian.length > 1 && hitungKataAffiliate(bagian.join(' ')) > jatahKata) {
+    if (hookBersih && bagian[0] === hookBersih) bagian.shift()
     else break
   }
   return bagian.join(' ')
 }
 
-/** CTA yang menyebut warna/tipe asing diganti CTA generik aman. */
-function sanitasiCtaVarianAffiliate(cta: string, productVariants?: string | string[]): string {
+/**
+ * CTA yang menyebut warna/tipe asing diganti CTA aman — harga yang
+ * sudah disebut CTA/script DIPERTAHANKAN di CTA pengganti, tidak ikut
+ * hilang bersama warna asingnya.
+ */
+function sanitasiCtaVarianAffiliate(
+  cta: string,
+  productVariants?: string | string[],
+  harga?: string | null,
+): string {
   const varian = parseVarianProdukAffiliate(productVariants)
-  const c = String(cta || '').replace(/\s+/g, ' ').trim()
-  if (varian.length < 2 || !c) return c
-  const diizinkan = new Set(varian.flatMap((v) => tokenNarasi(v)))
-  const asing = tokenNarasi(c.replace(/keranjang kuning/gi, 'keranjang')).some((t) => WARNA_TIPE_VARIAN.has(t) && !diizinkan.has(t))
-  return asing ? 'Klik keranjang untuk pesan sekarang.' : c
+  const c = String(cta || '').replace(/["\u201c\u201d]/g, '').replace(/\s+/g, ' ').trim()
+  const hargaFinal = harga || ekstrakHargaAffiliate(c)
+  if (varian.length >= 2 && c && adaWarnaTipeAsing(c, tokenDiizinkanVarian(varian))) {
+    return hargaFinal
+      ? `Klik keranjang, harganya ${hargaFinal} sekarang!`
+      : 'Klik keranjang untuk pesan sekarang.'
+  }
+  if (c && hargaFinal && !ekstrakHargaAffiliate(c)) {
+    return `${c.replace(/[.!?]+$/, '')}, harganya ${hargaFinal}!`
+  }
+  return c
+}
+
+/** Kosakata aman untuk segmentasi hashtag gabungan. */
+const KATA_HASHTAG_AMAN = new Set([
+  'fashion', 'ootd', 'outfit', 'atasan', 'bawahan', 'murah', 'promo',
+  'viral', 'fyp', 'racun', 'shopee', 'tiktok', 'affiliate', 'rekomendasi',
+  'gaya', 'harian', 'kantor', 'santai', 'elegan', 'cantik', 'keren',
+  'baru', 'best', 'seller', 'wanita', 'pria', 'cewek', 'cowok', 'anak',
+  'dewasa', 'premium', 'original', 'laris', 'wajib', 'punya', 'cek',
+  'keranjang', 'kuning', 'belanja', 'online', 'indonesia', 'jakarta',
+  'kekinian', 'trendi', 'simple', 'simpel', 'nyaman', 'adem', 'lembut', 'muda',
+])
+
+/**
+ * Apakah hashtag menyebut warna/tipe asing? Hashtag gabungan dicek
+ * dengan SEGMENTASI kosakata (kemeja+biru terdeteksi), bukan substring
+ * mentah — #atasan (mengandung "tas"), #tasikmalaya, #golden tidak
+ * lagi false positive.
+ */
+function hashtagAsingAffiliate(tag: string, diizinkan: Set<string>): boolean {
+  const bersih = tag.replace(/^#/, '').toLowerCase().replace(/[^a-z0-9]/g, '')
+  if (!bersih) return false
+  if (adaWarnaTipeAsing(bersih, diizinkan)) return true
+  const kosakata = [...WARNA_TIPE_VARIAN, ...KATA_HASHTAG_AMAN, ...diizinkan]
+    .map((w) => w.replace(/-/g, '')).filter((w) => w.length >= 2)
+    .sort((a, b) => b.length - a.length)
+  // Segmentasi greedy terpanjang; asing hanya bila seluruh hashtag
+  // terurai jadi kata-kata dikenal dan ada token warna/tipe asing.
+  let sisa = bersih
+  const token: string[] = []
+  while (sisa) {
+    const cocok = kosakata.find((w) => sisa.startsWith(w))
+    if (!cocok) return false
+    token.push(cocok)
+    sisa = sisa.slice(cocok.length)
+  }
+  return token.some((t) => WARNA_TIPE_VARIAN.has(t) && !diizinkan.has(t))
 }
 
 /**
  * Sanitasi caption/hashtags terhadap varian asing (bukti live 24 Des
  * 2026: caption memuat #kemejabiru padahal varian campaign Marun/Sage).
  * Kalimat caption & hashtag yang menyebut warna/tipe di luar daftar
- * varian dibuang; hashtag gabungan (#kemejabiru) dicek substring.
+ * varian dibuang; hashtag gabungan dicek segmentasi, bukan substring.
  */
 export function sanitasiCaptionVarianAffiliate(
   caption: string,
@@ -385,14 +505,9 @@ export function sanitasiCaptionVarianAffiliate(
   const cap = String(caption || '').trim()
   const tag = String(hashtags || '').trim()
   if (varian.length < 2) return { caption: cap, hashtags: tag }
-  const diizinkan = new Set(varian.flatMap((v) => tokenNarasi(v)))
-  const asingTeks = (teks: string) => tokenNarasi(teks.replace(/keranjang kuning/gi, 'keranjang'))
-    .some((t) => WARNA_TIPE_VARIAN.has(t) && !diizinkan.has(t))
-  const asingTag = (t: string) => {
-    const bersih = t.replace(/^#/, '').toLowerCase()
-    if (asingTeks(bersih)) return true
-    return [...WARNA_TIPE_VARIAN].some((w) => !diizinkan.has(w) && bersih.includes(w))
-  }
+  const diizinkan = tokenDiizinkanVarian(varian)
+  const asingTeks = (teks: string) => adaWarnaTipeAsing(teks, diizinkan)
+  const asingTag = (t: string) => hashtagAsingAffiliate(t, diizinkan)
   const captionBersih = (cap.match(/[^.!?\n]+[.!?]?/g) || [])
     .map((k) => k.trim()).filter((k) => k && !asingTeks(k) && !k.split(/\s+/).some((t) => t.startsWith('#') && asingTag(t)))
     .join(' ')
@@ -400,146 +515,214 @@ export function sanitasiCaptionVarianAffiliate(
   return { caption: captionBersih, hashtags: hashtagsBersih }
 }
 
+export interface HasilRapikanNarasiAffiliate {
+  script: string
+  cta: string
+  dirapikan: boolean
+  /** Hook final = kalimat pertama script (field hook wajib sama persis). */
+  hook: string
+  /** Varian yang benar-benar tampil + disebut di video ini. */
+  varianEfektif: string[]
+  /** Varian yang tidak tampil (diungkap jujur di script). */
+  varianTerlewat: string[]
+  /** Peringatan jujur bila varian terpotong / anggaran mustahil. */
+  peringatan: string | null
+}
+
+/** Pengisi aman bervariasi — tanpa klaim bahan/kualitas yang tidak ada di data. */
+const PENGISI_AMAN_AFFILIATE = [
+  'Pilih yang paling pas dengan gaya kamu.',
+  'Lihat detailnya dari dekat dulu ya.',
+  'Cocok untuk santai maupun acara rapi.',
+  'Simpel dipakai untuk aktivitas harian.',
+  'Yang terakhir jangan sampai kelewatan.',
+  'Perhatikan tampilannya saat dipakai berjalan.',
+  'Gampang dipadukan untuk gaya harian.',
+  'Lihat dulu sebelum menentukan pilihanmu.',
+]
+
+function hashSeedAffiliate(teks: string): number {
+  let h = 0
+  for (let i = 0; i < teks.length; i++) h = (h * 31 + teks.charCodeAt(i)) >>> 0
+  return h
+}
+
 /**
- * Rapikan script+CTA hasil AI ke TARGET atas durasi (bukan maks aman):
- * bukti live 24 Des 2026 script AI 31 kata + CTA 5 = 36 kata — tepat di
- * maks aman tapi di atas target @15 dtk, dan kalimatnya berakhir
- * terpotong "...sehari-hari dengan.". Anggaran gabungan: jatah script =
- * target dikurangi kata CTA, CTA dipertahankan utuh. Pemangkasan memilih
- * kalimat/klausa utuh (hook kalimat pertama + klausa sebutan varian/harga
- * diprioritaskan), bukan memotong kata ekor mentah; kata gantung di akhir
- * (dengan/dan/untuk/yang/di/ke/dari...) selalu dibuang. Maks aman tetap
- * jadi kunci generate untuk edit manual member (narasiKepanjangan).
- * Dipakai sebelum varian tersimpan, jadi jalur satuan dan bulk sama-sama
- * menerima script yang sudah masuk target.
+ * Rapikan script+CTA hasil AI ke TARGET durasi (7/15/23 kata untuk
+ * 5/10/15 dtk, deadline durasi-0,8 @1,6 kata/detik):
+ * - CTA + harga dipertahankan utuh; harga dari data/script masuk CTA
+ *   akhir, CTA berwarna asing diganti tapi harganya tetap.
+ * - Kalimat varian dilindungi utuh: varian efektif per durasi dibatasi
+ *   jujur (pengungkapan "Baru k/n tampil."), nama varian tidak pernah
+ *   dibuang diam-diam saat anggaran sempit — kelebihan dilaporkan.
+ * - Hook generik ditolak/diganti hook penasaran (larangan/angka/
+ *   pertanyaan spesifik + payoff varian terakhir); hook = kalimat
+ *   pertama script.
+ * - Script pendek diisi pengisi bervariasi (rotasi seed/hash) tanpa
+ *   klaim bahan, sampai min target.
+ * Pemangkasan memilih klausa utuh; kata gantung di akhir selalu dibuang.
  */
 export function rapikanNarasiAffiliate(
   script: string,
   cta: string,
   durasiDetik: number,
   productVariants?: string | string[],
-): { script: string; cta: string; dirapikan: boolean } {
-  const { min, target } = targetKataNarasiAffiliate(durasiDetik)
-  const hitung = (t: string) => t.trim().split(/\s+/).filter(Boolean).length
-  let s = String(script || '').replace(/\s+/g, ' ').trim()
-  let c = String(cta || '').replace(/\s+/g, ' ').trim()
+  opts?: { harga?: string; namaProduk?: string; seed?: number },
+): HasilRapikanNarasiAffiliate {
+  const durasi = durasiVideoAffiliate(durasiDetik)
+  const { min, target } = targetKataNarasiAffiliate(durasi)
+  const hitung = hitungKataAffiliate
+  let s = String(script || '').replace(/["\u201c\u201d]/g, '').replace(/\s+/g, ' ').trim()
+  let c = String(cta || '').replace(/["\u201c\u201d]/g, '').replace(/\s+/g, ' ').trim()
   const awalS = s
   const awalC = c
-  // CTA dipertahankan utuh; hanya dipangkas bila CTA sendiri sudah
-  // menelan hampir seluruh target (sisakan minimal 3 kata untuk hook).
-  const jatahCtaMaks = Math.max(3, target - 3)
+  const varian = parseVarianProdukAffiliate(productVariants)
+  const seed = opts?.seed ?? hashSeedAffiliate(`${s}|${c}|${varian.join(',')}`)
+  // Harga: dari data produk (opts) lebih dulu, lalu yang sudah disebut
+  // CTA/script — harga final wajib di CTA akhir.
+  const harga = ekstrakHargaAffiliate(opts?.harga) || ekstrakHargaAffiliate(c) || ekstrakHargaAffiliate(s)
+  // CTA dipertahankan utuh; hanya dipadatkan bila CTA sendiri menelan
+  // hampir seluruh target — pemadatan tetap mempertahankan harga.
+  const jatahCtaMaks = Math.max(jatahKataCtaAffiliate(durasi), target - 3)
   if (hitung(c) > jatahCtaMaks) {
-    c = tutupKalimatUtuh(c.split(/\s+/).slice(0, jatahCtaMaks).join(' '), '!')
+    c = harga
+      ? `Klik keranjang, harganya ${harga} sekarang!`
+      : tutupKalimatUtuh(c.split(/\s+/).slice(0, jatahCtaMaks).join(' '), '!')
   } else if (c && kataTerakhirGantung(c)) {
     c = tutupKalimatUtuh(c, '!')
   }
-  c = sanitasiCtaVarianAffiliate(c, productVariants)
-  const jatahScript = Math.max(1, target - hitung(c))
-  s = sanitasiScriptVarianAffiliate(s, productVariants, jatahScript)
-  // Script hasil sanitasi/AI bisa jauh di bawah target (bukti live:
-  // 8 kata + CTA 4 = 12 dari target 21-24) sehingga Omni mengisi sisa
-  // durasi dengan improvisasi. Tambah kalimat pengisi aman (tanpa
-  // warna/tipe/klaim) sampai total script+CTA mencapai min target.
-  const PENGISI_AMAN = [
-    'Bahannya nyaman dipakai untuk aktivitas harian kamu.',
-    'Modelnya simpel dan mudah dipadukan setiap hari.',
-    'Cocok dipakai santai maupun untuk acara rapi.',
-    'Modelnya simpel mudah dipadukan harian.',
-    'Pilih yang paling pas dengan gaya kamu.',
-    'Nyaman dipakai seharian penuh.',
-  ]
-  for (const kalimat of parseVarianProdukAffiliate(productVariants).length >= 2 ? PENGISI_AMAN : []) {
-    if (hitung(s) + hitung(c) >= min) break
-    if (hitung(s) + hitung(kalimat) > jatahScript) continue
-    s = `${s.replace(/\s+$/, '')}${s && !/[.!?]$/.test(s.trim()) ? '.' : ''} ${kalimat}`.trim()
+  if (!c && harga) c = `Klik keranjang, harganya ${harga} sekarang!`
+  c = sanitasiCtaVarianAffiliate(c, varian, harga)
+  const kataCta = hitung(c)
+  const jatahScript = Math.max(1, target - kataCta)
+  const { efektif, terlewat, peringatan } = varianEfektifAffiliate(varian, durasi, kataCta || undefined)
+
+  if (varian.length >= 2 && !s) {
+    // Script kosong: bangun dialog per fase dari varian efektif.
+    s = dialogVarianAffiliate(efektif, { durasiDetik: durasi, seed, totalVarian: varian.length })
   }
-  if (hitung(s) <= jatahScript) {
+  s = sanitasiScriptVarianAffiliate(s, varian, jatahScript, { durasiDetik: durasi, kataCta, seed })
+
+  // Hook = kalimat pertama script; hook generik diganti hook penasaran.
+  const kalimatScript = pecahKalimatAffiliate(s)
+  if (kalimatScript.length && (hookGenerikAffiliate(kalimatScript[0], efektif, opts?.namaProduk)
+    || hitung(kalimatScript[0]) > jatahKataHookAffiliate(durasi).maks + 3)) {
+    kalimatScript[0] = hookPenasaranAffiliate({
+      varian: efektif, durasiDetik: durasi, seed, totalVarian: varian.length,
+      namaProduk: opts?.namaProduk, harga: harga || undefined,
+    })
+    s = kalimatScript.join(' ')
+  }
+
+  // Pengisi bervariasi sampai min target (rotasi seed agar 5 video
+  // tidak memakai pengisi yang sama), tanpa klaim bahan.
+  if (varian.length >= 2) {
+    const urutanPengisi = PENGISI_AMAN_AFFILIATE.map((_, i) => PENGISI_AMAN_AFFILIATE[(i + Math.abs(seed)) % PENGISI_AMAN_AFFILIATE.length])
+    for (const pengisi of urutanPengisi) {
+      if (hitung(s) + kataCta >= min) break
+      if (s.toLowerCase().includes(pengisi.toLowerCase().replace(/[.!?]$/, ''))) continue
+      if (hitung(s) + hitung(pengisi) > jatahScript) continue
+      // Sisipkan sesudah hook supaya fase terakhir tetap varian+CTA.
+      const kalimat = pecahKalimatAffiliate(s)
+      kalimat.splice(Math.min(1, kalimat.length), 0, pengisi)
+      s = kalimat.join(' ')
+    }
+  }
+
+  const selesai = (): HasilRapikanNarasiAffiliate => {
     if (s && kataTerakhirGantung(s)) s = tutupKalimatUtuh(s)
-    return { script: s, cta: c, dirapikan: s !== awalS || c !== awalC }
+    const hook = pecahKalimatAffiliate(s)[0] || ''
+    return {
+      script: s, cta: c, dirapikan: s !== awalS || c !== awalC,
+      hook, varianEfektif: efektif, varianTerlewat: terlewat, peringatan,
+    }
   }
-  // Pecah jadi klausa utuh: kalimat (.!?), anak kalimat (,;:), lalu
-  // segmen kata penghubung (dan/yang/untuk/maupun...) supaya klausa
-  // panjang berisi sebutan varian tetap bisa diambil sebagian secara
-  // utuh, bukan terbuang seluruhnya karena tidak muat.
-  const klausa: { teks: string; akhirKalimat: boolean; kalimat: number }[] = []
+  if (hitung(s) <= jatahScript) return selesai()
+
+  // Pecah jadi klausa utuh, TAPI kalimat yang menyebut nama varian
+  // efektif adalah atom yang dilindungi: tidak dipecah per koma dan
+  // tidak dibuang walau melebihi jatah (dulu di sinilah nama varian
+  // hilang saat 8 varian/5 dtk/CTA panjang).
+  interface Klausa { teks: string; akhirKalimat: boolean; kalimat: number; dilindungi: boolean }
+  const klausa: Klausa[] = []
   const PENGHUBUNG = new Set(['dan', 'atau', 'yang', 'untuk', 'maupun', 'serta', 'dengan', 'tanpa', 'agar', 'supaya', 'karena', 'tapi', 'namun', 'bersama', 'saat', 'ketika'])
   let nomorKalimat = 0
-  for (const kalimat of s.match(/[^.!?]+[.!?]?/g) || []) {
+  for (const kalimat of pecahKalimatAffiliate(s)) {
     const bersih = kalimat.trim()
     if (!bersih) continue
     nomorKalimat++
     const bagian = bersih.split(/[,;:]\s+/).map((b) => b.trim()).filter(Boolean)
     bagian.forEach((b, i) => {
       const kata = b.split(/\s+/)
+      // Jangan belah di tengah nama varian (nama bisa memuat kata hubung).
+      const rentangVarian: Array<[number, number]> = []
+      const rendahKata = kata.map((k) => k.toLowerCase().replace(/[^a-z0-9-]/g, ''))
+      for (const v of efektif) {
+        const target = v.toLowerCase().split(/\s+/)
+        for (let a = 0; a + target.length <= kata.length; a++) {
+          if (target.every((t, j) => rendahKata[a + j] === t)) rentangVarian.push([a, a + target.length])
+        }
+      }
+      const diDalamVarian = (k: number) => rentangVarian.some(([a, b]) => k > a && k < b)
       let mulai = 0
+      const dorong = (teks: string, akhir: boolean) => klausa.push({
+        teks, akhirKalimat: akhir, kalimat: nomorKalimat,
+        dilindungi: efektif.some((v) => normalisasiSebutanAffiliate(teks).includes(normalisasiSebutanAffiliate(v)))
+          || (terlewat.length > 0 && teks.includes(`${efektif.length}/${varian.length}`)),
+      })
       for (let k = 2; k < kata.length; k++) {
-        if (PENGHUBUNG.has(kata[k].toLowerCase().replace(/[^a-z-]/g, '')) && k - mulai >= 2) {
-          klausa.push({ teks: kata.slice(mulai, k).join(' '), akhirKalimat: false, kalimat: nomorKalimat })
+        if (!diDalamVarian(k) && PENGHUBUNG.has(kata[k].toLowerCase().replace(/[^a-z-]/g, '')) && k - mulai >= 2) {
+          dorong(kata.slice(mulai, k).join(' '), false)
           mulai = k
         }
       }
-      klausa.push({ teks: kata.slice(mulai).join(' '), akhirKalimat: i === bagian.length - 1, kalimat: nomorKalimat })
+      dorong(kata.slice(mulai).join(' '), i === bagian.length - 1)
     })
   }
-  if (!klausa.length) klausa.push({ teks: s, akhirKalimat: true, kalimat: 1 })
-  // Prioritas: hook (klausa kalimat pertama) wajib; lalu klausa yang
-  // menyebut varian produk/harga; sisanya mengisi jatah menurut urutan.
-  const varian = parseVarianProdukAffiliate(productVariants)
-  const kataVarian = new Set(varian.flatMap((v) => v.toLowerCase().split(/\s+/)).filter((k) => k.length > 2))
-  const penting = (teks: string) => {
-    const rendah = teks.toLowerCase()
-    return varian.some((v) => rendah.includes(v.toLowerCase()))
-      || [...kataVarian].some((k) => rendah.includes(k))
-      || /\brp\b|ribu|harga|promo|diskon/.test(rendah)
-  }
+  if (!klausa.length) klausa.push({ teks: s, akhirKalimat: true, kalimat: 1, dilindungi: false })
   const terpilih = new Set<number>()
   let terpakai = 0
-  const ambil = (i: number) => {
+  const ambil = (i: number, paksa = false) => {
     const n = hitung(klausa[i].teks)
-    if (terpilih.has(i) || terpakai + n > jatahScript) return
+    if (terpilih.has(i) || (!paksa && terpakai + n > jatahScript)) return
     terpilih.add(i)
     terpakai += n
   }
-  // Hook: seluruh kalimat pertama bila muat, kalau tidak klausa pertamanya.
-  let hookAkhir = klausa.findIndex((k) => k.akhirKalimat)
-  if (hookAkhir < 0) hookAkhir = 0
-  const kataHook = klausa.slice(0, hookAkhir + 1).reduce((a, k) => a + hitung(k.teks), 0)
-  if (kataHook <= jatahScript) for (let i = 0; i <= hookAkhir; i++) ambil(i)
-  else ambil(0)
-  klausa.forEach((k, i) => { if (penting(k.teks)) ambil(i) })
+  // 1) Hook (kalimat pertama) wajib. 2) Klausa varian dilindungi paksa.
+  // 3) Sisanya mengisi jatah menurut urutan (harga di script tidak
+  // diprioritaskan: harga sudah di CTA).
+  klausa.forEach((k, i) => { if (k.kalimat === 1) ambil(i, true) })
+  klausa.forEach((k, i) => { if (k.dilindungi) ambil(i, true) })
   klausa.forEach((_, i) => ambil(i))
   if (terpilih.size) {
-    // Susun ulang menurut urutan asli: klausa berurutan dari kalimat yang
-    // sama disambung koma, klausa yang melompat ditutup jadi kalimat utuh.
     const urut = [...terpilih].sort((a, b) => a - b)
     s = urut.map((i, posisi) => {
       const teks = klausa[i].teks.replace(/[,;:]+$/, '')
       if (/[.!?]$/.test(teks)) return teks
       const berikut = urut[posisi + 1]
       if (berikut !== undefined && klausa[berikut].kalimat === klausa[i].kalimat && !klausa[i].akhirKalimat) {
-        // Segmen penghubung (dan/yang/untuk...) menyambung tanpa koma;
-        // anak kalimat sejajar disambung koma.
         const awalBerikut = klausa[berikut].teks.split(/\s+/)[0].toLowerCase().replace(/[^a-z-]/g, '')
-        return ['dan', 'atau', 'yang', 'untuk', 'maupun', 'serta', 'dengan', 'tanpa', 'agar', 'supaya', 'karena', 'tapi', 'namun', 'bersama', 'saat', 'ketika'].includes(awalBerikut) ? teks : `${teks},`
+        return PENGHUBUNG.has(awalBerikut) ? teks : `${teks},`
       }
       return `${teks}.`
     }).join(' ').replace(/\s+/g, ' ').trim()
-    if (kataTerakhirGantung(s)) s = tutupKalimatUtuh(s)
   }
-  if (hitung(s) > jatahScript || !s) {
-    // Cadangan terakhir (satu klausa raksasa tanpa tanda baca): potong
-    // kata lalu buang kata gantung di ekor supaya tidak terpotong janggal.
-    s = tutupKalimatUtuh(s.split(/\s+/).slice(0, jatahScript).join(' '))
-  }
-  return { script: s, cta: c, dirapikan: s !== awalS || c !== awalC }
+  return selesai()
 }
 
-/** Struktur beat narasi untuk satu durasi video (detik): hook → inti → CTA. */
+/**
+ * Struktur beat narasi selaras deadline durasi-0,8 @1,6 kata/detik:
+ * hook memakai jatah katanya, CTA mulai di deadline dikurangi durasi
+ * ucap CTA dan selesai tepat di deadline (0,8 dtk terakhir napas).
+ * 15 dtk: hook 0-4,4, inti 4,4-11,1, CTA 11,1-14,2.
+ */
 function beatNarasi(durasiDetik: number): string {
   const d = durasiVideoAffiliate(durasiDetik)
-  if (d === 5) return '0-1,5 dtk hook, 1,5-3,5 dtk inti pesan, 3,5-5 dtk CTA singkat di akhir'
-  if (d === 10) return '0-2 dtk hook, 2-7,5 dtk inti/cerita, 7,5-10 dtk CTA di akhir'
-  return '0-3 dtk hook, 3-12 dtk inti/cerita, 12-15 dtk CTA di akhir'
+  const fmt = (n: number) => String(Math.round(n * 10) / 10).replace('.', ',')
+  const deadline = deadlineUcapanAffiliate(d)
+  const akhirHook = jatahKataHookAffiliate(d).maks / KATA_PER_DETIK_NARASI
+  const mulaiCta = deadline - jatahKataCtaAffiliate(d) / KATA_PER_DETIK_NARASI
+  return `0-${fmt(akhirHook)} dtk hook, ${fmt(akhirHook)}-${fmt(mulaiCta)} dtk inti/cerita, ${fmt(mulaiCta)}-${fmt(deadline)} dtk CTA di akhir (semua ucapan selesai paling lambat detik ${fmt(deadline)}, 0,8 dtk terakhir ruang napas penutup)`
 }
 
 /** Panduan gaya narasi per "model" konten (UGC, Demo, Review, …). */
@@ -563,30 +746,41 @@ const PANDUAN_NARASI: Record<string, string> = {
  * dengan durasi video (per generate 15 detik secara bawaan). Dipakai halaman
  * Affiliate Automation sebelum memanggil AI penulis script.
  */
-export function panduanNarasiAffiliate(style: string, durasiDetik: number, productVariants?: string | string[]): string {
+export function panduanNarasiAffiliate(
+  style: string,
+  durasiDetik: number,
+  productVariants?: string | string[],
+  opts?: { antiOverclaim?: boolean; harga?: string },
+): string {
   const d = durasiVideoAffiliate(durasiDetik)
   const { min, target, maks } = targetKataNarasiAffiliate(d)
   const gaya = PANDUAN_NARASI[style] || 'Narasi natural sesuai gaya konten, mengalir, tanpa klaim berlebihan.'
-  const hook = Math.max(4, Math.round(target * 0.2))
-  const cta = Math.max(3, Math.round(target * 0.15))
-  const inti = target - hook - cta
+  const hook = jatahKataHookAffiliate(d)
+  const cta = jatahKataCtaAffiliate(d)
+  const inti = target - hook.maks - cta
+  const varian = parseVarianProdukAffiliate(productVariants)
+  const contohHook = varian.length >= 2
+    ? ` Contoh struktur untuk produk ini: "${hookPenasaranAffiliate({ varian: varianEfektifAffiliate(varian, d).efektif, durasiDetik: d, totalVarian: varian.length })}" — variasikan strukturnya antarvideo, jangan salin persis untuk semua varian script.`
+    : ''
   return [
-    `DURASI: video ${d} detik. TOTAL kata yang DIUCAPKAN (script + CTA) TARGET ${min}-${target} kata, bahasa Indonesia — tulis MENDEKATI ${target} kata, JANGAN jauh di bawah ${min} kata: narasi harus mengisi hampir seluruh durasi video dengan kecepatan bicara natural, bukan selesai di tengah lalu video jalan tanpa suara. Batas aman mutlak ${maks} kata (MAKSIMAL ${maks} kata) hanya untuk edit manual, BUKAN target penulisanmu — jangan menulis sampai ${maks} kata. WAJIB selesai sebelum detik terakhir supaya TIDAK ADA kata yang terpotong.`,
+    `DURASI: video ${d} detik. TOTAL kata yang DIUCAPKAN (script + CTA) TARGET ${min}-${target} kata, bahasa Indonesia — tulis MENDEKATI ${target} kata, JANGAN jauh di bawah ${min} kata: narasi harus mengisi hampir seluruh durasi video dengan kecepatan bicara natural, bukan selesai di tengah lalu video jalan tanpa suara. Batas aman mutlak ${maks} kata (MAKSIMAL ${maks} kata) hanya untuk edit manual, BUKAN target penulisanmu — jangan menulis sampai ${maks} kata. Tempo bicara 1,6 kata/detik, WAJIB selesai paling lambat detik ${String(deadlineUcapanAffiliate(d)).replace('.', ',')} (durasi-0,8) supaya TIDAK ADA kata yang terpotong.`,
     `STRUKTUR ${d} DETIK: ${beatNarasi(d)}. Hook di awal, isi di tengah, CTA kalimat TERAKHIR di dekat akhir video — jangan taruh CTA di tengah. Frasa antar beat harus nyambung (ada jembatan kalimat), tidak melompat topik. Tulis 3-5 kalimat pendek terpisah (hook, 1-3 kalimat inti, CTA) supaya ada jeda napas natural antar kalimat.`,
     `ANGGARAN GABUNGAN script+CTA: field "script" sekitar ${target - cta} kata dan field "cta" sekitar ${cta} kata, jumlahnya ${min}-${target} kata. Jatah script = ${target} dikurangi kata CTA yang kamu tulis (mis. CTA ${cta + 1} kata → script maksimal ${target - cta - 1} kata). Hitung kata script dan CTA SEBELUM output; kalau totalnya di atas ${target} kata, persingkat script-nya dulu — jangan korbankan hook, sebutan varian, atau CTA.`,
     `KALIMAT HARUS LENGKAP: setiap kalimat script dan CTA utuh dengan subjek-predikat jelas dan diakhiri tanda baca. DILARANG kalimat berakhir kata gantung seperti "dengan", "dan", "untuk", "yang", "di", "ke", atau "dari" — kalimat seperti "...nyaman dipakai sehari-hari dengan." itu SALAH. Kalau kata tidak cukup, buang satu klausa utuh, jangan potong kalimat di tengah.`,
-    `JATAH KATA per bagian (dari target ${target}): hook sekitar ${hook} kata (1 kalimat pendek, WAJIB jadi kalimat pertama script — field hook hanya judul, TIDAK diucapkan terpisah dan jangan diulang di tempat lain), inti sekitar ${inti} kata, CTA sekitar ${cta} kata (1 kalimat terakhir). Setiap kalimat maks 12 kata dan satu klausa — hindari kalimat majemuk panjang yang bikin cepat. Isi inti dengan detail konkret dari data produk (warna/tipe/harga/cara pakai) supaya kata cukup tanpa mengarang klaim.`,
-    'HOOK MENJUAL (kalimat pertama script, yang diucapkan): spesifik dan menjual — sebut detail konkret dari data produk (warna/varian, bahan, harga, atau masalah nyata audiens) dengan gaya creator yang langsung personal ke penonton. DILARANG hook generik tanpa detail seperti "bosan dengan...", "bingung cari...", "mau tampil beda?", "sudah coba...?", atau pertanyaan umum apa pun yang bisa ditempel ke produk apa saja — hook seperti itu terasa basi dan tidak menjual. Hook yang baik memicu penasaran lewat detail nyata (mis. pola "[detail produk] ini yang bikin [situasi konkret] jadi [hasil]" atau "[manfaat/harga konkret] untuk [situasi]"); variasikan bentuknya antarvarian, jangan pakai pola kalimat yang sama berulang.',
+    `JATAH KATA per bagian (dari target ${target}): hook ${hook.min}-${hook.maks} kata (1 kalimat pendek, WAJIB jadi kalimat pertama script DAN field "hook" WAJIB sama persis dengan kalimat pertama itu — hook diucapkan sebagai kalimat pertama, bukan judul terpisah, dan jangan diulang di tempat lain), inti sekitar ${inti} kata, CTA sekitar ${cta} kata termasuk harga (1 kalimat terakhir). Setiap kalimat maks 12 kata dan satu klausa — hindari kalimat majemuk panjang yang bikin cepat. Isi inti dengan detail konkret dari data produk (warna/tipe/harga/cara pakai) supaya kata cukup tanpa mengarang klaim.`,
+    `HOOK PENASARAN (kalimat pertama script, yang diucapkan, jatah ${hook.min}-${hook.maks} kata @${d} dtk): pakai salah satu struktur — (1) LARANGAN spesifik: "Jangan pilih [varian pertama] sebelum lihat terakhirnya!"; (2) ANGKA: "[jumlah] varian, [varian pertama] dulu, terakhirnya beda!"; (3) PERTANYAAN spesifik produk/varian: "Sudah lihat [varian pertama]? Tunggu varian terakhirnya!". Hook WAJIB menyebut detail spesifik (nama varian/produk, angka, atau harga) dan menjanjikan PAYOFF varian terakhir, yang dibayar saat varian terakhir tampil bersama CTA. DILARANG hook generik tanpa detail seperti "bosan dengan...", "bingung cari...", "mau tampil beda?", "sudah coba...?", "cari yang nyaman?", atau pertanyaan umum apa pun yang bisa ditempel ke produk apa saja — hook generik akan ditolak/diganti sistem. Rotasikan struktur larangan/angka/pertanyaan antarvideo supaya 5 video tidak membuka dengan pola yang sama.${contohHook}`,
     `GAYA "${style}": ${gaya}`,
     gayaPovAffiliate(style)
       ? 'SUMBER SUARA: narasi voiceover (POV tangan saja, tidak ada orang berbicara di kamera).'
       : 'SUMBER SUARA: script+CTA adalah DIALOG yang diucapkan sendiri oleh model di kamera lewat audio native Omni Flash 1.2 (lip-sync) — tulis seperti orang berbicara langsung ke kamera, bukan narasi voiceover orang ketiga.',
-    `VIDEO_PROMPT: bahasa Inggris, video vertikal 9:16 tepat ${d} detik, sebutkan 3 beat adegan yang mengikuti narasi (hook → inti → CTA), tampilkan produk konsisten, tanpa teks di dalam video.` + (gayaHangerAffiliate(style) ? ' GAYA PEGANG HANGER WAJIB: presenter yang sama wajah besar menghadap kamera dan BERBICARA lip-sync sepanjang video sambil mengangkat pakaian tiap varian di hanger kayu ke depan dada (tangan memegang bahu hanger, pakaian besar terbaca, tidak menutupi wajah/mulut), menukar hanger per varian, dan fase terakhir memegang dua hanger sekaligus kiri-kanan membandingkan dua varian terakhir sambil CTA (prompt fase dibangun otomatis sistem, video_prompt cukup singkat). Outfit presenter sendiri TETAP SAMA sepanjang video, latar sama atau berubah ringan saja. DILARANG outfit presenter ikut berganti, DILARANG pose senyum mulut tertutup diam.' : gayaPovAffiliate(style) ? ' GAYA POV WAJIB: kamera sudut pandang orang pertama melihat ke bawah ke meja/produk, HANYA tangan (dan lengan bawah seperlunya) yang masuk frame membuka kemasan/memegang dan menunjukkan produk; TIDAK ada wajah, kepala, badan, orang lain, atau cermin; produk fokus utama dan terbaca jelas.' : gayaBerjalanAffiliate(style) ? ' GAYA MODEL BERJALAN WAJIB: model yang sama berjalan PELAN ke arah kamera, wajah besar menghadap kamera dan BERBICARA lip-sync sepanjang video; outfit berganti persis tiap varian, latar berganti tiap segmen (prompt segmen dibangun otomatis sistem, video_prompt cukup singkat). DILARANG outfit netral/rajut sama sepanjang video, DILARANG full-body jauh, DILARANG pose senyum mulut tertutup diam.' : ' GAYA BERORANG WAJIB: presenter wajah besar menghadap kamera dan BERBICARA lip-sync sepanjang video, produk ditunjukkan tanpa menutupi mulut. DILARANG full-body jauh wajah kecil, DILARANG pose senyum mulut tertutup diam, DILARANG b-roll bisu.'),
-    'Narasi boleh menyebut nama produk dan harga HANYA dari data produk; sisanya gunakan kata kerja yang wajar ("bisa dipakai untuk", "dirancang untuk", "cocok kalau"). Bila data produk punya harga, harga itu WAJIB masuk field CTA (kalimat terakhir), bukan hanya di script — CTA tanpa harga/ajakan itu SALAH; tulis harga persis dari data produk di CTA.',
-    // Anti-overclaim SELALU aktif di panduan semua gaya (termasuk POV,
-    // pamer varian, model berjalan) — fitur baru hanya menambah cara
-    // tampil, bukan melonggarkan aturan klaim.
-    aturanAntiOverclaim(),
+    `VIDEO_PROMPT: bahasa Inggris, video vertikal 9:16 tepat ${d} detik, sebutkan 3 beat adegan yang mengikuti narasi (hook → inti → CTA), tampilkan produk konsisten, tanpa teks di dalam video, dan DILARANG grid/panel/storyboard/kolase/split-screen tampil di video (satu adegan penuh sejak frame pertama).` + (gayaHangerAffiliate(style) ? ' GAYA PEGANG HANGER WAJIB: presenter yang sama wajah besar menghadap kamera dan BERBICARA lip-sync sepanjang video sambil mengangkat pakaian tiap varian di hanger kayu ke depan dada (tangan memegang bahu hanger, pakaian besar terbaca, tidak menutupi wajah/mulut), menukar hanger per varian, dan fase terakhir memegang dua hanger sekaligus kiri-kanan membandingkan dua varian terakhir sambil CTA (prompt fase dibangun otomatis sistem, video_prompt cukup singkat). Outfit presenter sendiri TETAP SAMA sepanjang video, latar sama atau berubah ringan saja. DILARANG outfit presenter ikut berganti, DILARANG pose senyum mulut tertutup diam.' : gayaPovAffiliate(style) ? ' GAYA POV WAJIB: kamera sudut pandang orang pertama melihat ke bawah ke meja/produk, HANYA tangan (dan lengan bawah seperlunya) yang masuk frame membuka kemasan/memegang dan menunjukkan produk; TIDAK ada wajah, kepala, badan, orang lain, atau cermin; produk fokus utama dan terbaca jelas.' : gayaBerjalanAffiliate(style) ? ' GAYA MODEL BERJALAN WAJIB: model yang sama berjalan PELAN ke arah kamera, wajah besar menghadap kamera dan BERBICARA lip-sync sepanjang video; outfit berganti persis tiap varian, latar berganti tiap segmen (prompt segmen dibangun otomatis sistem, video_prompt cukup singkat). DILARANG outfit netral/rajut sama sepanjang video, DILARANG full-body jauh, DILARANG pose senyum mulut tertutup diam.' : ' GAYA BERORANG WAJIB: presenter wajah besar menghadap kamera dan BERBICARA lip-sync sepanjang video, produk ditunjukkan tanpa menutupi mulut. DILARANG full-body jauh wajah kecil, DILARANG pose senyum mulut tertutup diam, DILARANG b-roll bisu.'),
+    `Narasi boleh menyebut nama produk dan harga HANYA dari data produk; sisanya gunakan kata kerja yang wajar ("bisa dipakai untuk", "dirancang untuk", "cocok kalau"). Bila data produk punya harga${opts?.harga ? ` (${opts.harga})` : ''}, harga itu WAJIB masuk field CTA (kalimat terakhir, bersama ajakan klik keranjang), bukan hanya di script — CTA tanpa harga itu SALAH; tulis harga persis dari data produk di CTA dan jangan korbankan harga saat memadatkan CTA.`,
+    'ANTI KEMBAR: tiap varian script wajib beda sudut, struktur hook (larangan/angka/pertanyaan bergilir), kalimat pertama, dan redaksi CTA — parafrase sinonim dari script lain dianggap duplikat dan dibuang. Pengisi kalimat tidak boleh mengklaim bahan/kualitas yang tidak tertulis di data produk.',
+    // Toggle jujur: aturan anti-overclaim HANYA masuk panduan bila
+    // toggle ON (halaman menambahkannya sendiri saat ON, atau pemanggil
+    // meneruskan opts.antiOverclaim) — saat OFF panduan tidak
+    // menyelipkannya diam-diam.
+    opts?.antiOverclaim ? aturanAntiOverclaim() : '',
     panduanVarianProdukAffiliate(productVariants, { pov: gayaPovAffiliate(style), berjalan: gayaBerjalanAffiliate(style), hanger: gayaHangerAffiliate(style), durasiDetik: d }),
   ].filter(Boolean).join('\n')
 }
@@ -653,15 +847,62 @@ export interface VarianScriptInput {
  * field pertama yang kosong, atau null kalau lengkap.
  */
 /**
- * Tanda duplikat script untuk anti-narasi-kembar (keluhan pengguna:
- * generate 5 video gaya berjalan, narasinya sama semua). Tandanya 8 kata
- * pertama script ternormalisasi — template Gemini yang hanya berganti
- * sinonim/hook di ekor kalimat tetap tertangkap dari pembuka narasinya,
- * yang merupakan bagian yang didengar penonton pertama kali.
+ * Kanonisasi kata isi script untuk anti-narasi-kembar: stopword dibuang,
+ * sinonim umum disamakan (adem=sejuk, lembut=halus, dipakai=pakai,
+ * bahan=material), kata pujian generik (nyaman/enak/bagus/keren) dibuang, imbuhan
+ * -nya/-kan/-i dilucuti ringan. Parafrase yang hanya berganti sinonim
+ * dan urutan kata menghasilkan tanda yang sama.
+ */
+const STOPWORD_SCRIPT = new Set([
+  'yang', 'dan', 'atau', 'di', 'ke', 'dari', 'ini', 'itu', 'buat', 'untuk',
+  'dengan', 'banget', 'ya', 'kak', 'sih', 'dong', 'aja', 'saja', 'juga',
+  'ada', 'bisa', 'jadi', 'kalau', 'kalo', 'saat', 'lagi', 'sudah', 'udah',
+  'akan', 'lebih', 'sangat', 'sekali', 'para', 'kamu', 'aku', 'saya',
+  'nyaman', 'enak', 'bagus', 'baik', 'keren', 'mantap', 'cantik', 'indah', 'elegan', 'mewah',
+])
+const SINONIM_SCRIPT: Record<string, string> = {
+  adem: 'sejuk', sejuk: 'sejuk', lembut: 'halus', halus: 'halus',
+  bahan: 'material', material: 'material',
+  dipakai: 'pakai', digunakan: 'pakai', memakai: 'pakai', pakai: 'pakai',
+  lengkap: 'komplit', komplit: 'komplit', pilihan: 'opsi', opsi: 'opsi',
+  warna: 'warna', warnanya: 'warna', model: 'model', modelnya: 'model',
+  cocok: 'pas', pas: 'pas', simpel: 'sederhana', sederhana: 'sederhana',
+}
+
+function kataIsiKanonikAffiliate(teks: string): string[] {
+  return String(teks || '').toLowerCase().replace(/[^a-z0-9\s-]/g, ' ')
+    .split(/[\s-]+/).filter(Boolean)
+    .map((k) => SINONIM_SCRIPT[k] || tokenDasarNarasi(k))
+    .map((k) => SINONIM_SCRIPT[k] || k)
+    .filter((k) => !STOPWORD_SCRIPT.has(k))
+}
+
+/**
+ * Tanda duplikat script (keluhan pengguna: 5 video narasinya sama).
+ * Tandanya 6 kata isi kanonik pertama script, diurutkan — template yang
+ * hanya berganti sinonim/urutan/tanda baca tetap tertangkap dari
+ * pembukanya, bagian yang didengar penonton pertama kali.
  */
 export function tandaDuplikatScriptAffiliate(script: string, _hook?: string): string {
-  const norm = (t: string) => String(t || '').toLowerCase().replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim()
-  return norm(script).split(' ').filter(Boolean).slice(0, 8).join(' ')
+  return kataIsiKanonikAffiliate(script).slice(0, 6).sort().join(' ')
+}
+
+/**
+ * Apakah dua script parafrase satu sama lain (anti 5 video kembar)?
+ * Kemiripan Jaccard kata isi kanonik seluruh script >= 0,55, atau
+ * pembuka (hook) kanoniknya tumpang tindih >= 0,7.
+ */
+export function scriptMiripAffiliate(a: string, b: string): boolean {
+  const setA = new Set(kataIsiKanonikAffiliate(a))
+  const setB = new Set(kataIsiKanonikAffiliate(b))
+  if (!setA.size || !setB.size) return false
+  const irisan = [...setA].filter((k) => setB.has(k)).length
+  const gabungan = new Set([...setA, ...setB]).size
+  if (irisan / gabungan >= 0.55) return true
+  const hookA = new Set(kataIsiKanonikAffiliate(a).slice(0, 7))
+  const hookB = new Set(kataIsiKanonikAffiliate(b).slice(0, 7))
+  const irisanHook = [...hookA].filter((k) => hookB.has(k)).length
+  return irisanHook / Math.max(1, Math.min(hookA.size, hookB.size)) >= 0.7
 }
 
 export function varianScriptTidakLengkap(v: VarianScriptInput): 'hook' | 'script' | 'video_prompt' | null {
