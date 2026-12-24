@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import db from '../server/db.ts'
 import { deteksiMarketplace, urlValid, countValid, characterImageValid, httpsUrlValid, resultUrlValid, varianScriptError, pulihkanVarianMacet, AFFILIATE_STYLES, normalisasiUrlProduk, produkDuplikat, batasProdukError, batasCampaignError, batasScriptError, batasVideoError, hitungScriptHariIni, catatScriptHariIni, hitungVideoHariIni, catatVideoHariIni, MAKS_PRODUK_PER_USER, MAKS_CAMPAIGN_PER_PRODUK, MAKS_SCRIPT_PER_HARI, MAKS_VIDEO_PER_HARI } from '../server/routes/affiliateAuto.ts'
-import { urutanMediaAffiliate, promptKonsistensiAffiliate, varianAntrean, sanitasiNamaFile, namaFileVideoAffiliate, validasiDaftarVarian, varianScriptTidakLengkap, durasiVideoAffiliate, maksKataScriptAffiliate, targetKataNarasiAffiliate, DURASI_VIDEO_AFFILIATE, panduanNarasiAffiliate, aturanAntiOverclaim, deteksiOverclaim, deteksiOverclaimDenganProduk, sertifikatTerdukungOlehProduk, narasiKepanjangan, rapikanNarasiAffiliate, estimasiDetikBaca, DAFTAR_OUTFIT_PRESET_AFFILIATE, outfitUntukUrutan, gayaPovAffiliate, tampilanKuotaAffiliate } from '../src/lib/affiliateAuto.ts'
+import { urutanMediaAffiliate, promptKonsistensiAffiliate, varianAntrean, sanitasiNamaFile, namaFileVideoAffiliate, validasiDaftarVarian, varianScriptTidakLengkap, durasiVideoAffiliate, maksKataScriptAffiliate, targetKataNarasiAffiliate, DURASI_VIDEO_AFFILIATE, panduanNarasiAffiliate, aturanAntiOverclaim, deteksiOverclaim, deteksiOverclaimDenganProduk, sertifikatTerdukungOlehProduk, narasiKepanjangan, rapikanNarasiAffiliate, estimasiDetikBaca, DAFTAR_OUTFIT_PRESET_AFFILIATE, outfitUntukUrutan, gayaPovAffiliate, gayaHangerAffiliate, tampilanKuotaAffiliate } from '../src/lib/affiliateAuto.ts'
 import { promptKonsistensiAffiliateServer } from '../server/lib/affiliateBulkWorker.ts'
 
 after(() => bersihkanTempDb())
@@ -33,7 +33,7 @@ test('deteksi marketplace tidak tertipu domain mirip', () => {
 test('gaya campaign di-whitelist server sesuai frontend', () => {
   assert.deepEqual([...AFFILIATE_STYLES], [
     'UGC Product', 'Product Demo', 'Product Review', 'Unboxing', 'Unboxing POV', 'Review POV',
-    'Pamer Varian Model Berjalan', 'Listicle', 'Comparison', 'Problem Solution', 'Storytelling',
+    'Pamer Varian Model Berjalan', 'Pamer Varian Pegang Hanger', 'Listicle', 'Comparison', 'Problem Solution', 'Storytelling',
   ])
   const halaman = fs.readFileSync(new URL('../src/pages/AffiliateAutomation.tsx', import.meta.url), 'utf8')
   for (const gaya of AFFILIATE_STYLES) assert.ok(halaman.includes(`'${gaya}'`), `STYLES frontend harus memuat ${gaya}`)
@@ -768,6 +768,67 @@ test('pamer varian model berjalan: medium shot berbicara ganti outfit tiap varia
   assert.ok(halaman.includes("'Pamer Varian Model Berjalan': 'Pamer Varian Model Berjalan (catwalk ganti outfit)'"))
   const routes = fs.readFileSync(new URL('../server/routes/affiliateAuto.ts', import.meta.url), 'utf8')
   assert.match(routes, /'Pamer Varian Model Berjalan'/)
+})
+
+test('pamer varian pegang hanger: angkat hanger per varian, dua hanger pembanding, outfit presenter tetap (client = server)', () => {
+  const dasar = { videoPrompt: 'Show the shirts', script: 'Cari kemeja yang rapi buat harian? Ada kemeja marun yang elegan, lanjut kemeja hijau sage yang adem, dua-duanya nyaman dipakai.', cta: 'Cek keranjang kuning sekarang.', namaProduk: 'Kemeja Brand Contoh', adaKarakter: true, adaProduk: true, durationSeconds: 15 }
+  assert.equal(gayaHangerAffiliate('Pamer Varian Pegang Hanger'), true)
+  assert.equal(gayaHangerAffiliate('Pamer Varian Model Berjalan'), false)
+  // Contoh Citra: marun di hanger -> hijau sage di hanger -> dua hanger
+  // kiri-kanan membandingkan sambil CTA, satu klip natural.
+  const dua = promptKonsistensiAffiliate({ ...dasar, style: 'Pamer Varian Pegang Hanger', productVariants: ['Kemeja Marun', 'Kemeja Hijau Sage'] })
+  assert.ok(dua.startsWith('Video vertikal 9:16 selama 15 detik, satu klip utuh. Seorang presenter Indonesia berbicara langsung ke kamera'), 'adegan natural membuka prompt')
+  assert.match(dua, /Pakaian presenter sendiri tetap sama persis sepanjang video; yang berganti hanya pakaian di hanger kayu/)
+  assert.match(dua, /Latar terang yang sama, cahaya berubah ringan saja/)
+  assert.match(dua, /Dari detik 0 sampai 5, ia mengangkat Kemeja Marun \(kemeja berkerah berkancing di depan, bukan kaos\) di hanger kayu ke depan dada dengan satu tangan memegang bahu hanger, pakaian besar terbaca warna\/tipenya, tidak menutupi wajah\/mulut/)
+  assert.match(dua, /Tepat di detik ke-5, tanpa berhenti berbicara, ia menurunkan hanger sebelumnya dan menukar dengan Kemeja Hijau Sage \(kemeja berkerah berkancing di depan, bukan kaos\) di hanger kayu/)
+  assert.match(dua, /Tepat di detik ke-10, tanpa berhenti berbicara, ia memegang dua hanger kayu sekaligus kiri-kanan setinggi dada untuk membandingkan: di kiri Kemeja Marun .* di kanan Kemeja Hijau Sage/)
+  assert.match(dua, /mengucapkan kata demi kata persis: "Cari kemeja yang rapi buat harian\?"/)
+  assert.match(dua, /Sambil membandingkan dua hanger ia menutup ucapannya kata demi kata persis: "[^"]*Cek keranjang kuning sekarang\."/)
+  assert.match(dua, /bukan parafrase, jangan mengubah, menambah, mengurangi, atau mengulang kata apa pun/)
+  assert.match(dua, /mulutnya bergerak lip-sync mengikuti suaranya sendiri/)
+  assert.match(dua, /pakaian presenter sendiri tetap sama seperti di foto itu dan pakaian di hanger mengikuti varian/)
+  assert.match(dua, /Pakaian di hanger sama persis seperti foto referensi kedua/)
+  assert.doesNotMatch(dua, /Show the shirts|SCENE STAGE|HARD RULES|WARDROBE LOCK|ACTION TIMELINE|NEGATIVE PROMPT|berjalan pelan ke arah kamera/)
+  assert.ok(dua.length < 2800, `prompt natural ringkas: ${dua.length} karakter`)
+  assert.equal(promptKonsistensiAffiliateServer({ ...dasar, style: 'Pamer Varian Pegang Hanger', productVariants: ['Kemeja Marun', 'Kemeja Hijau Sage'] }), dua)
+  // >2 varian: tiap varian diangkat satu per satu, fase terakhir dua
+  // varian terakhir dibandingkan kiri-kanan sambil CTA.
+  const tiga = promptKonsistensiAffiliate({ ...dasar, style: 'Pamer Varian Pegang Hanger', productVariants: ['Kaos Hitam', 'Kaos Putih', 'Kemeja Biru'] })
+  assert.match(tiga, /mengangkat Kaos Hitam \(kaos polos kerah bulat lengan pendek tanpa kancing\) di hanger kayu/)
+  assert.match(tiga, /menukar dengan Kaos Putih \(kaos polos kerah bulat lengan pendek tanpa kancing\) di hanger kayu/)
+  assert.match(tiga, /menukar dengan Kemeja Biru \(kemeja berkerah berkancing di depan, bukan kaos\) di hanger kayu/)
+  assert.match(tiga, /memegang dua hanger kayu sekaligus kiri-kanan .* di kiri Kaos Putih .* di kanan Kemeja Biru/)
+  assert.match(tiga, /menutup ucapannya kata demi kata persis: "Cek keranjang kuning sekarang\."/)
+  assert.equal(promptKonsistensiAffiliateServer({ ...dasar, style: 'Pamer Varian Pegang Hanger', productVariants: ['Kaos Hitam', 'Kaos Putih', 'Kemeja Biru'] }), tiga)
+  // Tanpa varian / satu varian: satu produk di hanger, dialog persis.
+  for (const productVariants of [[], ['Kaos Hitam']]) {
+    const satu = promptKonsistensiAffiliate({ ...dasar, style: 'Pamer Varian Pegang Hanger', productVariants })
+    assert.match(satu, /Sepanjang video ia mengangkat .* di hanger kayu ke depan dada dengan satu tangan memegang bahu hanger/)
+    assert.match(satu, /Sambil memegang hanger ia mengucapkan kata demi kata persis: "Cari kemeja yang rapi buat harian\?/)
+    assert.doesNotMatch(satu, /dua hanger kayu sekaligus/)
+    assert.equal(promptKonsistensiAffiliateServer({ ...dasar, style: 'Pamer Varian Pegang Hanger', productVariants }), satu)
+  }
+  // Preset outfit = pakaian presenter sendiri, tetap dipakai walau pamer
+  // varian (beda dari model berjalan yang outfitnya berganti per varian).
+  const preset = promptKonsistensiAffiliate({ ...dasar, style: 'Pamer Varian Pegang Hanger', productVariants: ['Kemeja Marun', 'Kemeja Hijau Sage'], outfit: 'kemeja navy polos' })
+  assert.match(preset, /Pakaian presenter sendiri kemeja navy polos dan tetap sama persis sepanjang video/)
+  assert.equal(promptKonsistensiAffiliateServer({ ...dasar, style: 'Pamer Varian Pegang Hanger', productVariants: ['Kemeja Marun', 'Kemeja Hijau Sage'], outfit: 'kemeja navy polos' }), preset)
+  // Panduan script + label UI + whitelist terdaftar.
+  const g = panduanNarasiAffiliate('Pamer Varian Pegang Hanger', 15, ['Kemeja Marun', 'Kemeja Hijau Sage'])
+  assert.match(g, /GAYA PEGANG HANGER WAJIB/)
+  assert.match(g, /PAMER VARIAN PEGANG HANGER/)
+  assert.match(g, /dua hanger sekaligus kiri-kanan/)
+  assert.match(g, /Outfit presenter sendiri TETAP SAMA/)
+  const halaman = fs.readFileSync(new URL('../src/pages/AffiliateAutomation.tsx', import.meta.url), 'utf8')
+  assert.ok(halaman.includes("'Pamer Varian Pegang Hanger': 'Pamer Varian Pegang Hanger (angkat pakaian di hanger)'"))
+  assert.match(halaman, /gayaHangerAffiliate\(campaign\.style\)/)
+  assert.match(halaman, /tanpa varian, satu produk saja yang dipegang di hanger/)
+  const routes = fs.readFileSync(new URL('../server/routes/affiliateAuto.ts', import.meta.url), 'utf8')
+  assert.match(routes, /'Pamer Varian Pegang Hanger'/)
+  // Gaya lama/POV tidak ikut berubah jadi hanger.
+  assert.doesNotMatch(promptKonsistensiAffiliate({ ...dasar, style: 'Pamer Varian Model Berjalan', productVariants: ['Kemeja Marun', 'Kemeja Hijau Sage'] }), /hanger kayu/)
+  assert.doesNotMatch(promptKonsistensiAffiliate({ ...dasar, style: 'Review POV', productVariants: ['Kemeja Marun', 'Kemeja Hijau Sage'] }), /hanger kayu/)
 })
 
 test('prompt natural berorang: adegan mengalir, transisi outfit, dialog persis, POV tidak berubah (client = server)', () => {

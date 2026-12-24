@@ -10,7 +10,7 @@ import {
 import { refundNexabotWallet, fetchNexabotWallet, nexabotFreeForModel, NEXABOT_PRICE_FALLBACK } from '@/lib/nexabotWallet'
 import { rememberPendingCharge } from '@/lib/pendingCharges'
 import { uploadBlobToCdn } from '@/lib/cdn'
-import { promptKonsistensiAffiliate, urutanMediaAffiliate, varianAntrean, sanitasiNamaFile, namaFileVideoAffiliate, varianScriptTidakLengkap, DURASI_VIDEO_AFFILIATE, durasiVideoAffiliate, maksKataScriptAffiliate, targetKataNarasiAffiliate, panduanNarasiAffiliate, aturanAntiOverclaim, deteksiOverclaim, deteksiOverclaimDenganProduk, narasiKepanjangan, rapikanNarasiAffiliate, tampilanKuotaAffiliate, type KuotaAiStudioAffiliate, estimasiDetikBaca, outfitUntukUrutan, gayaPovAffiliate, gayaBerjalanAffiliate, parseVarianProdukAffiliate, MAKS_VARIAN_PRODUK_AFFILIATE } from '@/lib/affiliateAuto'
+import { promptKonsistensiAffiliate, urutanMediaAffiliate, varianAntrean, sanitasiNamaFile, namaFileVideoAffiliate, varianScriptTidakLengkap, DURASI_VIDEO_AFFILIATE, durasiVideoAffiliate, maksKataScriptAffiliate, targetKataNarasiAffiliate, panduanNarasiAffiliate, aturanAntiOverclaim, deteksiOverclaim, deteksiOverclaimDenganProduk, narasiKepanjangan, rapikanNarasiAffiliate, tampilanKuotaAffiliate, type KuotaAiStudioAffiliate, estimasiDetikBaca, outfitUntukUrutan, gayaPovAffiliate, gayaBerjalanAffiliate, gayaHangerAffiliate, parseVarianProdukAffiliate, MAKS_VARIAN_PRODUK_AFFILIATE } from '@/lib/affiliateAuto'
 import { startGenerationTask, removeActiveTask, throwIfGenerationStopped, GenerationStoppedError } from '@/lib/backgroundTasks'
 import { putarGemini, kunciGeminiPribadi } from '@/lib/geminiRotation'
 import { runNexabotJobWithSessionFallback } from '@/pages/image-to-video/nexabotSessionFallback'
@@ -33,7 +33,7 @@ interface Summary { products: number; campaigns: number; variants: number; done:
 const VARIAN_PER_PANGGILAN_SCRIPT = 10
 const MAKS_VARIAN_PER_HARI = 100
 
-const STYLES = ['UGC Product', 'Product Demo', 'Product Review', 'Unboxing', 'Unboxing POV', 'Review POV', 'Pamer Varian Model Berjalan', 'Listicle', 'Comparison', 'Problem Solution', 'Storytelling']
+const STYLES = ['UGC Product', 'Product Demo', 'Product Review', 'Unboxing', 'Unboxing POV', 'Review POV', 'Pamer Varian Model Berjalan', 'Pamer Varian Pegang Hanger', 'Listicle', 'Comparison', 'Problem Solution', 'Storytelling']
 /** Label ramah pemula: bedakan gaya ada-orang vs POV tangan saja. */
 const LABEL_GAYA: Record<string, string> = {
   'Unboxing': 'Unboxing (ada orangnya)',
@@ -41,6 +41,7 @@ const LABEL_GAYA: Record<string, string> = {
   'Unboxing POV': 'Unboxing POV (tangan saja, tanpa wajah)',
   'Review POV': 'Review POV (tangan saja, tanpa wajah)',
   'Pamer Varian Model Berjalan': 'Pamer Varian Model Berjalan (catwalk ganti outfit)',
+  'Pamer Varian Pegang Hanger': 'Pamer Varian Pegang Hanger (angkat pakaian di hanger)',
 }
 const inputCls = 'w-full rounded-lg border border-border bg-background px-3 py-2 text-sm'
 
@@ -420,7 +421,9 @@ export default function AffiliateAutomationPage() {
           `Produk: ${prod.name}. Deskripsi: ${prod.description || '-'}. Harga: ${prod.price || '-'}. Kategori: ${prod.category || '-'}.`,
           `Target audiens: ${camp.audience || 'umum'}. Catatan karakter: ${camp.character_note || '-'}.`,
           panduanNarasiAffiliate(camp.style, durasiScript, camp.product_variants),
-          gayaPovAffiliate(camp.style)
+          gayaHangerAffiliate(camp.style)
+            ? 'Setiap varian: hook 1 kalimat pendek (maks 10 kata), script voiceover sebagai satu narasi mengalir (bukan bullet), cta 1 kalimat, caption siap posting, hashtags (8-12, pisah spasi), video_prompt bahasa Inggris singkat untuk video vertikal 9:16 gaya pegang hanger: presenter yang sama wajah besar menghadap kamera dan BERBICARA langsung ke kamera sepanjang video (mulut bergerak jelas lip-sync dari detik pertama sampai CTA selesai) sambil mengangkat pakaian tiap varian di hanger kayu ke depan dada, menukar hanger per varian, dan fase terakhir memegang dua hanger sekaligus kiri-kanan membandingkan dua varian terakhir; outfit presenter sendiri tetap sama sepanjang video, latar sama atau berubah ringan saja. DILARANG outfit presenter ikut berganti, pose senyum mulut tertutup diam, dan pakaian di hanger menutupi wajah/mulut.'
+            : gayaPovAffiliate(camp.style)
             ? 'Setiap varian: hook 1 kalimat pendek (maks 10 kata), script voiceover sebagai satu narasi mengalir (bukan bullet), cta 1 kalimat, caption siap posting, hashtags (8-12, pisah spasi), video_prompt bahasa Inggris untuk video vertikal 9:16 gaya POV: kamera sudut pandang orang pertama, HANYA tangan yang membuka/memegang/menunjukkan produk, tanpa wajah/orang/cermin, narasi voiceover.'
             : gayaBerjalanAffiliate(camp.style)
               ? 'Setiap varian: hook 1 kalimat pendek (maks 10 kata), script voiceover sebagai satu narasi mengalir (bukan bullet), cta 1 kalimat, caption siap posting, hashtags (8-12, pisah spasi), video_prompt bahasa Inggris untuk video vertikal 9:16 gaya model berjalan: model yang sama berjalan PELAN ke arah kamera MEDIUM SHOT pinggang ke atas, wajah besar menghadap kamera dan BERBICARA langsung ke kamera sepanjang video (mulut bergerak jelas lip-sync dari detik pertama sampai CTA selesai), outfit berganti tiap varian warna/tipe dengan suasana berbeda dan tetap terbaca jelas, wajah tetap sama. DILARANG full-body jauh, pose senyum mulut tertutup diam, dan berputar/menoleh menjauh sampai mulut tidak terlihat.'
@@ -932,7 +935,8 @@ export default function AffiliateAutomationPage() {
               {STYLES.map((s) => <option key={s} value={s}>{LABEL_GAYA[s] || s}</option>)}
             </select>
             {gayaPovAffiliate(campaign.style) && <p className="text-xs text-muted-foreground mt-1">POV = kamera seperti mata penonton melihat ke bawah: hanya tangan yang membuka/menunjukkan produk, tanpa wajah dan tanpa orang. Foto karakter tidak dipakai untuk gaya ini.</p>}
-            {gayaBerjalanAffiliate(campaign.style) && <p className="text-xs text-muted-foreground mt-1">Model berjalan catwalk santai ke arah kamera sambil outfit berganti tiap varian warna/tipe di menu pamer varian di bawah — isi minimal 2 varian agar ganti outfitnya terlihat. Wajah model tetap sama, suasana berganti mengikuti varian.</p>}</div>
+            {gayaBerjalanAffiliate(campaign.style) && <p className="text-xs text-muted-foreground mt-1">Model berjalan catwalk santai ke arah kamera sambil outfit berganti tiap varian warna/tipe di menu pamer varian di bawah — isi minimal 2 varian agar ganti outfitnya terlihat. Wajah model tetap sama, suasana berganti mengikuti varian.</p>}
+            {gayaHangerAffiliate(campaign.style) && <p className="text-xs text-muted-foreground mt-1">Presenter bicara ke kamera sambil mengangkat pakaian tiap varian di hanger kayu ke depan dada, menukar hanger per varian, lalu memegang dua hanger kiri-kanan untuk membandingkan — isi varian warna/tipe di menu pamer varian di bawah (minimal 2 agar bisa ganti dan dibandingkan; tanpa varian, satu produk saja yang dipegang di hanger). Outfit presenter sendiri tidak ikut berganti.</p>}</div>
           <div><Label>Durasi video</Label>
             <select className={inputCls} value={campaign.video_duration} onChange={(e) => setCampaign({ ...campaign, video_duration: Number(e.target.value) })}>
               {DURASI_VIDEO_AFFILIATE.map((d) => <option key={d} value={d}>{d} detik</option>)}
@@ -940,7 +944,7 @@ export default function AffiliateAutomationPage() {
             <p className="text-xs text-muted-foreground mt-1">Biaya tetap Rp 150/video berapa pun durasinya. Maks 15 detik — batas Omni Flash (20/30 detik ditolak). Script voiceover dibuat menyesuaikan durasi.</p></div>
           <div className="sm:col-span-2">
             <Label>🎨 Pamer varian produk (warna &amp; tipe) — opsional</Label>
-            <p className="text-xs text-muted-foreground mt-1 mb-2">Produkmu punya banyak warna/tipe? Isi daftarnya, mis. Kaos Hitam, Kaos Putih, Kemeja Biru. Video akan menampilkan varian berganti satu per satu dengan suasana berbeda — bisa digabung gaya POV (tangan mengangkat tiap varian) maupun gaya ada orangnya (model berganti outfit). Isi minimal 2 varian, maks {MAKS_VARIAN_PRODUK_AFFILIATE}. Kosongkan bila tidak perlu.</p>
+            <p className="text-xs text-muted-foreground mt-1 mb-2">Produkmu punya banyak warna/tipe? Isi daftarnya, mis. Kaos Hitam, Kaos Putih, Kemeja Biru. Video akan menampilkan varian berganti satu per satu — bisa digabung gaya POV (tangan mengangkat tiap varian), gaya ada orangnya (model berganti outfit), atau gaya pegang hanger (presenter mengangkat tiap varian di hanger lalu membandingkan dua hanger). Isi minimal 2 varian, maks {MAKS_VARIAN_PRODUK_AFFILIATE}. Kosongkan bila tidak perlu.</p>
             <div className="space-y-2">
               {varianProduk.map((v, i) => (
                 <div key={i} className="flex gap-2">
@@ -961,6 +965,7 @@ export default function AffiliateAutomationPage() {
             {parseVarianProdukAffiliate(varianProduk).length === 1 && <p className="text-xs text-amber-500 mt-1">Baru 1 varian — tambahkan minimal 1 lagi agar menu pamer varian aktif.</p>}
             {parseVarianProdukAffiliate(varianProduk).length >= 2 && <p className="text-xs text-emerald-500 mt-1">✓ Pamer varian aktif: {parseVarianProdukAffiliate(varianProduk).join(' → ')}</p>}
             {gayaBerjalanAffiliate(campaign.style) && parseVarianProdukAffiliate(varianProduk).length < 2 && <p className="text-xs text-amber-500 mt-1">⚠ Gaya model berjalan paling bagus dengan minimal 2 varian di atas — tanpa varian, model berjalan dengan satu outfit saja.</p>}
+            {gayaHangerAffiliate(campaign.style) && parseVarianProdukAffiliate(varianProduk).length < 2 && <p className="text-xs text-amber-500 mt-1">⚠ Gaya pegang hanger paling bagus dengan minimal 2 varian di atas agar hanger bisa ditukar dan dua varian dibandingkan — tanpa varian, presenter memegang satu produk saja di hanger.</p>}
             {parseVarianProdukAffiliate(varianProduk).length > Math.floor(campaign.video_duration / 2.5) && <p className="text-xs text-amber-500 mt-1">⚠ {parseVarianProdukAffiliate(varianProduk).length} varian dalam video {campaign.video_duration} detik itu padat (tiap varian kurang dari 2,5 detik) — kurangi varian atau pakai durasi 15 detik agar tiap varian terbaca.</p>}
           </div>
           <div><Label>Bahasa</Label><Input value={campaign.language} onChange={(e) => setCampaign({ ...campaign, language: e.target.value })} /></div>
@@ -1098,7 +1103,7 @@ export default function AffiliateAutomationPage() {
                 {busy === 'antrean' ? <Loader2 className="h-4 w-4 animate-spin" /> : <ListVideo className="h-4 w-4" />}
                 Generate semua varian (antrean {varianAntrean(variants).length})
               </Button>
-              {!gayaPovAffiliate(campaigns.find((c) => c.id === campaignId)?.style) && parseVarianProdukAffiliate(campaigns.find((c) => c.id === campaignId)?.product_variants).length < 2 && (
+              {!gayaPovAffiliate(campaigns.find((c) => c.id === campaignId)?.style) && (gayaHangerAffiliate(campaigns.find((c) => c.id === campaignId)?.style) || parseVarianProdukAffiliate(campaigns.find((c) => c.id === campaignId)?.product_variants).length < 2) && (
               <Button variant="outline" onClick={variasikanOutfitSemua} disabled={!!busy} title="Isi outfit & nuansa berbeda (bergilir) untuk semua varian antrean">
                 {busy === 'outfit' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
                 Variasikan outfit ({varianAntrean(variants).length})

@@ -6,9 +6,9 @@
 // supaya pola klien dan worker tidak pernah meleset satu sama lain.
 export { aturanAntiOverclaim, deteksiOverclaim, deteksiOverclaimDenganProduk, sertifikatTerdukungOlehProduk } from '../../shared/affiliateOverclaim.js'
 export { DAFTAR_OUTFIT_PRESET_AFFILIATE, outfitUntukUrutan } from '../../shared/affiliateOutfit.js'
-import { gayaPovAffiliate, stagingPovAffiliate, gayaBerjalanAffiliate, stagingBerjalanAffiliate, stagingLipSyncAffiliate, blokUcapanAffiliate, parseVarianProdukAffiliate, stagingVarianProdukAffiliate, promptIntiVarianBerorangAffiliate, panduanVarianProdukAffiliate, susunPromptBerorangAffiliate } from '../../shared/affiliatePov.js'
+import { gayaPovAffiliate, stagingPovAffiliate, gayaBerjalanAffiliate, gayaHangerAffiliate, stagingBerjalanAffiliate, stagingLipSyncAffiliate, blokUcapanAffiliate, parseVarianProdukAffiliate, stagingVarianProdukAffiliate, promptIntiVarianBerorangAffiliate, panduanVarianProdukAffiliate, susunPromptBerorangAffiliate } from '../../shared/affiliatePov.js'
 import { aturanAntiOverclaim } from '../../shared/affiliateOverclaim.js'
-export { gayaPovAffiliate, gayaBerjalanAffiliate, GAYA_UNBOXING_POV, GAYA_REVIEW_POV, GAYA_PAMER_VARIAN_BERJALAN, parseVarianProdukAffiliate, MAKS_VARIAN_PRODUK_AFFILIATE } from '../../shared/affiliatePov.js'
+export { gayaPovAffiliate, gayaBerjalanAffiliate, gayaHangerAffiliate, GAYA_UNBOXING_POV, GAYA_REVIEW_POV, GAYA_PAMER_VARIAN_BERJALAN, GAYA_PAMER_VARIAN_HANGER, parseVarianProdukAffiliate, MAKS_VARIAN_PRODUK_AFFILIATE } from '../../shared/affiliatePov.js'
 
 export interface ReferensiAffiliate {
   /** Data URI foto karakter/model (subjek utama) bila berhasil diambil. */
@@ -52,12 +52,15 @@ export function promptKonsistensiAffiliate(opts: {
 }): string {
   const pov = gayaPovAffiliate(opts.style)
   const berjalan = gayaBerjalanAffiliate(opts.style)
+  const hanger = gayaHangerAffiliate(opts.style)
   const varianProduk = parseVarianProdukAffiliate(opts.productVariants)
   const pamerVarian = varianProduk.length >= 2
   const adaKarakter = pov ? false : opts.adaKarakter
   // Pamer varian: outfit ditentukan daftar varian — preset outfit satuan
   // akan bertabrakan ("MUST be changed to this outfit" vs ganti tiap varian).
-  const outfit = pov || pamerVarian ? '' : (opts.outfit || '').trim()
+  // Pegang hanger beda: preset outfit adalah pakaian presenter SENDIRI
+  // yang tetap sama sepanjang video, jadi tetap dipakai.
+  const outfit = pov || (pamerVarian && !hanger) ? '' : (opts.outfit || '').trim()
   // Lip-sync berorang ditaruh PALING AWAL prompt (mengalahkan staging
   // video_prompt AI) dan diulang di aturan penutup. POV tidak berubah.
   // Semua gaya non-POV adalah gaya berorang: model tampil dan
@@ -88,6 +91,7 @@ export function promptKonsistensiAffiliate(opts: {
       adaKarakter,
       adaProduk: opts.adaProduk,
       berjalan,
+      hanger,
       varianProduk,
     })
   }
@@ -393,6 +397,7 @@ const PANDUAN_NARASI: Record<string, string> = {
   'Comparison': 'Bandingkan "cara lama" vs produk ini secara adil: masalah umum, lalu kenapa produk ini masuk akal. Tanpa menjelekkan merek lain.',
   'Problem Solution': 'Mulai dari masalah sehari-hari yang relatable, tunjukkan produk sebagai solusinya, tutup dengan hasil yang wajar.',
   'Pamer Varian Model Berjalan': 'Model berjalan pelan ke arah kamera sambil BERBICARA langsung ke kamera (lip-sync, mulut bergerak jelas), outfit berganti persis per varian dan latar berbeda tiap segmen; narasi menyebut pilihan variannya sejalan urutan segmen, wajah model sama dan besar di frame, tutup CTA. Bukan catwalk full-body pose senyum diam, bukan satu outfit netral sepanjang video.',
+  'Pamer Varian Pegang Hanger': 'Presenter berbicara langsung ke kamera (lip-sync, mulut bergerak jelas) sambil mengangkat pakaian tiap varian di hanger kayu ke depan dada, menukar hanger per varian, lalu memegang dua hanger kiri-kanan membandingkan dua varian terakhir sambil CTA; narasi menyebut pilihan variannya sejalan urutan hanger yang diangkat, wajah presenter sama dan besar di frame, outfit presenter sendiri tetap sama sepanjang video (yang berganti hanya pakaian di hanger), latar sama atau berubah ringan saja.',
   'Storytelling': 'Cerita mini: situasi → konflik kecil → produk muncul sebagai bagian cerita → akhir menyenangkan → CTA.',
 }
 
@@ -418,13 +423,13 @@ export function panduanNarasiAffiliate(style: string, durasiDetik: number, produ
     gayaPovAffiliate(style)
       ? 'SUMBER SUARA: narasi voiceover (POV tangan saja, tidak ada orang berbicara di kamera).'
       : 'SUMBER SUARA: script+CTA adalah DIALOG yang diucapkan sendiri oleh model di kamera lewat audio native Omni Flash 1.2 (lip-sync) — tulis seperti orang berbicara langsung ke kamera, bukan narasi voiceover orang ketiga.',
-    `VIDEO_PROMPT: bahasa Inggris, video vertikal 9:16 tepat ${d} detik, sebutkan 3 beat adegan yang mengikuti narasi (hook → inti → CTA), tampilkan produk konsisten, tanpa teks di dalam video.` + (gayaPovAffiliate(style) ? ' GAYA POV WAJIB: kamera sudut pandang orang pertama melihat ke bawah ke meja/produk, HANYA tangan (dan lengan bawah seperlunya) yang masuk frame membuka kemasan/memegang dan menunjukkan produk; TIDAK ada wajah, kepala, badan, orang lain, atau cermin; produk fokus utama dan terbaca jelas.' : gayaBerjalanAffiliate(style) ? ' GAYA MODEL BERJALAN WAJIB: model yang sama berjalan PELAN ke arah kamera, wajah besar menghadap kamera dan BERBICARA lip-sync sepanjang video; outfit berganti persis tiap varian, latar berganti tiap segmen (prompt segmen dibangun otomatis sistem, video_prompt cukup singkat). DILARANG outfit netral/rajut sama sepanjang video, DILARANG full-body jauh, DILARANG pose senyum mulut tertutup diam.' : ' GAYA BERORANG WAJIB: presenter wajah besar menghadap kamera dan BERBICARA lip-sync sepanjang video, produk ditunjukkan tanpa menutupi mulut. DILARANG full-body jauh wajah kecil, DILARANG pose senyum mulut tertutup diam, DILARANG b-roll bisu.'),
+    `VIDEO_PROMPT: bahasa Inggris, video vertikal 9:16 tepat ${d} detik, sebutkan 3 beat adegan yang mengikuti narasi (hook → inti → CTA), tampilkan produk konsisten, tanpa teks di dalam video.` + (gayaHangerAffiliate(style) ? ' GAYA PEGANG HANGER WAJIB: presenter yang sama wajah besar menghadap kamera dan BERBICARA lip-sync sepanjang video sambil mengangkat pakaian tiap varian di hanger kayu ke depan dada (tangan memegang bahu hanger, pakaian besar terbaca, tidak menutupi wajah/mulut), menukar hanger per varian, dan fase terakhir memegang dua hanger sekaligus kiri-kanan membandingkan dua varian terakhir sambil CTA (prompt fase dibangun otomatis sistem, video_prompt cukup singkat). Outfit presenter sendiri TETAP SAMA sepanjang video, latar sama atau berubah ringan saja. DILARANG outfit presenter ikut berganti, DILARANG pose senyum mulut tertutup diam.' : gayaPovAffiliate(style) ? ' GAYA POV WAJIB: kamera sudut pandang orang pertama melihat ke bawah ke meja/produk, HANYA tangan (dan lengan bawah seperlunya) yang masuk frame membuka kemasan/memegang dan menunjukkan produk; TIDAK ada wajah, kepala, badan, orang lain, atau cermin; produk fokus utama dan terbaca jelas.' : gayaBerjalanAffiliate(style) ? ' GAYA MODEL BERJALAN WAJIB: model yang sama berjalan PELAN ke arah kamera, wajah besar menghadap kamera dan BERBICARA lip-sync sepanjang video; outfit berganti persis tiap varian, latar berganti tiap segmen (prompt segmen dibangun otomatis sistem, video_prompt cukup singkat). DILARANG outfit netral/rajut sama sepanjang video, DILARANG full-body jauh, DILARANG pose senyum mulut tertutup diam.' : ' GAYA BERORANG WAJIB: presenter wajah besar menghadap kamera dan BERBICARA lip-sync sepanjang video, produk ditunjukkan tanpa menutupi mulut. DILARANG full-body jauh wajah kecil, DILARANG pose senyum mulut tertutup diam, DILARANG b-roll bisu.'),
     'Narasi boleh menyebut nama produk dan harga HANYA dari data produk; sisanya gunakan kata kerja yang wajar ("bisa dipakai untuk", "dirancang untuk", "cocok kalau").',
     // Anti-overclaim SELALU aktif di panduan semua gaya (termasuk POV,
     // pamer varian, model berjalan) — fitur baru hanya menambah cara
     // tampil, bukan melonggarkan aturan klaim.
     aturanAntiOverclaim(),
-    panduanVarianProdukAffiliate(productVariants, { pov: gayaPovAffiliate(style), berjalan: gayaBerjalanAffiliate(style), durasiDetik: d }),
+    panduanVarianProdukAffiliate(productVariants, { pov: gayaPovAffiliate(style), berjalan: gayaBerjalanAffiliate(style), hanger: gayaHangerAffiliate(style), durasiDetik: d }),
   ].filter(Boolean).join('\n')
 }
 

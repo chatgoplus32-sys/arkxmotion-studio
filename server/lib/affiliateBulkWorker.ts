@@ -92,7 +92,7 @@ import {
   STALE_GENERATING_MINUTES,
 } from '../routes/affiliateAuto.js'
 import { deteksiOverclaimDenganProduk } from '../../shared/affiliateOverclaim.js'
-import { gayaPovAffiliate, stagingPovAffiliate, gayaBerjalanAffiliate, stagingBerjalanAffiliate, stagingLipSyncAffiliate, blokUcapanAffiliate, parseVarianProdukAffiliate, stagingVarianProdukAffiliate, promptIntiVarianBerorangAffiliate, susunPromptBerorangAffiliate } from '../../shared/affiliatePov.js'
+import { gayaPovAffiliate, stagingPovAffiliate, gayaBerjalanAffiliate, gayaHangerAffiliate, stagingBerjalanAffiliate, stagingLipSyncAffiliate, blokUcapanAffiliate, parseVarianProdukAffiliate, stagingVarianProdukAffiliate, promptIntiVarianBerorangAffiliate, susunPromptBerorangAffiliate } from '../../shared/affiliatePov.js'
 import { outfitUntukUrutan } from '../../shared/affiliateOutfit.js'
 import { isAdminUser } from './nexabotChargeTicket.js'
 
@@ -489,12 +489,15 @@ export function promptKonsistensiAffiliateServer(opts: {
 }): string {
   const pov = gayaPovAffiliate(opts.style)
   const berjalan = gayaBerjalanAffiliate(opts.style)
+  const hanger = gayaHangerAffiliate(opts.style)
   const varianProduk = parseVarianProdukAffiliate(opts.productVariants)
   const pamerVarian = varianProduk.length >= 2
   const adaKarakter = pov ? false : opts.adaKarakter
   // Pamer varian: outfit ditentukan daftar varian — preset outfit satuan
   // akan bertabrakan ("MUST be changed to this outfit" vs ganti tiap varian).
-  const outfit = pov || pamerVarian ? '' : (opts.outfit || '').trim()
+  // Pegang hanger beda: preset outfit adalah pakaian presenter SENDIRI
+  // yang tetap sama sepanjang video, jadi tetap dipakai.
+  const outfit = pov || (pamerVarian && !hanger) ? '' : (opts.outfit || '').trim()
   // Lip-sync berorang ditaruh PALING AWAL prompt (mengalahkan staging
   // video_prompt AI) dan diulang di aturan penutup. POV tidak berubah.
   // Semua gaya non-POV adalah gaya berorang: model tampil dan
@@ -525,6 +528,7 @@ export function promptKonsistensiAffiliateServer(opts: {
       adaKarakter,
       adaProduk: opts.adaProduk,
       berjalan,
+      hanger,
       varianProduk,
     })
   }
