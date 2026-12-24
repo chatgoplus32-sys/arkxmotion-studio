@@ -21,7 +21,7 @@ import { Copy, Download, ImagePlus, ListVideo, Loader2, Megaphone, Plus, RotateC
 // varian lewat jalur ARKX Nxbot existing (charge/poll/save sama seperti
 // ARKX Animasi). Tanpa scraping marketplace; data produk diisi manual.
 
-interface Product { id: number; url: string; marketplace: string; name: string; description: string; price: string; image_url: string; image_urls?: string; category: string; affiliate_url: string }
+interface Product { id: number; url: string; marketplace: string; name: string; description: string; price: string; image_url: string; image_urls?: string; storyboard_url?: string; category: string; affiliate_url: string }
 interface Campaign { id: number; product_id: number; name: string; audience: string; language: string; style: string; character_note: string; character_image_url: string; product_variants?: string; video_duration?: number; product_name?: string; product_image_url?: string; variant_count?: number }
 interface Variant { id: number; campaign_id: number; hook: string; script: string; cta: string; outfit: string; caption: string; hashtags: string; video_prompt: string; status: string; result_url: string; error: string; updated_at?: string }
 interface SocialConnection { id: number; platform: string; label: string; external_id: string; created_at: string }
@@ -69,6 +69,8 @@ export default function AffiliateAutomationPage() {
   const [varianProduk, setVarianProduk] = useState<string[]>([''])
   // Foto produk form (maks 3, urut varian warna): slot 1 = foto utama.
   const [fotoProduk, setFotoProduk] = useState<string[]>([''])
+  // Storyboard produk: satu gambar berisi panel 3 foto produk (form produk).
+  const [storyboardProduk, setStoryboardProduk] = useState('')
   const [antrean, setAntrean] = useState<{ selesai: number; total: number } | null>(null)
   const [logAntrean, setLogAntrean] = useState<string[]>([])
   const [bulkRun, setBulkRun] = useState<BulkRun | null>(null)
@@ -271,9 +273,10 @@ export default function AffiliateAutomationPage() {
     if (busyRef.current) return
     aturBusy('produk')
     try {
-      await api('/products', { method: 'POST', body: JSON.stringify({ ...produk, image_url: '', image_urls: parseFotoProdukAffiliate(fotoProduk) }) })
+      await api('/products', { method: 'POST', body: JSON.stringify({ ...produk, image_url: '', image_urls: parseFotoProdukAffiliate(fotoProduk), storyboard_url: storyboardProduk.trim() }) })
       setProduk({ url: '', name: '', description: '', price: '', image_url: '', category: '', affiliate_url: '' })
       setFotoProduk([''])
+      setStoryboardProduk('')
       toast('Produk tersimpan', 'success'); await muat()
     } catch (e: any) { toast(e.message, 'error') } finally { aturBusy('') }
   }
@@ -357,6 +360,17 @@ export default function AffiliateAutomationPage() {
       toast(bersih.length ? `${bersih.length} foto produk tersimpan — otomatis dipakai semua gaya` : 'Foto produk dihapus', 'success')
       await muat()
     } catch (e: any) { toast(e.message || 'Gagal memperbarui foto produk', 'error') }
+  }
+
+  // Ganti/hapus storyboard produk campaign terpilih (satu gambar panel).
+  const gantiStoryboardTerpilih = async (url: string) => {
+    const camp = campaigns.find((c) => c.id === campaignId)
+    if (!camp) return
+    try {
+      await api(`/products/${camp.product_id}`, { method: 'PATCH', body: JSON.stringify({ storyboard_url: url }) })
+      toast(url ? 'Storyboard produk tersimpan — dipakai sebagai satu referensi produk' : 'Storyboard produk dihapus', 'success')
+      await muat()
+    } catch (e: any) { toast(e.message || 'Gagal memperbarui storyboard produk', 'error') }
   }
 
   // Durasi video campaign terpilih bisa diubah tanpa membuat ulang campaign
@@ -586,11 +600,34 @@ export default function AffiliateAutomationPage() {
   // tetap tanpa foto karakter (tangan saja).
   const siapkanMedia = async (camp?: Campaign, prod?: Product) => {
     const daftarFoto = parseFotoProdukAffiliate(prod?.image_urls || prod?.image_url || '')
+    const ambilKarakter = (): Promise<{ media?: string; gagal?: string }> =>
+      gayaPovAffiliate(camp?.style) ? Promise.resolve<{ media?: string; gagal?: string }>({}) : mediaFoto(camp?.character_image_url || '', 'Foto karakter')
+    // Storyboard upload (satu gambar panel-panel produk) diutamakan:
+    // terkirim sebagai satu media produk. Gagal -> jalur foto satuan/grid.
+    const storyboardUrl = (prod?.storyboard_url || '').trim()
+    let gagalStoryboard: string | undefined
+    if (storyboardUrl) {
+      const [karakter, board] = await Promise.all([
+        ambilKarakter(),
+        mediaFoto(storyboardUrl, 'Foto storyboard produk'),
+      ])
+      if (board.media) {
+        const produkList = [board.media]
+        return {
+          karakter: karakter.media, produk: board.media, produkList,
+          digabungFotoProduk: false, storyboard: true,
+          jumlahFotoProduk: Math.max(daftarFoto.length, parseVarianProdukAffiliate(camp?.product_variants).length, 1),
+          gagal: [karakter.gagal, board.gagal].filter(Boolean) as string[],
+          media: urutanMediaAffiliate({ karakter: karakter.media, produk: produkList }),
+        }
+      }
+      gagalStoryboard = board.gagal
+    }
     const [karakter, ...semuaProduk] = await Promise.all([
-      gayaPovAffiliate(camp?.style) ? Promise.resolve<{ media?: string; gagal?: string }>({}) : mediaFoto(camp?.character_image_url || '', 'Foto karakter'),
+      ambilKarakter(),
       ...(daftarFoto.length ? daftarFoto : ['']).map((url, i) => mediaFoto(url, i === 0 ? 'Foto produk' : `Foto produk ${i + 1}`)),
     ])
-    const gagal = [karakter.gagal, ...semuaProduk.map((p) => p.gagal)].filter(Boolean) as string[]
+    const gagal = [karakter.gagal, gagalStoryboard, ...semuaProduk.map((p) => p.gagal)].filter(Boolean) as string[]
     const produkList = semuaProduk.map((p) => p.media).filter((m): m is string => !!m)
     // Batas upstream 2 media/job (audit live): total >2 -> foto produk
     // digabung satu grid; gagal menggabung -> 2 media pertama saja.
@@ -605,7 +642,7 @@ export default function AffiliateAutomationPage() {
         media = media.slice(0, 2)
       }
     }
-    return { karakter: karakter.media, produk: produkList[0], produkList, digabungFotoProduk, gagal, media }
+    return { karakter: karakter.media, produk: produkList[0], produkList, digabungFotoProduk, storyboard: false, jumlahFotoProduk: produkList.length, gagal, media }
   }
 
   // Inti generate satu varian: pola charge/submit/poll/save persis ARKX
@@ -622,7 +659,7 @@ export default function AffiliateAutomationPage() {
   // itu selesai dan saldo di-refund lewat catch di bawah.
   const generateSatuVarian = async (
     v: Variant,
-    ref: { karakter?: string; produk?: string; produkList?: string[]; digabungFotoProduk?: boolean; media: string[] },
+    ref: { karakter?: string; produk?: string; produkList?: string[]; digabungFotoProduk?: boolean; storyboard?: boolean; jumlahFotoProduk?: number; media: string[] },
     taskId?: string,
   ): Promise<string> => {
     if (!token) throw new Error('Sesi berakhir — login ulang')
@@ -653,8 +690,9 @@ export default function AffiliateAutomationPage() {
         catatanKarakter: camp?.character_note,
         adaKarakter: !!ref.karakter,
         adaProduk: (ref.produkList?.length || 0) > 0 || !!ref.produk,
-        jumlahFotoProduk: ref.produkList?.length || (ref.produk ? 1 : 0),
+        jumlahFotoProduk: ref.jumlahFotoProduk ?? (ref.produkList?.length || (ref.produk ? 1 : 0)),
         fotoProdukDigabung: ref.digabungFotoProduk,
+        fotoStoryboard: ref.storyboard,
         style: camp?.style,
         productVariants: camp?.product_variants,
       })
@@ -988,6 +1026,23 @@ export default function AffiliateAutomationPage() {
               </Button>
             )}
           </div>
+          <div className="sm:col-span-2"><Label>Foto Storyboard Produk (opsional — 1 gambar berisi 3 foto)</Label>
+            <p className="text-xs text-muted-foreground mt-1 mb-2">Alternatif: upload SATU gambar storyboard yang panelnya berisi foto produk ke-1 sampai ke-3 berjajar kiri→kanan sesuai urutan varian — 3 foto masuk sebagai satu foto referensi. Bila storyboard diisi, foto satuan di atas tidak ikut dikirim; kosongkan bila ingin foto satuan yang digabung otomatis oleh sistem.</p>
+            <div className="flex gap-2">
+              <Input value={storyboardProduk} placeholder="URL storyboard produk (panel 1–3 foto)…" onChange={(e) => setStoryboardProduk(e.target.value)} />
+              <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs text-primary shrink-0" aria-label="Upload foto storyboard produk">
+                <ImagePlus className="h-4 w-4" /> Upload
+                <input type="file" accept="image/*" className="hidden" disabled={!!busy}
+                  onChange={(e) => { void uploadFoto(e.target.files?.[0], (url) => setStoryboardProduk(url)); e.target.value = '' }} />
+              </label>
+              {storyboardProduk && (
+                <Button type="button" variant="ghost" size="sm" onClick={() => setStoryboardProduk('')} aria-label="Hapus storyboard produk">
+                  <Trash2 className="h-4 w-4" />
+                </Button>
+              )}
+            </div>
+            {storyboardProduk && <img src={storyboardProduk} alt="Preview storyboard produk" className="mt-2 h-28 rounded-lg object-cover" />}
+          </div>
           <div><Label>URL affiliate</Label><Input value={produk.affiliate_url} onChange={(e) => setProduk({ ...produk, affiliate_url: e.target.value })} /></div>
         </div>
         {parseFotoProdukAffiliate(fotoProduk).length > 0 && (
@@ -1119,6 +1174,31 @@ export default function AffiliateAutomationPage() {
                   </label>
                 )}
                 <p className="mt-1 text-xs text-muted-foreground">Semua foto otomatis dipakai sebagai referensi produk pada semua gaya — urutannya mengikuti varian warna di bawah. Foto karakter di sampingnya menjaga wajah model tetap sama (gaya POV tetap tanpa orang).</p>
+                <div className="mt-3 border-t border-border pt-2">
+                  <Label>Foto Storyboard Produk (1 gambar = 3 foto)</Label>
+                  {prod?.storyboard_url
+                    ? (
+                      <div className="mt-2">
+                        <img src={prod.storyboard_url} alt="Storyboard produk terpilih" className="h-24 rounded-lg object-cover" />
+                        <div className="mt-1 flex gap-3">
+                          <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-primary">
+                            <ImagePlus className="h-4 w-4" /> Ganti storyboard
+                            <input type="file" accept="image/*" className="hidden" disabled={!!busy}
+                              onChange={(e) => { void uploadFoto(e.target.files?.[0], (url) => { void gantiStoryboardTerpilih(url) }); e.target.value = '' }} />
+                          </label>
+                          <button type="button" disabled={!!busy} onClick={() => void gantiStoryboardTerpilih('')} className="text-xs text-destructive">Hapus storyboard</button>
+                        </div>
+                      </div>
+                    )
+                    : (
+                      <label className="mt-2 inline-flex cursor-pointer items-center gap-2 text-xs text-primary">
+                        <ImagePlus className="h-4 w-4" /> Upload storyboard (panel 3 foto produk)
+                        <input type="file" accept="image/*" className="hidden" disabled={!!busy}
+                          onChange={(e) => { void uploadFoto(e.target.files?.[0], (url) => { void gantiStoryboardTerpilih(url) }); e.target.value = '' }} />
+                      </label>
+                    )}
+                  <p className="mt-1 text-xs text-muted-foreground">Bila storyboard diisi, satu gambar ini yang dikirim sebagai referensi produk (panel kiri→kanan = urutan varian di bawah) dan foto satuan di atas tidak ikut dikirim.</p>
+                </div>
               </div>
               <div>
                 <Label>Foto karakter campaign ini</Label>

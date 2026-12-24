@@ -52,6 +52,8 @@ export function promptKonsistensiAffiliate(opts: {
   jumlahFotoProduk?: number
   /** Foto produk digabung satu gambar grid (batas upstream 2 media/job). */
   fotoProdukDigabung?: boolean
+  /** Media produk berupa satu gambar storyboard panel varian (upload). */
+  fotoStoryboard?: boolean
   /** Gaya campaign; gaya POV = tangan saja tanpa orang (foto karakter diabaikan). */
   style?: string
   /** Daftar varian produk (warna/tipe) untuk pamer varian; <2 = perilaku lama. */
@@ -99,6 +101,7 @@ export function promptKonsistensiAffiliate(opts: {
       adaProduk: opts.adaProduk,
       jumlahFotoProduk: opts.jumlahFotoProduk,
       fotoProdukDigabung: opts.fotoProdukDigabung,
+      fotoStoryboard: opts.fotoStoryboard,
       berjalan,
       hanger,
       varianProduk,
@@ -112,7 +115,11 @@ export function promptKonsistensiAffiliate(opts: {
   if (berjalan && !intiVarian) baris.push(stagingBerjalanAffiliate(pamerVarian))
   if (pamerVarian && pov) baris.push(stagingVarianProdukAffiliate(varianProduk, { pov, berjalan, durasiDetik: opts.durationSeconds }))
   if (pov && (opts.jumlahFotoProduk || 0) > 1) {
-    baris.push(opts.fotoProdukDigabung
+    baris.push(opts.fotoStoryboard
+      ? (pamerVarian
+        ? `The product storyboard is ONE image containing side-by-side panels in variant order (left to right: ${varianProduk.slice(0, opts.jumlahFotoProduk).map((v, i) => `${['1st', '2nd', '3rd'][i] || `${i + 1}th`} = ${v}`).join(', ')}) — show each variant exactly as its panel.`
+        : 'The product storyboard is ONE image containing side-by-side panels of the product colors/types (left to right) — show every variant exactly as its panel.')
+      : opts.fotoProdukDigabung
       ? (pamerVarian
         ? `The product reference photos are combined side by side into ONE grid image (left to right in variant order: ${varianProduk.slice(0, opts.jumlahFotoProduk).map((v, i) => `${['1st', '2nd', '3rd'][i] || `${i + 1}th`} = ${v}`).join(', ')}) — show each variant exactly as its section of the grid.`
         : 'The product reference photos are combined side by side into ONE grid image (left to right) — show every color/type exactly as its section of the grid.')

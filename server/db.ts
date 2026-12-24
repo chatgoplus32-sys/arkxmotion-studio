@@ -1992,6 +1992,7 @@ db.exec(`
     price TEXT NOT NULL DEFAULT '',
     image_url TEXT NOT NULL DEFAULT '',
     image_urls TEXT NOT NULL DEFAULT '',
+    storyboard_url TEXT NOT NULL DEFAULT '',
     category TEXT NOT NULL DEFAULT '',
     affiliate_url TEXT NOT NULL DEFAULT '',
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
@@ -2163,6 +2164,12 @@ if (!kolomProduk.some((c) => c.name === 'image_urls')) {
 }
 for (const baris of db.prepare("SELECT id, image_url FROM affiliate_auto_product WHERE image_url <> '' AND image_urls = ''").all() as Array<{ id: number; image_url: string }>) {
   db.prepare('UPDATE affiliate_auto_product SET image_urls = ? WHERE id = ?').run(JSON.stringify([baris.image_url]), baris.id)
+}
+// Storyboard produk: SATU gambar berisi panel 3 foto produk (kiri→kanan
+// urut varian) yang dikirim sebagai satu media referensi — solusi upload
+// pilihan pengguna di samping grid otomatis server. Kosong = perilaku lama.
+if (!kolomProduk.some((c) => c.name === 'storyboard_url')) {
+  db.exec("ALTER TABLE affiliate_auto_product ADD COLUMN storyboard_url TEXT NOT NULL DEFAULT ''")
 }
 
 // Outfit & nuansa per varian (fitur ganti kostum bulk, 22 Des 2026): DB lama

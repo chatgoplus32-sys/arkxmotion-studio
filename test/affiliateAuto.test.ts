@@ -166,6 +166,13 @@ test('prompt multi-foto produk: pemetaan foto->varian disebut eksplisit (berjala
   const gridPov = promptKonsistensiAffiliate({ ...dasar, style: 'Review POV', adaKarakter: false, productVariants: ['Kaos Hitam', 'Kaos Putih'], fotoProdukDigabung: true })
   assert.match(gridPov, /combined side by side into ONE grid image \(left to right in variant order: 1st = Kaos Hitam, 2nd = Kaos Putih\)/)
   assert.equal(promptKonsistensiAffiliateServer({ ...dasar, style: 'Review POV', adaKarakter: false, productVariants: ['Kaos Hitam', 'Kaos Putih'], fotoProdukDigabung: true }), gridPov, 'grid POV paritas server')
+  // Storyboard upload: satu gambar panel-panel varian, wording storyboard.
+  const boardJalan = promptKonsistensiAffiliate({ ...dasar, style: 'Pamer Varian Model Berjalan', productVariants: varian, fotoStoryboard: true })
+  assert.ok(boardJalan.includes('Foto storyboard produk adalah satu gambar berisi panel-panel varian berjajar kiri ke kanan: pertama Kaos Hitam, kedua Kaos Putih, ketiga Kemeja Biru'))
+  assert.equal(promptKonsistensiAffiliateServer({ ...dasar, style: 'Pamer Varian Model Berjalan', productVariants: varian, fotoStoryboard: true }), boardJalan, 'storyboard paritas server')
+  const boardPov = promptKonsistensiAffiliate({ ...dasar, style: 'Review POV', adaKarakter: false, productVariants: ['Kaos Hitam', 'Kaos Putih'], fotoStoryboard: true })
+  assert.match(boardPov, /product storyboard is ONE image containing side-by-side panels in variant order \(left to right: 1st = Kaos Hitam, 2nd = Kaos Putih\)/)
+  assert.equal(promptKonsistensiAffiliateServer({ ...dasar, style: 'Review POV', adaKarakter: false, productVariants: ['Kaos Hitam', 'Kaos Putih'], fotoStoryboard: true }), boardPov, 'storyboard POV paritas server')
   // Satu foto: tidak ada kalimat pemetaan (perilaku lama utuh).
   const satu = promptKonsistensiAffiliate({ ...dasar, style: 'Pamer Varian Model Berjalan', jumlahFotoProduk: 1, productVariants: varian })
   assert.doesNotMatch(satu, /dikirim berurutan sesuai varian/)
@@ -176,9 +183,12 @@ test('segel sumber: posting terjadwal disembunyikan sementara, foto produk maks 
   assert.match(halaman, /\{false && \(\s*<Section title="4\. Posting Terjadwal"/, 'bagian posting terjadwal harus tersembunyi (false &&)')
   assert.ok(halaman.includes('Foto produk campaign ini (maks {MAKS_FOTO_PRODUK_AFFILIATE})'))
   assert.ok(halaman.includes("Tambah foto produk ({fotoProduk.length}/{MAKS_FOTO_PRODUK_AFFILIATE})"))
+  assert.ok(halaman.includes('Foto Storyboard Produk (1 gambar = 3 foto)'))
+  assert.ok(halaman.includes('setStoryboardProduk'))
   const routes = fs.readFileSync(new URL('../server/routes/affiliateAuto.ts', import.meta.url), 'utf8')
   assert.ok(routes.includes('parseFotoProdukAffiliate'))
   assert.ok(routes.includes('image_urls'))
+  assert.ok(routes.includes('storyboard_url'))
 })
 
 test('prompt konsistensi: narasi yang diucapkan = script LALU CTA (sesuai lip-sync)', () => {

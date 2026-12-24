@@ -161,6 +161,45 @@ test('siapkanMediaBulk: total media >2 digabung grid jadi <=2 media terkirim (ba
   assert.equal(duaPov.digabungFotoProduk, false)
 })
 
+test('siapkanMediaBulk: storyboard upload diutamakan sebagai satu media produk; gagal ambil -> fallback foto satuan', async () => {
+  const TINY = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////2wBDAf//////////////////////////////////////////////////////////////////////////////////////wAARCAABAAEDASIAAhEBAxEB/8QAFAABAAAAAAAAAAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAADP/xAAUAQEAAAAAAAAAAAAAAAAAAAAA/8QAFBEBAAAAAAAAAAAAAAAAAAAAAP/aAAwDAQACEQMRAD8AvwH/2Q=='
+  const terpanggil: string[] = []
+  const { deps } = depsStub({
+    ambilMedia: async (url: string, label: string) => {
+      terpanggil.push(url)
+      if (url.includes('board-rusak')) return { gagal: `${label} gagal diambil (HTTP 404)` }
+      return url ? { media: TINY } : { gagal: `${label} kosong` }
+    },
+  })
+  const board = await siapkanMediaBulk(
+    { character_image_url: 'https://x/karakter.jpg', style: 'Pamer Varian Pegang Hanger', product_variants: 'Kaos Hitam\nKaos Putih\nKemeja Biru' },
+    { image_url: 'https://x/1.jpg', image_urls: JSON.stringify(['https://x/1.jpg', 'https://x/2.jpg', 'https://x/3.jpg']), storyboard_url: 'https://x/board.jpg' },
+    deps,
+  )
+  assert.equal(board.storyboard, true)
+  assert.equal(board.media.length, 2, 'karakter + storyboard = 2 media')
+  assert.equal(board.jumlahFotoProduk, 3, 'panel storyboard dipetakan ke 3 varian')
+  assert.ok(terpanggil.includes('https://x/board.jpg'), 'storyboard diambil')
+  assert.ok(!terpanggil.includes('https://x/2.jpg'), 'foto satuan tidak ikut diambil bila storyboard berhasil')
+
+  const povBoard = await siapkanMediaBulk(
+    { character_image_url: 'https://x/karakter.jpg', style: 'Unboxing POV', product_variants: 'Kaos Hitam\nKaos Putih' },
+    { image_url: '', image_urls: '', storyboard_url: 'https://x/board.jpg' },
+    deps,
+  )
+  assert.equal(povBoard.media.length, 1, 'POV storyboard saja = 1 media')
+  assert.equal(povBoard.jumlahFotoProduk, 2, 'jumlah panel dari daftar varian bila foto satuan kosong')
+
+  const rusak = await siapkanMediaBulk(
+    { character_image_url: '', style: 'Review POV' },
+    { image_url: 'https://x/1.jpg', image_urls: JSON.stringify(['https://x/1.jpg', 'https://x/2.jpg']), storyboard_url: 'https://x/board-rusak.jpg' },
+    deps,
+  )
+  assert.equal(rusak.storyboard, false, 'storyboard gagal ambil -> fallback')
+  assert.equal(rusak.media.length, 2, 'fallback ke 2 foto satuan')
+  assert.ok(rusak.gagal.some((g) => g.includes('storyboard')), 'kegagalan storyboard tercatat')
+})
+
 /** Seed baris job per varian (sumber kebenaran resume/stop paralel). */
 function seedJobBulk(runId: number, variantId: number, fields: { jobId?: string; accountId?: string; usageId?: number | null } = {}) {
   db.prepare(

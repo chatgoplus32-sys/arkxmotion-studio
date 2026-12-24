@@ -622,6 +622,10 @@ export function susunPromptBerorangAffiliate(opts: {
    *  dikirim (batas upstream sesi cookie: maks 2 media per job — audit
    *  live 24 Des 2026: 3–4 media gagal render instan, 1–2 sukses). */
   fotoProdukDigabung?: boolean
+  /** Media produk berupa SATU gambar storyboard panel-panel varian
+   *  (upload pengguna, kiri→kanan urut varian) — diutamakan atas foto
+   *  produk satuan/grid bila diisi. */
+  fotoStoryboard?: boolean
   berjalan?: boolean
   /** Gaya pegang hanger: varian diangkat di hanger, outfit presenter tetap. */
   hanger?: boolean
@@ -731,7 +735,11 @@ export function susunPromptBerorangAffiliate(opts: {
       ? `${hanger ? 'Pakaian di hanger' : 'Produknya'} sama persis seperti foto referensi ${opts.adaKarakter ? 'kedua' : 'produk itu'} — desain, label, dan bahannya sama${pamerVarian ? ', warna dan bentuknya berubah mengikuti tiap varian yang disebut' : ''}, terlihat jelas.`
       : '',
     (opts.jumlahFotoProduk || 0) > 1
-      ? opts.fotoProdukDigabung
+      ? opts.fotoStoryboard
+        ? pamerVarian
+          ? `Foto storyboard produk adalah satu gambar berisi panel-panel varian berjajar kiri ke kanan: ${varian.slice(0, opts.jumlahFotoProduk).map((v, i) => `${['pertama', 'kedua', 'ketiga'][i] || `ke-${i + 1}`} ${v}`).join(', ')} — tampilkan tiap pakaian persis seperti panelnya masing-masing.`
+          : 'Foto storyboard produk berisi panel-panel warna/tipe produk berjajar kiri ke kanan — tampilkan semua varian persis seperti gambarnya di tiap panel.'
+        : opts.fotoProdukDigabung
         ? pamerVarian
           ? `Foto-foto produk referensi digabung berdampingan dalam satu gambar grid (kiri ke kanan sesuai urutan varian: ${varian.slice(0, opts.jumlahFotoProduk).map((v, i) => `${['pertama', 'kedua', 'ketiga'][i] || `ke-${i + 1}`} ${v}`).join(', ')}) — tampilkan tiap pakaian persis seperti gambarnya di posisi grid tersebut.`
           : 'Foto-foto produk referensi digabung berdampingan dalam satu gambar grid (kiri ke kanan) — tampilkan semua warna/tipe produk persis seperti gambarnya di grid itu.'

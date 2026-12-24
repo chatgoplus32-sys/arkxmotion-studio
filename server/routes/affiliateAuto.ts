@@ -304,6 +304,8 @@ router.post('/products', authenticateToken, (req: AuthRequest, res: Response) =>
     Array.isArray(req.body?.image_urls) ? req.body.image_urls : teks(req.body?.image_url, 2000),
   )
   if (daftarFoto.some((u) => !httpsUrlValid(u))) return res.status(400).json({ error: 'URL gambar produk harus https yang valid' })
+  const storyboardUrl = teks(req.body?.storyboard_url, 2000)
+  if (storyboardUrl && !httpsUrlValid(storyboardUrl)) return res.status(400).json({ error: 'URL storyboard produk harus https yang valid' })
   const imageUrl = daftarFoto[0] || ''
   // P1-6: batas jumlah produk dan dedup URL (setelah normalisasi).
   const batas = batasProdukError(req.user!.id, url)
@@ -311,10 +313,10 @@ router.post('/products', authenticateToken, (req: AuthRequest, res: Response) =>
   // Marketplace selalu dihitung server dari URL — klien tidak boleh meng-override.
   const marketplace = deteksiMarketplace(url)
   const info = db.prepare(
-    `INSERT INTO affiliate_auto_product (user_id, url, marketplace, name, description, price, image_url, image_urls, category, affiliate_url)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO affiliate_auto_product (user_id, url, marketplace, name, description, price, image_url, image_urls, storyboard_url, category, affiliate_url)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(req.user!.id, url, marketplace, name, teks(req.body?.description, 3000), teks(req.body?.price, 100),
-    imageUrl, JSON.stringify(daftarFoto), teks(req.body?.category, 100), affiliateUrl)
+    imageUrl, JSON.stringify(daftarFoto), storyboardUrl, teks(req.body?.category, 100), affiliateUrl)
   res.status(201).json({ product: produkMilik(req.user!.id, Number(info.lastInsertRowid)) })
 })
 
@@ -339,6 +341,9 @@ router.patch('/products/:id', authenticateToken, (req: AuthRequest, res: Respons
         : (milik.image_urls || milik.image_url || ''),
   )
   if (daftarFoto.some((u) => !httpsUrlValid(u))) return res.status(400).json({ error: 'URL gambar produk harus https yang valid' })
+  const storyboardUrl = req.body?.storyboard_url === undefined
+    ? (milik.storyboard_url || '') : teks(req.body.storyboard_url, 2000)
+  if (storyboardUrl && !httpsUrlValid(storyboardUrl)) return res.status(400).json({ error: 'URL storyboard produk harus https yang valid' })
   if (affiliateUrl && !urlValid(affiliateUrl)) return res.status(400).json({ error: 'URL affiliate harus http/https yang valid' })
   // P1-6: dedup juga berlaku saat URL produk diubah (kecuali terhadap dirinya sendiri).
   if (normalisasiUrlProduk(url) !== normalisasiUrlProduk(milik.url) && produkDuplikat(req.user!.id, url, id)) {
@@ -346,13 +351,13 @@ router.patch('/products/:id', authenticateToken, (req: AuthRequest, res: Respons
   }
   db.prepare(
     `UPDATE affiliate_auto_product SET
-       url = ?, name = ?, description = ?, price = ?, image_url = ?, image_urls = ?, category = ?,
+       url = ?, name = ?, description = ?, price = ?, image_url = ?, image_urls = ?, storyboard_url = ?, category = ?,
        affiliate_url = ?, marketplace = ?, updated_at = CURRENT_TIMESTAMP
      WHERE id = ? AND user_id = ?`,
   ).run(url, name,
     req.body?.description === undefined ? milik.description : teks(req.body.description, 3000),
     req.body?.price === undefined ? milik.price : teks(req.body.price, 100),
-    daftarFoto[0] || '', JSON.stringify(daftarFoto),
+    daftarFoto[0] || '', JSON.stringify(daftarFoto), storyboardUrl,
     req.body?.category === undefined ? milik.category : teks(req.body.category, 100),
     affiliateUrl, deteksiMarketplace(url), id, req.user!.id)
   res.json({ product: produkMilik(req.user!.id, id) })

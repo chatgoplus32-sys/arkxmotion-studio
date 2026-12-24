@@ -487,6 +487,8 @@ export function promptKonsistensiAffiliateServer(opts: {
   jumlahFotoProduk?: number
   /** Foto produk digabung satu gambar grid (batas upstream 2 media/job). */
   fotoProdukDigabung?: boolean
+  /** Media produk berupa satu gambar storyboard panel varian (upload). */
+  fotoStoryboard?: boolean
   /** Gaya campaign; gaya POV = tangan saja tanpa orang (foto karakter diabaikan). */
   style?: string
   /** Daftar varian produk (warna/tipe) untuk pamer varian; <2 = perilaku lama. */
@@ -534,6 +536,7 @@ export function promptKonsistensiAffiliateServer(opts: {
       adaProduk: opts.adaProduk,
       jumlahFotoProduk: opts.jumlahFotoProduk,
       fotoProdukDigabung: opts.fotoProdukDigabung,
+      fotoStoryboard: opts.fotoStoryboard,
       berjalan,
       hanger,
       varianProduk,
@@ -547,7 +550,11 @@ export function promptKonsistensiAffiliateServer(opts: {
   if (berjalan && !intiVarian) baris.push(stagingBerjalanAffiliate(pamerVarian))
   if (pamerVarian && pov) baris.push(stagingVarianProdukAffiliate(varianProduk, { pov, berjalan, durasiDetik: opts.durationSeconds }))
   if (pov && (opts.jumlahFotoProduk || 0) > 1) {
-    baris.push(opts.fotoProdukDigabung
+    baris.push(opts.fotoStoryboard
+      ? (pamerVarian
+        ? `The product storyboard is ONE image containing side-by-side panels in variant order (left to right: ${varianProduk.slice(0, opts.jumlahFotoProduk).map((v, i) => `${['1st', '2nd', '3rd'][i] || `${i + 1}th`} = ${v}`).join(', ')}) — show each variant exactly as its panel.`
+        : 'The product storyboard is ONE image containing side-by-side panels of the product colors/types (left to right) — show every variant exactly as its panel.')
+      : opts.fotoProdukDigabung
       ? (pamerVarian
         ? `The product reference photos are combined side by side into ONE grid image (left to right in variant order: ${varianProduk.slice(0, opts.jumlahFotoProduk).map((v, i) => `${['1st', '2nd', '3rd'][i] || `${i + 1}th`} = ${v}`).join(', ')}) — show each variant exactly as its section of the grid.`
         : 'The product reference photos are combined side by side into ONE grid image (left to right) — show every color/type exactly as its section of the grid.')
@@ -822,24 +829,52 @@ export interface MediaBulk {
    *  melebihi batas upstream sesi cookie (2 media/job, audit live
    *  24 Des 2026). Prompt menyebut posisi grid-nya. */
   digabungFotoProduk?: boolean
+  /** True bila media produk adalah satu gambar storyboard upload pengguna
+   *  (panel-panel varian dalam satu foto) — diutamakan atas foto satuan. */
+  storyboard?: boolean
+  /** Jumlah foto/panel produk untuk prompt (pemetaan ke varian). */
+  jumlahFotoProduk: number
   /** Media yang benar-benar dikirim — selalu <= 2 item. */
   media: string[]
 }
 
 /** Siapkan foto referensi sekali per run (bukan per varian). */
 export async function siapkanMediaBulk(
-  campaign: { character_image_url: string; style?: string },
-  product: { image_url: string; image_urls?: string | null },
+  campaign: { character_image_url: string; style?: string; product_variants?: string | null },
+  product: { image_url: string; image_urls?: string | null; storyboard_url?: string | null },
   deps: BulkDeps,
 ): Promise<MediaBulk & { gagal: string[] }> {
   const daftarProduk = parseFotoProdukAffiliate(product.image_urls || product.image_url || '')
+  // Storyboard upload pengguna (satu gambar berisi panel 3 foto produk)
+  // diutamakan: terkirim sebagai SATU media produk, total tetap <= 2.
+  // Gagal mengambilnya -> jatuh ke jalur foto satuan/grid biasa di bawah.
+  const storyboardUrl = (product.storyboard_url || '').trim()
+  let gagalStoryboard: string | undefined
+  if (storyboardUrl) {
+    const [karakter, board] = await Promise.all([
+      gayaPovAffiliate(campaign.style) ? Promise.resolve<{ media?: string; gagal?: string }>({}) : deps.ambilMedia(campaign.character_image_url || '', 'Foto karakter'),
+      deps.ambilMedia(storyboardUrl, 'Foto storyboard produk'),
+    ])
+    if (board.media) {
+      const produkList = [board.media]
+      const media = [karakter.media, ...produkList].filter((m): m is string => !!m)
+      const gagal = [karakter.gagal, board.gagal].filter((g): g is string => !!g)
+      return {
+        karakter: karakter.media, produk: produkList[0], produkList,
+        digabungFotoProduk: false, storyboard: true,
+        jumlahFotoProduk: Math.max(daftarProduk.length, parseVarianProdukAffiliate(campaign.product_variants).length, 1),
+        media, gagal,
+      }
+    }
+    gagalStoryboard = board.gagal
+  }
   const [karakter, ...produkSatu] = await Promise.all([
     gayaPovAffiliate(campaign.style) ? Promise.resolve<{ media?: string; gagal?: string }>({}) : deps.ambilMedia(campaign.character_image_url || '', 'Foto karakter'),
     // Tanpa foto produk sama sekali, ambilMedia('') tetap dipanggil seperti
     // jalur lama supaya pesan gagalnya tidak berubah.
     ...(daftarProduk.length ? daftarProduk : ['']).map((url, i) => deps.ambilMedia(url, i === 0 ? 'Foto produk' : `Foto produk ${i + 1}`)),
   ])
-  const gagal = [karakter.gagal, ...produkSatu.map((p) => p.gagal)].filter((g): g is string => !!g)
+  const gagal = [karakter.gagal, gagalStoryboard, ...produkSatu.map((p) => p.gagal)].filter((g): g is string => !!g)
   const produkList = produkSatu.map((p) => p.media).filter((m): m is string => !!m)
   // Batas upstream sesi cookie terbukti live: >2 media per job i2v gagal
   // render instan (1–2 sukses). Bila karakter+foto produk melebihi 2,
@@ -857,7 +892,7 @@ export async function siapkanMediaBulk(
       media = media.slice(0, 2)
     }
   }
-  return { karakter: karakter.media, produk: produkList[0], produkList, digabungFotoProduk, media, gagal }
+  return { karakter: karakter.media, produk: produkList[0], produkList, digabungFotoProduk, storyboard: false, jumlahFotoProduk: produkList.length, media, gagal }
 }
 
 /** Run diminta berhenti ATAU sudah berakhir (oleh pekerja lain — mis. stop
@@ -1058,8 +1093,9 @@ export async function prosesSatuVarianBulk(
       catatanKarakter: campaign.character_note,
       adaKarakter: !!media.karakter,
       adaProduk: media.produkList.length > 0,
-      jumlahFotoProduk: media.produkList.length,
+      jumlahFotoProduk: media.jumlahFotoProduk,
       fotoProdukDigabung: media.digabungFotoProduk,
+      fotoStoryboard: media.storyboard,
       style: campaign.style,
       productVariants: campaign.product_variants,
     })
@@ -1315,11 +1351,11 @@ export async function prosesBulkRun(runId: number, deps: BulkDeps): Promise<void
   try {
     media = await siapkanMediaBulk(campaign, product, deps)
   } catch (e: any) {
-    media = { media: [], produkList: [], gagal: [`Foto referensi gagal disiapkan (${e?.message || e})`] }
+    media = { media: [], produkList: [], jumlahFotoProduk: 0, gagal: [`Foto referensi gagal disiapkan (${e?.message || e})`] }
   }
   run = ambilBulkRun(runId) ?? run
   if (media.gagal.length) tambahLogBulkRun(runId, `Foto referensi gagal: ${media.gagal.join('; ')} — generate lanjut tanpa referensi itu`)
-  else if (media.media.length) tambahLogBulkRun(runId, 'Foto referensi: ' + [media.karakter && 'karakter', media.produkList.length && `produk x${media.produkList.length}${media.digabungFotoProduk ? ' (digabung grid 1 gambar — batas upstream 2 media/job)' : ''}`].filter(Boolean).join(' + '))
+  else if (media.media.length) tambahLogBulkRun(runId, 'Foto referensi: ' + [media.karakter && 'karakter', media.produkList.length && (media.storyboard ? `storyboard produk (${media.jumlahFotoProduk} panel)` : `produk x${media.produkList.length}${media.digabungFotoProduk ? ' (digabung grid 1 gambar — batas upstream 2 media/job)' : ''}`)].filter(Boolean).join(' + '))
   else tambahLogBulkRun(runId, 'Tanpa foto referensi (t2v) — upload foto produk/karakter agar lebih konsisten')
   if (run.status === 'stopping') {
     akhiriBulkRun(runId, 'stopped', 'Antrean dihentikan sebelum varian pertama.')
