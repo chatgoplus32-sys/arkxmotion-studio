@@ -10,7 +10,7 @@ import {
 import { refundNexabotWallet, fetchNexabotWallet, nexabotFreeForModel, NEXABOT_PRICE_FALLBACK } from '@/lib/nexabotWallet'
 import { rememberPendingCharge } from '@/lib/pendingCharges'
 import { uploadBlobToCdn } from '@/lib/cdn'
-import { promptKonsistensiAffiliate, urutanMediaAffiliate, varianAntrean, sanitasiNamaFile, namaFileVideoAffiliate, varianScriptTidakLengkap, DURASI_VIDEO_AFFILIATE, durasiVideoAffiliate, maksKataScriptAffiliate, panduanNarasiAffiliate, aturanAntiOverclaim, deteksiOverclaim, deteksiOverclaimDenganProduk, narasiKepanjangan, estimasiDetikBaca, outfitUntukUrutan } from '@/lib/affiliateAuto'
+import { promptKonsistensiAffiliate, urutanMediaAffiliate, varianAntrean, sanitasiNamaFile, namaFileVideoAffiliate, varianScriptTidakLengkap, DURASI_VIDEO_AFFILIATE, durasiVideoAffiliate, maksKataScriptAffiliate, panduanNarasiAffiliate, aturanAntiOverclaim, deteksiOverclaim, deteksiOverclaimDenganProduk, narasiKepanjangan, estimasiDetikBaca, outfitUntukUrutan, gayaPovAffiliate } from '@/lib/affiliateAuto'
 import { startGenerationTask, removeActiveTask, throwIfGenerationStopped, GenerationStoppedError } from '@/lib/backgroundTasks'
 import { putarGemini, kunciGeminiPribadi } from '@/lib/geminiRotation'
 import { runNexabotJobWithSessionFallback } from '@/pages/image-to-video/nexabotSessionFallback'
@@ -33,7 +33,14 @@ interface Summary { products: number; campaigns: number; variants: number; done:
 const VARIAN_PER_PANGGILAN_SCRIPT = 10
 const MAKS_VARIAN_PER_HARI = 100
 
-const STYLES = ['UGC Product', 'Product Demo', 'Product Review', 'Unboxing', 'Listicle', 'Comparison', 'Problem Solution', 'Storytelling']
+const STYLES = ['UGC Product', 'Product Demo', 'Product Review', 'Unboxing', 'Unboxing POV', 'Review POV', 'Listicle', 'Comparison', 'Problem Solution', 'Storytelling']
+/** Label ramah pemula: bedakan gaya ada-orang vs POV tangan saja. */
+const LABEL_GAYA: Record<string, string> = {
+  'Unboxing': 'Unboxing (ada orangnya)',
+  'Product Review': 'Product Review (ada orangnya)',
+  'Unboxing POV': 'Unboxing POV (tangan saja, tanpa wajah)',
+  'Review POV': 'Review POV (tangan saja, tanpa wajah)',
+}
 const inputCls = 'w-full rounded-lg border border-border bg-background px-3 py-2 text-sm'
 
 export default function AffiliateAutomationPage() {
@@ -493,7 +500,7 @@ export default function AffiliateAutomationPage() {
   // Siapkan media referensi sekali per antrean: [karakter, produk].
   const siapkanMedia = async (camp?: Campaign, prod?: Product) => {
     const [karakter, produkFoto] = await Promise.all([
-      mediaFoto(camp?.character_image_url || '', 'Foto karakter'),
+      gayaPovAffiliate(camp?.style) ? Promise.resolve<{ media?: string; gagal?: string }>({}) : mediaFoto(camp?.character_image_url || '', 'Foto karakter'),
       mediaFoto(prod?.image_url || '', 'Foto produk'),
     ])
     const gagal = [karakter.gagal, produkFoto.gagal].filter(Boolean) as string[]
@@ -545,6 +552,7 @@ export default function AffiliateAutomationPage() {
         catatanKarakter: camp?.character_note,
         adaKarakter: !!ref.karakter,
         adaProduk: !!ref.produk,
+        style: camp?.style,
       })
       const url = await runNexabotJobWithSessionFallback<string>(
         async (auth, via) => {
@@ -866,8 +874,9 @@ export default function AffiliateAutomationPage() {
           <div><Label>Target audiens</Label><Input value={campaign.audience} onChange={(e) => setCampaign({ ...campaign, audience: e.target.value })} /></div>
           <div><Label>Gaya konten</Label>
             <select className={inputCls} value={campaign.style} onChange={(e) => setCampaign({ ...campaign, style: e.target.value })}>
-              {STYLES.map((s) => <option key={s}>{s}</option>)}
-            </select></div>
+              {STYLES.map((s) => <option key={s} value={s}>{LABEL_GAYA[s] || s}</option>)}
+            </select>
+            {gayaPovAffiliate(campaign.style) && <p className="text-xs text-muted-foreground mt-1">POV = kamera seperti mata penonton melihat ke bawah: hanya tangan yang membuka/menunjukkan produk, tanpa wajah dan tanpa orang. Foto karakter tidak dipakai untuk gaya ini.</p>}</div>
           <div><Label>Durasi video</Label>
             <select className={inputCls} value={campaign.video_duration} onChange={(e) => setCampaign({ ...campaign, video_duration: Number(e.target.value) })}>
               {DURASI_VIDEO_AFFILIATE.map((d) => <option key={d} value={d}>{d} detik</option>)}

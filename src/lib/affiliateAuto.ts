@@ -6,6 +6,8 @@
 // supaya pola klien dan worker tidak pernah meleset satu sama lain.
 export { aturanAntiOverclaim, deteksiOverclaim, deteksiOverclaimDenganProduk, sertifikatTerdukungOlehProduk } from '../../shared/affiliateOverclaim.js'
 export { DAFTAR_OUTFIT_PRESET_AFFILIATE, outfitUntukUrutan } from '../../shared/affiliateOutfit.js'
+import { gayaPovAffiliate, stagingPovAffiliate } from '../../shared/affiliatePov.js'
+export { gayaPovAffiliate, GAYA_UNBOXING_POV, GAYA_REVIEW_POV } from '../../shared/affiliatePov.js'
 
 export interface ReferensiAffiliate {
   /** Data URI foto karakter/model (subjek utama) bila berhasil diambil. */
@@ -42,16 +44,21 @@ export function promptKonsistensiAffiliate(opts: {
   outfit?: string
   adaKarakter: boolean
   adaProduk: boolean
+  /** Gaya campaign; gaya POV = tangan saja tanpa orang (foto karakter diabaikan). */
+  style?: string
 }): string {
-  const outfit = (opts.outfit || '').trim()
+  const pov = gayaPovAffiliate(opts.style)
+  const adaKarakter = pov ? false : opts.adaKarakter
+  const outfit = pov ? '' : (opts.outfit || '').trim()
   const baris: string[] = [opts.videoPrompt.trim()]
-  if (opts.adaKarakter && opts.adaProduk) {
+  if (pov) baris.push(stagingPovAffiliate(opts.style))
+  if (adaKarakter && opts.adaProduk) {
     baris.push(
       'CONSISTENCY: The person in the video must be exactly the same person as in the FIRST reference photo — same face, hairstyle, skin tone' + (outfit ? '.' : ', and outfit.') + ' ' +
       'The product must be exactly the same product as in the SECOND reference photo — same bottle/packaging shape, label, logo, and colors. ' +
       'Do not redesign, replace, or morph the product; keep it clearly visible and unchanged in every frame.',
     )
-  } else if (opts.adaKarakter) {
+  } else if (adaKarakter) {
     baris.push(
       'CONSISTENCY: The person in the video must be exactly the same person as in the reference photo — same face, hairstyle, skin tone' + (outfit ? '.' : ', and outfit in every frame.'),
     )
@@ -65,7 +72,7 @@ export function promptKonsistensiAffiliate(opts: {
     baris.push(`OUTFIT & NUANCE: ${outfit} — the character's clothing MUST be changed to this outfit (ignore the outfit in the reference photo; keep her face and identity exactly the same), and the scene, lighting and mood must follow this description. The product stays exactly the same.`)
   }
   baris.push(`Product: ${opts.namaProduk}${opts.deskripsiProduk ? `. ${opts.deskripsiProduk}` : ''}`)
-  if (opts.catatanKarakter) baris.push(`Character note: ${opts.catatanKarakter}`)
+  if (opts.catatanKarakter && !pov) baris.push(`Character note: ${opts.catatanKarakter}`)
   // Ucapan dikunci PERSIS di akhir prompt (paling diingat model): percobaan
   // nyata 23 Des 2026 menunjukkan instruksi "speaks the script" yang halus
   // diabaikan Omni Flash 1.2 — ia mengarang narasi sendiri dan bicara sampai
@@ -80,7 +87,7 @@ export function promptKonsistensiAffiliate(opts: {
   baris.push(
     'Rules: do not improvise, do not paraphrase, do not add or remove words, no other dialogue, no extra sentences. '
     + infoDurasi
-    + (opts.adaKarakter
+    + (adaKarakter
       ? 'The character faces the camera the whole time, holding/showing the product, and her mouth visibly articulates every word in natural lip-sync with these lines. '
       : 'A clear Indonesian voiceover speaks these lines; the voice is the only speech track. ')
     + 'Finish speaking completely BEFORE the final second — the last word must end before the video ends, never cut off mid-word or mid-sentence. Background music optional but must stay quiet under the voice.',
@@ -175,6 +182,8 @@ const PANDUAN_NARASI: Record<string, string> = {
   'Product Demo': 'Peragakan produk langkah demi langkah (pegang → pakai → hasil terlihat), sebut fitur konkret dari data produk, tanpa klaim berlebihan.',
   'Product Review': 'Review jujur ala kreator: kesan pertama, plus-minus yang masuk akal dari data produk, lalu rekomendasi untuk siapa produk ini cocok.',
   'Unboxing': 'Mulai dari paket dibuka, reaksi pertama melihat produk, sentuhan detail kemasan, lalu kesan pemakaian pertama.',
+  'Unboxing POV': 'Unboxing sudut pandang orang pertama (POV): narasi voiceover seolah penonton sendiri yang membuka paket — sebut yang tangan lakukan dan yang terlihat dari dekat, tanpa menyebut wajah/ekspresi orang.',
+  'Review POV': 'Review sudut pandang orang pertama (POV): narasi voiceover sambil tangan memegang, memutar, dan menunjukkan detail produk dari dekat; kesan jujur dan rekomendasi, tanpa menyebut wajah/ekspresi orang.',
   'Listicle': 'Sebut 2-3 alasan/poin cepat yang jelas berbeda, masing-masing satu kalimat pendek, diakhiri CTA.',
   'Comparison': 'Bandingkan "cara lama" vs produk ini secara adil: masalah umum, lalu kenapa produk ini masuk akal. Tanpa menjelekkan merek lain.',
   'Problem Solution': 'Mulai dari masalah sehari-hari yang relatable, tunjukkan produk sebagai solusinya, tutup dengan hasil yang wajar.',
@@ -199,7 +208,7 @@ export function panduanNarasiAffiliate(style: string, durasiDetik: number): stri
     `TOTAL kata yang DIUCAPKAN = script + CTA ≤ ${kata}. Ini anggaran gabungan: kalau script memakai ${kata - cta} kata, CTA maks ${cta} kata. Jangan melebihi.`,
     `JATAH KATA per bagian: hook ≤ ${hook} kata (1 kalimat pendek, WAJIB jadi kalimat pertama script — jangan diulang di tempat lain), inti ≤ ${inti} kata, CTA ≤ ${cta} kata (1 kalimat). Setiap kalimat maks 12 kata dan satu klausa — hindari kalimat majemuk panjang yang bikin cepat.`,
     `GAYA "${style}": ${gaya}`,
-    `VIDEO_PROMPT: bahasa Inggris, video vertikal 9:16 tepat ${d} detik, sebutkan 3 beat adegan yang mengikuti narasi (hook → inti → CTA), tampilkan produk konsisten, tanpa teks di dalam video.`,
+    `VIDEO_PROMPT: bahasa Inggris, video vertikal 9:16 tepat ${d} detik, sebutkan 3 beat adegan yang mengikuti narasi (hook → inti → CTA), tampilkan produk konsisten, tanpa teks di dalam video.` + (gayaPovAffiliate(style) ? ' GAYA POV WAJIB: kamera sudut pandang orang pertama melihat ke bawah ke meja/produk, HANYA tangan (dan lengan bawah seperlunya) yang masuk frame membuka kemasan/memegang dan menunjukkan produk; TIDAK ada wajah, kepala, badan, orang lain, atau cermin; produk fokus utama dan terbaca jelas.' : ''),
     'Narasi boleh menyebut nama produk dan harga HANYA dari data produk; sisanya gunakan kata kerja yang wajar ("bisa dipakai untuk", "dirancang untuk", "cocok kalau").',
   ].join('\n')
 }

@@ -4,7 +4,8 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import db from '../server/db.ts'
 import { deteksiMarketplace, urlValid, countValid, characterImageValid, httpsUrlValid, resultUrlValid, varianScriptError, pulihkanVarianMacet, AFFILIATE_STYLES, normalisasiUrlProduk, produkDuplikat, batasProdukError, batasCampaignError, batasScriptError, batasVideoError, hitungScriptHariIni, catatScriptHariIni, hitungVideoHariIni, catatVideoHariIni, MAKS_PRODUK_PER_USER, MAKS_CAMPAIGN_PER_PRODUK, MAKS_SCRIPT_PER_HARI, MAKS_VIDEO_PER_HARI } from '../server/routes/affiliateAuto.ts'
-import { urutanMediaAffiliate, promptKonsistensiAffiliate, varianAntrean, sanitasiNamaFile, namaFileVideoAffiliate, validasiDaftarVarian, varianScriptTidakLengkap, durasiVideoAffiliate, maksKataScriptAffiliate, DURASI_VIDEO_AFFILIATE, panduanNarasiAffiliate, aturanAntiOverclaim, deteksiOverclaim, deteksiOverclaimDenganProduk, sertifikatTerdukungOlehProduk, narasiKepanjangan, estimasiDetikBaca, DAFTAR_OUTFIT_PRESET_AFFILIATE, outfitUntukUrutan } from '../src/lib/affiliateAuto.ts'
+import { urutanMediaAffiliate, promptKonsistensiAffiliate, varianAntrean, sanitasiNamaFile, namaFileVideoAffiliate, validasiDaftarVarian, varianScriptTidakLengkap, durasiVideoAffiliate, maksKataScriptAffiliate, DURASI_VIDEO_AFFILIATE, panduanNarasiAffiliate, aturanAntiOverclaim, deteksiOverclaim, deteksiOverclaimDenganProduk, sertifikatTerdukungOlehProduk, narasiKepanjangan, estimasiDetikBaca, DAFTAR_OUTFIT_PRESET_AFFILIATE, outfitUntukUrutan, gayaPovAffiliate } from '../src/lib/affiliateAuto.ts'
+import { promptKonsistensiAffiliateServer } from '../server/lib/affiliateBulkWorker.ts'
 
 after(() => bersihkanTempDb())
 
@@ -30,7 +31,7 @@ test('deteksi marketplace tidak tertipu domain mirip', () => {
 
 test('gaya campaign di-whitelist server sesuai frontend', () => {
   assert.deepEqual([...AFFILIATE_STYLES], [
-    'UGC Product', 'Product Demo', 'Product Review', 'Unboxing',
+    'UGC Product', 'Product Demo', 'Product Review', 'Unboxing', 'Unboxing POV', 'Review POV',
     'Listicle', 'Comparison', 'Problem Solution', 'Storytelling',
   ])
   const halaman = fs.readFileSync(new URL('../src/pages/AffiliateAutomation.tsx', import.meta.url), 'utf8')
@@ -615,4 +616,54 @@ test('segel: resultUrlValid menerima URL absolut aplikasi sendiri berpath r2-fil
   assert.ok(!resultUrlValid('blob:http://localhost/abc'), 'blob ditolak')
   assert.ok(!resultUrlValid('https://evil.example.com/api/public/r2-file/x.mp4'), 'host asing ditolak')
   assert.ok(!resultUrlValid('https://arkxmotion-studio.win/bukan-r2-file/x.mp4'), 'path lain di host aplikasi ditolak')
+})
+
+test('gaya POV: prompt tangan saja tanpa wajah/orang, produk fokus (client = server)', () => {
+  const dasar = { videoPrompt: 'Hands with a perfume bottle on a table', script: 'Wangi banget', cta: 'Cek keranjang kuning', namaProduk: 'Parfum X', outfit: 'Blazer krem', catatanKarakter: 'model Yogi', adaKarakter: true, adaProduk: true }
+  for (const style of ['Unboxing POV', 'Review POV']) {
+    assert.equal(gayaPovAffiliate(style), true)
+    const p = promptKonsistensiAffiliate({ ...dasar, style })
+    assert.match(p, /POV SHOT \(first-person view\)/)
+    assert.match(p, /ONLY the creator's two hands/)
+    assert.match(p, /no face, no head, no body/)
+    assert.match(p, /no mirror/)
+    assert.match(p, /main focus/)
+    assert.match(p, /voiceover only/)
+    // Foto karakter/outfit/catatan karakter diabaikan: tidak ada kunci wajah/lip-sync.
+    assert.doesNotMatch(p, /same face/)
+    assert.doesNotMatch(p, /lip-sync/)
+    assert.doesNotMatch(p, /OUTFIT & NUANCE/)
+    assert.doesNotMatch(p, /Character note/)
+    // Produk tetap dikunci dari foto referensi; script+CTA tetap diucapkan persis.
+    assert.match(p, /same product as in the reference photo/)
+    assert.ok(p.includes('"Wangi banget Cek keranjang kuning"'))
+    // Paritas bulk server persis sama.
+    assert.equal(promptKonsistensiAffiliateServer({ ...dasar, style }), p)
+  }
+  assert.match(promptKonsistensiAffiliate({ ...dasar, style: 'Unboxing POV' }), /open the package step by step/)
+  assert.match(promptKonsistensiAffiliate({ ...dasar, style: 'Review POV' }), /slowly rotate it/)
+  // Gaya lama tidak berubah: tanpa staging POV, wajah tetap dikunci.
+  for (const style of ['Unboxing', 'Product Review', 'UGC Product', undefined]) {
+    const p = promptKonsistensiAffiliate({ ...dasar, style })
+    assert.doesNotMatch(p, /POV SHOT/)
+    assert.match(p, /same face/)
+  }
+})
+
+test('panduan narasi POV + label UI tangan saja terdaftar', () => {
+  for (const style of ['Unboxing POV', 'Review POV']) {
+    const g = panduanNarasiAffiliate(style, 15)
+    assert.match(g, /GAYA POV WAJIB/)
+    assert.match(g, /HANYA tangan/)
+    assert.match(g, /TIDAK ada wajah/)
+  }
+  assert.doesNotMatch(panduanNarasiAffiliate('Unboxing', 15), /GAYA POV WAJIB/)
+  const halaman = fs.readFileSync(new URL('../src/pages/AffiliateAutomation.tsx', import.meta.url), 'utf8')
+  assert.ok(halaman.includes("'Unboxing POV': 'Unboxing POV (tangan saja, tanpa wajah)'"))
+  assert.ok(halaman.includes("'Review POV': 'Review POV (tangan saja, tanpa wajah)'"))
+  assert.match(halaman, /gayaPovAffiliate\(camp\?\.style\)/)
+  assert.match(halaman, /style: camp\?\.style/)
+  const worker = fs.readFileSync(new URL('../server/lib/affiliateBulkWorker.ts', import.meta.url), 'utf8')
+  assert.match(worker, /gayaPovAffiliate\(campaign\.style\)/)
+  assert.match(worker, /style: campaign\.style/)
 })

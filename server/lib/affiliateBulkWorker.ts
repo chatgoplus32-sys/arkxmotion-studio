@@ -91,6 +91,7 @@ import {
   STALE_GENERATING_MINUTES,
 } from '../routes/affiliateAuto.js'
 import { deteksiOverclaimDenganProduk } from '../../shared/affiliateOverclaim.js'
+import { gayaPovAffiliate, stagingPovAffiliate } from '../../shared/affiliatePov.js'
 import { outfitUntukUrutan } from '../../shared/affiliateOutfit.js'
 import { isAdminUser } from './nexabotChargeTicket.js'
 
@@ -476,16 +477,21 @@ export function promptKonsistensiAffiliateServer(opts: {
   outfit?: string
   adaKarakter: boolean
   adaProduk: boolean
+  /** Gaya campaign; gaya POV = tangan saja tanpa orang (foto karakter diabaikan). */
+  style?: string
 }): string {
-  const outfit = (opts.outfit || '').trim()
+  const pov = gayaPovAffiliate(opts.style)
+  const adaKarakter = pov ? false : opts.adaKarakter
+  const outfit = pov ? '' : (opts.outfit || '').trim()
   const baris: string[] = [opts.videoPrompt.trim()]
-  if (opts.adaKarakter && opts.adaProduk) {
+  if (pov) baris.push(stagingPovAffiliate(opts.style))
+  if (adaKarakter && opts.adaProduk) {
     baris.push(
       'CONSISTENCY: The person in the video must be exactly the same person as in the FIRST reference photo — same face, hairstyle, skin tone' + (outfit ? '.' : ', and outfit.') + ' ' +
       'The product must be exactly the same product as in the SECOND reference photo — same bottle/packaging shape, label, logo, and colors. ' +
       'Do not redesign, replace, or morph the product; keep it clearly visible and unchanged in every frame.',
     )
-  } else if (opts.adaKarakter) {
+  } else if (adaKarakter) {
     baris.push(
       'CONSISTENCY: The person in the video must be exactly the same person as in the reference photo — same face, hairstyle, skin tone' + (outfit ? '.' : ', and outfit in every frame.'),
     )
@@ -499,7 +505,7 @@ export function promptKonsistensiAffiliateServer(opts: {
     baris.push(`OUTFIT & NUANCE: ${outfit} — the character's clothing MUST be changed to this outfit (ignore the outfit in the reference photo; keep her face and identity exactly the same), and the scene, lighting and mood must follow this description. The product stays exactly the same.`)
   }
   baris.push(`Product: ${opts.namaProduk}${opts.deskripsiProduk ? `. ${opts.deskripsiProduk}` : ''}`)
-  if (opts.catatanKarakter) baris.push(`Character note: ${opts.catatanKarakter}`)
+  if (opts.catatanKarakter && !pov) baris.push(`Character note: ${opts.catatanKarakter}`)
   // Ucapan dikunci PERSIS di akhir prompt (paling diingat model): percobaan
   // nyata 23 Des 2026 menunjukkan instruksi "speaks the script" yang halus
   // diabaikan Omni Flash 1.2 — ia mengarang narasi sendiri dan bicara sampai
@@ -514,7 +520,7 @@ export function promptKonsistensiAffiliateServer(opts: {
   baris.push(
     'Rules: do not improvise, do not paraphrase, do not add or remove words, no other dialogue, no extra sentences. '
     + infoDurasi
-    + (opts.adaKarakter
+    + (adaKarakter
       ? 'The character faces the camera the whole time, holding/showing the product, and her mouth visibly articulates every word in natural lip-sync with these lines. '
       : 'A clear Indonesian voiceover speaks these lines; the voice is the only speech track. ')
     + 'Finish speaking completely BEFORE the final second — the last word must end before the video ends, never cut off mid-word or mid-sentence. Background music optional but must stay quiet under the voice.',
@@ -742,12 +748,12 @@ export interface MediaBulk {
 
 /** Siapkan foto referensi sekali per run (bukan per varian). */
 export async function siapkanMediaBulk(
-  campaign: { character_image_url: string },
+  campaign: { character_image_url: string; style?: string },
   product: { image_url: string },
   deps: BulkDeps,
 ): Promise<MediaBulk & { gagal: string[] }> {
   const [karakter, produkFoto] = await Promise.all([
-    deps.ambilMedia(campaign.character_image_url || '', 'Foto karakter'),
+    gayaPovAffiliate(campaign.style) ? Promise.resolve<{ media?: string; gagal?: string }>({}) : deps.ambilMedia(campaign.character_image_url || '', 'Foto karakter'),
     deps.ambilMedia(product.image_url || '', 'Foto produk'),
   ])
   const gagal = [karakter.gagal, produkFoto.gagal].filter((g): g is string => !!g)
@@ -806,7 +812,7 @@ export async function prosesSatuVarianBulk(
   runId: number,
   variant: VarianBulk,
   media: MediaBulk,
-  campaign: { name: string; character_note: string; video_duration?: number },
+  campaign: { name: string; character_note: string; video_duration?: number; style?: string },
   product: { name: string; description: string },
   deps: BulkDeps,
 ): Promise<'selesai' | 'gagal' | 'dilewati'> {
@@ -951,6 +957,7 @@ export async function prosesSatuVarianBulk(
       catatanKarakter: campaign.character_note,
       adaKarakter: !!media.karakter,
       adaProduk: !!media.produk,
+      style: campaign.style,
     })
     const validasi = validateOmniFlashPayload({
       mode: media.media.length ? 'i2v' : 't2v',
@@ -1289,7 +1296,7 @@ async function prosesVarianDenganAkhir(
   runId: number,
   variant: VarianBulk,
   media: MediaBulk,
-  campaign: { name: string; character_note: string; video_duration?: number },
+  campaign: { name: string; character_note: string; video_duration?: number; style?: string },
   product: { name: string; description: string },
   deps: BulkDeps,
 ): Promise<'lanjut' | 'berhenti' | 'cap-habis'> {

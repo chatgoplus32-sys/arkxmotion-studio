@@ -35,7 +35,7 @@ export const MARKETPLACES = ['shopee', 'tokopedia', 'tiktok', 'lazada', 'lainnya
 
 /** Gaya konten yang diizinkan — cermin STYLES di src/pages/AffiliateAutomation.tsx. */
 export const AFFILIATE_STYLES = [
-  'UGC Product', 'Product Demo', 'Product Review', 'Unboxing',
+  'UGC Product', 'Product Demo', 'Product Review', 'Unboxing', 'Unboxing POV', 'Review POV',
   'Listicle', 'Comparison', 'Problem Solution', 'Storytelling',
 ] as const
 
