@@ -44,6 +44,7 @@ import { recordStudioUsage, studioGeminiKey } from './studioAi.js'
 import { buatAss } from './shortsWorker.js'
 import { cleanVideoWatermark } from './watermarkCleaner.js'
 import { isAdminUser } from './nexabotChargeTicket.js'
+import { ditolakSafetyFilterDracin, lembutkanPromptSafetyDracin, PESAN_SAFETY_FINAL_DRACIN } from '../../shared/dracinSafety.js'
 
 const APP_URL = (process.env.APP_URL || 'https://arkxmotion-studio.win').replace(/\/+$/, '')
 const TICK_MS = 5_000
@@ -232,7 +233,14 @@ async function simpanVideo(buf: Buffer, prefix: string): Promise<string> {
 }
 
 /** Selesaikan satu scene: submit (bila perlu) → poll → unduh → suara/ffmpeg → simpan. */
-async function prosesScene(batch: BatchRow, scene: SceneRow, input: AnimasiInput, admin: boolean): Promise<void> {
+async function prosesScene(
+  batch: BatchRow,
+  scene: SceneRow,
+  input: AnimasiInput,
+  admin: boolean,
+  opsi: { promptOverride?: string; upayaSafety?: number } = {},
+): Promise<void> {
+  const upayaSafety = opsi.upayaSafety ?? 0
   let usageId: number | null = scene.usage_id ?? null
   let jobId = scene.upstream_job_id || ''
   let accountId = scene.upstream_account_id || ''
@@ -283,7 +291,7 @@ async function prosesScene(batch: BatchRow, scene: SceneRow, input: AnimasiInput
         }
       }
 
-      let prompt = input.scenes[scene.idx]?.video_prompt || ''
+      let prompt = opsi.promptOverride ?? input.scenes[scene.idx]?.video_prompt ?? ''
       if (adaMediaKarakter && input.mode === 'dracin' && !/REFERENCE IMAGES|Keep each character/i.test(prompt)) {
         prompt += '\n\nCONTINUITY LOCK: keep every character\'s face, hairstyle, body and outfit identical to their character-sheet reference image in every frame and every scene, unless the story explicitly plans a costume change. All characters are Indonesian. NO burned-in text, timecode, timestamp, name labels, lower thirds, HUD, fps counter, camera overlay or watermark anywhere in frame.'
       }
@@ -411,10 +419,31 @@ async function prosesScene(batch: BatchRow, scene: SceneRow, input: AnimasiInput
     const finalUrl = await simpanVideo(akhirBuf, 'animasi-batch')
     simpanScene(scene.id, { status: 'done', video_url: hasilUrl, final_url: finalUrl, error: '' })
   } catch (e: any) {
-    const pesan = String(e?.message || e || 'Gagal membuat video').slice(0, 400)
+    const pesanMentah = String(e?.message || e || 'Gagal membuat video')
     // Refund hanya bila job belum pernah dibuat (kalau sudah, keputusan refund
     // dibuat di cabang poll di atas supaya tidak menggandakan).
     if (!sudahPunyaJob) refund(usageId)
+    // Drama Cina ditolak safety filter: coba ulang OTOMATIS sampai 2×
+    // dengan prompt dilembutkan (konfrontasi verbal, tanpa kekerasan
+    // fisik eksplisit), member tidak menekan apa pun. Percobaan gagal
+    // sudah direfund di atas/di cabang poll, jadi percobaan berikut
+    // memotong ulang dan hasil akhir tetap satu potongan; scene yang
+    // sudah selesai tidak pernah masuk jalur ini.
+    if (input.mode === 'dracin' && ditolakSafetyFilterDracin(pesanMentah) && upayaSafety < 2 && !batchBerhenti(batch.id)) {
+      const promptAsli = opsi.promptOverride ?? input.scenes[scene.idx]?.video_prompt ?? ''
+      simpanScene(scene.id, { status: 'generating', usage_id: null, upstream_job_id: '', upstream_account_id: '', error: '' })
+      await prosesScene(
+        batch,
+        { ...scene, usage_id: null, upstream_job_id: '', upstream_account_id: '' },
+        input,
+        admin,
+        { promptOverride: lembutkanPromptSafetyDracin(promptAsli, (upayaSafety + 1) as 1 | 2), upayaSafety: upayaSafety + 1 },
+      )
+      return
+    }
+    const pesan = input.mode === 'dracin' && ditolakSafetyFilterDracin(pesanMentah)
+      ? PESAN_SAFETY_FINAL_DRACIN
+      : pesanMentah.slice(0, 400)
     simpanScene(scene.id, { status: 'error', error: pesan })
   }
 }
@@ -437,14 +466,21 @@ async function prosesBatch(batch: BatchRow): Promise<void> {
     await prosesScene(batch, scene, input, admin)
   }
 
-  const antrean = db.prepare("SELECT * FROM animasi_batch_scene WHERE batch_id = ? AND status IN ('queued','generating') ORDER BY idx").all(batch.id) as SceneRow[]
-  const pekerja = async () => {
-    while (antrean.length > 0) {
-      const scene = antrean.shift() as SceneRow
-      await jalankanScene(scene)
+  // Pindai ulang antrean: scene gagal yang diantrekan ulang SAAT batch
+  // masih berjalan (tombol "Ulangi Scene Gagal" untuk scene lain) harus
+  // ikut diproses run ini, bukan yatim setelah batch ditandai failed.
+  while (true) {
+    const antrean = db.prepare("SELECT * FROM animasi_batch_scene WHERE batch_id = ? AND status IN ('queued','generating') ORDER BY idx").all(batch.id) as SceneRow[]
+    if (antrean.length === 0) break
+    const pekerja = async () => {
+      while (antrean.length > 0) {
+        const scene = antrean.shift() as SceneRow
+        await jalankanScene(scene)
+      }
     }
+    await Promise.all(Array.from({ length: Math.min(konkurensi, antrean.length || 1) }, pekerja))
+    if (batchBerhenti(batch.id)) break
   }
-  await Promise.all(Array.from({ length: Math.min(konkurensi, antrean.length || 1) }, pekerja))
 
   if (batchBerhenti(batch.id)) {
     db.prepare("UPDATE animasi_batch_scene SET status = 'stopped', error = CASE WHEN error = '' THEN 'Dihentikan operator.' ELSE error END, updated_at = CURRENT_TIMESTAMP WHERE batch_id = ? AND status = 'queued'").run(batch.id)

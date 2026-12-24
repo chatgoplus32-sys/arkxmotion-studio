@@ -14,6 +14,7 @@ import { authenticateToken, AuthRequest } from '../middleware/auth.js'
 import { getLicenseState } from '../lib/license.js'
 import { gabungBatchSelesai, kickAnimasiBatch, type AnimasiInput } from '../lib/animasiWorker.js'
 import { SHORTS_SUB_COLORS } from '../lib/shortsWorker.js'
+import { bolehRetrySceneDracin, batchMasihMemprosesDracin } from '../../shared/dracinSafety.js'
 
 const router = Router()
 const MAKS_SCENE = 12
@@ -155,12 +156,15 @@ router.post('/batches/:id/retry-scene', authenticateToken, requireProDracin, (re
     const idx = Number(req.body?.idx)
     const row = batchMilik(id, userId)
     if (!row) return res.status(404).json({ error: 'Batch tidak ditemukan' })
-    if (row.status === 'running' || row.status === 'stopping' || row.status === 'queued') {
-      return res.status(409).json({ error: 'Batch masih berjalan — tunggu selesai dulu untuk mengulang scene.' })
-    }
     const scene = db.prepare('SELECT * FROM animasi_batch_scene WHERE batch_id = ? AND idx = ?').get(id, idx) as any
     if (!scene) return res.status(404).json({ error: 'Scene tidak ditemukan' })
-    if (scene.status === 'done') return res.status(400).json({ error: 'Scene ini sudah selesai — tidak perlu diulang.' })
+    // Scene final (selesai/gagal) tidak mengunci retry: batch
+    // selesai-sebagian (4/6, 5/6) dan batch yang baru saja diantrekan
+    // ulang untuk scene gagal lain tetap membuka retry scene ini.
+    // Worker memindai ulang antrean, scene selesai tidak ditagih ulang.
+    const semuaStatus = (db.prepare('SELECT status FROM animasi_batch_scene WHERE batch_id = ?').all(id) as any[]).map((x) => x.status)
+    const keputusan = bolehRetrySceneDracin(row.status, scene.status, semuaStatus)
+    if (!keputusan.boleh) return res.status(409).json({ error: keputusan.alasan })
     if (scene.usage_id) {
       const usage = db.prepare('SELECT status FROM nexabot_usage WHERE id = ?').get(scene.usage_id) as { status: string } | undefined
       if (usage?.status === 'used') {
@@ -169,7 +173,9 @@ router.post('/batches/:id/retry-scene', authenticateToken, requireProDracin, (re
     }
     db.transaction(() => {
       db.prepare(`UPDATE animasi_batch_scene SET status = 'queued', usage_id = NULL, upstream_job_id = '', upstream_account_id = '', video_url = '', final_url = '', error = '', updated_at = CURRENT_TIMESTAMP WHERE id = ?`).run(scene.id)
-      db.prepare(`UPDATE animasi_batch SET status = 'queued', merged_url = '', error = '', updated_at = CURRENT_TIMESTAMP WHERE id = ?`).run(id)
+      // Batch yang sedang running tetap running (worker aktif memindai
+      // ulang antrean); batch final/basi dihidupkan lagi jadi queued.
+      db.prepare(`UPDATE animasi_batch SET status = CASE WHEN status = 'running' THEN 'running' ELSE 'queued' END, merged_url = '', error = '', updated_at = CURRENT_TIMESTAMP WHERE id = ?`).run(id)
     })()
     kickAnimasiBatch()
     res.json({ batch: publik(batchMilik(id, userId)) })
@@ -183,7 +189,8 @@ router.post('/batches/:id/merge', authenticateToken, requireProDracin, async (re
     const id = Number(req.params.id)
     const row = batchMilik(id, req.user!.id)
     if (!row) return res.status(404).json({ error: 'Batch tidak ditemukan' })
-    if (row.status === 'running' || row.status === 'stopping' || row.status === 'queued') {
+    const semuaStatus = (db.prepare('SELECT status FROM animasi_batch_scene WHERE batch_id = ?').all(id) as any[]).map((x) => x.status)
+    if (batchMasihMemprosesDracin(row.status, semuaStatus)) {
       return res.status(409).json({ error: 'Batch masih berjalan — tunggu selesai dulu untuk menggabung.' })
     }
     const mergedUrl = await gabungBatchSelesai(id)

@@ -32,6 +32,13 @@ import {
   type DracinScene,
   type DracinRencana,
 } from '../src/lib/dracinBaru.js'
+import {
+  ditolakSafetyFilterDracin,
+  lembutkanPromptSafetyDracin,
+  bolehRetrySceneDracin,
+  batchMasihMemprosesDracin,
+  PESAN_SAFETY_FINAL_DRACIN,
+} from '../shared/dracinSafety.js'
 
 /**
  * Dracin baru (rebuild dari nol, struktur BBU): lokasi dikunci, garis
@@ -843,4 +850,54 @@ test('revisi2: persistensi sheet + peringatan sebelum generate di halaman', () =
   assert.ok(page.includes('saveNexabotResult(submitted.jobId, auth'), 'sheet disimpan server-side dulu')
   assert.ok(page.includes('gabungSheetTersimpanDracin(localStorage.getItem(KUNCI_SHEET_DRACIN), images, nonaktif)'), 'penulisan menggabung, bukan menimpa')
   assert.ok(page.includes('}, [dracinSheetImages, dracinReferensiNonaktif]);'), 'effect persistensi sheet')
+})
+
+test('revisi4: safety filter — deteksi persis + prompt dilembutkan, cerita/dialog inti utuh', () => {
+  assert.ok(ditolakSafetyFilterDracin('ARKX Nxbot NexaVids: This prompt was rejected by the safety filter. Try a different prompt.'))
+  assert.ok(ditolakSafetyFilterDracin('Content was rejected by the safety filter. Credits are refunded automatically'))
+  assert.equal(ditolakSafetyFilterDracin('Render ARKX Nxbot gagal'), false)
+  const asli = 'Bu Ratna slaps Sari, humiliates the worthless menantu miskin, throws water at her. Dialog: "Kamu sampah, pergi dari rumah ini!" Sari menangis lalu menunjukkan akta perusahaan.'
+  const lembut = lembutkanPromptSafetyDracin(asli, 1)
+  assert.ok(!/\bslaps\b|\bhumiliates\b|\bworthless\b|\bthrows water\b/i.test(lembut), 'pemicu Inggris hilang')
+  assert.ok(!/sampah|miskin/.test(lembut), 'penghinaan dialog dilembutkan')
+  assert.ok(lembut.includes('pergi dari rumah ini'), 'dialog inti dipertahankan')
+  assert.ok(lembut.includes('menunjukkan akta perusahaan'), 'turn cerita dipertahankan')
+  assert.ok(lembut.includes('SAFETY-SAFE STAGING'), 'panggung verbal aman ditegaskan')
+  const lembut2 = lembutkanPromptSafetyDracin(asli + ' Dia menyerang dengan pisau.', 2)
+  assert.ok(!/pisau|menyerang/.test(lembut2), 'level 2 membuang kalimat senjata')
+  assert.ok(lembut2.startsWith('A tense but safe'), 'level 2 membuka dengan bingkai aman')
+  assert.ok(PESAN_SAFETY_FINAL_DRACIN.includes('dicoba ulang otomatis 2×'))
+  assert.ok(PESAN_SAFETY_FINAL_DRACIN.includes('Ulangi Scene Gagal'))
+  const worker = readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '../server/lib/animasiWorker.ts'), 'utf8')
+  assert.ok(worker.includes('upayaSafety < 2'), 'retry safety otomatis maks 2x di worker')
+  assert.ok(worker.includes('lembutkanPromptSafetyDracin(promptAsli'), 'prompt dilembutkan sebelum submit ulang')
+  assert.ok(worker.includes("input.mode === 'dracin' && ditolakSafetyFilterDracin"), 'hanya Dracin, provider lain tidak disentuh')
+})
+
+test('revisi4: kunci batch — selesai-sebagian membuka retry, antre ulang saat jalan boleh', () => {
+  // Bukti live: 4/6 lalu retry ditolak "Batch masih berjalan".
+  assert.ok(bolehRetrySceneDracin('failed', 'error', ['done', 'error', 'done', 'error', 'done', 'done']).boleh)
+  assert.ok(bolehRetrySceneDracin('running', 'error', ['done', 'error', 'done', 'error', 'done', 'done']).boleh, 'status running basi, semua final')
+  assert.ok(bolehRetrySceneDracin('queued', 'error', ['done', 'queued', 'done', 'error', 'done', 'done']).boleh, 'retry scene kedua setelah scene pertama diantrekan')
+  assert.ok(bolehRetrySceneDracin('running', 'error', ['done', 'generating', 'done', 'error', 'done', 'done']).boleh, 'antre saat scene lain jalan')
+  assert.equal(bolehRetrySceneDracin('running', 'done', ['done']).boleh, false, 'scene selesai tidak diulang/ditagih')
+  assert.equal(bolehRetrySceneDracin('running', 'generating', ['generating']).boleh, false)
+  assert.equal(bolehRetrySceneDracin('stopping', 'error', ['error']).boleh, false)
+  assert.equal(batchMasihMemprosesDracin('running', ['done', 'error']), false, 'running basi bukan memproses')
+  assert.equal(batchMasihMemprosesDracin('running', ['done', 'generating']), true)
+  const route = readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '../server/routes/dracin.ts'), 'utf8')
+  assert.ok(route.includes('bolehRetrySceneDracin(row.status, scene.status'), 'route memakai aturan retry bersama')
+  assert.ok(!route.includes("tunggu selesai dulu untuk mengulang scene"), 'pesan kunci lama hilang')
+  const worker = readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '../server/lib/animasiWorker.ts'), 'utf8')
+  assert.ok(worker.includes('Pindai ulang antrean'), 'worker memproses scene yang diantrekan saat batch jalan')
+})
+
+test('revisi4: token kedaluwarsa saat ulangi scene — pesan Indonesia, tombol bisa ditekan', () => {
+  const page = readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '../src/pages/DracinPage.tsx'), 'utf8')
+  const retry = page.slice(page.indexOf('const retryFailedScenes'), page.indexOf('// Pemulihan batch'))
+  assert.ok(retry.includes('pesanTokenKedaluwarsaDracin(e)'), 'error retry token diterjemahkan')
+  assert.ok(!retry.includes('if (loadingOmniBatch) return'), 'retry tidak dikunci status loading batch')
+  assert.ok(page.includes('disabled={mergingBatch}'), 'tombol Ulangi Scene Gagal tidak disabled oleh loading batch')
+  const pesan = pesanTokenKedaluwarsaDracin(new Error('Invalid or expired token'))
+  assert.ok(pesan && pesan.includes('Login ulang') && pesan.includes('tidak ditagih ulang'))
 })

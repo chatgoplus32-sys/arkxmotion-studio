@@ -1105,6 +1105,7 @@ export default function DracinPage() {
   // ── Batch server Drama Cina (bisa ditinggal seperti ARKX Animasi) ─────────
   const dracinBatchIdRef = useRef<number | null>(null);
   const dracinPollRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const retrySceneBerjalanRef = useRef(false);
   useEffect(() => () => { if (dracinPollRef.current) clearInterval(dracinPollRef.current); }, []);
 
   const petakanSceneServerDracin = (batch: any): DracinBatchScene[] =>
@@ -1239,7 +1240,10 @@ export default function DracinPage() {
   };
 
   const retryFailedScenes = async () => {
-    if (loadingOmniBatch) return;
+    // Boleh ditekan walau batch masih berjalan/selesai-sebagian: scene
+    // gagal diantrekan ulang di server, scene selesai tidak ditagih
+    // ulang. Guard hanya mencegah klik ganda saat request retry jalan.
+    if (retrySceneBerjalanRef.current) return;
     const batchId = dracinBatchIdRef.current;
     if (!batchId || !authToken) {
       setAppError('Batch server tidak ditemukan — buat ulang batch dari awal.');
@@ -1247,6 +1251,7 @@ export default function DracinPage() {
     }
     const failedIdx = omniBatch.map((b, i) => (b.status === 'error' ? i : -1)).filter((i) => i >= 0);
     if (failedIdx.length === 0) return;
+    retrySceneBerjalanRef.current = true;
     setLoadingOmniBatch(true);
     setAppError('');
     try {
@@ -1261,8 +1266,15 @@ export default function DracinPage() {
       }
       pantauBatchServerDracin(batchId);
     } catch (e: any) {
-      setAppError(e?.message || 'Gagal mengulang scene gagal');
+      // Token kedaluwarsa saat ulangi scene: pesan Indonesia + login
+      // ulang; batch & scene selesai di server tetap pulih lewat
+      // pemulihan authToken, lalu tombol ini bisa ditekan lagi.
+      const pesanToken = pesanTokenKedaluwarsaDracin(e);
+      setAppError(pesanToken || e?.message || 'Gagal mengulang scene gagal');
+      if (pesanToken) setOmniBatchStatus(pesanToken);
       setLoadingOmniBatch(false);
+    } finally {
+      retrySceneBerjalanRef.current = false;
     }
   };
 
@@ -1747,7 +1759,7 @@ export default function DracinPage() {
           </div>
           <div className="flex flex-wrap gap-2">
             {omniBatch.some(b => b.status === 'error') && (
-              <button onClick={retryFailedScenes} disabled={loadingOmniBatch || mergingBatch} className="inline-flex items-center gap-2 px-4 py-2.5 border border-rose-200 bg-rose-50 hover:bg-rose-100 disabled:opacity-50 text-rose-700 text-xs font-bold rounded-xl transition-colors">
+              <button onClick={retryFailedScenes} disabled={mergingBatch} className="inline-flex items-center gap-2 px-4 py-2.5 border border-rose-200 bg-rose-50 hover:bg-rose-100 disabled:opacity-50 text-rose-700 text-xs font-bold rounded-xl transition-colors">
                 <Loader2 className={`w-4 h-4 ${loadingOmniBatch ? 'animate-spin' : 'hidden'}`} /> Ulangi Scene Gagal ({omniBatch.filter(b => b.status === 'error').length})
               </button>
             )}
