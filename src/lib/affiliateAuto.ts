@@ -6,8 +6,8 @@
 // supaya pola klien dan worker tidak pernah meleset satu sama lain.
 export { aturanAntiOverclaim, deteksiOverclaim, deteksiOverclaimDenganProduk, sertifikatTerdukungOlehProduk } from '../../shared/affiliateOverclaim.js'
 export { DAFTAR_OUTFIT_PRESET_AFFILIATE, outfitUntukUrutan } from '../../shared/affiliateOutfit.js'
-import { gayaPovAffiliate, stagingPovAffiliate, parseVarianProdukAffiliate, stagingVarianProdukAffiliate, panduanVarianProdukAffiliate } from '../../shared/affiliatePov.js'
-export { gayaPovAffiliate, GAYA_UNBOXING_POV, GAYA_REVIEW_POV, parseVarianProdukAffiliate, MAKS_VARIAN_PRODUK_AFFILIATE } from '../../shared/affiliatePov.js'
+import { gayaPovAffiliate, stagingPovAffiliate, gayaBerjalanAffiliate, stagingBerjalanAffiliate, parseVarianProdukAffiliate, stagingVarianProdukAffiliate, panduanVarianProdukAffiliate } from '../../shared/affiliatePov.js'
+export { gayaPovAffiliate, gayaBerjalanAffiliate, GAYA_UNBOXING_POV, GAYA_REVIEW_POV, GAYA_PAMER_VARIAN_BERJALAN, parseVarianProdukAffiliate, MAKS_VARIAN_PRODUK_AFFILIATE } from '../../shared/affiliatePov.js'
 
 export interface ReferensiAffiliate {
   /** Data URI foto karakter/model (subjek utama) bila berhasil diambil. */
@@ -50,17 +50,19 @@ export function promptKonsistensiAffiliate(opts: {
   productVariants?: string | string[]
 }): string {
   const pov = gayaPovAffiliate(opts.style)
+  const berjalan = gayaBerjalanAffiliate(opts.style)
   const varianProduk = parseVarianProdukAffiliate(opts.productVariants)
   const pamerVarian = varianProduk.length >= 2
   const adaKarakter = pov ? false : opts.adaKarakter
   const outfit = pov ? '' : (opts.outfit || '').trim()
   const baris: string[] = [opts.videoPrompt.trim()]
   if (pov) baris.push(stagingPovAffiliate(opts.style))
-  if (pamerVarian) baris.push(stagingVarianProdukAffiliate(varianProduk, { pov }))
+  if (berjalan) baris.push(stagingBerjalanAffiliate())
+  if (pamerVarian) baris.push(stagingVarianProdukAffiliate(varianProduk, { pov, berjalan }))
   if (adaKarakter && opts.adaProduk) {
     baris.push(
       'CONSISTENCY: The person in the video must be exactly the same person as in the FIRST reference photo — same face, hairstyle, skin tone' + (outfit ? '.' : ', and outfit.') + ' ' +
-      'The product must be exactly the same product as in the SECOND reference photo — same shape/design, label, and logo' + (pamerVarian ? ' (the reference photo shows the base design; color/type changes per variant as listed below). ' : ', and colors. ') +
+      'The product must be exactly the same product as in the SECOND reference photo — same label, logo, and material quality' + (pamerVarian ? ' (the reference photo shows the base design; each variant changes color AND garment shape/type exactly as listed above — a shirt variant must look like a shirt, not the reference garment recolored). ' : ', same shape/design, and colors. ') +
       'Do not redesign or replace the product; keep it clearly visible' + (pamerVarian ? ' and recognizable in every variant.' : ' and unchanged in every frame.'),
     )
   } else if (adaKarakter) {
@@ -69,7 +71,7 @@ export function promptKonsistensiAffiliate(opts: {
     )
   } else if (opts.adaProduk) {
     baris.push(
-      'CONSISTENCY: The product must be exactly the same product as in the reference photo — same shape/design, label, and logo' + (pamerVarian ? ' (the reference photo shows the base design; color/type changes per variant as listed above). ' : ', and colors. ') +
+      'CONSISTENCY: The product must be exactly the same product as in the reference photo — same label, logo, and material quality' + (pamerVarian ? ' (the reference photo shows the base design; each variant changes color AND garment shape/type exactly as listed above — a shirt variant must look like a shirt, not the reference garment recolored). ' : ', same shape/design, and colors. ') +
       'Do not redesign or replace the product; keep it clearly visible' + (pamerVarian ? ' and recognizable in every variant.' : ' and unchanged in every frame.'),
     )
   }
@@ -93,7 +95,9 @@ export function promptKonsistensiAffiliate(opts: {
     'Rules: do not improvise, do not paraphrase, do not add or remove words, no other dialogue, no extra sentences. '
     + infoDurasi
     + (adaKarakter
-      ? 'The character faces the camera the whole time, holding/showing the product, and her mouth visibly articulates every word in natural lip-sync with these lines. '
+      ? (berjalan
+        ? 'The model walks toward the camera and keeps her face visible to the camera while walking and turning, and her mouth visibly articulates every word in natural lip-sync with these lines. '
+        : 'The character faces the camera the whole time, holding/showing the product, and her mouth visibly articulates every word in natural lip-sync with these lines. ')
       : 'A clear Indonesian voiceover speaks these lines; the voice is the only speech track. ')
     + 'Finish speaking completely BEFORE the final second — the last word must end before the video ends, never cut off mid-word or mid-sentence. Background music optional but must stay quiet under the voice.',
   )
@@ -192,6 +196,7 @@ const PANDUAN_NARASI: Record<string, string> = {
   'Listicle': 'Sebut 2-3 alasan/poin cepat yang jelas berbeda, masing-masing satu kalimat pendek, diakhiri CTA.',
   'Comparison': 'Bandingkan "cara lama" vs produk ini secara adil: masalah umum, lalu kenapa produk ini masuk akal. Tanpa menjelekkan merek lain.',
   'Problem Solution': 'Mulai dari masalah sehari-hari yang relatable, tunjukkan produk sebagai solusinya, tutup dengan hasil yang wajar.',
+  'Pamer Varian Model Berjalan': 'Model berjalan catwalk santai ke arah kamera sambil outfit berganti tiap varian warna/tipe; narasi menyebut pilihan variannya sejalan urutan tampil, wajah model sama, suasana berganti mengikuti varian, tutup CTA.',
   'Storytelling': 'Cerita mini: situasi → konflik kecil → produk muncul sebagai bagian cerita → akhir menyenangkan → CTA.',
 }
 
@@ -213,7 +218,7 @@ export function panduanNarasiAffiliate(style: string, durasiDetik: number, produ
     `TOTAL kata yang DIUCAPKAN = script + CTA ≤ ${kata}. Ini anggaran gabungan: kalau script memakai ${kata - cta} kata, CTA maks ${cta} kata. Jangan melebihi.`,
     `JATAH KATA per bagian: hook ≤ ${hook} kata (1 kalimat pendek, WAJIB jadi kalimat pertama script — jangan diulang di tempat lain), inti ≤ ${inti} kata, CTA ≤ ${cta} kata (1 kalimat). Setiap kalimat maks 12 kata dan satu klausa — hindari kalimat majemuk panjang yang bikin cepat.`,
     `GAYA "${style}": ${gaya}`,
-    `VIDEO_PROMPT: bahasa Inggris, video vertikal 9:16 tepat ${d} detik, sebutkan 3 beat adegan yang mengikuti narasi (hook → inti → CTA), tampilkan produk konsisten, tanpa teks di dalam video.` + (gayaPovAffiliate(style) ? ' GAYA POV WAJIB: kamera sudut pandang orang pertama melihat ke bawah ke meja/produk, HANYA tangan (dan lengan bawah seperlunya) yang masuk frame membuka kemasan/memegang dan menunjukkan produk; TIDAK ada wajah, kepala, badan, orang lain, atau cermin; produk fokus utama dan terbaca jelas.' : ''),
+    `VIDEO_PROMPT: bahasa Inggris, video vertikal 9:16 tepat ${d} detik, sebutkan 3 beat adegan yang mengikuti narasi (hook → inti → CTA), tampilkan produk konsisten, tanpa teks di dalam video.` + (gayaPovAffiliate(style) ? ' GAYA POV WAJIB: kamera sudut pandang orang pertama melihat ke bawah ke meja/produk, HANYA tangan (dan lengan bawah seperlunya) yang masuk frame membuka kemasan/memegang dan menunjukkan produk; TIDAK ada wajah, kepala, badan, orang lain, atau cermin; produk fokus utama dan terbaca jelas.' : gayaBerjalanAffiliate(style) ? ' GAYA MODEL BERJALAN WAJIB: model yang sama berjalan catwalk santai ke arah kamera (seluruh badan terlihat), berputar menunjukkan outfit, outfit berganti tiap varian warna/tipe dengan bentuk mengikuti tipenya, suasana/latar berganti jelas tiap varian, wajah model tetap sama.' : ''),
     'Narasi boleh menyebut nama produk dan harga HANYA dari data produk; sisanya gunakan kata kerja yang wajar ("bisa dipakai untuk", "dirancang untuk", "cocok kalau").',
     panduanVarianProdukAffiliate(productVariants),
   ].filter(Boolean).join('\n')

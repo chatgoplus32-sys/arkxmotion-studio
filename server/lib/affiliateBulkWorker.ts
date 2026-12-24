@@ -91,7 +91,7 @@ import {
   STALE_GENERATING_MINUTES,
 } from '../routes/affiliateAuto.js'
 import { deteksiOverclaimDenganProduk } from '../../shared/affiliateOverclaim.js'
-import { gayaPovAffiliate, stagingPovAffiliate, parseVarianProdukAffiliate, stagingVarianProdukAffiliate } from '../../shared/affiliatePov.js'
+import { gayaPovAffiliate, stagingPovAffiliate, gayaBerjalanAffiliate, stagingBerjalanAffiliate, parseVarianProdukAffiliate, stagingVarianProdukAffiliate } from '../../shared/affiliatePov.js'
 import { outfitUntukUrutan } from '../../shared/affiliateOutfit.js'
 import { isAdminUser } from './nexabotChargeTicket.js'
 
@@ -483,17 +483,19 @@ export function promptKonsistensiAffiliateServer(opts: {
   productVariants?: string | string[]
 }): string {
   const pov = gayaPovAffiliate(opts.style)
+  const berjalan = gayaBerjalanAffiliate(opts.style)
   const varianProduk = parseVarianProdukAffiliate(opts.productVariants)
   const pamerVarian = varianProduk.length >= 2
   const adaKarakter = pov ? false : opts.adaKarakter
   const outfit = pov ? '' : (opts.outfit || '').trim()
   const baris: string[] = [opts.videoPrompt.trim()]
   if (pov) baris.push(stagingPovAffiliate(opts.style))
-  if (pamerVarian) baris.push(stagingVarianProdukAffiliate(varianProduk, { pov }))
+  if (berjalan) baris.push(stagingBerjalanAffiliate())
+  if (pamerVarian) baris.push(stagingVarianProdukAffiliate(varianProduk, { pov, berjalan }))
   if (adaKarakter && opts.adaProduk) {
     baris.push(
       'CONSISTENCY: The person in the video must be exactly the same person as in the FIRST reference photo — same face, hairstyle, skin tone' + (outfit ? '.' : ', and outfit.') + ' ' +
-      'The product must be exactly the same product as in the SECOND reference photo — same shape/design, label, and logo' + (pamerVarian ? ' (the reference photo shows the base design; color/type changes per variant as listed below). ' : ', and colors. ') +
+      'The product must be exactly the same product as in the SECOND reference photo — same label, logo, and material quality' + (pamerVarian ? ' (the reference photo shows the base design; each variant changes color AND garment shape/type exactly as listed above — a shirt variant must look like a shirt, not the reference garment recolored). ' : ', same shape/design, and colors. ') +
       'Do not redesign or replace the product; keep it clearly visible' + (pamerVarian ? ' and recognizable in every variant.' : ' and unchanged in every frame.'),
     )
   } else if (adaKarakter) {
@@ -502,7 +504,7 @@ export function promptKonsistensiAffiliateServer(opts: {
     )
   } else if (opts.adaProduk) {
     baris.push(
-      'CONSISTENCY: The product must be exactly the same product as in the reference photo — same shape/design, label, and logo' + (pamerVarian ? ' (the reference photo shows the base design; color/type changes per variant as listed above). ' : ', and colors. ') +
+      'CONSISTENCY: The product must be exactly the same product as in the reference photo — same label, logo, and material quality' + (pamerVarian ? ' (the reference photo shows the base design; each variant changes color AND garment shape/type exactly as listed above — a shirt variant must look like a shirt, not the reference garment recolored). ' : ', same shape/design, and colors. ') +
       'Do not redesign or replace the product; keep it clearly visible' + (pamerVarian ? ' and recognizable in every variant.' : ' and unchanged in every frame.'),
     )
   }
@@ -526,7 +528,9 @@ export function promptKonsistensiAffiliateServer(opts: {
     'Rules: do not improvise, do not paraphrase, do not add or remove words, no other dialogue, no extra sentences. '
     + infoDurasi
     + (adaKarakter
-      ? 'The character faces the camera the whole time, holding/showing the product, and her mouth visibly articulates every word in natural lip-sync with these lines. '
+      ? (berjalan
+        ? 'The model walks toward the camera and keeps her face visible to the camera while walking and turning, and her mouth visibly articulates every word in natural lip-sync with these lines. '
+        : 'The character faces the camera the whole time, holding/showing the product, and her mouth visibly articulates every word in natural lip-sync with these lines. ')
       : 'A clear Indonesian voiceover speaks these lines; the voice is the only speech track. ')
     + 'Finish speaking completely BEFORE the final second — the last word must end before the video ends, never cut off mid-word or mid-sentence. Background music optional but must stay quiet under the voice.',
   )

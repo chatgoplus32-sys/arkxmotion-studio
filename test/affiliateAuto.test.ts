@@ -33,7 +33,7 @@ test('deteksi marketplace tidak tertipu domain mirip', () => {
 test('gaya campaign di-whitelist server sesuai frontend', () => {
   assert.deepEqual([...AFFILIATE_STYLES], [
     'UGC Product', 'Product Demo', 'Product Review', 'Unboxing', 'Unboxing POV', 'Review POV',
-    'Listicle', 'Comparison', 'Problem Solution', 'Storytelling',
+    'Pamer Varian Model Berjalan', 'Listicle', 'Comparison', 'Problem Solution', 'Storytelling',
   ])
   const halaman = fs.readFileSync(new URL('../src/pages/AffiliateAutomation.tsx', import.meta.url), 'utf8')
   for (const gaya of AFFILIATE_STYLES) assert.ok(halaman.includes(`'${gaya}'`), `STYLES frontend harus memuat ${gaya}`)
@@ -684,9 +684,20 @@ test('pamer varian produk: ganti warna/tipe satu per satu, POV + berorang (clien
   assert.match(pov, /VARIANT SHOWCASE/)
   assert.match(pov, /1\) Kaos Hitam, 2\) Kaos Putih, 3\) Kemeja Biru/)
   assert.match(pov, /hands lift and show each variant one by one/)
-  assert.match(pov, /mood\/background changes lightly with each variant/)
+  assert.match(pov, /SCENE MUST CHANGE WITH EVERY VARIANT/)
+  // Bentuk tipe wajib berubah: kaos kerah bulat tanpa kancing vs kemeja berkerah berkancing.
+  assert.match(pov, /Variant 1 "Kaos Hitam": show a plain t-shirt — round crew neckline, short sleeves, and NO collar and NO buttons/)
+  assert.match(pov, /Variant 3 "Kemeja Biru": show a collared button-up shirt — pointed shirt collar, a visible row of buttons/)
+  assert.match(pov, /SHAPE MUST CHANGE WITH THE TYPE/)
+  assert.match(pov, /never show the same garment in a different color and call it another type/)
+  // Suasana berganti jelas tiap varian (meja kayu -> studio putih -> latar biru).
+  assert.match(pov, /warm wooden tabletop/)
+  assert.match(pov, /clean bright white studio background/)
+  assert.match(pov, /soft pastel-blue backdrop/)
+  assert.match(pov, /clean hard cut between variants/)
+  assert.match(pov, /never keep the same table\/background for the whole video/)
   assert.match(pov, /no face, no head, no body/)
-  assert.match(pov, /color\/type changes per variant/)
+  assert.match(pov, /each variant changes color AND garment shape\/type exactly as listed/)
   assert.doesNotMatch(pov, /same face/)
   assert.equal(promptKonsistensiAffiliateServer({ ...dasar, style: 'Review POV', productVariants: varian }), pov)
   // Berorang: model berganti outfit/varian, wajah tetap sama.
@@ -695,6 +706,11 @@ test('pamer varian produk: ganti warna/tipe satu per satu, POV + berorang (clien
   assert.match(orang, /model shows each variant one by one/)
   assert.match(orang, /same face/)
   assert.equal(promptKonsistensiAffiliateServer({ ...dasar, style: 'Product Review', productVariants: varian.join('\n') }), orang)
+  // Tipe lain ikut ciri bentuknya (hoodie bertudung, celana berkaki dua).
+  const tipeLain = promptKonsistensiAffiliate({ ...dasar, style: 'Review POV', productVariants: ['Hoodie Abu', 'Celana Jeans Biru'] })
+  assert.match(tipeLain, /Variant 1 "Hoodie Abu": show a hoodie — a visible hood/)
+  assert.match(tipeLain, /Variant 2 "Celana Jeans Biru": show pants — waistband, two separate leg openings/)
+  assert.equal(promptKonsistensiAffiliateServer({ ...dasar, style: 'Review POV', productVariants: ['Hoodie Abu', 'Celana Jeans Biru'] }), tipeLain)
   // Varian kosong / cuma satu = perilaku lama persis.
   const lama = promptKonsistensiAffiliate({ ...dasar, style: 'Review POV' })
   assert.equal(promptKonsistensiAffiliate({ ...dasar, style: 'Review POV', productVariants: [] }), lama)
@@ -702,11 +718,36 @@ test('pamer varian produk: ganti warna/tipe satu per satu, POV + berorang (clien
   assert.doesNotMatch(lama, /VARIANT SHOWCASE/)
 })
 
+test('pamer varian model berjalan: catwalk ganti outfit tiap varian, wajah sama (client = server)', () => {
+  const dasar = { videoPrompt: 'Show the outfit', script: 'Warnanya lengkap', cta: 'Cek keranjang kuning', namaProduk: 'Kaos Brand X', adaKarakter: true, adaProduk: true }
+  const varian = ['Kaos Hitam', 'Kaos Putih', 'Kemeja Biru']
+  const jalan = promptKonsistensiAffiliate({ ...dasar, style: 'Pamer Varian Model Berjalan', productVariants: varian })
+  assert.match(jalan, /WALKING MODEL SHOWCASE/)
+  assert.match(jalan, /walks toward the camera in a relaxed, confident catwalk/)
+  assert.match(jalan, /model WALKS toward the camera wearing each variant one by one/)
+  assert.match(jalan, /Variant 3 "Kemeja Biru": show a collared button-up shirt/)
+  assert.match(jalan, /SCENE MUST CHANGE WITH EVERY VARIANT/)
+  assert.match(jalan, /face, hairstyle, and identity stay EXACTLY the same/)
+  assert.match(jalan, /same face/)
+  assert.match(jalan, /mouth visibly articulates every word in natural lip-sync/)
+  assert.doesNotMatch(jalan, /ONLY hands visible/)
+  assert.equal(promptKonsistensiAffiliateServer({ ...dasar, style: 'Pamer Varian Model Berjalan', productVariants: varian }), jalan)
+  // Panduan narasi + whitelist + label UI terdaftar.
+  const g = panduanNarasiAffiliate('Pamer Varian Model Berjalan', 15, varian)
+  assert.match(g, /GAYA MODEL BERJALAN WAJIB/)
+  assert.match(g, /PAMER VARIAN/)
+  const halaman = fs.readFileSync(new URL('../src/pages/AffiliateAutomation.tsx', import.meta.url), 'utf8')
+  assert.ok(halaman.includes("'Pamer Varian Model Berjalan': 'Pamer Varian Model Berjalan (catwalk ganti outfit)'"))
+  const routes = fs.readFileSync(new URL('../server/routes/affiliateAuto.ts', import.meta.url), 'utf8')
+  assert.match(routes, /'Pamer Varian Model Berjalan'/)
+})
+
 test('panduan narasi pamer varian + menu UI/API varian terdaftar', () => {
   const g = panduanNarasiAffiliate('Review POV', 15, ['Kaos Hitam', 'Kaos Putih', 'Kemeja Biru'])
   assert.match(g, /PAMER VARIAN/)
   assert.match(g, /Kaos Hitam, Kaos Putih, Kemeja Biru/)
-  assert.match(g, /suasana\/latar berganti ringan/)
+  assert.match(g, /suasana\/latar\/cahaya berganti jelas tiap varian/)
+  assert.match(g, /BENTUK mengikuti tipe varian \(kemeja berkerah berkancing, kaos kerah bulat tanpa kancing/)
   assert.doesNotMatch(panduanNarasiAffiliate('Review POV', 15), /PAMER VARIAN/)
   const halaman = fs.readFileSync(new URL('../src/pages/AffiliateAutomation.tsx', import.meta.url), 'utf8')
   assert.match(halaman, /Pamer varian produk \(warna &amp; tipe\)/)

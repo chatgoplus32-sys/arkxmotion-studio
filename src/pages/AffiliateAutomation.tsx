@@ -10,7 +10,7 @@ import {
 import { refundNexabotWallet, fetchNexabotWallet, nexabotFreeForModel, NEXABOT_PRICE_FALLBACK } from '@/lib/nexabotWallet'
 import { rememberPendingCharge } from '@/lib/pendingCharges'
 import { uploadBlobToCdn } from '@/lib/cdn'
-import { promptKonsistensiAffiliate, urutanMediaAffiliate, varianAntrean, sanitasiNamaFile, namaFileVideoAffiliate, varianScriptTidakLengkap, DURASI_VIDEO_AFFILIATE, durasiVideoAffiliate, maksKataScriptAffiliate, panduanNarasiAffiliate, aturanAntiOverclaim, deteksiOverclaim, deteksiOverclaimDenganProduk, narasiKepanjangan, estimasiDetikBaca, outfitUntukUrutan, gayaPovAffiliate, parseVarianProdukAffiliate, MAKS_VARIAN_PRODUK_AFFILIATE } from '@/lib/affiliateAuto'
+import { promptKonsistensiAffiliate, urutanMediaAffiliate, varianAntrean, sanitasiNamaFile, namaFileVideoAffiliate, varianScriptTidakLengkap, DURASI_VIDEO_AFFILIATE, durasiVideoAffiliate, maksKataScriptAffiliate, panduanNarasiAffiliate, aturanAntiOverclaim, deteksiOverclaim, deteksiOverclaimDenganProduk, narasiKepanjangan, estimasiDetikBaca, outfitUntukUrutan, gayaPovAffiliate, gayaBerjalanAffiliate, parseVarianProdukAffiliate, MAKS_VARIAN_PRODUK_AFFILIATE } from '@/lib/affiliateAuto'
 import { startGenerationTask, removeActiveTask, throwIfGenerationStopped, GenerationStoppedError } from '@/lib/backgroundTasks'
 import { putarGemini, kunciGeminiPribadi } from '@/lib/geminiRotation'
 import { runNexabotJobWithSessionFallback } from '@/pages/image-to-video/nexabotSessionFallback'
@@ -33,13 +33,14 @@ interface Summary { products: number; campaigns: number; variants: number; done:
 const VARIAN_PER_PANGGILAN_SCRIPT = 10
 const MAKS_VARIAN_PER_HARI = 100
 
-const STYLES = ['UGC Product', 'Product Demo', 'Product Review', 'Unboxing', 'Unboxing POV', 'Review POV', 'Listicle', 'Comparison', 'Problem Solution', 'Storytelling']
+const STYLES = ['UGC Product', 'Product Demo', 'Product Review', 'Unboxing', 'Unboxing POV', 'Review POV', 'Pamer Varian Model Berjalan', 'Listicle', 'Comparison', 'Problem Solution', 'Storytelling']
 /** Label ramah pemula: bedakan gaya ada-orang vs POV tangan saja. */
 const LABEL_GAYA: Record<string, string> = {
   'Unboxing': 'Unboxing (ada orangnya)',
   'Product Review': 'Product Review (ada orangnya)',
   'Unboxing POV': 'Unboxing POV (tangan saja, tanpa wajah)',
   'Review POV': 'Review POV (tangan saja, tanpa wajah)',
+  'Pamer Varian Model Berjalan': 'Pamer Varian Model Berjalan (catwalk ganti outfit)',
 }
 const inputCls = 'w-full rounded-lg border border-border bg-background px-3 py-2 text-sm'
 
@@ -895,7 +896,8 @@ export default function AffiliateAutomationPage() {
             <select className={inputCls} value={campaign.style} onChange={(e) => setCampaign({ ...campaign, style: e.target.value })}>
               {STYLES.map((s) => <option key={s} value={s}>{LABEL_GAYA[s] || s}</option>)}
             </select>
-            {gayaPovAffiliate(campaign.style) && <p className="text-xs text-muted-foreground mt-1">POV = kamera seperti mata penonton melihat ke bawah: hanya tangan yang membuka/menunjukkan produk, tanpa wajah dan tanpa orang. Foto karakter tidak dipakai untuk gaya ini.</p>}</div>
+            {gayaPovAffiliate(campaign.style) && <p className="text-xs text-muted-foreground mt-1">POV = kamera seperti mata penonton melihat ke bawah: hanya tangan yang membuka/menunjukkan produk, tanpa wajah dan tanpa orang. Foto karakter tidak dipakai untuk gaya ini.</p>}
+            {gayaBerjalanAffiliate(campaign.style) && <p className="text-xs text-muted-foreground mt-1">Model berjalan catwalk santai ke arah kamera sambil outfit berganti tiap varian warna/tipe di menu pamer varian di bawah — isi minimal 2 varian agar ganti outfitnya terlihat. Wajah model tetap sama, suasana berganti mengikuti varian.</p>}</div>
           <div><Label>Durasi video</Label>
             <select className={inputCls} value={campaign.video_duration} onChange={(e) => setCampaign({ ...campaign, video_duration: Number(e.target.value) })}>
               {DURASI_VIDEO_AFFILIATE.map((d) => <option key={d} value={d}>{d} detik</option>)}
