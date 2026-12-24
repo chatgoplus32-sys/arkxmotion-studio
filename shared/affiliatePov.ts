@@ -665,10 +665,18 @@ export function susunPromptBerorangAffiliate(opts: {
       ? `Pakaian presenter sendiri ${potongRingkas(outfit, 200)} dan tetap sama persis sepanjang video. `
       : ''
     if (pamerVarian) {
-      const beat = segmenVarianAffiliate(
-        Array.from({ length: varian.length + 1 }, (_, i) => `beat-${i + 1}`),
-        durasi,
-      )
+      // Beat terakhir (dua hanger pembanding) diberi jatah 40% durasi —
+      // audit live 24 Des 2026: dengan jatah rata (3,75 dtk untuk 3 varian
+      // @15 dtk) model kehabisan waktu di varian satuan dan beat
+      // pembanding tidak pernah muncul (0/2 run). Varian satuan berbagi
+      // 60% pertama, pembanding menutup 40% terakhir.
+      const batasFinal = Math.round(durasi * 0.6 * 10) / 10
+      const detikPerVarian = batasFinal / varian.length
+      const beat = Array.from({ length: varian.length + 1 }, (_, i) => ({
+        varian: `beat-${i + 1}`,
+        mulai: i < varian.length ? Math.round(detikPerVarian * i * 10) / 10 : batasFinal,
+        selesai: i < varian.length ? Math.round(detikPerVarian * (i + 1) * 10) / 10 : durasi,
+      }))
       const potongan = dialog ? bagiDialogPerFaseAffiliate(dialog, beat.length, kataCtaHanger) : []
       const fase = beat.map((sg, i) => {
         if (potongan[i]) barisDialog.push(`${formatDetikId(sg.mulai)}–${formatDetikId(sg.selesai)} dtk: presenter berkata: "${potongan[i]}"`)
