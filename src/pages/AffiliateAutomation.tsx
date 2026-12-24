@@ -455,13 +455,15 @@ export default function AffiliateAutomationPage() {
         const teks = (hasil.candidates?.[0]?.content?.parts || []).filter((p: any) => !p.thought).map((p: any) => p.text || '').join('')
         const parsed = JSON.parse(teks)
         const mentah = (Array.isArray(parsed.variants) ? parsed.variants : []).slice(0, ukuranChunk)
-        // AI kadang melebihi anggaran kata walau panduan tegas (24/22 kata
-        // pada uji live) — rapikan script+CTA ke batas durasi SEBELUM
-        // tersimpan supaya generate tidak ditolak.
+        // AI kadang melebihi target kata walau panduan tegas (bukti live
+        // script 31 + CTA 5 = 36 kata, di atas target 26-31 @15 dtk, dan
+        // kalimat berakhir "...dengan.") — rapikan script+CTA ke TARGET
+        // durasi SEBELUM tersimpan; varian tersimpan ini dipakai jalur
+        // satuan maupun bulk, jadi keduanya sama-sama masuk target.
         const daftar = mentah
           .filter((v: any) => !varianScriptTidakLengkap(v || {}))
           .map((v: any) => {
-            const rapi = rapikanNarasiAffiliate(String(v.script || ''), String(v.cta || ''), durasiScript)
+            const rapi = rapikanNarasiAffiliate(String(v.script || ''), String(v.cta || ''), durasiScript, camp.product_variants)
             return rapi.dirapikan ? { ...v, script: rapi.script, cta: rapi.cta } : v
           })
         dilewati += mentah.length - daftar.length

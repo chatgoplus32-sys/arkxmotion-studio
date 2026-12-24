@@ -139,8 +139,10 @@ test('anti-overclaim + anggaran kata aktif di panduan gaya POV/varian/berjalan',
   for (const gaya of ['Unboxing POV', 'Review POV', 'Pamer Varian Model Berjalan']) {
     const panduan = panduanNarasiAffiliate(gaya, 15, ['Kaos Hitam', 'Kaos Putih', 'Kemeja Biru'])
     assert.match(panduan, /ATURAN ANTI OVERCLAIM/, gaya)
-    assert.match(panduan, /TARGET 31 kata/, gaya)
+    assert.match(panduan, /TARGET 26-31 kata/, gaya)
     assert.match(panduan, /MAKSIMAL 36 kata/, gaya)
+    assert.match(panduan, /Jatah script = 31 dikurangi kata CTA/, gaya)
+    assert.match(panduan, /KALIMAT HARUS LENGKAP/, gaya)
     assert.match(panduan, /CTA kalimat TERAKHIR di dekat akhir/, gaya)
     assert.match(panduan, /WAJIB selesai sebelum detik terakhir/, gaya)
   }

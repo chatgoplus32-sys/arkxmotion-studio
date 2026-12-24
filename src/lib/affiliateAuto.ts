@@ -205,37 +205,142 @@ export function narasiKepanjangan(
   return { kata, maks, kelebihan: kata - maks, persen: Math.round((kata / maks) * 100) }
 }
 
+/** Kata fungsi yang tidak boleh menggantung di akhir kalimat narasi. */
+const KATA_GANTUNG_AKHIR = new Set([
+  'dengan', 'dan', 'atau', 'untuk', 'yang', 'di', 'ke', 'dari', 'pada',
+  'dalam', 'buat', 'agar', 'supaya', 'karena', 'tapi', 'tetapi', 'namun',
+  'lebih', 'sangat', 'bisa', 'akan', 'saat', 'ketika', 'kalau',
+  'jika', 'seperti', 'sebagai', 'oleh', 'tanpa', 'hingga', 'sampai',
+])
+
+function kataTerakhirGantung(teks: string): boolean {
+  const kata = teks.replace(/[.!?,;:]+$/, '').trim().split(/\s+/).filter(Boolean)
+  const terakhir = (kata[kata.length - 1] || '').toLowerCase().replace(/[^a-z-]/g, '')
+  return KATA_GANTUNG_AKHIR.has(terakhir)
+}
+
+/** Buang kata gantung di ekor lalu tutup kalimat dengan tanda baca. */
+function tutupKalimatUtuh(teks: string, tandaAkhir = '.'): string {
+  let kata = teks.replace(/\s+/g, ' ').trim().replace(/[,;:]+$/, '').split(/\s+/).filter(Boolean)
+  while (kata.length > 1 && kataTerakhirGantung(kata.join(' '))) kata = kata.slice(0, -1)
+  let hasil = kata.join(' ').replace(/[,;:]+$/, '')
+  if (hasil && !/[.!?]$/.test(hasil)) hasil += tandaAkhir
+  return hasil
+}
+
 /**
- * Rapikan script+CTA hasil AI supaya total kata yang diucapkan tidak pernah
- * melebihi anggaran durasi (bukti live 24 Des 2026: AI mengembalikan 24 kata
- * untuk batas 22 walau panduan sudah tegas — varian tersimpan tapi generate
- * ditolak). CTA dipertahankan utuh sebisa mungkin; script dipangkas dari
- * kalimat terakhir, dan bila masih lebih, kata ekor kalimat terakhir dibuang
- * lalu ditutup tanda baca. Tidak mengubah apa pun bila sudah pas.
+ * Rapikan script+CTA hasil AI ke TARGET atas durasi (bukan maks aman):
+ * bukti live 24 Des 2026 script AI 31 kata + CTA 5 = 36 kata — tepat di
+ * maks aman tapi di atas target 26-31 @15 dtk, dan kalimatnya berakhir
+ * terpotong "...sehari-hari dengan.". Anggaran gabungan: jatah script =
+ * target dikurangi kata CTA, CTA dipertahankan utuh. Pemangkasan memilih
+ * kalimat/klausa utuh (hook kalimat pertama + klausa sebutan varian/harga
+ * diprioritaskan), bukan memotong kata ekor mentah; kata gantung di akhir
+ * (dengan/dan/untuk/yang/di/ke/dari...) selalu dibuang. Maks aman tetap
+ * jadi kunci generate untuk edit manual member (narasiKepanjangan).
+ * Dipakai sebelum varian tersimpan, jadi jalur satuan dan bulk sama-sama
+ * menerima script yang sudah masuk target.
  */
 export function rapikanNarasiAffiliate(
   script: string,
   cta: string,
   durasiDetik: number,
+  productVariants?: string | string[],
 ): { script: string; cta: string; dirapikan: boolean } {
-  const maks = maksKataScriptAffiliate(durasiDetik)
+  const { target } = targetKataNarasiAffiliate(durasiDetik)
   const hitung = (t: string) => t.trim().split(/\s+/).filter(Boolean).length
   let s = String(script || '').replace(/\s+/g, ' ').trim()
   let c = String(cta || '').replace(/\s+/g, ' ').trim()
-  if (hitung(s) + hitung(c) <= maks) return { script: s, cta: c, dirapikan: false }
-  // CTA sendiri kepanjangan: pangkas CTA ke jatah wajar (maks 1/3 anggaran).
-  const jatahCta = Math.max(3, Math.floor(maks / 3))
-  if (hitung(c) > jatahCta) {
-    c = c.split(/\s+/).slice(0, jatahCta).join(' ').replace(/[,;:]+$/, '') + '!'
+  const awalS = s
+  const awalC = c
+  // CTA dipertahankan utuh; hanya dipangkas bila CTA sendiri sudah
+  // menelan hampir seluruh target (sisakan minimal 3 kata untuk hook).
+  const jatahCtaMaks = Math.max(3, target - 3)
+  if (hitung(c) > jatahCtaMaks) {
+    c = tutupKalimatUtuh(c.split(/\s+/).slice(0, jatahCtaMaks).join(' '), '!')
+  } else if (c && kataTerakhirGantung(c)) {
+    c = tutupKalimatUtuh(c, '!')
   }
-  const jatahScript = Math.max(1, maks - hitung(c))
-  if (hitung(s) > jatahScript) {
-    // Pangkas kata ekor saja — membuang kalimat terakhir utuh bisa
-    // menghilangkan sebutan varian/harga yang justru inti narasinya.
-    s = s.split(/\s+/).slice(0, jatahScript).join(' ').replace(/[,;:]+$/, '')
-    if (!/[.!?]$/.test(s)) s += '.'
+  const jatahScript = Math.max(1, target - hitung(c))
+  if (hitung(s) <= jatahScript) {
+    if (s && kataTerakhirGantung(s)) s = tutupKalimatUtuh(s)
+    return { script: s, cta: c, dirapikan: s !== awalS || c !== awalC }
   }
-  return { script: s, cta: c, dirapikan: true }
+  // Pecah jadi klausa utuh: kalimat (.!?), anak kalimat (,;:), lalu
+  // segmen kata penghubung (dan/yang/untuk/maupun...) supaya klausa
+  // panjang berisi sebutan varian tetap bisa diambil sebagian secara
+  // utuh, bukan terbuang seluruhnya karena tidak muat.
+  const klausa: { teks: string; akhirKalimat: boolean; kalimat: number }[] = []
+  const PENGHUBUNG = new Set(['dan', 'atau', 'yang', 'untuk', 'maupun', 'serta', 'dengan', 'tanpa', 'agar', 'supaya', 'karena', 'tapi', 'namun', 'bersama', 'saat', 'ketika'])
+  let nomorKalimat = 0
+  for (const kalimat of s.match(/[^.!?]+[.!?]?/g) || []) {
+    const bersih = kalimat.trim()
+    if (!bersih) continue
+    nomorKalimat++
+    const bagian = bersih.split(/[,;:]\s+/).map((b) => b.trim()).filter(Boolean)
+    bagian.forEach((b, i) => {
+      const kata = b.split(/\s+/)
+      let mulai = 0
+      for (let k = 2; k < kata.length; k++) {
+        if (PENGHUBUNG.has(kata[k].toLowerCase().replace(/[^a-z-]/g, '')) && k - mulai >= 2) {
+          klausa.push({ teks: kata.slice(mulai, k).join(' '), akhirKalimat: false, kalimat: nomorKalimat })
+          mulai = k
+        }
+      }
+      klausa.push({ teks: kata.slice(mulai).join(' '), akhirKalimat: i === bagian.length - 1, kalimat: nomorKalimat })
+    })
+  }
+  if (!klausa.length) klausa.push({ teks: s, akhirKalimat: true, kalimat: 1 })
+  // Prioritas: hook (klausa kalimat pertama) wajib; lalu klausa yang
+  // menyebut varian produk/harga; sisanya mengisi jatah menurut urutan.
+  const varian = parseVarianProdukAffiliate(productVariants)
+  const kataVarian = new Set(varian.flatMap((v) => v.toLowerCase().split(/\s+/)).filter((k) => k.length > 2))
+  const penting = (teks: string) => {
+    const rendah = teks.toLowerCase()
+    return varian.some((v) => rendah.includes(v.toLowerCase()))
+      || [...kataVarian].some((k) => rendah.includes(k))
+      || /\brp\b|ribu|harga|promo|diskon/.test(rendah)
+  }
+  const terpilih = new Set<number>()
+  let terpakai = 0
+  const ambil = (i: number) => {
+    const n = hitung(klausa[i].teks)
+    if (terpilih.has(i) || terpakai + n > jatahScript) return
+    terpilih.add(i)
+    terpakai += n
+  }
+  // Hook: seluruh kalimat pertama bila muat, kalau tidak klausa pertamanya.
+  let hookAkhir = klausa.findIndex((k) => k.akhirKalimat)
+  if (hookAkhir < 0) hookAkhir = 0
+  const kataHook = klausa.slice(0, hookAkhir + 1).reduce((a, k) => a + hitung(k.teks), 0)
+  if (kataHook <= jatahScript) for (let i = 0; i <= hookAkhir; i++) ambil(i)
+  else ambil(0)
+  klausa.forEach((k, i) => { if (penting(k.teks)) ambil(i) })
+  klausa.forEach((_, i) => ambil(i))
+  if (terpilih.size) {
+    // Susun ulang menurut urutan asli: klausa berurutan dari kalimat yang
+    // sama disambung koma, klausa yang melompat ditutup jadi kalimat utuh.
+    const urut = [...terpilih].sort((a, b) => a - b)
+    s = urut.map((i, posisi) => {
+      const teks = klausa[i].teks.replace(/[,;:]+$/, '')
+      if (/[.!?]$/.test(teks)) return teks
+      const berikut = urut[posisi + 1]
+      if (berikut !== undefined && klausa[berikut].kalimat === klausa[i].kalimat && !klausa[i].akhirKalimat) {
+        // Segmen penghubung (dan/yang/untuk...) menyambung tanpa koma;
+        // anak kalimat sejajar disambung koma.
+        const awalBerikut = klausa[berikut].teks.split(/\s+/)[0].toLowerCase().replace(/[^a-z-]/g, '')
+        return ['dan', 'atau', 'yang', 'untuk', 'maupun', 'serta', 'dengan', 'tanpa', 'agar', 'supaya', 'karena', 'tapi', 'namun', 'bersama', 'saat', 'ketika'].includes(awalBerikut) ? teks : `${teks},`
+      }
+      return `${teks}.`
+    }).join(' ').replace(/\s+/g, ' ').trim()
+    if (kataTerakhirGantung(s)) s = tutupKalimatUtuh(s)
+  }
+  if (hitung(s) > jatahScript || !s) {
+    // Cadangan terakhir (satu klausa raksasa tanpa tanda baca): potong
+    // kata lalu buang kata gantung di ekor supaya tidak terpotong janggal.
+    s = tutupKalimatUtuh(s.split(/\s+/).slice(0, jatahScript).join(' '))
+  }
+  return { script: s, cta: c, dirapikan: s !== awalS || c !== awalC }
 }
 
 /** Struktur beat narasi untuk satu durasi video (detik): hook → inti → CTA. */
@@ -274,9 +379,10 @@ export function panduanNarasiAffiliate(style: string, durasiDetik: number, produ
   const cta = Math.max(3, Math.round(target * 0.15))
   const inti = target - hook - cta
   return [
-    `DURASI: video ${d} detik. Script voiceover TARGET ${target} kata (rentang ${min}-${maks} kata, MAKSIMAL ${maks} kata, bahasa Indonesia) — tulis MENDEKATI target, JANGAN jauh di bawah ${min} kata: narasi harus mengisi hampir seluruh durasi video dengan kecepatan bicara natural, bukan selesai di tengah lalu video jalan tanpa suara. WAJIB selesai sebelum detik terakhir supaya TIDAK ADA kata yang terpotong. Kalimat terakhir harus utuh, bukan menggantung.`,
+    `DURASI: video ${d} detik. TOTAL kata yang DIUCAPKAN (script + CTA) TARGET ${min}-${target} kata, bahasa Indonesia — tulis MENDEKATI ${target} kata, JANGAN jauh di bawah ${min} kata: narasi harus mengisi hampir seluruh durasi video dengan kecepatan bicara natural, bukan selesai di tengah lalu video jalan tanpa suara. Batas aman mutlak ${maks} kata (MAKSIMAL ${maks} kata) hanya untuk edit manual, BUKAN target penulisanmu — jangan menulis sampai ${maks} kata. WAJIB selesai sebelum detik terakhir supaya TIDAK ADA kata yang terpotong.`,
     `STRUKTUR ${d} DETIK: ${beatNarasi(d)}. Hook di awal, isi di tengah, CTA kalimat TERAKHIR di dekat akhir video — jangan taruh CTA di tengah. Frasa antar beat harus nyambung (ada jembatan kalimat), tidak melompat topik. Tulis 3-5 kalimat pendek terpisah (hook, 1-3 kalimat inti, CTA) supaya ada jeda napas natural antar kalimat.`,
-    `TOTAL kata yang DIUCAPKAN = script + CTA, target ${target} kata dan ≤ ${maks} kata. Ini anggaran gabungan: kalau script memakai ${target - cta} kata, CTA sekitar ${cta} kata. Jangan melebihi ${maks} kata, dan jangan kurang dari ${min} kata.`,
+    `ANGGARAN GABUNGAN script+CTA: field "script" sekitar ${target - cta} kata dan field "cta" sekitar ${cta} kata, jumlahnya ${min}-${target} kata. Jatah script = ${target} dikurangi kata CTA yang kamu tulis (mis. CTA ${cta + 1} kata → script maksimal ${target - cta - 1} kata). Hitung kata script dan CTA SEBELUM output; kalau totalnya di atas ${target} kata, persingkat script-nya dulu — jangan korbankan hook, sebutan varian, atau CTA.`,
+    `KALIMAT HARUS LENGKAP: setiap kalimat script dan CTA utuh dengan subjek-predikat jelas dan diakhiri tanda baca. DILARANG kalimat berakhir kata gantung seperti "dengan", "dan", "untuk", "yang", "di", "ke", atau "dari" — kalimat seperti "...nyaman dipakai sehari-hari dengan." itu SALAH. Kalau kata tidak cukup, buang satu klausa utuh, jangan potong kalimat di tengah.`,
     `JATAH KATA per bagian (dari target ${target}): hook sekitar ${hook} kata (1 kalimat pendek, WAJIB jadi kalimat pertama script — jangan diulang di tempat lain), inti sekitar ${inti} kata, CTA sekitar ${cta} kata (1 kalimat terakhir). Setiap kalimat maks 12 kata dan satu klausa — hindari kalimat majemuk panjang yang bikin cepat. Isi inti dengan detail konkret dari data produk (warna/tipe/harga/cara pakai) supaya kata cukup tanpa mengarang klaim.`,
     `GAYA "${style}": ${gaya}`,
     `VIDEO_PROMPT: bahasa Inggris, video vertikal 9:16 tepat ${d} detik, sebutkan 3 beat adegan yang mengikuti narasi (hook → inti → CTA), tampilkan produk konsisten, tanpa teks di dalam video.` + (gayaPovAffiliate(style) ? ' GAYA POV WAJIB: kamera sudut pandang orang pertama melihat ke bawah ke meja/produk, HANYA tangan (dan lengan bawah seperlunya) yang masuk frame membuka kemasan/memegang dan menunjukkan produk; TIDAK ada wajah, kepala, badan, orang lain, atau cermin; produk fokus utama dan terbaca jelas.' : gayaBerjalanAffiliate(style) ? ' GAYA MODEL BERJALAN WAJIB: model yang sama berjalan catwalk santai ke arah kamera (seluruh badan terlihat), berputar menunjukkan outfit, outfit berganti tiap varian warna/tipe dengan bentuk mengikuti tipenya, suasana/latar berganti jelas tiap varian, wajah model tetap sama.' : ''),

@@ -532,8 +532,11 @@ test('input Jumlah varian: kosong dibiarkan saat diketik, bukan Number("") jadi 
 test('narasi affiliate mengikuti durasi video dan gaya konten', () => {
   const n15 = panduanNarasiAffiliate('UGC Product', 15)
   assert.ok(n15.includes('15 detik'))
-  assert.ok(n15.includes('TARGET 31 kata'), 'target kata 15 dtk harus 31')
-  assert.ok(n15.includes('rentang 26-36 kata'), 'rentang kata 15 dtk harus 26-36')
+  assert.ok(n15.includes('TARGET 26-31 kata'), 'target total script+CTA 15 dtk harus 26-31')
+  assert.ok(n15.includes('BUKAN target penulisanmu'), 'maks aman 36 bukan target penulisan AI')
+  assert.ok(n15.includes('Jatah script = 31 dikurangi kata CTA'), 'jatah script = target dikurangi CTA')
+  assert.ok(n15.includes('KALIMAT HARUS LENGKAP'), 'panduan menegaskan kalimat lengkap')
+  assert.ok(n15.includes('DILARANG kalimat berakhir kata gantung'), 'panduan melarang kata gantung di akhir')
   assert.ok(n15.includes('JANGAN jauh di bawah 26 kata'), 'script tidak boleh terlalu pendek')
   assert.ok(n15.includes('CTA kalimat TERAKHIR di dekat akhir'), 'CTA harus di akhir')
   assert.ok(n15.includes('script + CTA'), 'anggaran harus gabungan script+CTA')
@@ -544,7 +547,7 @@ test('narasi affiliate mengikuti durasi video dan gaya konten', () => {
   assert.ok(n15.includes('nyambung'), 'harus meminta frasa antar beat nyambung')
   // Gaya lain dapat panduan berbeda, durasi lain diskalakan.
   const demo = panduanNarasiAffiliate('Product Demo', 10)
-  assert.ok(demo.includes('10 detik') && demo.includes('TARGET 20 kata'))
+  assert.ok(demo.includes('10 detik') && demo.includes('TARGET 17-20 kata'))
   assert.ok(demo.includes('langkah demi langkah'))
   assert.notEqual(demo, panduanNarasiAffiliate('Storytelling', 10))
   // Durasi lama 20/30 dinormalisasi ke 15.
@@ -769,16 +772,60 @@ test('panduan narasi pamer varian + menu UI/API varian terdaftar', () => {
   assert.ok(kolom.some((c) => c.name === 'product_variants'), 'kolom product_variants ada')
 })
 
+test('rapikan narasi ke target: kasus live script 31 + CTA 5 @15 dtk, tanpa kata gantung', () => {
+  const hitung = (t: string) => t.trim().split(/\s+/).filter(Boolean).length
+  // Persis pola bukti live: script 31 kata berakhir "...sehari-hari
+  // dengan." + CTA 5 kata = 36, tepat di maks aman, di atas target 26-31.
+  const scriptLive = 'Cari kaos polos yang nyaman? Ada kaos hitam, kaos putih, dan kemeja biru berkerah yang lembut dipakai untuk aktivitas harianmu di rumah maupun jalan santai sehari-hari bersama teman keluarga tercinta dengan.'
+  const ctaLive = 'Cek keranjang kuning sekarang juga!'
+  assert.equal(hitung(scriptLive), 31)
+  assert.equal(hitung(ctaLive), 5)
+  const rapi = rapikanNarasiAffiliate(scriptLive, ctaLive, 15, ['Kaos Hitam', 'Kaos Putih', 'Kemeja Biru'])
+  assert.equal(rapi.dirapikan, true)
+  assert.ok(hitung(rapi.script) + hitung(rapi.cta) <= 31, `total ${hitung(rapi.script) + hitung(rapi.cta)} harus <= target 31`)
+  assert.equal(rapi.cta, ctaLive, 'CTA utuh')
+  assert.match(rapi.script, /^Cari kaos polos yang nyaman\?/, 'hook utuh di awal')
+  assert.match(rapi.script, /kaos hitam/, 'sebutan varian hitam dipertahankan')
+  assert.match(rapi.script, /kaos putih/, 'sebutan varian putih dipertahankan')
+  assert.match(rapi.script, /kemeja biru/, 'sebutan varian kemeja dipertahankan')
+  assert.doesNotMatch(rapi.script, /\b(dengan|dan|untuk|yang|di|ke|dari)[.!?]?$/, 'tidak berakhir kata gantung')
+  assert.match(rapi.script, /[.!?]$/, 'kalimat ditutup tanda baca')
+  // Kata gantung dibuang walau total sudah masuk target.
+  const gantung = rapikanNarasiAffiliate('Kaos ini nyaman dipakai sehari-hari dengan.', 'Klik sekarang!', 15)
+  assert.equal(gantung.script, 'Kaos ini nyaman dipakai sehari-hari.')
+  // Durasi lain ikut targetnya masing-masing (5 dtk target 10, 10 dtk 20).
+  for (const [durasi, target] of [[5, 10], [10, 20]] as const) {
+    const r = rapikanNarasiAffiliate(scriptLive, ctaLive, durasi, ['Kaos Hitam', 'Kemeja Biru'])
+    assert.ok(hitung(r.script) + hitung(r.cta) <= target, `durasi ${durasi}: total harus <= ${target}`)
+    assert.doesNotMatch(r.script, /\b(dengan|dan|untuk|yang|di|ke|dari)[.!?]?$/)
+  }
+  // Maks aman tetap kunci generate edit manual: 36 kata @15 lolos kunci,
+  // 37 dikunci — rapikan AI ke target tidak melonggarkan/mengetatkan ini.
+  assert.equal(narasiKepanjangan(Array(31).fill('kata').join(' '), 15, ctaLive), null)
+  assert.ok(narasiKepanjangan(Array(32).fill('kata').join(' '), 15, ctaLive))
+  // Seal paritas: rapikan (dengan daftar varian) jalan sebelum simpan,
+  // varian tersimpan dipakai satuan + bulk; bulk tetap mengunci maks aman.
+  const halaman = fs.readFileSync(new URL('../src/pages/AffiliateAutomation.tsx', import.meta.url), 'utf8')
+  assert.match(halaman, /rapikanNarasiAffiliate\(String\(v\.script \|\| ''\), String\(v\.cta \|\| ''\), durasiScript, camp\.product_variants\)/)
+  const worker = fs.readFileSync(new URL('../server/lib/affiliateBulkWorker.ts', import.meta.url), 'utf8')
+  assert.match(worker, /narasiKepanjanganServer\(variant\.script, variant\.cta, durasiVarian\)/)
+})
+
 test('audit final: rapikan narasi AI, outfit tak tabrakan varian, berjalan tanpa varian, loudnorm affiliate', () => {
-  // Script AI melebihi maks baru 36 kata (15 dtk) dirapikan, CTA utuh.
+  // Script AI melebihi target 31 kata total (15 dtk) dirapikan ke target,
+  // bukan berhenti di maks aman 36; CTA utuh.
   const rapi = rapikanNarasiAffiliate(
     'Cari outfit harian yang nyaman? Tersedia kaos hitam, kaos putih, sampai kemeja biru berkerah yang nyaman dipakai setiap hari untuk semua aktivitasmu di rumah, di kantor, maupun saat jalan santai bersama teman dan keluarga tercinta.',
     'Harganya cuma sembilan puluh sembilan ribu rupiah!',
     15,
+    ['Kaos Hitam', 'Kaos Putih', 'Kemeja Biru'],
   )
   assert.equal(rapi.dirapikan, true)
   assert.equal(narasiKepanjangan(rapi.script, 15, rapi.cta), null)
+  const totalRapi = `${rapi.script} ${rapi.cta}`.trim().split(/\s+/).length
+  assert.ok(totalRapi <= 31, `total script+CTA ${totalRapi} harus <= target 31`)
   assert.match(rapi.script, /kaos hitam/)
+  assert.equal(rapi.cta, 'Harganya cuma sembilan puluh sembilan ribu rupiah!')
   const pas = rapikanNarasiAffiliate('Kaos nyaman dipakai.', 'Klik sekarang!', 15)
   assert.deepEqual(pas, { script: 'Kaos nyaman dipakai.', cta: 'Klik sekarang!', dirapikan: false })
   // Outfit preset tidak boleh bertabrakan dengan outfit varian (client=server).
