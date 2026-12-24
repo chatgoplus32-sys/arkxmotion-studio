@@ -346,7 +346,7 @@ export default function AffiliateToolsPage() {
                         )}
                       </td>
                       <td className="py-2.5 pr-3">
-                        <Badge variant={STATUS_VARIANT[w.status]}>{STATUS_LABEL[w.status]}</Badge>
+                        <Badge variant={w.status === 'paid' ? 'success' : w.status === 'rejected' ? 'destructive' : 'warning'}>{STATUS_LABEL[w.status]}</Badge>
                       </td>
                       <td className="py-2.5 text-right font-medium tabular-nums">{formatRp(w.amount)}</td>
                     </tr>

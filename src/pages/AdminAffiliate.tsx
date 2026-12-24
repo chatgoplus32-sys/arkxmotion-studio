@@ -19,8 +19,8 @@ import { Share2, RefreshCw, Loader2, Check, X, ArrowDownToLine, Upload, ShieldAl
 const STATUS_LABEL: Record<string, string> = {
   pending: 'PENDING', approved: 'APPROVED', processing: 'PROCESSING', paid: 'PAID', rejected: 'REJECTED',
 }
-const STATUS_VARIANT: Record<string, 'warning' | 'info' | 'success' | 'destructive'> = {
-  pending: 'warning', approved: 'info', processing: 'info', paid: 'success', rejected: 'destructive',
+const STATUS_VARIANT: Record<string, 'warning' | 'default' | 'success' | 'destructive'> = {
+  pending: 'warning', approved: 'default', processing: 'default', paid: 'success', rejected: 'destructive',
 }
 const FILTERS: Array<{ key: string; label: string }> = [
   { key: 'pending', label: 'PENDING' },
