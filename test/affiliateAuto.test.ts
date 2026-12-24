@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import db from '../server/db.ts'
 import { deteksiMarketplace, urlValid, countValid, characterImageValid, httpsUrlValid, resultUrlValid, varianScriptError, pulihkanVarianMacet, AFFILIATE_STYLES, normalisasiUrlProduk, produkDuplikat, batasProdukError, batasCampaignError, batasScriptError, batasVideoError, hitungScriptHariIni, catatScriptHariIni, hitungVideoHariIni, catatVideoHariIni, MAKS_PRODUK_PER_USER, MAKS_CAMPAIGN_PER_PRODUK, MAKS_SCRIPT_PER_HARI, MAKS_VIDEO_PER_HARI } from '../server/routes/affiliateAuto.ts'
-import { urutanMediaAffiliate, promptKonsistensiAffiliate, varianAntrean, sanitasiNamaFile, namaFileVideoAffiliate, validasiDaftarVarian, varianScriptTidakLengkap, durasiVideoAffiliate, maksKataScriptAffiliate, targetKataNarasiAffiliate, DURASI_VIDEO_AFFILIATE, panduanNarasiAffiliate, aturanAntiOverclaim, deteksiOverclaim, deteksiOverclaimDenganProduk, sertifikatTerdukungOlehProduk, narasiKepanjangan, rapikanNarasiAffiliate, sanitasiScriptVarianAffiliate, sanitasiCaptionVarianAffiliate, estimasiDetikBaca, DAFTAR_OUTFIT_PRESET_AFFILIATE, outfitUntukUrutan, gayaPovAffiliate, gayaHangerAffiliate, tampilanKuotaAffiliate, parseFotoProdukAffiliate, MAKS_FOTO_PRODUK_AFFILIATE, karakterPriaAffiliate } from '../src/lib/affiliateAuto.ts'
+import { urutanMediaAffiliate, promptKonsistensiAffiliate, varianAntrean, sanitasiNamaFile, namaFileVideoAffiliate, validasiDaftarVarian, varianScriptTidakLengkap, durasiVideoAffiliate, maksKataScriptAffiliate, targetKataNarasiAffiliate, DURASI_VIDEO_AFFILIATE, panduanNarasiAffiliate, aturanAntiOverclaim, deteksiOverclaim, deteksiOverclaimDenganProduk, sertifikatTerdukungOlehProduk, narasiKepanjangan, rapikanNarasiAffiliate, sanitasiScriptVarianAffiliate, sanitasiCaptionVarianAffiliate, estimasiDetikBaca, DAFTAR_OUTFIT_PRESET_AFFILIATE, outfitUntukUrutan, gayaPovAffiliate, gayaHangerAffiliate, tampilanKuotaAffiliate, parseFotoProdukAffiliate, MAKS_FOTO_PRODUK_AFFILIATE, karakterPriaAffiliate, tandaDuplikatScriptAffiliate } from '../src/lib/affiliateAuto.ts'
 import { promptKonsistensiAffiliateServer } from '../server/lib/affiliateBulkWorker.ts'
 
 after(() => bersihkanTempDb())
@@ -248,6 +248,31 @@ test('gender karakter mengikuti foto/catatan: laki-laki tidak jadi wanita (keluh
   // Tanpa foto tapi catatan pria: tetap pria (bukan default wanita).
   const tanpaFoto = promptKonsistensiAffiliate({ ...dasar, adaKarakter: false, adaProduk: false, catatanKarakter: 'pria 25 tahun' })
   assert.ok(tanpaFoto.startsWith('Video vertikal 9:16 selama 15 detik, satu klip utuh. Seorang pria Indonesia berbicara'))
+})
+
+test('5 video berjalan tidak boleh kembar: latar digeser per varian + tanda duplikat script (keluhan 24 Des 2026)', () => {
+  const dasar = { videoPrompt: 'Show the outfit', script: 'Warnanya lengkap', cta: 'Cek keranjang kuning', namaProduk: 'Kaos Brand X', adaKarakter: true, adaProduk: true }
+  const varian = ['Kaos Hitam', 'Kaos Putih', 'Kemeja Biru']
+  const seed0 = promptKonsistensiAffiliate({ ...dasar, style: 'Pamer Varian Model Berjalan', productVariants: varian, latarSeed: 0 })
+  const seed1 = promptKonsistensiAffiliate({ ...dasar, style: 'Pamer Varian Model Berjalan', productVariants: varian, latarSeed: 1 })
+  assert.match(seed0, /Kaos Hitam .* dengan latar dinding studio krem polos/)
+  assert.match(seed1, /Kaos Hitam .* dengan latar taman hijau terbuka/)
+  assert.match(seed1, /menjadi Kemeja Biru .* sudut ruangan hijau penuh tanaman/)
+  assert.notEqual(seed0, seed1)
+  assert.equal(promptKonsistensiAffiliateServer({ ...dasar, style: 'Pamer Varian Model Berjalan', productVariants: varian, latarSeed: 1 }), seed1, 'paritas server')
+  // Kelipatan jumlah latar kembali ke urutan awal (rotasi penuh).
+  const seed8 = promptKonsistensiAffiliate({ ...dasar, style: 'Pamer Varian Model Berjalan', productVariants: varian, latarSeed: 8 })
+  assert.equal(seed8, seed0)
+
+  const t1 = tandaDuplikatScriptAffiliate('Bahan kaos ini adem dan lembut dipakai seharian penuh', 'Hook A')
+  const t2 = tandaDuplikatScriptAffiliate('bahan kaos INI adem dan lembut dipakai seharian, dengan jahitan rapi!', 'Hook Beda')
+  assert.equal(t1, t2, 'pembuka sama (selain tanda baca/kapital) = duplikat walau hook berbeda')
+  const t3 = tandaDuplikatScriptAffiliate('Keluhan saya kemarin akhirnya terjawab dengan kaos ini', 'Hook A')
+  assert.notEqual(t1, t3, 'pembuka berbeda = bukan duplikat')
+
+  const halaman = fs.readFileSync(new URL('../src/pages/AffiliateAutomation.tsx', import.meta.url), 'utf8')
+  assert.ok(halaman.includes('WAJIB BERBEDA ANTARVARIAN'))
+  assert.ok(halaman.includes('tandaDuplikatScriptAffiliate'))
 })
 
 test('prompt outfit: ganti kostum+nuansa per varian, wajah/produk tetap konsisten', () => {

@@ -54,6 +54,8 @@ export function promptKonsistensiAffiliate(opts: {
   fotoProdukDigabung?: boolean
   /** Media produk berupa satu gambar storyboard panel varian (upload). */
   fotoStoryboard?: boolean
+  /** Geser rotasi latar per varian (ID varian) agar 5 video tidak berlatar sama. */
+  latarSeed?: number
   /** Gaya campaign; gaya POV = tangan saja tanpa orang (foto karakter diabaikan). */
   style?: string
   /** Daftar varian produk (warna/tipe) untuk pamer varian; <2 = perilaku lama. */
@@ -102,6 +104,7 @@ export function promptKonsistensiAffiliate(opts: {
       jumlahFotoProduk: opts.jumlahFotoProduk,
       fotoProdukDigabung: opts.fotoProdukDigabung,
       fotoStoryboard: opts.fotoStoryboard,
+      latarSeed: opts.latarSeed,
       berjalan,
       hanger,
       varianProduk,
@@ -645,6 +648,18 @@ export interface VarianScriptInput {
  * Validasi satu varian script (hasil AI atau edit manual). Kembalikan nama
  * field pertama yang kosong, atau null kalau lengkap.
  */
+/**
+ * Tanda duplikat script untuk anti-narasi-kembar (keluhan pengguna:
+ * generate 5 video gaya berjalan, narasinya sama semua). Tandanya 8 kata
+ * pertama script ternormalisasi — template Gemini yang hanya berganti
+ * sinonim/hook di ekor kalimat tetap tertangkap dari pembuka narasinya,
+ * yang merupakan bagian yang didengar penonton pertama kali.
+ */
+export function tandaDuplikatScriptAffiliate(script: string, _hook?: string): string {
+  const norm = (t: string) => String(t || '').toLowerCase().replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim()
+  return norm(script).split(' ').filter(Boolean).slice(0, 8).join(' ')
+}
+
 export function varianScriptTidakLengkap(v: VarianScriptInput): 'hook' | 'script' | 'video_prompt' | null {
   if (!String(v.hook ?? '').trim()) return 'hook'
   if (!String(v.script ?? '').trim()) return 'script'

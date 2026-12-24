@@ -489,6 +489,8 @@ export function promptKonsistensiAffiliateServer(opts: {
   fotoProdukDigabung?: boolean
   /** Media produk berupa satu gambar storyboard panel varian (upload). */
   fotoStoryboard?: boolean
+  /** Geser rotasi latar per varian (ID varian) agar 5 video tidak berlatar sama. */
+  latarSeed?: number
   /** Gaya campaign; gaya POV = tangan saja tanpa orang (foto karakter diabaikan). */
   style?: string
   /** Daftar varian produk (warna/tipe) untuk pamer varian; <2 = perilaku lama. */
@@ -537,6 +539,7 @@ export function promptKonsistensiAffiliateServer(opts: {
       jumlahFotoProduk: opts.jumlahFotoProduk,
       fotoProdukDigabung: opts.fotoProdukDigabung,
       fotoStoryboard: opts.fotoStoryboard,
+      latarSeed: opts.latarSeed,
       berjalan,
       hanger,
       varianProduk,
@@ -1096,6 +1099,7 @@ export async function prosesSatuVarianBulk(
       jumlahFotoProduk: media.jumlahFotoProduk,
       fotoProdukDigabung: media.digabungFotoProduk,
       fotoStoryboard: media.storyboard,
+      latarSeed: variant.id,
       style: campaign.style,
       productVariants: campaign.product_variants,
     })

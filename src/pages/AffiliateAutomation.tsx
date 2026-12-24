@@ -10,7 +10,7 @@ import {
 import { refundNexabotWallet, fetchNexabotWallet, nexabotFreeForModel, NEXABOT_PRICE_FALLBACK } from '@/lib/nexabotWallet'
 import { rememberPendingCharge } from '@/lib/pendingCharges'
 import { uploadBlobToCdn } from '@/lib/cdn'
-import { promptKonsistensiAffiliate, urutanMediaAffiliate, varianAntrean, sanitasiNamaFile, namaFileVideoAffiliate, varianScriptTidakLengkap, DURASI_VIDEO_AFFILIATE, durasiVideoAffiliate, maksKataScriptAffiliate, targetKataNarasiAffiliate, panduanNarasiAffiliate, aturanAntiOverclaim, deteksiOverclaim, deteksiOverclaimDenganProduk, narasiKepanjangan, rapikanNarasiAffiliate, sanitasiCaptionVarianAffiliate, tampilanKuotaAffiliate, type KuotaAiStudioAffiliate, estimasiDetikBaca, outfitUntukUrutan, gayaPovAffiliate, gayaBerjalanAffiliate, gayaHangerAffiliate, parseVarianProdukAffiliate, MAKS_VARIAN_PRODUK_AFFILIATE, parseFotoProdukAffiliate, MAKS_FOTO_PRODUK_AFFILIATE } from '@/lib/affiliateAuto'
+import { promptKonsistensiAffiliate, urutanMediaAffiliate, varianAntrean, sanitasiNamaFile, namaFileVideoAffiliate, varianScriptTidakLengkap, DURASI_VIDEO_AFFILIATE, durasiVideoAffiliate, maksKataScriptAffiliate, targetKataNarasiAffiliate, panduanNarasiAffiliate, aturanAntiOverclaim, deteksiOverclaim, deteksiOverclaimDenganProduk, narasiKepanjangan, rapikanNarasiAffiliate, sanitasiCaptionVarianAffiliate, tampilanKuotaAffiliate, type KuotaAiStudioAffiliate, estimasiDetikBaca, outfitUntukUrutan, gayaPovAffiliate, gayaBerjalanAffiliate, gayaHangerAffiliate, parseVarianProdukAffiliate, MAKS_VARIAN_PRODUK_AFFILIATE, parseFotoProdukAffiliate, MAKS_FOTO_PRODUK_AFFILIATE, tandaDuplikatScriptAffiliate } from '@/lib/affiliateAuto'
 import { startGenerationTask, removeActiveTask, throwIfGenerationStopped, GenerationStoppedError } from '@/lib/backgroundTasks'
 import { putarGemini, kunciGeminiPribadi } from '@/lib/geminiRotation'
 import { runNexabotJobWithSessionFallback } from '@/pages/image-to-video/nexabotSessionFallback'
@@ -441,11 +441,27 @@ export default function AffiliateAutomationPage() {
     aturBusy('script')
     let tersimpan = 0
     let dilewati = 0
+    const tandaTerpakai = new Set<string>()
     try {
       for (let mulai = 0; mulai < jumlah; mulai += VARIAN_PER_PANGGILAN_SCRIPT) {
         const ukuranChunk = Math.min(VARIAN_PER_PANGGILAN_SCRIPT, jumlah - mulai)
         setStatus(`Membuat varian script ${mulai + 1}-${mulai + ukuranChunk} dari ${jumlah}…`)
         const durasiScript = durasiVideoAffiliate(camp.video_duration)
+        // Sudut wajib berbeda per nomor varian (rotasi lintas chunk):
+        // tanpa penetapan eksplisit Gemini mengembalikan template yang
+        // hampir sama untuk semua varian — keluhan pengguna 24 Des 2026:
+        // generate 5 video, narasinya sama semua.
+        const SUDUT_VARIAN_SCRIPT = [
+          'pembuka masalah atau keluhan sehari-hari yang diselesaikan produk',
+          'keunggulan bahan dan kenyamanan saat dipakai',
+          'cara pakai dan padu-padankan dengan outfit lain',
+          'perbandingan antarwarna atau antarvarian produk',
+          'detail jahitan dan kualitas dari dekat',
+          'momen gaya hidup: bekerja, jalan santai, atau acara santai',
+          'ajakan promo dengan urgensi halus',
+          'pertanyaan langsung ke penonton',
+        ]
+        const daftarSudut = Array.from({ length: ukuranChunk }, (_, i) => `${mulai + i + 1}) ${SUDUT_VARIAN_SCRIPT[(mulai + i) % SUDUT_VARIAN_SCRIPT.length]}`).join('; ')
         const prompt = [
           `Buat ${ukuranChunk} variasi konten affiliate gaya "${camp.style}" dalam bahasa ${camp.language}, untuk video vertikal ${durasiScript} detik.`,
           `Produk: ${prod.name}. Deskripsi: ${prod.description || '-'}. Harga: ${prod.price || '-'}. Kategori: ${prod.category || '-'}.`,
@@ -458,13 +474,14 @@ export default function AffiliateAutomationPage() {
             : gayaBerjalanAffiliate(camp.style)
               ? 'Setiap varian: hook 1 kalimat pendek (maks 10 kata), script voiceover sebagai satu narasi mengalir (bukan bullet), cta 1 kalimat, caption siap posting, hashtags (8-12, pisah spasi), video_prompt bahasa Inggris untuk video vertikal 9:16 gaya model berjalan: model yang sama berjalan PELAN ke arah kamera seluruh badan kepala sampai kaki utuh terlihat (kaki tidak terpotong frame), wajah besar menghadap kamera dan BERBICARA langsung ke kamera sepanjang video (mulut bergerak jelas lip-sync dari detik pertama sampai CTA selesai), outfit berganti tiap varian warna/tipe dengan latar berubah total tiap fase dan tetap terbaca jelas, wajah tetap sama. DILARANG full-body jauh, pose senyum mulut tertutup diam, dan berputar/menoleh menjauh sampai mulut tidak terlihat.'
               : 'Setiap varian: hook 1 kalimat pendek (maks 10 kata), script voiceover sebagai satu narasi mengalir (bukan bullet), cta 1 kalimat, caption siap posting, hashtags (8-12, pisah spasi), video_prompt bahasa Inggris untuk video vertikal 9:16: presenter MEDIUM SHOT pinggang ke atas (atau lebih dekat), wajah besar, SELALU menghadap kamera sambil memegang/menunjukkan produk di samping wajah/badan tanpa menutupi mulut, dan BERBICARA langsung ke kamera di setiap beat dengan mulut bergerak jelas mengartikulasi narasi (lip-sync dari detik pertama sampai CTA selesai; bukan adegan membelakangi/b-roll bisu/pose senyum mulut tertutup diam/full-body jauh wajah kecil).',
-          'DILARANG membuat klaim produk di luar data di atas (manfaat, garansi, diskon, testimoni). Bahasa natural, tiap varian berbeda sudutnya.',
+          'DILARANG membuat klaim produk di luar data di atas (manfaat, garansi, diskon, testimoni). Bahasa natural.',
+          `WAJIB BERBEDA ANTARVARIAN — sudut tiap varian PERSIS berurutan: ${daftarSudut}. DILARANG hook/script/cta antarvarian yang hanya berganti sinonim, membuka dengan kata atau kalimat pertama yang sama, atau memakai struktur kalimat yang sama; kata pertama hook DAN script tiap varian wajib berbeda satu sama lain, redaksi cta tiap varian juga wajib berbeda.`,
           ...(antiOverclaim ? [aturanAntiOverclaim()] : []),
         ].join('\n')
         const geminiBody = {
           contents: [{ parts: [{ text: prompt }] }],
           systemInstruction: { parts: [{ text: 'Kamu penulis konten affiliate. Output JSON sesuai skema.' }] },
-          generationConfig: { responseMimeType: 'application/json', responseSchema: schema, temperature: 0.8 },
+          generationConfig: { responseMimeType: 'application/json', responseSchema: schema, temperature: 1.0 },
         }
         // API Gemini pribadi member lebih dulu (banyak key = rotasi saat limit);
         // kalau tidak ada / semua gagal, pakai relay AI ARKX seperti sebelumnya.
@@ -497,20 +514,28 @@ export default function AffiliateAutomationPage() {
         // kalimat berakhir "...dengan.") — rapikan script+CTA ke TARGET
         // durasi SEBELUM tersimpan; varian tersimpan ini dipakai jalur
         // satuan maupun bulk, jadi keduanya sama-sama masuk target.
-        const daftar = mentah
+        let daftar = mentah
           .filter((v: any) => !varianScriptTidakLengkap(v || {}))
           .map((v: any) => {
             const rapi = rapikanNarasiAffiliate(String(v.script || ''), String(v.cta || ''), durasiScript, camp.product_variants)
             const cap = sanitasiCaptionVarianAffiliate(String(v.caption || ''), String(v.hashtags || ''), camp.product_variants)
             return { ...v, script: rapi.script, cta: rapi.cta, caption: cap.caption, hashtags: cap.hashtags }
           })
+        // Anti narasi kembar lintas chunk: script yang hook/pembukanya sama
+        // dengan yang sudah tersimpan di run ini dibuang (dihitung dilewati).
+        daftar = daftar.filter((v: any) => {
+          const tanda = tandaDuplikatScriptAffiliate(String(v.script || ''), String(v.hook || ''))
+          if (tandaTerpakai.has(tanda)) return false
+          tandaTerpakai.add(tanda)
+          return true
+        })
         dilewati += mentah.length - daftar.length
         if (!daftar.length) continue
         const data = await api(`/campaigns/${camp.id}/scripts`, { method: 'POST', body: JSON.stringify({ count: ukuranChunk, style: camp.style, variants: daftar }) })
         tersimpan += Array.isArray(data.variants) ? data.variants.length : daftar.length
       }
       if (!tersimpan) throw new Error('AI tidak mengembalikan varian yang lengkap. Coba generate ulang dengan jumlah lebih kecil.')
-      toast(`${tersimpan} varian script tersimpan${dilewati ? ` (${dilewati} dilewati karena tidak lengkap)` : ''}`, 'success')
+      toast(`${tersimpan} varian script tersimpan${dilewati ? ` (${dilewati} dilewati: tidak lengkap atau duplikat narasi)` : ''}`, 'success')
       await muat(); await muatVarian(camp.id)
     } catch (e: any) {
       const pesanAsli = String(e.message || 'Generate script gagal')
@@ -693,6 +718,7 @@ export default function AffiliateAutomationPage() {
         jumlahFotoProduk: ref.jumlahFotoProduk ?? (ref.produkList?.length || (ref.produk ? 1 : 0)),
         fotoProdukDigabung: ref.digabungFotoProduk,
         fotoStoryboard: ref.storyboard,
+        latarSeed: v.id,
         style: camp?.style,
         productVariants: camp?.product_variants,
       })

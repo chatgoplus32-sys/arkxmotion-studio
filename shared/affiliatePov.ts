@@ -638,6 +638,10 @@ export function susunPromptBerorangAffiliate(opts: {
    *  produk satuan/grid bila diisi. */
   fotoStoryboard?: boolean
   berjalan?: boolean
+  /** Geser rotasi latar per varian (mis. ID varian): tanpa ini semua video
+   *  memakai urutan latar yang sama persis (keluhan pengguna 24 Des 2026:
+   *  generate 5 video gaya berjalan, background-nya sama semua). */
+  latarSeed?: number
   /** Gaya pegang hanger: varian diangkat di hanger, outfit presenter tetap. */
   hanger?: boolean
   varianProduk?: string[]
@@ -736,7 +740,8 @@ export function susunPromptBerorangAffiliate(opts: {
     const potongan = dialog ? bagiDialogPerFaseAffiliate(dialog, segmen.length, kataCta) : []
     const fase = segmen.map((sg, i) => {
       const pakaian = `pakaiannya ${sg.varian} (${ciriSingkatVarianId(sg.varian)})`
-      const latar = LATAR_NATURAL_VARIAN[i % LATAR_NATURAL_VARIAN.length]
+      const geserLatar = Math.abs(Math.floor(opts.latarSeed || 0)) % LATAR_NATURAL_VARIAN.length
+      const latar = LATAR_NATURAL_VARIAN[(i + geserLatar) % LATAR_NATURAL_VARIAN.length]
       if (potongan[i]) barisDialog.push(`${formatDetikId(sg.mulai)}–${formatDetikId(sg.selesai)} dtk: presenter berkata: "${potongan[i]}"`)
       if (i === 0) {
         return `Dari detik 0 sampai ${formatDetikId(sg.selesai)}, ${pakaian} dengan latar ${latar}.`
