@@ -91,7 +91,7 @@ import {
   STALE_GENERATING_MINUTES,
 } from '../routes/affiliateAuto.js'
 import { deteksiOverclaimDenganProduk } from '../../shared/affiliateOverclaim.js'
-import { gayaPovAffiliate, stagingPovAffiliate } from '../../shared/affiliatePov.js'
+import { gayaPovAffiliate, stagingPovAffiliate, parseVarianProdukAffiliate, stagingVarianProdukAffiliate } from '../../shared/affiliatePov.js'
 import { outfitUntukUrutan } from '../../shared/affiliateOutfit.js'
 import { isAdminUser } from './nexabotChargeTicket.js'
 
@@ -479,17 +479,22 @@ export function promptKonsistensiAffiliateServer(opts: {
   adaProduk: boolean
   /** Gaya campaign; gaya POV = tangan saja tanpa orang (foto karakter diabaikan). */
   style?: string
+  /** Daftar varian produk (warna/tipe) untuk pamer varian; <2 = perilaku lama. */
+  productVariants?: string | string[]
 }): string {
   const pov = gayaPovAffiliate(opts.style)
+  const varianProduk = parseVarianProdukAffiliate(opts.productVariants)
+  const pamerVarian = varianProduk.length >= 2
   const adaKarakter = pov ? false : opts.adaKarakter
   const outfit = pov ? '' : (opts.outfit || '').trim()
   const baris: string[] = [opts.videoPrompt.trim()]
   if (pov) baris.push(stagingPovAffiliate(opts.style))
+  if (pamerVarian) baris.push(stagingVarianProdukAffiliate(varianProduk, { pov }))
   if (adaKarakter && opts.adaProduk) {
     baris.push(
       'CONSISTENCY: The person in the video must be exactly the same person as in the FIRST reference photo — same face, hairstyle, skin tone' + (outfit ? '.' : ', and outfit.') + ' ' +
-      'The product must be exactly the same product as in the SECOND reference photo — same bottle/packaging shape, label, logo, and colors. ' +
-      'Do not redesign, replace, or morph the product; keep it clearly visible and unchanged in every frame.',
+      'The product must be exactly the same product as in the SECOND reference photo — same shape/design, label, and logo' + (pamerVarian ? ' (the reference photo shows the base design; color/type changes per variant as listed below). ' : ', and colors. ') +
+      'Do not redesign or replace the product; keep it clearly visible' + (pamerVarian ? ' and recognizable in every variant.' : ' and unchanged in every frame.'),
     )
   } else if (adaKarakter) {
     baris.push(
@@ -497,8 +502,8 @@ export function promptKonsistensiAffiliateServer(opts: {
     )
   } else if (opts.adaProduk) {
     baris.push(
-      'CONSISTENCY: The product must be exactly the same product as in the reference photo — same bottle/packaging shape, label, logo, and colors. ' +
-      'Do not redesign, replace, or morph the product; keep it clearly visible and unchanged in every frame.',
+      'CONSISTENCY: The product must be exactly the same product as in the reference photo — same shape/design, label, and logo' + (pamerVarian ? ' (the reference photo shows the base design; color/type changes per variant as listed above). ' : ', and colors. ') +
+      'Do not redesign or replace the product; keep it clearly visible' + (pamerVarian ? ' and recognizable in every variant.' : ' and unchanged in every frame.'),
     )
   }
   if (outfit) {
@@ -812,7 +817,7 @@ export async function prosesSatuVarianBulk(
   runId: number,
   variant: VarianBulk,
   media: MediaBulk,
-  campaign: { name: string; character_note: string; video_duration?: number; style?: string },
+  campaign: { name: string; character_note: string; video_duration?: number; style?: string; product_variants?: string },
   product: { name: string; description: string },
   deps: BulkDeps,
 ): Promise<'selesai' | 'gagal' | 'dilewati'> {
@@ -958,6 +963,7 @@ export async function prosesSatuVarianBulk(
       adaKarakter: !!media.karakter,
       adaProduk: !!media.produk,
       style: campaign.style,
+      productVariants: campaign.product_variants,
     })
     const validasi = validateOmniFlashPayload({
       mode: media.media.length ? 'i2v' : 't2v',

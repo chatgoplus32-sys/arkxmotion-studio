@@ -10,7 +10,7 @@ import {
 import { refundNexabotWallet, fetchNexabotWallet, nexabotFreeForModel, NEXABOT_PRICE_FALLBACK } from '@/lib/nexabotWallet'
 import { rememberPendingCharge } from '@/lib/pendingCharges'
 import { uploadBlobToCdn } from '@/lib/cdn'
-import { promptKonsistensiAffiliate, urutanMediaAffiliate, varianAntrean, sanitasiNamaFile, namaFileVideoAffiliate, varianScriptTidakLengkap, DURASI_VIDEO_AFFILIATE, durasiVideoAffiliate, maksKataScriptAffiliate, panduanNarasiAffiliate, aturanAntiOverclaim, deteksiOverclaim, deteksiOverclaimDenganProduk, narasiKepanjangan, estimasiDetikBaca, outfitUntukUrutan, gayaPovAffiliate } from '@/lib/affiliateAuto'
+import { promptKonsistensiAffiliate, urutanMediaAffiliate, varianAntrean, sanitasiNamaFile, namaFileVideoAffiliate, varianScriptTidakLengkap, DURASI_VIDEO_AFFILIATE, durasiVideoAffiliate, maksKataScriptAffiliate, panduanNarasiAffiliate, aturanAntiOverclaim, deteksiOverclaim, deteksiOverclaimDenganProduk, narasiKepanjangan, estimasiDetikBaca, outfitUntukUrutan, gayaPovAffiliate, parseVarianProdukAffiliate, MAKS_VARIAN_PRODUK_AFFILIATE } from '@/lib/affiliateAuto'
 import { startGenerationTask, removeActiveTask, throwIfGenerationStopped, GenerationStoppedError } from '@/lib/backgroundTasks'
 import { putarGemini, kunciGeminiPribadi } from '@/lib/geminiRotation'
 import { runNexabotJobWithSessionFallback } from '@/pages/image-to-video/nexabotSessionFallback'
@@ -22,7 +22,7 @@ import { Copy, Download, ImagePlus, ListVideo, Loader2, Megaphone, Plus, RotateC
 // ARKX Animasi). Tanpa scraping marketplace; data produk diisi manual.
 
 interface Product { id: number; url: string; marketplace: string; name: string; description: string; price: string; image_url: string; category: string; affiliate_url: string }
-interface Campaign { id: number; product_id: number; name: string; audience: string; language: string; style: string; character_note: string; character_image_url: string; video_duration?: number; product_name?: string; product_image_url?: string; variant_count?: number }
+interface Campaign { id: number; product_id: number; name: string; audience: string; language: string; style: string; character_note: string; character_image_url: string; product_variants?: string; video_duration?: number; product_name?: string; product_image_url?: string; variant_count?: number }
 interface Variant { id: number; campaign_id: number; hook: string; script: string; cta: string; outfit: string; caption: string; hashtags: string; video_prompt: string; status: string; result_url: string; error: string; updated_at?: string }
 interface SocialConnection { id: number; platform: string; label: string; external_id: string; created_at: string }
 interface ScheduledPost { id: number; variant_id: number; platform: string; caption: string; scheduled_at: string; status: string; posted_url: string; error: string; attempts: number }
@@ -63,6 +63,8 @@ export default function AffiliateAutomationPage() {
   const [antiOverclaim, setAntiOverclaim] = useState(true)
   const [produk, setProduk] = useState({ url: '', name: '', description: '', price: '', image_url: '', category: '', affiliate_url: '' })
   const [campaign, setCampaign] = useState({ product_id: '', name: '', audience: '', language: 'Indonesia', style: 'UGC Product', character_note: '', character_image_url: '', video_duration: 15 })
+  // Menu pamer varian: baris warna/tipe produk (mis. Kaos Hitam, Kemeja Biru).
+  const [varianProduk, setVarianProduk] = useState<string[]>([''])
   const [antrean, setAntrean] = useState<{ selesai: number; total: number } | null>(null)
   const [logAntrean, setLogAntrean] = useState<string[]>([])
   const [bulkRun, setBulkRun] = useState<BulkRun | null>(null)
@@ -275,7 +277,7 @@ export default function AffiliateAutomationPage() {
     if (busyRef.current) return
     aturBusy('campaign')
     try {
-      const data = await api('/campaigns', { method: 'POST', body: JSON.stringify({ ...campaign, product_id: Number(campaign.product_id) }) })
+      const data = await api('/campaigns', { method: 'POST', body: JSON.stringify({ ...campaign, product_id: Number(campaign.product_id), product_variants: parseVarianProdukAffiliate(varianProduk) }) })
       toast('Campaign tersimpan', 'success'); await muat(); await muatVarian(data.campaign.id)
     } catch (e: any) { toast(e.message, 'error') } finally { aturBusy('') }
   }
@@ -352,6 +354,20 @@ export default function AffiliateAutomationPage() {
     } catch (e: any) { toast(e.message || 'Gagal mengubah durasi video', 'error') }
   }
 
+  // Daftar varian produk campaign terpilih bisa diubah tanpa membuat ulang
+  // campaign; script/video berikutnya memakai daftar baru.
+  const gantiVarianProdukTerpilih = async (teksBaris: string) => {
+    const camp = campaigns.find((c) => c.id === campaignId)
+    if (!camp) return
+    const daftar = parseVarianProdukAffiliate(teksBaris)
+    if (daftar.join('\n') === parseVarianProdukAffiliate(camp.product_variants).join('\n')) return
+    try {
+      await api(`/campaigns/${camp.id}`, { method: 'PATCH', body: JSON.stringify({ product_variants: daftar }) })
+      toast(daftar.length >= 2 ? `Pamer varian aktif: ${daftar.join(', ')}` : 'Daftar varian produk diperbarui', 'success')
+      await muat()
+    } catch (e: any) { toast(e.message || 'Gagal memperbarui varian produk', 'error') }
+  }
+
   // Script massal via Gemini relay yang sama dengan ARKX Animasi.
   // Dipecah per VARIAN_PER_PANGGILAN_SCRIPT varian: satu panggilan besar
   // rawan JSON terpotong/timeout dan satu varian tidak lengkap menggagalkan
@@ -398,8 +414,10 @@ export default function AffiliateAutomationPage() {
           `Buat ${ukuranChunk} variasi konten affiliate gaya "${camp.style}" dalam bahasa ${camp.language}, untuk video vertikal ${durasiScript} detik.`,
           `Produk: ${prod.name}. Deskripsi: ${prod.description || '-'}. Harga: ${prod.price || '-'}. Kategori: ${prod.category || '-'}.`,
           `Target audiens: ${camp.audience || 'umum'}. Catatan karakter: ${camp.character_note || '-'}.`,
-          panduanNarasiAffiliate(camp.style, durasiScript),
-          'Setiap varian: hook 1 kalimat pendek (maks 10 kata), script voiceover sebagai satu narasi mengalir (bukan bullet), cta 1 kalimat, caption siap posting, hashtags (8-12, pisah spasi), video_prompt bahasa Inggris untuk video vertikal 9:16: presenter SELALU menghadap kamera sambil memegang produk dan berbicara ke kamera di setiap beat (bukan adegan membelakangi/b-roll bisu), wajah terlihat jelas agar gerakan bibirnya mengikuti narasi.',
+          panduanNarasiAffiliate(camp.style, durasiScript, camp.product_variants),
+          gayaPovAffiliate(camp.style)
+            ? 'Setiap varian: hook 1 kalimat pendek (maks 10 kata), script voiceover sebagai satu narasi mengalir (bukan bullet), cta 1 kalimat, caption siap posting, hashtags (8-12, pisah spasi), video_prompt bahasa Inggris untuk video vertikal 9:16 gaya POV: kamera sudut pandang orang pertama, HANYA tangan yang membuka/memegang/menunjukkan produk, tanpa wajah/orang/cermin, narasi voiceover.'
+            : 'Setiap varian: hook 1 kalimat pendek (maks 10 kata), script voiceover sebagai satu narasi mengalir (bukan bullet), cta 1 kalimat, caption siap posting, hashtags (8-12, pisah spasi), video_prompt bahasa Inggris untuk video vertikal 9:16: presenter SELALU menghadap kamera sambil memegang produk dan berbicara ke kamera di setiap beat (bukan adegan membelakangi/b-roll bisu), wajah terlihat jelas agar gerakan bibirnya mengikuti narasi.',
           'DILARANG membuat klaim produk di luar data di atas (manfaat, garansi, diskon, testimoni). Bahasa natural, tiap varian berbeda sudutnya.',
           ...(antiOverclaim ? [aturanAntiOverclaim()] : []),
         ].join('\n')
@@ -553,6 +571,7 @@ export default function AffiliateAutomationPage() {
         adaKarakter: !!ref.karakter,
         adaProduk: !!ref.produk,
         style: camp?.style,
+        productVariants: camp?.product_variants,
       })
       const url = await runNexabotJobWithSessionFallback<string>(
         async (auth, via) => {
@@ -882,6 +901,29 @@ export default function AffiliateAutomationPage() {
               {DURASI_VIDEO_AFFILIATE.map((d) => <option key={d} value={d}>{d} detik</option>)}
             </select>
             <p className="text-xs text-muted-foreground mt-1">Biaya tetap Rp 150/video berapa pun durasinya. Maks 15 detik — batas Omni Flash (20/30 detik ditolak). Script voiceover dibuat menyesuaikan durasi.</p></div>
+          <div className="sm:col-span-2">
+            <Label>🎨 Pamer varian produk (warna &amp; tipe) — opsional</Label>
+            <p className="text-xs text-muted-foreground mt-1 mb-2">Produkmu punya banyak warna/tipe? Isi daftarnya, mis. Kaos Hitam, Kaos Putih, Kemeja Biru. Video akan menampilkan varian berganti satu per satu dengan suasana berbeda — bisa digabung gaya POV (tangan mengangkat tiap varian) maupun gaya ada orangnya (model berganti outfit). Isi minimal 2 varian, maks {MAKS_VARIAN_PRODUK_AFFILIATE}. Kosongkan bila tidak perlu.</p>
+            <div className="space-y-2">
+              {varianProduk.map((v, i) => (
+                <div key={i} className="flex gap-2">
+                  <Input value={v} placeholder={i === 0 ? 'mis. Kaos Hitam' : i === 1 ? 'mis. Kaos Putih' : 'mis. Kemeja Biru'}
+                    onChange={(e) => setVarianProduk(varianProduk.map((x, j) => (j === i ? e.target.value : x)))} />
+                  <Button type="button" variant="ghost" size="sm" disabled={varianProduk.length <= 1}
+                    onClick={() => setVarianProduk(varianProduk.filter((_, j) => j !== i))} aria-label="Hapus varian ini">
+                    <Trash2 className="h-4 w-4" />
+                  </Button>
+                </div>
+              ))}
+            </div>
+            {varianProduk.length < MAKS_VARIAN_PRODUK_AFFILIATE && (
+              <Button type="button" variant="outline" size="sm" className="mt-2" onClick={() => setVarianProduk([...varianProduk, ''])}>
+                <Plus className="h-4 w-4" /> Tambah varian warna/tipe
+              </Button>
+            )}
+            {parseVarianProdukAffiliate(varianProduk).length === 1 && <p className="text-xs text-amber-500 mt-1">Baru 1 varian — tambahkan minimal 1 lagi agar menu pamer varian aktif.</p>}
+            {parseVarianProdukAffiliate(varianProduk).length >= 2 && <p className="text-xs text-emerald-500 mt-1">✓ Pamer varian aktif: {parseVarianProdukAffiliate(varianProduk).join(' → ')}</p>}
+          </div>
           <div><Label>Bahasa</Label><Input value={campaign.language} onChange={(e) => setCampaign({ ...campaign, language: e.target.value })} /></div>
           <div><Label>Catatan karakter</Label><Input value={campaign.character_note} onChange={(e) => setCampaign({ ...campaign, character_note: e.target.value })} placeholder="mis. model Yogi, pria 30an" /></div>
           <div><Label>Foto karakter (model)</Label>
@@ -901,7 +943,7 @@ export default function AffiliateAutomationPage() {
               <button className="flex-1 text-left min-w-0" disabled={!!busy} onClick={() => muatVarian(c.id)}>
                 {c.character_image_url && <img src={c.character_image_url} alt="" className="mr-2 inline h-8 w-8 rounded object-cover align-middle" />}
                 <span className="text-sm font-medium">{c.name}</span>
-                <span className="text-xs text-muted-foreground"> · {c.product_name} · {c.style} · {durasiVideoAffiliate(c.video_duration)} detik · {c.variant_count ?? 0} varian</span>
+                <span className="text-xs text-muted-foreground"> · {c.product_name} · {c.style} · {durasiVideoAffiliate(c.video_duration)} detik · {c.variant_count ?? 0} varian script{parseVarianProdukAffiliate(c.product_variants).length >= 2 ? ` · 🎨 ${parseVarianProdukAffiliate(c.product_variants).join(', ')}` : ''}</span>
               </button>
               <Button variant="ghost" size="sm" disabled={!!busy} onClick={() => void hapusCampaign(c)}><Trash2 className="h-4 w-4" /></Button>
             </div>
@@ -938,7 +980,14 @@ export default function AffiliateAutomationPage() {
                     onChange={(e) => { void uploadFoto(e.target.files?.[0], (url) => { void gantiFotoTerpilih('karakter', url) }); e.target.value = '' }} />
                 </label>
               </div>
-              <p className="text-xs text-muted-foreground sm:col-span-2">Foto bisa diganti tanpa membuat ulang campaign atau script yang sudah ada.</p>
+              <div className="sm:col-span-2">
+                <Label>🎨 Varian produk campaign ini (satu warna/tipe per baris)</Label>
+                <textarea key={camp.id} className={inputCls} rows={3} defaultValue={parseVarianProdukAffiliate(camp.product_variants).join('\n')}
+                  placeholder={'Kaos Hitam\nKaos Putih\nKemeja Biru'}
+                  onBlur={(e) => { void gantiVarianProdukTerpilih(e.target.value) }} />
+                <p className="text-xs text-muted-foreground mt-1">Minimal 2 varian agar video menampilkan ganti warna/tipe satu per satu dengan suasana berbeda (berlaku gaya POV maupun ada orangnya). Kosongkan untuk mematikan. Tersimpan saat kursor keluar dari kotak ini.</p>
+              </div>
+              <p className="text-xs text-muted-foreground sm:col-span-2">Foto dan varian produk bisa diganti tanpa membuat ulang campaign atau script yang sudah ada.</p>
             </div>
           )
         })()}

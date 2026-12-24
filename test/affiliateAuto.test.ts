@@ -501,14 +501,14 @@ test('route campaign menyimpan dan mengubah durasi video', () => {
   const route = baca('server/routes/affiliateAuto.ts')
   assert.match(route, /video_duration/)
   assert.match(route, /durasiVideoAffiliate\(req\.body\?\.video_duration\)/)
-  assert.match(route, /SET character_note = \?, character_image_url = \?, video_duration = \?/)
+  assert.match(route, /SET character_note = \?, character_image_url = \?, product_variants = \?, video_duration = \?/)
   assert.match(baca('server/db.ts'), /video_duration INTEGER NOT NULL DEFAULT 15/)
   const worker = baca('server/lib/affiliateBulkWorker.ts')
   assert.match(worker, /duration: durasiVideoAffiliate\(campaign\.video_duration\)/)
   const halaman = baca('src/pages/AffiliateAutomation.tsx')
   assert.match(halaman, /Durasi video/)
   assert.match(halaman, /Biaya tetap Rp 150\/video/)
-  assert.match(halaman, /panduanNarasiAffiliate\(camp\.style, durasiScript\)/)
+  assert.match(halaman, /panduanNarasiAffiliate\(camp\.style, durasiScript, camp\.product_variants\)/)
   assert.match(halaman, /duration: durasiVideoAffiliate\(camp\?\.video_duration\)/)
 })
 
@@ -600,7 +600,7 @@ test('sertifikat yang tertulis di data produk tidak memblokir; yang tidak tertul
 test('halaman affiliate memakai panduan durasi + tombol anti overclaim', () => {
   const baca = (p: string) => fs.readFileSync(new URL(`../${p}`, import.meta.url), 'utf8')
   const halaman = baca('src/pages/AffiliateAutomation.tsx')
-  assert.match(halaman, /panduanNarasiAffiliate\(camp\.style, durasiScript\)/)
+  assert.match(halaman, /panduanNarasiAffiliate\(camp\.style, durasiScript, camp\.product_variants\)/)
   assert.match(halaman, /antiOverclaim \? \[aturanAntiOverclaim\(\)\] : \[\]/)
   assert.match(halaman, /setAntiOverclaim\(\(v\) => !v\)/)
   assert.match(halaman, /Anti Overclaim \{antiOverclaim \? 'ON' : 'OFF'\}/)
@@ -666,4 +666,57 @@ test('panduan narasi POV + label UI tangan saja terdaftar', () => {
   const worker = fs.readFileSync(new URL('../server/lib/affiliateBulkWorker.ts', import.meta.url), 'utf8')
   assert.match(worker, /gayaPovAffiliate\(campaign\.style\)/)
   assert.match(worker, /style: campaign\.style/)
+})
+
+test('pamer varian produk: ganti warna/tipe satu per satu, POV + berorang (client = server)', async () => {
+  const { parseVarianProdukAffiliate } = await import('../src/lib/affiliateAuto.ts')
+  // Parse: dedupe, kosong dibuang, maks 8.
+  assert.deepEqual(parseVarianProdukAffiliate('Kaos Hitam\nkaos hitam, Kaos Putih\n\nKemeja Biru'),
+    ['Kaos Hitam', 'Kaos Putih', 'Kemeja Biru'])
+  assert.equal(parseVarianProdukAffiliate(Array.from({ length: 12 }, (_, i) => `Varian ${i}`)).length, 8)
+  assert.deepEqual(parseVarianProdukAffiliate(''), [])
+
+  const dasar = { videoPrompt: 'Show the shirt', script: 'Warnanya lengkap', cta: 'Cek keranjang kuning', namaProduk: 'Kaos Brand X', adaKarakter: true, adaProduk: true }
+  const varian = ['Kaos Hitam', 'Kaos Putih', 'Kemeja Biru']
+  // POV: tangan mengangkat tiap varian, tetap tanpa wajah.
+  const pov = promptKonsistensiAffiliate({ ...dasar, style: 'Review POV', productVariants: varian })
+  assert.match(pov, /VARIANT SHOWCASE/)
+  assert.match(pov, /1\) Kaos Hitam, 2\) Kaos Putih, 3\) Kemeja Biru/)
+  assert.match(pov, /hands lift and show each variant one by one/)
+  assert.match(pov, /mood\/background changes lightly with each variant/)
+  assert.match(pov, /no face, no head, no body/)
+  assert.match(pov, /color\/type changes per variant/)
+  assert.doesNotMatch(pov, /same face/)
+  assert.equal(promptKonsistensiAffiliateServer({ ...dasar, style: 'Review POV', productVariants: varian }), pov)
+  // Berorang: model berganti outfit/varian, wajah tetap sama.
+  const orang = promptKonsistensiAffiliate({ ...dasar, style: 'Product Review', productVariants: varian.join('\n') })
+  assert.match(orang, /VARIANT SHOWCASE/)
+  assert.match(orang, /model shows each variant one by one/)
+  assert.match(orang, /same face/)
+  assert.equal(promptKonsistensiAffiliateServer({ ...dasar, style: 'Product Review', productVariants: varian.join('\n') }), orang)
+  // Varian kosong / cuma satu = perilaku lama persis.
+  const lama = promptKonsistensiAffiliate({ ...dasar, style: 'Review POV' })
+  assert.equal(promptKonsistensiAffiliate({ ...dasar, style: 'Review POV', productVariants: [] }), lama)
+  assert.equal(promptKonsistensiAffiliate({ ...dasar, style: 'Review POV', productVariants: ['Kaos Hitam'] }), lama)
+  assert.doesNotMatch(lama, /VARIANT SHOWCASE/)
+})
+
+test('panduan narasi pamer varian + menu UI/API varian terdaftar', () => {
+  const g = panduanNarasiAffiliate('Review POV', 15, ['Kaos Hitam', 'Kaos Putih', 'Kemeja Biru'])
+  assert.match(g, /PAMER VARIAN/)
+  assert.match(g, /Kaos Hitam, Kaos Putih, Kemeja Biru/)
+  assert.match(g, /suasana\/latar berganti ringan/)
+  assert.doesNotMatch(panduanNarasiAffiliate('Review POV', 15), /PAMER VARIAN/)
+  const halaman = fs.readFileSync(new URL('../src/pages/AffiliateAutomation.tsx', import.meta.url), 'utf8')
+  assert.match(halaman, /Pamer varian produk \(warna &amp; tipe\)/)
+  assert.match(halaman, /Tambah varian warna\/tipe/)
+  assert.match(halaman, /product_variants: parseVarianProdukAffiliate\(varianProduk\)/)
+  assert.match(halaman, /productVariants: camp\?\.product_variants/)
+  assert.match(halaman, /panduanNarasiAffiliate\(camp\.style, durasiScript, camp\.product_variants\)/)
+  const worker = fs.readFileSync(new URL('../server/lib/affiliateBulkWorker.ts', import.meta.url), 'utf8')
+  assert.match(worker, /productVariants: campaign\.product_variants/)
+  const routes = fs.readFileSync(new URL('../server/routes/affiliateAuto.ts', import.meta.url), 'utf8')
+  assert.match(routes, /parseVarianProdukAffiliate/)
+  const kolom = db.prepare('PRAGMA table_info(affiliate_auto_campaign)').all() as { name: string }[]
+  assert.ok(kolom.some((c) => c.name === 'product_variants'), 'kolom product_variants ada')
 })

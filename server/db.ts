@@ -2006,6 +2006,7 @@ db.exec(`
     style TEXT NOT NULL DEFAULT 'UGC Product',
     character_note TEXT NOT NULL DEFAULT '',
     character_image_url TEXT NOT NULL DEFAULT '',
+    product_variants TEXT NOT NULL DEFAULT '',
     video_duration INTEGER NOT NULL DEFAULT 15,
     voice TEXT NOT NULL DEFAULT '',
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
@@ -2140,6 +2141,11 @@ if (!kolomCampaign.some((c) => c.name === 'character_image_url')) {
 // Durasi video per campaign (5/10/15 detik, default 15 — Omni Flash hanya
 // menerima nilai itu): DB lama belum punya kolomnya — campaign lama tetap
 // 15 detik (perilaku lama).
+// Daftar varian produk (warna/tipe, satu per baris) untuk menu pamer
+// varian: DB lama belum punya kolomnya — kosong = perilaku lama.
+if (!kolomCampaign.some((c) => c.name === 'product_variants')) {
+  db.exec("ALTER TABLE affiliate_auto_campaign ADD COLUMN product_variants TEXT NOT NULL DEFAULT ''")
+}
 if (!kolomCampaign.some((c) => c.name === 'video_duration')) {
   db.exec('ALTER TABLE affiliate_auto_campaign ADD COLUMN video_duration INTEGER NOT NULL DEFAULT 15')
 }
