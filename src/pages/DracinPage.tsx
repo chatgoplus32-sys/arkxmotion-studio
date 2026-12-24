@@ -45,6 +45,8 @@ import {
   promptSheetKarakterDracin,
   pesanErrorSheetDracin,
   parseSheetTersimpanDracin,
+  gabungSheetTersimpanDracin,
+  urlSheetPersistenDracin,
   mediaSheetPerSceneDracin,
   pesanTokenKedaluwarsaDracin,
   DRACIN_MODEL_SHEET,
@@ -73,9 +75,13 @@ interface DracinBatchScene { scene: number; role: string; status: 'idle' | 'runn
 const KUNCI_SHEET_DRACIN = 'arkxHealthDracinSheets';
 const simpanSheetDracin = (images: Record<string, { url: string; loading: boolean }>, nonaktif: string[]) => {
   try {
-    const urls: Record<string, string> = {};
-    for (const [id, img] of Object.entries(images)) if (img?.url && !img.loading) urls[id] = img.url;
-    localStorage.setItem(KUNCI_SHEET_DRACIN, JSON.stringify({ images: urls, nonaktif }));
+    // Gabung ke simpanan lama: URL blob (hasil download job) dan state
+    // kosong sesaat tidak boleh menimpa/menghapus sheet yang sudah
+    // tersimpan persisten (live 2026-12-24 sheet hilang setelah reload).
+    const gabung = gabungSheetTersimpanDracin(localStorage.getItem(KUNCI_SHEET_DRACIN), images, nonaktif);
+    if (Object.keys(gabung.images).length) {
+      localStorage.setItem(KUNCI_SHEET_DRACIN, JSON.stringify(gabung));
+    }
   } catch { /* penyimpanan lokal opsional */ }
 };
 
@@ -225,6 +231,15 @@ export default function DracinPage() {
   // Sheet yang sudah jadi OTOMATIS terpasang sebagai referensi tokohnya;
   // daftar ini hanya tokoh yang referensinya dilepas manual oleh member.
   const [dracinReferensiNonaktif, setDracinReferensiNonaktif] = useState<string[]>([]);
+  // Tulis sheet persisten setiap ada sheet jadi/terpasang berubah —
+  // tidak bergantung side-effect di dalam updater setState. State
+  // kosong saat mount tidak menulis apa pun (simpanSheetDracin juga
+  // menggabung, bukan menimpa simpanan lama).
+  useEffect(() => {
+    if (Object.values(dracinSheetImages).some((img) => img?.url && !img.loading && urlSheetPersistenDracin(img.url))) {
+      simpanSheetDracin(dracinSheetImages, dracinReferensiNonaktif);
+    }
+  }, [dracinSheetImages, dracinReferensiNonaktif]);
   // Scene yang sudah valid disimpan antar-tekanan tombol: bila satu scene
   // gagal repair, scene lain yang sudah bagus tidak ditulis ulang dari nol
   // (live Episode 1: 4 kali tekan ulang sebelum berhasil).
@@ -730,6 +745,13 @@ export default function DracinPage() {
           const job = await pollNexabotJob(submitted.jobId, auth, () => setTahap('Menunggu hasil sheet'));
           if (job.status === 'failed') throw new Error(job.error || 'Job sheet gagal');
           setTahap('Mengunduh sheet');
+          // Simpan server-side dulu (URL https persisten di R2/disk):
+          // downloadNexabotResult mengembalikan blob: yang mati setelah
+          // reload, dan upload CDN dari browser bisa gagal diam-diam —
+          // itulah yang menghilangkan sheet setelah muat ulang
+          // (live 2026-12-24). Download blob hanya cadangan terakhir.
+          const tersimpan = await saveNexabotResult(submitted.jobId, auth, `dracin-sheet-${tokoh.id}.png`).catch(() => null);
+          if (tersimpan?.ok && tersimpan.url && urlSheetPersistenDracin(tersimpan.url)) return tersimpan.url;
           const dl = await downloadNexabotResult(submitted.jobId, auth);
           if (!dl.ok || !dl.url) throw new Error(dl.error || 'Download sheet gagal');
           return dl.url;
@@ -741,14 +763,19 @@ export default function DracinPage() {
         },
       );
       let finalUrl = url;
-      try {
-        const dl = await fetch(url);
-        if (dl.ok) {
-          const blob = await dl.blob();
-          const up = await uploadBlobToCdn(new File([blob], `dracin-sheet-${tokoh.id}.png`, { type: blob.type || 'image/png' }), `dracin-sheet-${tokoh.id}.png`);
-          if (up.ok && up.url) finalUrl = up.url;
+      if (!urlSheetPersistenDracin(finalUrl)) {
+        // Cadangan blob: unggah ke CDN (dua percobaan) agar URL-nya
+        // persisten; blob mentah tidak pernah disimpan ke localStorage.
+        for (let coba = 0; coba < 2 && !urlSheetPersistenDracin(finalUrl); coba++) {
+          try {
+            const dl = await fetch(url);
+            if (!dl.ok) break;
+            const blob = await dl.blob();
+            const up = await uploadBlobToCdn(new File([blob], `dracin-sheet-${tokoh.id}.png`, { type: blob.type || 'image/png' }), `dracin-sheet-${tokoh.id}.png`);
+            if (up.ok && up.url && urlSheetPersistenDracin(up.url)) finalUrl = up.url;
+          } catch { /* coba lagi sekali, lalu tampilkan blob apa adanya */ }
         }
-      } catch { /* pakai URL upstream bila penyimpanan gagal */ }
+      }
       persistResultToR2(`dracin-sheet-${tokoh.id}`, finalUrl);
       clearInterval(detakSheet);
       setDracinSheetImages((prev) => {

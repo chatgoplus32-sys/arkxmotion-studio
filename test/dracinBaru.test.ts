@@ -22,6 +22,8 @@ import {
   promptSceneDracin,
   pesanErrorSheetDracin,
   parseSheetTersimpanDracin,
+  gabungSheetTersimpanDracin,
+  urlSheetPersistenDracin,
   mediaSheetPerSceneDracin,
   pesanTokenKedaluwarsaDracin,
   DRACIN_MODEL_SHEET,
@@ -520,7 +522,7 @@ test('sheet: halaman refund dulu, pesan diterjemahkan, tombol Coba lagi', () => 
   assert.ok(page.includes("'Coba lagi'"))
   assert.ok(page.includes('Membuat sheet ${tokoh.nama}'))
   // Fetch hasil gambar gagal tidak menggagalkan sheet (fallback URL upstream).
-  assert.ok(page.includes('pakai URL upstream bila penyimpanan gagal'))
+  assert.ok(page.includes('blob mentah tidak pernah disimpan ke localStorage'))
 })
 
 test('sheet: GPT Image 2, tanpa Nano Banana, error JSON bersih', () => {
@@ -729,6 +731,47 @@ test('revisi2: sheet tersimpan persisten diparse aman (reload pulih)', () => {
   assert.deepEqual(parseSheetTersimpanDracin(null), { images: {}, nonaktif: [] })
 })
 
+test('revisi3: urutan mount nyata — sheet jadi tersimpan, reload pulih, tidak tertimpa kosong/blob', () => {
+  // Simulasi localStorage + urutan state halaman: mount kosong →
+  // sheet jadi satu per satu → reload (parse) → effect mount kosong.
+  let simpanan: string | null = null
+  const tulis = (images: Record<string, { url: string; loading: boolean }>, nonaktif: string[] = []) => {
+    const gabung = gabungSheetTersimpanDracin(simpanan, images, nonaktif)
+    if (Object.keys(gabung.images).length) simpanan = JSON.stringify(gabung)
+  }
+  // Mount awal: state kosong tidak menulis/menghapus apa pun.
+  tulis({})
+  assert.equal(simpanan, null)
+  // Sheet Rina jadi dengan URL persisten server (R2/disk).
+  tulis({ c1: { url: 'https://arkxmotion-studio.win/api/public/r2-object/videos/rina.png', loading: false } })
+  // Sheet Bima hasil download blob (upload CDN gagal) TIDAK menimpa
+  // simpanan Rina dan tidak ikut tersimpan sebagai blob.
+  tulis({
+    c1: { url: 'https://arkxmotion-studio.win/api/public/r2-object/videos/rina.png', loading: false },
+    c2: { url: 'blob:https://arkxmotion-studio.win/abc-123', loading: false },
+  })
+  let pulih = parseSheetTersimpanDracin(simpanan)
+  assert.deepEqual(Object.keys(pulih.images), ['c1'], 'blob tidak boleh tersimpan')
+  // Bima + Bu Ratna menyusul persisten (http disk + path relatif diterima).
+  tulis({
+    c2: { url: 'http://arkxmotion-studio.win/api/public/r2-file/videos/bima.png', loading: false },
+    c3: { url: '/api/public/r2-object/videos/ratna.png', loading: false },
+  }, ['c3'])
+  // Reload: ketiga sheet pulih + status nonaktif Bu Ratna.
+  pulih = parseSheetTersimpanDracin(simpanan)
+  assert.deepEqual(Object.keys(pulih.images).sort(), ['c1', 'c2', 'c3'])
+  assert.deepEqual(pulih.nonaktif, ['c3'])
+  // Mount setelah reload: state awal kosong sesaat tidak menghapus.
+  tulis({})
+  tulis({ c1: { url: '', loading: true } })
+  pulih = parseSheetTersimpanDracin(simpanan)
+  assert.deepEqual(Object.keys(pulih.images).sort(), ['c1', 'c2', 'c3'], 'mount kosong tidak boleh menghapus sheet')
+  assert.equal(urlSheetPersistenDracin('blob:x'), false)
+  assert.equal(urlSheetPersistenDracin('data:image/png;base64,xx'), false)
+  assert.equal(urlSheetPersistenDracin('javascript:alert(1)'), false)
+  assert.equal(urlSheetPersistenDracin('//evil.example/x.png'), false)
+})
+
 test('revisi2: payload media = SEMUA sheet cast per scene, kurang terdeteksi', () => {
   const { mediaByScene, kurang } = mediaSheetPerSceneDracin(
     [{ cast: ['c1', 'c2', 'c3'] }, { cast: ['c1', 'c3'] }],
@@ -794,4 +837,10 @@ test('revisi2: persistensi sheet + peringatan sebelum generate di halaman', () =
   assert.ok(page.includes('simpanSheetDracin(berikut, dracinReferensiNonaktif)'), 'sheet baru langsung disimpan')
   assert.ok(page.includes('Character sheet belum terpasang untuk'), 'peringatan sheet kurang sebelum generate')
   assert.ok(page.includes('sheetKurangDracin'), 'daftar tokoh kurang dihitung dari helper payload yang sama')
+  // Revisi3: sheet disimpan server-side (URL persisten), bukan blob
+  // download yang mati setelah reload; effect menulis tanpa bergantung
+  // side-effect updater setState.
+  assert.ok(page.includes('saveNexabotResult(submitted.jobId, auth'), 'sheet disimpan server-side dulu')
+  assert.ok(page.includes('gabungSheetTersimpanDracin(localStorage.getItem(KUNCI_SHEET_DRACIN), images, nonaktif)'), 'penulisan menggabung, bukan menimpa')
+  assert.ok(page.includes('}, [dracinSheetImages, dracinReferensiNonaktif]);'), 'effect persistensi sheet')
 })

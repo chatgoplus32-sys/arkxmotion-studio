@@ -57,6 +57,18 @@ export interface DracinSheetTersimpan {
   nonaktif: string[]
 }
 
+/** URL sheet yang benar-benar bisa dipulihkan setelah reload: http(s)
+ *  atau path same-origin. `blob:`/`data:` TIDAK persisten — hasil
+ *  downloadNexabotResult memang blob:, dan bila upload CDN gagal
+ *  diam-diam URL blob itulah yang dulu tersimpan lalu ditolak parser
+ *  saat reload (live 2026-12-24: 3 sheet hilang setelah muat ulang).
+ *  http diterima karena diskPublicUrl bisa berproto http di belakang
+ *  proxy tanpa x-forwarded-proto. */
+export function urlSheetPersistenDracin(url: unknown): url is string {
+  return typeof url === 'string'
+    && (/^https?:\/\//i.test(url) || /^\/(?!\/)/.test(url))
+}
+
 export function parseSheetTersimpanDracin(raw: unknown): DracinSheetTersimpan {
   const kosong: DracinSheetTersimpan = { images: {}, nonaktif: [] }
   try {
@@ -64,7 +76,7 @@ export function parseSheetTersimpanDracin(raw: unknown): DracinSheetTersimpan {
     if (!data || typeof data !== 'object') return kosong
     const images: Record<string, string> = {}
     for (const [id, url] of Object.entries((data as any).images || {})) {
-      if (/^c[123]$/.test(id) && typeof url === 'string' && /^https:\/\//i.test(url)) images[id] = url
+      if (/^c[123]$/.test(id) && urlSheetPersistenDracin(url)) images[id] = url
     }
     const nonaktif = (Array.isArray((data as any).nonaktif) ? (data as any).nonaktif : [])
       .filter((id: unknown): id is string => typeof id === 'string' && /^c[123]$/.test(id) && Boolean(images[id]))
@@ -72,6 +84,30 @@ export function parseSheetTersimpanDracin(raw: unknown): DracinSheetTersimpan {
   } catch {
     return kosong
   }
+}
+
+/** Gabung sheet yang baru jadi ke simpanan lama untuk ditulis ke
+ *  localStorage. Aturan anti-hilang:
+ *  - hanya URL persisten yang ditulis (blob/data dibuang, bukan
+ *    menimpa URL bagus yang sudah tersimpan);
+ *  - state kosong sesaat (mount sebelum pulih / lagi loading) tidak
+ *    menghapus simpanan lama;
+ *  - sheet tokoh lain yang sudah tersimpan tetap dipertahankan. */
+export function gabungSheetTersimpanDracin(
+  tersimpanRaw: unknown,
+  images: Record<string, { url?: string; loading?: boolean } | string>,
+  nonaktif: string[],
+): DracinSheetTersimpan {
+  const lama = parseSheetTersimpanDracin(tersimpanRaw)
+  const gabung: Record<string, string> = { ...lama.images }
+  for (const [id, img] of Object.entries(images || {})) {
+    const url = typeof img === 'string' ? img : img?.url
+    const loading = typeof img === 'string' ? false : Boolean(img?.loading)
+    if (/^c[123]$/.test(id) && !loading && urlSheetPersistenDracin(url)) gabung[id] = url
+  }
+  const nonaktifBersih = [...new Set((nonaktif || [])
+    .filter((id) => /^c[123]$/.test(id) && Boolean(gabung[id])))]
+  return { images: gabung, nonaktif: nonaktifBersih }
 }
 
 /** Payload media per scene: SEMUA sheet cast scene itu (urutan cast),
