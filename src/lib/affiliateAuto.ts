@@ -193,22 +193,23 @@ export interface TargetKataNarasiAffiliate {
 }
 
 /**
- * Target kata script+CTA per durasi (revisi pacing 24 Des 2026):
- * 5 dtk → min 8, target 10, maks 11; 10 dtk → 17/20/24;
- * 15 dtk → 26/31/36. Target = (durasi-0,5) × ~2,15 kata/detik supaya
- * ucapan + jeda antar kalimat mengisi durasi dan CTA jatuh di 2-3 detik
- * terakhir; maks = (durasi-0,4) × 2,5 kata/detik (masih bisa dikejar
- * tempo TTS tanpa terdengar terburu-buru). Input di luar daftar
- * (mis. 20/30 lama) dinormalisasi dulu ke 15.
+ * Target kata script+CTA per durasi (audit final 24 Des 2026):
+ * 5 dtk → min 8, target 9, maks 11; 10 dtk → 14/16/24;
+ * 15 dtk → 21/24/36. Target diturunkan dari 26-31 @15 dtk karena
+ * bukti live dialog native Omni 1.2 pada 29-31 kata jadi parafrase
+ * dan CTA/harga hilang; ~24 kata memberi ruang jeda napas + transisi
+ * outfit supaya Omni sanggup mengucapkan persis tanpa berulang, dan
+ * CTA tetap jatuh di detik terakhir. Maks aman tidak berubah (kunci
+ * generate edit manual). Input di luar daftar dinormalisasi ke 15.
  */
 export function targetKataNarasiAffiliate(durasiDetik: number): TargetKataNarasiAffiliate {
   const d = durasiVideoAffiliate(durasiDetik)
-  const target = Math.round((d - 0.5) * 2.15)
-  return {
-    min: Math.floor(target * 0.85),
-    target,
-    maks: Math.max(1, Math.floor((d - 0.4) * 2.5)),
+  const peta: Record<number, TargetKataNarasiAffiliate> = {
+    5: { min: 8, target: 9, maks: 11 },
+    10: { min: 14, target: 16, maks: 24 },
+    15: { min: 21, target: 24, maks: 36 },
   }
+  return peta[d] || peta[15]
 }
 
 /** Batas atas aman kata script+CTA (lihat targetKataNarasiAffiliate). */
@@ -262,10 +263,86 @@ function tutupKalimatUtuh(teks: string, tandaAkhir = '.'): string {
   return hasil
 }
 
+
+/** Warna/tipe yang tidak boleh muncul bila tidak ada di daftar varian. */
+const WARNA_TIPE_VARIAN = new Set([
+  'hitam', 'putih', 'biru', 'merah', 'marun', 'hijau', 'sage', 'kuning',
+  'oranye', 'ungu', 'pink', 'cokelat', 'coklat', 'krem', 'beige', 'abu',
+  'navy', 'tosca', 'mint', 'lavender', 'lilac', 'emas', 'perak', 'khaki',
+  'olive', 'burgundy', 'coral', 'peach', 'mustard', 'fuchsia', 'magenta',
+  'cyan', 'turquoise', 'kaos', 'kemeja', 'hoodie', 'polo', 'jaket',
+  'sweater', 'cardigan', 'blus', 'blouse', 'gamis', 'dress', 'gaun', 'rok',
+  'celana', 'hijab', 'kerudung', 'sepatu', 'sandal', 'tas', 'topi',
+])
+
+function tokenNarasi(teks: string): string[] {
+  return String(teks || '').toLowerCase().replace(/[^a-z0-9\s-]/g, ' ').split(/\s+/).filter(Boolean)
+}
+
+/**
+ * Validasi script terhadap daftar varian campaign (audit final 24 Des
+ * 2026: campaign Kemeja Marun/Hijau Sage tapi script AI menyebut
+ * hitam/putih/kemeja biru). Script sah hanya bila menyebut NAMA VARIAN
+ * PERSIS lengkap BERURUTAN dan tidak menyebut warna/tipe asing.
+ * Bila tidak sah, script dibangun ulang deterministik: hook bersih
+ * (tanpa varian asing) + kalimat pilihan berisi nama varian persis
+ * berurutan + kalimat harga bersih bila ada — CTA tidak disentuh di
+ * sini. Mengembalikan script apa adanya bila sudah sah / varian <2.
+ */
+export function sanitasiScriptVarianAffiliate(
+  script: string,
+  productVariants?: string | string[],
+  jatahKata = Number.POSITIVE_INFINITY,
+): string {
+  const varian = parseVarianProdukAffiliate(productVariants)
+  const s = String(script || '').replace(/\s+/g, ' ').trim()
+  if (varian.length < 2 || !s) return s
+  const diizinkan = new Set(varian.flatMap((v) => tokenNarasi(v)))
+  const asing = (teks: string) => tokenNarasi(teks.replace(/keranjang kuning/gi, 'keranjang')).some((t) => WARNA_TIPE_VARIAN.has(t) && !diizinkan.has(t))
+  const rendah = s.toLowerCase()
+  let posisi = -1
+  let berurutan = true
+  for (const v of varian) {
+    const idx = rendah.indexOf(v.toLowerCase(), posisi + 1)
+    if (idx < 0) { berurutan = false; break }
+    posisi = idx
+  }
+  if (berurutan && !asing(s)) return s
+  const kalimat = (s.match(/[^.!?]+[.!?]?/g) || []).map((k) => k.trim()).filter(Boolean)
+  const bersih = kalimat.filter((k) => !asing(k))
+  const hook = bersih.find((k) => !varian.some((v) => k.toLowerCase().includes(v.toLowerCase()))
+    && !/\brp\b|ribu|harga|promo|diskon/i.test(k))
+  const harga = bersih.find((k) => /\brp\b|ribu|harga|promo|diskon/i.test(k))
+  const daftar = varian.length === 2
+    ? `${varian[0]} dan ${varian[1]}`
+    : `${varian.slice(0, -1).join(', ')}, dan ${varian[varian.length - 1]}`
+  const pilihan = `Pilihannya ada ${daftar}.`
+  const hitung = (t: string) => t.split(/\s+/).filter(Boolean).length
+  const bagian = [hook, pilihan, harga].filter(Boolean) as string[]
+  while (bagian.length > 1 && hitung(bagian.join(' ')) > jatahKata) {
+    // Buang harga dulu, lalu hook; kalimat varian persis tidak dibuang.
+    const idxHarga = harga ? bagian.indexOf(harga) : -1
+    if (idxHarga >= 0) bagian.splice(idxHarga, 1)
+    else if (hook && bagian[0] === hook) bagian.shift()
+    else break
+  }
+  return bagian.join(' ')
+}
+
+/** CTA yang menyebut warna/tipe asing diganti CTA generik aman. */
+function sanitasiCtaVarianAffiliate(cta: string, productVariants?: string | string[]): string {
+  const varian = parseVarianProdukAffiliate(productVariants)
+  const c = String(cta || '').replace(/\s+/g, ' ').trim()
+  if (varian.length < 2 || !c) return c
+  const diizinkan = new Set(varian.flatMap((v) => tokenNarasi(v)))
+  const asing = tokenNarasi(c.replace(/keranjang kuning/gi, 'keranjang')).some((t) => WARNA_TIPE_VARIAN.has(t) && !diizinkan.has(t))
+  return asing ? 'Klik keranjang untuk pesan sekarang.' : c
+}
+
 /**
  * Rapikan script+CTA hasil AI ke TARGET atas durasi (bukan maks aman):
  * bukti live 24 Des 2026 script AI 31 kata + CTA 5 = 36 kata — tepat di
- * maks aman tapi di atas target 26-31 @15 dtk, dan kalimatnya berakhir
+ * maks aman tapi di atas target @15 dtk, dan kalimatnya berakhir
  * terpotong "...sehari-hari dengan.". Anggaran gabungan: jatah script =
  * target dikurangi kata CTA, CTA dipertahankan utuh. Pemangkasan memilih
  * kalimat/klausa utuh (hook kalimat pertama + klausa sebutan varian/harga
@@ -295,7 +372,9 @@ export function rapikanNarasiAffiliate(
   } else if (c && kataTerakhirGantung(c)) {
     c = tutupKalimatUtuh(c, '!')
   }
+  c = sanitasiCtaVarianAffiliate(c, productVariants)
   const jatahScript = Math.max(1, target - hitung(c))
+  s = sanitasiScriptVarianAffiliate(s, productVariants, jatahScript)
   if (hitung(s) <= jatahScript) {
     if (s && kataTerakhirGantung(s)) s = tutupKalimatUtuh(s)
     return { script: s, cta: c, dirapikan: s !== awalS || c !== awalC }
@@ -424,7 +503,7 @@ export function panduanNarasiAffiliate(style: string, durasiDetik: number, produ
       ? 'SUMBER SUARA: narasi voiceover (POV tangan saja, tidak ada orang berbicara di kamera).'
       : 'SUMBER SUARA: script+CTA adalah DIALOG yang diucapkan sendiri oleh model di kamera lewat audio native Omni Flash 1.2 (lip-sync) — tulis seperti orang berbicara langsung ke kamera, bukan narasi voiceover orang ketiga.',
     `VIDEO_PROMPT: bahasa Inggris, video vertikal 9:16 tepat ${d} detik, sebutkan 3 beat adegan yang mengikuti narasi (hook → inti → CTA), tampilkan produk konsisten, tanpa teks di dalam video.` + (gayaHangerAffiliate(style) ? ' GAYA PEGANG HANGER WAJIB: presenter yang sama wajah besar menghadap kamera dan BERBICARA lip-sync sepanjang video sambil mengangkat pakaian tiap varian di hanger kayu ke depan dada (tangan memegang bahu hanger, pakaian besar terbaca, tidak menutupi wajah/mulut), menukar hanger per varian, dan fase terakhir memegang dua hanger sekaligus kiri-kanan membandingkan dua varian terakhir sambil CTA (prompt fase dibangun otomatis sistem, video_prompt cukup singkat). Outfit presenter sendiri TETAP SAMA sepanjang video, latar sama atau berubah ringan saja. DILARANG outfit presenter ikut berganti, DILARANG pose senyum mulut tertutup diam.' : gayaPovAffiliate(style) ? ' GAYA POV WAJIB: kamera sudut pandang orang pertama melihat ke bawah ke meja/produk, HANYA tangan (dan lengan bawah seperlunya) yang masuk frame membuka kemasan/memegang dan menunjukkan produk; TIDAK ada wajah, kepala, badan, orang lain, atau cermin; produk fokus utama dan terbaca jelas.' : gayaBerjalanAffiliate(style) ? ' GAYA MODEL BERJALAN WAJIB: model yang sama berjalan PELAN ke arah kamera, wajah besar menghadap kamera dan BERBICARA lip-sync sepanjang video; outfit berganti persis tiap varian, latar berganti tiap segmen (prompt segmen dibangun otomatis sistem, video_prompt cukup singkat). DILARANG outfit netral/rajut sama sepanjang video, DILARANG full-body jauh, DILARANG pose senyum mulut tertutup diam.' : ' GAYA BERORANG WAJIB: presenter wajah besar menghadap kamera dan BERBICARA lip-sync sepanjang video, produk ditunjukkan tanpa menutupi mulut. DILARANG full-body jauh wajah kecil, DILARANG pose senyum mulut tertutup diam, DILARANG b-roll bisu.'),
-    'Narasi boleh menyebut nama produk dan harga HANYA dari data produk; sisanya gunakan kata kerja yang wajar ("bisa dipakai untuk", "dirancang untuk", "cocok kalau").',
+    'Narasi boleh menyebut nama produk dan harga HANYA dari data produk; sisanya gunakan kata kerja yang wajar ("bisa dipakai untuk", "dirancang untuk", "cocok kalau"). Bila data produk punya harga, harga itu WAJIB masuk field CTA (kalimat terakhir), bukan hanya di script — CTA tanpa harga/ajakan itu SALAH; tulis harga persis dari data produk di CTA.',
     // Anti-overclaim SELALU aktif di panduan semua gaya (termasuk POV,
     // pamer varian, model berjalan) — fitur baru hanya menambah cara
     // tampil, bukan melonggarkan aturan klaim.

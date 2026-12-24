@@ -398,9 +398,9 @@ export function panduanVarianProdukAffiliate(
   const varian = parseVarianProdukAffiliate(varianInput)
   if (varian.length < 2) return ''
   if (opts?.hanger) {
-    return `PAMER VARIAN PEGANG HANGER: produk ini punya ${varian.length} varian: ${varian.join(', ')}. Narasi WAJIB menyebut pilihan warna/tipe ini secara natural sejalan urutan hanger yang diangkat presenter, lalu tutup CTA saat dua varian terakhir dibandingkan kiri-kanan. BENTUK pakaian di hanger mengikuti tipe varian (kemeja berkerah berkancing, kaos kerah bulat tanpa kancing, hoodie bertudung berkantong, dst — bukan pakaian sama ganti warna). VIDEO_PROMPT CUKUP SINGKAT 1-2 kalimat bahasa Inggris (suasana umum saja): prompt final natural presenter mengangkat tiap varian di hanger kayu ke depan dada, menukar hanger tanpa berhenti bicara, fase terakhir memegang dua hanger sekaligus kiri-kanan, outfit presenter sendiri tetap sama sepanjang video, latar sama atau berubah ringan saja, dan lip-sync dibangun otomatis oleh sistem dari daftar varian — jangan tulis struktur fase/outfit panjang di video_prompt. DILARANG outfit presenter ikut berganti mengikuti varian dan DILARANG pakaian di hanger menutupi wajah/mulut presenter.`
+    return `PAMER VARIAN PEGANG HANGER: produk ini punya ${varian.length} varian: ${varian.join(', ')}. Narasi WAJIB menyebut NAMA VARIAN PERSIS seperti tertulis itu, lengkap dan BERURUTAN (${varian.join(' → ')}), sejalan urutan hanger yang diangkat presenter, lalu tutup CTA saat dua varian terakhir dibandingkan kiri-kanan. DILARANG menyebut warna atau tipe apa pun di luar daftar varian itu — jangan mengarang warna/tipe contoh lain. BENTUK pakaian di hanger mengikuti tipe varian (kemeja berkerah berkancing, kaos kerah bulat tanpa kancing, hoodie bertudung berkantong, dst — bukan pakaian sama ganti warna). VIDEO_PROMPT CUKUP SINGKAT 1-2 kalimat bahasa Inggris (suasana umum saja): prompt final natural presenter mengangkat tiap varian di hanger kayu ke depan dada, menukar hanger tanpa berhenti bicara, fase terakhir memegang dua hanger sekaligus kiri-kanan, outfit presenter sendiri tetap sama sepanjang video, latar sama atau berubah ringan saja, dan lip-sync dibangun otomatis oleh sistem dari daftar varian — jangan tulis struktur fase/outfit panjang di video_prompt. DILARANG outfit presenter ikut berganti mengikuti varian dan DILARANG pakaian di hanger menutupi wajah/mulut presenter.`
   }
-  const dasar = `PAMER VARIAN: produk ini punya ${varian.length} varian: ${varian.join(', ')}. Narasi WAJIB menyebut pilihan warna/tipe ini secara natural (boleh diringkas "ada warna hitam, putih, sampai kemeja biru" bila kata terbatas) supaya penonton tahu pilihannya lengkap, sejalan urutan varian yang ditampilkan video, lalu tutup CTA affiliate seperti biasa. VIDEO_PROMPT harus menampilkan varian berganti satu per satu sesuai urutan itu, tiap varian terbaca jelas, BENTUK mengikuti tipe varian (kemeja berkerah berkancing, kaos kerah bulat tanpa kancing, hoodie bertudung berkantong, dst — bukan pakaian sama ganti warna), dan suasana/latar/cahaya berganti jelas tiap varian dengan potongan transisi yang tegas.`
+  const dasar = `PAMER VARIAN: produk ini punya ${varian.length} varian: ${varian.join(', ')}. Narasi WAJIB menyebut NAMA VARIAN PERSIS seperti tertulis itu, lengkap dan BERURUTAN (${varian.join(' → ')}), sejalan urutan varian yang ditampilkan video, lalu tutup CTA affiliate seperti biasa. DILARANG menyebut warna atau tipe apa pun di luar daftar varian itu — jangan mengarang warna/tipe contoh lain, dan jangan hanya menyebut warnanya saja tanpa nama varian lengkapnya. VIDEO_PROMPT harus menampilkan varian berganti satu per satu sesuai urutan itu, tiap varian terbaca jelas, BENTUK mengikuti tipe varian (kemeja berkerah berkancing, kaos kerah bulat tanpa kancing, hoodie bertudung berkantong, dst — bukan pakaian sama ganti warna), dan suasana/latar/cahaya berganti jelas tiap varian dengan potongan transisi yang tegas.`
   if (opts?.pov) return dasar
   // Prompt final pamer varian berorang ditulis NATURAL ringkas oleh
   // sistem (satu adegan mengalir, transisi outfit di detiknya, dialog
@@ -601,7 +601,7 @@ export function susunPromptBerorangAffiliate(opts: {
       // Bukti live 17:27 WIB: framing pinggang ke atas diam di tengah,
       // jalan tidak terlihat. Lutut ke atas: langkah kaki terlihat
       // bergantian, tubuh bergerak maju, wajah tetap besar di atas.
-      ? `Seorang wanita Indonesia berjalan pelan ke arah kamera sambil berbicara langsung ke kamera memperkenalkan ${produk}. Kamera memperlihatkannya dari lutut ke atas, wajahnya tetap besar dan jelas di bagian atas frame, kedua kakinya terlihat melangkah bergantian dan tubuhnya bergerak maju mendekat, latar bergerak melewatinya, dan kamera mundur halus mengikuti langkahnya — ia benar-benar berjalan, bukan berdiri diam. `
+      ? `Seorang wanita Indonesia berjalan pelan ke arah kamera sambil berbicara langsung ke kamera memperkenalkan ${produk}. Kamera memperlihatkan seluruh badannya dari kepala sampai kaki utuh di dalam frame (kaki dan langkahnya tidak terpotong tepi bawah frame), wajahnya tetap besar dan jelas di bagian atas frame, kedua kakinya terlihat melangkah bergantian dan tubuhnya bergerak maju mendekat, latar bergerak melewatinya, dan kamera mundur halus mengikuti langkahnya — ia benar-benar berjalan, bukan berdiri diam. `
       : `Seorang wanita Indonesia berbicara langsung ke kamera memperkenalkan ${produk}, wajahnya besar dan jelas, produk ditunjukkan di samping wajahnya tanpa menutupi mulut. `)
 
   let adegan: string
@@ -637,10 +637,10 @@ export function susunPromptBerorangAffiliate(opts: {
         }
         const kiri = varian[varian.length - 2]
         const kanan = varian[varian.length - 1]
-        return `Tepat di detik ke-${formatDetikId(sg.mulai)}, tanpa berhenti berbicara, ia memegang dua hanger kayu sekaligus kiri-kanan setinggi dada untuk membandingkan: di kiri ${kiri} (${ciriSingkatVarianId(kiri)}), di kanan ${kanan} (${ciriSingkatVarianId(kanan)}); kedua pakaian besar terbaca warna/tipenya, wajahnya terlihat di tengah.${ucap}`
+        return `Tepat di detik ke-${formatDetikId(sg.mulai)}, tanpa berhenti berbicara, ia memegang TEPAT dua hanger kayu sekaligus, satu di tangan kiri dan satu di tangan kanan, setinggi dada untuk membandingkan: di kiri ${kiri} (${ciriSingkatVarianId(kiri)}), di kanan ${kanan} (${ciriSingkatVarianId(kanan)}); hanya dua pakaian itu yang ada di frame — tidak ada hanger ketiga, tidak ada pakaian/varian lain yang muncul; kedua pakaian besar terbaca warna/tipenya, wajahnya terlihat di tengah.${ucap}`
       }).join(' ')
       adegan = outfitPresenter + fase
-        + ' Wajah, rambut, tubuh, dan pakaian presenter sendiri tetap sama persis; hanya pakaian di hanger yang berganti.'
+        + ' Wajah, rambut, tubuh, dan pakaian presenter sendiri tetap sama persis; hanya pakaian di hanger yang berganti. Fase terakhir WAJIB tepat dua hanger kiri-kanan seperti disebut itu — jangan akhiri dengan satu hanger dan jangan munculkan varian ketiga.'
     } else {
       const item = varian[0]
         ? `${varian[0]} (${ciriSingkatVarianId(varian[0])})`
@@ -670,7 +670,7 @@ export function susunPromptBerorangAffiliate(opts: {
       if (i === 0) {
         return `Dari detik 0 sampai ${formatDetikId(sg.selesai)}, ${pakaian} dengan latar ${latar}.${ucap}`
       }
-      return `Tepat di detik ke-${formatDetikId(sg.mulai)}, tanpa berhenti ${berjalan ? 'berjalan dan ' : ''}berbicara, ${pakaian.replace(/^pakaiannya/, 'pakaiannya berubah mulus menjadi')} dan latarnya berubah menjadi ${latar}.${ucap}`
+      return `Tepat di detik ke-${formatDetikId(sg.mulai)}, tanpa berhenti ${berjalan ? 'berjalan dan ' : ''}berbicara, ${pakaian.replace(/^pakaiannya/, 'pakaiannya berubah mulus menjadi')} dan latarnya berubah total menjadi ${latar} (latar sebelumnya hilang sepenuhnya, bukan studio yang sama).${ucap}`
     }).join(' ')
     adegan = fase
       + ' Wajah, rambut, dan tubuhnya tetap sama persis sebelum dan sesudah setiap perubahan; hanya pakaian dan latar yang berubah, tidak ada pakaian lain di luar yang disebut itu.'
@@ -699,7 +699,7 @@ export function susunPromptBerorangAffiliate(opts: {
       // Dialog sudah ditempel per fase di adegan; di sini cukup aturan
       // mainnya, tanpa mengulang dialog utuh (pengulangan memicu kata
       // berulang/parafrase).
-      ? `Semua ucapan itu satu narasi utuh dalam Bahasa Indonesia yang ia ucapkan sendiri kata demi kata persis seperti tertulis di tiap fase — bukan parafrase, jangan mengubah, menambah, mengurangi, atau mengulang kata apa pun, setiap kata satu kali saja, dan jangan berbicara dalam Bahasa Inggris. Tempo natural mengisi ${formatDetikId(durasi)} detik, ucapan terakhir selesai sebelum video berakhir, mulutnya bergerak lip-sync mengikuti suaranya sendiri.`
+      ? `Semua ucapan itu satu narasi utuh dalam Bahasa Indonesia yang ia ucapkan sendiri kata demi kata persis seperti tertulis di tiap fase — bukan parafrase, jangan mengubah, menambah, mengurangi, atau mengulang kata apa pun, setiap kata satu kali saja, dan jangan berbicara dalam Bahasa Inggris. Tempo natural mengisi ${formatDetikId(durasi)} detik, ia tidak berhenti sebelum kalimat CTA terakhir (termasuk harga bila disebut di CTA) diucapkan utuh di dekat akhir, ucapan terakhir selesai sebelum video berakhir, mulutnya bergerak lip-sync mengikuti suaranya sendiri.`
       : `Ia mengucapkan persis kalimat ini dalam Bahasa Indonesia, mulai sejak awal video dengan tempo natural mengisi ${formatDetikId(durasi)} detik dan kalimat terakhir selesai sebelum video berakhir, mulutnya bergerak lip-sync mengikuti suaranya sendiri: "${dialog}" Jangan mengubah, menambah, mengurangi, atau mengulang kata apa pun; ucapkan setiap kata satu kali saja, dan jangan berbicara dalam Bahasa Inggris.`
 
   const penutup = 'Hanya dia yang ada di video, suaranya jelas di depan, musik latar pelan saja, tanpa teks, subtitle, logo, atau watermark di dalam video.'

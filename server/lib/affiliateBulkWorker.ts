@@ -163,7 +163,7 @@ export function durasiVideoAffiliate(value: unknown): DurasiVideoAffiliate {
  * Cermin batas atas kata narasi di src/lib/affiliateAuto.ts (server tidak
  * mengimpor lib frontend; paritas dijaga test): maks = (durasi-0,4) × 2,5
  * kata/detik — 5 dtk → 11, 10 dtk → 24, 15 dtk → 36 kata termasuk CTA.
- * Target penulisan (26-31 kata @15 dtk) ada di panduanNarasiAffiliate;
+ * Target penulisan (21-24 kata @15 dtk) ada di panduanNarasiAffiliate;
  * di sini hanya batas atas yang digagalkan worker SEBELUM klaim/potong
  * saldo supaya tidak ada narasi yang terpotong di video jadi. Script
  * pendek lama tetap lolos — pacing campuran yang mengisinya.

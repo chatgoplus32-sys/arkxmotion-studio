@@ -426,7 +426,7 @@ export default function AffiliateAutomationPage() {
             : gayaPovAffiliate(camp.style)
             ? 'Setiap varian: hook 1 kalimat pendek (maks 10 kata), script voiceover sebagai satu narasi mengalir (bukan bullet), cta 1 kalimat, caption siap posting, hashtags (8-12, pisah spasi), video_prompt bahasa Inggris untuk video vertikal 9:16 gaya POV: kamera sudut pandang orang pertama, HANYA tangan yang membuka/memegang/menunjukkan produk, tanpa wajah/orang/cermin, narasi voiceover.'
             : gayaBerjalanAffiliate(camp.style)
-              ? 'Setiap varian: hook 1 kalimat pendek (maks 10 kata), script voiceover sebagai satu narasi mengalir (bukan bullet), cta 1 kalimat, caption siap posting, hashtags (8-12, pisah spasi), video_prompt bahasa Inggris untuk video vertikal 9:16 gaya model berjalan: model yang sama berjalan PELAN ke arah kamera MEDIUM SHOT pinggang ke atas, wajah besar menghadap kamera dan BERBICARA langsung ke kamera sepanjang video (mulut bergerak jelas lip-sync dari detik pertama sampai CTA selesai), outfit berganti tiap varian warna/tipe dengan suasana berbeda dan tetap terbaca jelas, wajah tetap sama. DILARANG full-body jauh, pose senyum mulut tertutup diam, dan berputar/menoleh menjauh sampai mulut tidak terlihat.'
+              ? 'Setiap varian: hook 1 kalimat pendek (maks 10 kata), script voiceover sebagai satu narasi mengalir (bukan bullet), cta 1 kalimat, caption siap posting, hashtags (8-12, pisah spasi), video_prompt bahasa Inggris untuk video vertikal 9:16 gaya model berjalan: model yang sama berjalan PELAN ke arah kamera seluruh badan kepala sampai kaki utuh terlihat (kaki tidak terpotong frame), wajah besar menghadap kamera dan BERBICARA langsung ke kamera sepanjang video (mulut bergerak jelas lip-sync dari detik pertama sampai CTA selesai), outfit berganti tiap varian warna/tipe dengan latar berubah total tiap fase dan tetap terbaca jelas, wajah tetap sama. DILARANG full-body jauh, pose senyum mulut tertutup diam, dan berputar/menoleh menjauh sampai mulut tidak terlihat.'
               : 'Setiap varian: hook 1 kalimat pendek (maks 10 kata), script voiceover sebagai satu narasi mengalir (bukan bullet), cta 1 kalimat, caption siap posting, hashtags (8-12, pisah spasi), video_prompt bahasa Inggris untuk video vertikal 9:16: presenter MEDIUM SHOT pinggang ke atas (atau lebih dekat), wajah besar, SELALU menghadap kamera sambil memegang/menunjukkan produk di samping wajah/badan tanpa menutupi mulut, dan BERBICARA langsung ke kamera di setiap beat dengan mulut bergerak jelas mengartikulasi narasi (lip-sync dari detik pertama sampai CTA selesai; bukan adegan membelakangi/b-roll bisu/pose senyum mulut tertutup diam/full-body jauh wajah kecil).',
           'DILARANG membuat klaim produk di luar data di atas (manfaat, garansi, diskon, testimoni). Bahasa natural, tiap varian berbeda sudutnya.',
           ...(antiOverclaim ? [aturanAntiOverclaim()] : []),
@@ -463,7 +463,7 @@ export default function AffiliateAutomationPage() {
         const parsed = JSON.parse(teks)
         const mentah = (Array.isArray(parsed.variants) ? parsed.variants : []).slice(0, ukuranChunk)
         // AI kadang melebihi target kata walau panduan tegas (bukti live
-        // script 31 + CTA 5 = 36 kata, di atas target 26-31 @15 dtk, dan
+        // script+CTA di atas target @15 dtk, dan
         // kalimat berakhir "...dengan.") — rapikan script+CTA ke TARGET
         // durasi SEBELUM tersimpan; varian tersimpan ini dipakai jalur
         // satuan maupun bulk, jadi keduanya sama-sama masuk target.
