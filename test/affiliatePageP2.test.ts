@@ -92,3 +92,21 @@ test('p2-7: sudut pertama hook penasaran; anti-duplikat lawan varian lama campai
   assert.match(PAGE, /new Set<string>\(varianLama\.map/)
   assert.match(PAGE, /DILARANG mengulang atau meniru hook\/script varian LAMA/)
 })
+
+test('konfirmasi generate modal dalam halaman, bukan dialog bawaan browser', () => {
+  // Dialog confirm bawaan bisa dibatalkan otomatis browser embedded,
+  // generate tidak pernah mulai — semua jalur wajib modal halaman.
+  assert.doesNotMatch(PAGE, /window\.confirm/)
+  assert.match(PAGE, /const mintaKonfirmasi = useCallback/)
+  assert.match(PAGE, /role="dialog" aria-modal="true"/)
+  // Satuan: judul + durasi/gaya/biaya + tombol Ya Generate
+  assert.match(PAGE, /judul: 'Generate video varian ini\?'/)
+  assert.match(PAGE, /Durasi: \$\{durCamp\} detik/)
+  assert.match(PAGE, /tombolYa: 'Ya, Generate'/)
+  // Bulk/antrean: jumlah varian + durasi/gaya + tombol Ya Generate Semua
+  assert.match(PAGE, /judul: `Generate \$\{antre\.length\} varian \(antrean server\)\?`/)
+  assert.match(PAGE, /tombolYa: 'Ya, Generate Semua'/)
+  // Biaya/admin tetap disebut di ringkasan modal
+  assert.match(PAGE, /Mode admin: tanpa potong saldo\./)
+  assert.match(PAGE, />\s*Batal\s*</)
+})

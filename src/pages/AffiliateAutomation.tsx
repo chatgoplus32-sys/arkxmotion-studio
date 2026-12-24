@@ -163,6 +163,26 @@ export default function AffiliateAutomationPage() {
   const busyRef = useRef('')
   const aturBusy = useCallback((v: string) => { busyRef.current = v; setBusy(v) }, [])
 
+  // Modal konfirmasi DALAM halaman (pengganti dialog confirm bawaan
+  // browser): dialog JavaScript bawaan bisa dibatalkan otomatis oleh
+  // browser otomatis/embedded sehingga generate tidak pernah mulai.
+  // Modal ini selalu tampil dan bisa diklik: judul, ringkasan, Batal/Ya.
+  const [konfirmasi, setKonfirmasi] = useState<{ judul: string; ringkasan: string[]; peringatan?: string[]; tombolYa: string; bahaya?: boolean } | null>(null)
+  const konfirmasiResolverRef = useRef<((lanjut: boolean) => void) | null>(null)
+  const mintaKonfirmasi = useCallback((isi: { judul: string; ringkasan: string[]; peringatan?: string[]; tombolYa: string; bahaya?: boolean }) => {
+    if (konfirmasiResolverRef.current) return Promise.resolve(false)
+    return new Promise<boolean>((resolve) => {
+      konfirmasiResolverRef.current = resolve
+      setKonfirmasi(isi)
+    })
+  }, [])
+  const jawabKonfirmasi = useCallback((lanjut: boolean) => {
+    const resolve = konfirmasiResolverRef.current
+    konfirmasiResolverRef.current = null
+    setKonfirmasi(null)
+    resolve?.(lanjut)
+  }, [])
+
   const api = useCallback(async (path: string, init?: RequestInit) => {
     const res = await fetch(`/api/affiliate-auto${path}`, {
       ...init,
@@ -367,9 +387,12 @@ export default function AffiliateAutomationPage() {
     if (busyRef.current) return
     const camps = campaigns.filter((c) => c.product_id === p.id)
     const jumlahVarian = camps.reduce((s, c) => s + (c.variant_count ?? 0), 0)
-    const lanjut = window.confirm(
-      `Hapus produk "${p.name}"?\nIni juga menghapus ${camps.length} campaign dan ${jumlahVarian} varian yang ikut terhapus (tidak bisa dikembalikan).`,
-    )
+    const lanjut = await mintaKonfirmasi({
+      judul: `Hapus produk "${p.name}"?`,
+      ringkasan: [`Ini juga menghapus ${camps.length} campaign dan ${jumlahVarian} varian di dalamnya.`, 'Tindakan ini tidak bisa dikembalikan.'],
+      tombolYa: 'Ya, Hapus',
+      bahaya: true,
+    })
     if (!lanjut) return
     try {
       await api(`/products/${p.id}`, { method: 'DELETE' })
@@ -380,9 +403,12 @@ export default function AffiliateAutomationPage() {
 
   const hapusCampaign = async (c: Campaign) => {
     if (busyRef.current) return
-    const lanjut = window.confirm(
-      `Hapus campaign "${c.name}"?\nIni juga menghapus ${c.variant_count ?? 0} varian di dalamnya (tidak bisa dikembalikan).`,
-    )
+    const lanjut = await mintaKonfirmasi({
+      judul: `Hapus campaign "${c.name}"?`,
+      ringkasan: [`Ini juga menghapus ${c.variant_count ?? 0} varian di dalamnya.`, 'Tindakan ini tidak bisa dikembalikan.'],
+      tombolYa: 'Ya, Hapus',
+      bahaya: true,
+    })
     if (!lanjut) return
     try {
       await api(`/campaigns/${c.id}`, { method: 'DELETE' })
@@ -393,7 +419,12 @@ export default function AffiliateAutomationPage() {
 
   const hapusVarian = async (v: Variant) => {
     if (busyRef.current) return
-    const lanjut = window.confirm(`Hapus varian "${v.hook || `#${v.id}`}"? Tindakan ini tidak bisa dikembalikan.`)
+    const lanjut = await mintaKonfirmasi({
+      judul: `Hapus varian "${v.hook || `#${v.id}`}"?`,
+      ringkasan: ['Tindakan ini tidak bisa dikembalikan.'],
+      tombolYa: 'Ya, Hapus',
+      bahaya: true,
+    })
     if (!lanjut) return
     try {
       await api(`/variants/${v.id}`, { method: 'DELETE' })
@@ -971,10 +1002,12 @@ export default function AffiliateAutomationPage() {
         : nexabotFreeForModel(walletSegar, 'i2v')
           ? 'Biaya: Rp0 (paket Unlimited aktif menanggung generate ini).'
           : `Biaya: ${formatRp(walletSegar.price)} dipotong dari saldo (saldo sekarang ${formatRp(walletSegar.balance)}${walletSegar.balance < walletSegar.price ? ' — SALDO TIDAK CUKUP, top up dulu atau aktifkan paket Unlimited' : ''}; paket Unlimited tidak aktif untuk generate ini).`
-    const lanjut = window.confirm(
-      `Generate video varian ini (${durCamp} detik, gaya ${labelGaya(camp?.style)})?\n${barisBiaya}` +
-      (peringatan.length ? `\n\n⚠ Peringatan varian produk:\n${peringatan.map((p) => `- ${p}`).join('\n')}` : ''),
-    )
+    const lanjut = await mintaKonfirmasi({
+      judul: 'Generate video varian ini?',
+      ringkasan: [`Durasi: ${durCamp} detik`, `Gaya: ${labelGaya(camp?.style)}`, barisBiaya],
+      peringatan: peringatan.length ? peringatan : undefined,
+      tombolYa: 'Ya, Generate',
+    })
     if (!lanjut) return
     aturBusy(`video-${v.id}`)
     const taskId = startGenerationTask({ page: 'affiliate-automation', model: 'Omni Flash 1.2', prompt: v.hook || v.video_prompt, provider: 'nexabot' })
@@ -1028,18 +1061,25 @@ export default function AffiliateAutomationPage() {
     const estimasi = antre.length * hargaSatuan
     const campBulkPeringatan = campaigns.find((c) => c.id === campaignId)
     const peringatanBulk = peringatanVarianProduk(campBulkPeringatan?.style, campBulkPeringatan?.product_variants, durBulk)
-    const lanjut = window.confirm(
-      `Generate ${antre.length} varian di server lewat session cookie ARKX Nxbot?\n` +
-      'Antrean tetap jalan walau tab ditutup; progresnya bisa dilihat lagi di sini. Generate memakai sesi cookie akun NexaBot server (Unlimited) — bukan API key. Hasil video otomatis dibersihkan dari watermark sebelum tersimpan.\n' +
-      (admin
-        ? 'Mode admin: tanpa potong saldo.'
-        : gratis
-          ? 'Estimasi biaya: Rp0 (paket Unlimited aktif menanggung generate ini).'
-          : !walletBulk
-            ? '⚠ Saldo/status Unlimited gagal dibaca barusan — biaya mengikuti wallet server per varian. Cek saldo dulu bila ragu, terutama bila paket Unlimited kamu tidak aktif.'
-            : `⚠ Paket Unlimited TIDAK aktif — antrean bulk wajib paket Unlimited aktif, server akan menolak. Aktifkan paket Unlimited dulu, atau generate satuan per varian (${formatRp(hargaSatuan)}/video dari saldo).`) +
-      (peringatanBulk.length ? `\n\n⚠ Peringatan varian produk:\n${peringatanBulk.map((p) => `- ${p}`).join('\n')}` : ''),
-    )
+    const barisBiayaBulk = admin
+      ? 'Mode admin: tanpa potong saldo.'
+      : gratis
+        ? 'Estimasi biaya: Rp0 (paket Unlimited aktif menanggung generate ini).'
+        : !walletBulk
+          ? '⚠ Saldo/status Unlimited gagal dibaca barusan — biaya mengikuti wallet server per varian. Cek saldo dulu bila ragu, terutama bila paket Unlimited kamu tidak aktif.'
+          : `⚠ Paket Unlimited TIDAK aktif — antrean bulk wajib paket Unlimited aktif, server akan menolak. Aktifkan paket Unlimited dulu, atau generate satuan per varian (${formatRp(hargaSatuan)}/video dari saldo).`
+    const lanjut = await mintaKonfirmasi({
+      judul: `Generate ${antre.length} varian (antrean server)?`,
+      ringkasan: [
+        `Durasi per video: ${durBulk} detik`,
+        `Gaya: ${labelGaya(campBulkPeringatan?.style)}`,
+        'Antrean tetap jalan walau tab ditutup; progresnya bisa dilihat lagi di sini.',
+        'Generate memakai sesi cookie akun NexaBot server (Unlimited) — bukan API key. Hasil video otomatis dibersihkan dari watermark sebelum tersimpan.',
+        barisBiayaBulk,
+      ],
+      peringatan: peringatanBulk.length ? peringatanBulk : undefined,
+      tombolYa: 'Ya, Generate Semua',
+    })
     if (!lanjut) return
     aturBusy('antrean'); setLogAntrean([]); setAntrean({ selesai: 0, total: antre.length })
     try {
@@ -1060,7 +1100,12 @@ export default function AffiliateAutomationPage() {
     if (!token || busyRef.current || !campaignId) return
     const antre = varianAntrean(variants)
     if (!antre.length) { toast('Tidak ada varian yang perlu digenerate', 'info'); return }
-    if (!window.confirm(`Isi outfit & nuansa berbeda untuk ${antre.length} varian (bergilir dari preset)? Karakter dan produk tetap sama; pakaian dan tempatnya berubah tiap video. Outfit yang sudah terisi akan ditimpa.`)) return
+    const lanjutOutfit = await mintaKonfirmasi({
+      judul: `Isi outfit & nuansa berbeda untuk ${antre.length} varian?`,
+      ringkasan: ['Bergilir dari preset. Karakter dan produk tetap sama; pakaian dan tempatnya berubah tiap video.', 'Outfit yang sudah terisi akan ditimpa.'],
+      tombolYa: 'Ya, Isi Outfit',
+    })
+    if (!lanjutOutfit) return
     aturBusy('outfit')
     try {
       for (let i = 0; i < antre.length; i++) {
@@ -1813,6 +1858,34 @@ export default function AffiliateAutomationPage() {
       </Section>
       )}
 
+      {konfirmasi && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-sm"
+          onClick={(event) => { if (event.target === event.currentTarget) jawabKonfirmasi(false) }}
+          onKeyDown={(event) => { if (event.key === 'Escape') jawabKonfirmasi(false) }}>
+          <section role="dialog" aria-modal="true" aria-label={konfirmasi.judul}
+            className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-2xl border border-border bg-card p-5 shadow-2xl sm:p-6">
+            <h3 className="text-lg font-bold text-foreground">{konfirmasi.judul}</h3>
+            <div className="mt-3 space-y-2 rounded-xl border border-border bg-secondary/30 p-4 text-sm leading-relaxed">
+              {konfirmasi.ringkasan.map((baris, i) => <p key={i}>{baris}</p>)}
+            </div>
+            {konfirmasi.peringatan && konfirmasi.peringatan.length > 0 && (
+              <div role="alert" className="mt-3 rounded-xl border border-warning/40 bg-warning/10 px-3 py-2.5 text-xs font-semibold leading-relaxed text-warning">
+                <p>⚠ Peringatan varian produk:</p>
+                {konfirmasi.peringatan.map((p, i) => <p key={i}>- {p}</p>)}
+              </div>
+            )}
+            <div className="mt-5 flex flex-col gap-3 sm:flex-row">
+              <Button type="button" variant="outline" className="min-h-[44px] flex-1" onClick={() => jawabKonfirmasi(false)}>
+                Batal
+              </Button>
+              <Button type="button" autoFocus className={`min-h-[44px] flex-1 ${konfirmasi.bahaya ? 'bg-destructive text-white hover:bg-destructive/90' : ''}`}
+                onClick={() => jawabKonfirmasi(true)}>
+                {konfirmasi.tombolYa}
+              </Button>
+            </div>
+          </section>
+        </div>
+      )}
     </PageContent>
   )
 }
