@@ -20,6 +20,8 @@ import {
   promptJudulOtomatisDracin,
   promptRencanaDracin,
   promptSceneDracin,
+  promptSheetKarakterDracin,
+  parseReferensiWajahDracin,
   pesanErrorSheetDracin,
   parseSheetTersimpanDracin,
   gabungSheetTersimpanDracin,
@@ -109,7 +111,11 @@ const SCENE: DracinScene = {
 
 const RENCANA: DracinRencana = {
   premisTrope: 'Istri dihina ternyata pewaris perusahaan keluarga.',
+  lukaTokoh: 'Sari bertahun-tahun dianggap tidak pantas di keluarga Rizky.',
   rahasia: 'Sari pewaris sebenarnya; Rizky tahu, Sari belum tahu.',
+  musuhDekat: 'Rizky, suaminya sendiri, menyimpan surat keluarga Sari.',
+  acaraTenggat: 'Rapat dewan malam ini menentukan pewaris perusahaan.',
+  janjiCerita: 'Sari yang dihina akan mengambil kembali hak dan statusnya.',
   penghinaan: 'Rizky meremehkan Sari di depan keluarga soal surat warisan.',
   taruhan: 'Status, perusahaan keluarga, dan pernikahan mereka.',
   cliffhangerAkhir: 'Dewan menuntut Sari datang malam ini — siapa yang menunggu di sana?',
@@ -121,7 +127,7 @@ const RENCANA: DracinRencana = {
   payoff: 'Sari mengambil alih perusahaan dan memilih tetap bersama Rizky.',
   locations: [LOKASI],
   scenes: [
-    { no: 1, locationId: 'L1', cast: ['c1', 'c2'], beat: 'Sari menatap Rizky di kafe, surat keluarga di meja.', purpose: 'hook penghinaan', emosi: 'malu dan marah', aksi: 'menampar meja dan menunjukkan surat', turn: 'surat keluarga muncul', masuk: 'Sari menuntut jawaban soal keluarganya.', infoBaru: 'Rizky menyimpan surat keluarga Sari.', keluar: 'Sari memegang surat, belum berani membuka.' },
+    { no: 1, locationId: 'L1', cast: ['c1', 'c2'], beat: 'Sari menatap Rizky di kafe, surat keluarga di meja.', purpose: 'hook penghinaan', emosi: 'malu dan marah', aksi: 'menampar meja dan menunjukkan surat', turn: 'surat keluarga muncul', masuk: 'Sari menuntut jawaban soal keluarganya.', perkenalan: 'Sari istri Rizky di kafe Jakarta; taruhannya status dan perusahaan keluarga.', petunjukRahasia: 'Penonton melihat nama Sari di amplop surat keluarga, Rizky belum sadar Sari melihatnya.', infoBaru: 'Rizky menyimpan surat keluarga Sari.', keluar: 'Sari memegang surat, belum berani membuka.' },
     { no: 2, locationId: 'L1', cast: ['c1', 'c2'], beat: 'Rizky melarang Sari membuka surat itu sekarang.', purpose: 'tekanan naik', emosi: 'terpojok', aksi: 'menahan tangan Sari', turn: 'harga membuka surat naik', masuk: 'Sari memegang surat, belum berani membuka.', infoBaru: 'Membuka surat sekarang membahayakan Sari.', keluar: 'Sari membuka surat karena merasa dibohongi.' },
     { no: 3, locationId: 'L1', cast: ['c1', 'c2'], beat: 'Isi surat membalik makna: nama Sari adalah pewaris.', purpose: 'turn bukti', emosi: 'kaget', aksi: 'membuka surat di depan Rizky', turn: 'nama Sari pewaris', masuk: 'Sari membuka surat karena merasa dibohongi.', infoBaru: 'Nama Sari tercatat sebagai pewaris.', keluar: 'Sari menuduh Rizky merebut haknya.' },
     { no: 4, locationId: 'L1', cast: ['c1', 'c2'], beat: 'Konfrontasi: Sari menuntut Rizky pergi.', purpose: 'power flip', emosi: 'marah berbalik berani', aksi: 'berdiri dan menunjuk pintu', turn: 'Sari berbalik menguasai ruangan', masuk: 'Sari menuduh Rizky merebut haknya.', infoBaru: 'Rizky menolak pergi tanpa menjelaskan alasannya.', keluar: 'Sari memberi pilihan: jujur sekarang atau selesai.' },
@@ -560,7 +566,7 @@ test('sheet: jalur job async mode img, tahap + waktu berjalan, error jujur', () 
   const page = readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '../src/pages/DracinPage.tsx'), 'utf8')
   // Sinkron /api/v1/image kena 524 Cloudflare (live 2026-12-23):
   // sheet wajib job async submit -> poll -> download seperti EditImage.
-  assert.ok(page.includes("submitNexabot(") && page.includes("{ mode: 'img', prompt, model: DRACIN_MODEL_SHEET, aspect: 2 }"))
+  assert.ok(page.includes("submitNexabot(") && page.includes("mode: 'img', prompt: promptFinal, model: DRACIN_MODEL_SHEET, aspect: 2"))
   assert.ok(page.includes('pollNexabotJob(submitted.jobId'))
   assert.ok(page.includes('downloadNexabotResult(submitted.jobId'))
   assert.ok(!page.includes('generateNexabotImage('), 'jalur sinkron tidak boleh dipakai sheet')
@@ -863,7 +869,7 @@ test('revisi2: token kedaluwarsa diterjemahkan + batch tersambung lagi', () => {
 test('revisi2: persistensi sheet + peringatan sebelum generate di halaman', () => {
   const page = readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '../src/pages/DracinPage.tsx'), 'utf8')
   assert.ok(page.includes('arkxHealthDracinSheets'), 'sheet disimpan persisten')
-  assert.ok(page.includes('parseSheetLokalDracin(localStorage.getItem(KUNCI_SHEET_DRACIN), tersimpan.tokoh)'), 'sheet dipulihkan setelah reload hanya bila sidik tokoh cocok')
+  assert.ok(page.includes('parseSheetLokalDracin(localStorage.getItem(KUNCI_SHEET_DRACIN), tersimpan.tokoh, referensiPulih.images)'), 'sheet dipulihkan setelah reload hanya bila sidik tokoh cocok')
   assert.ok(page.includes('simpanSheetDracin(berikut, dracinReferensiNonaktif, dracinTokohRef.current)'), 'sheet baru langsung disimpan beserta sidik tokoh')
   assert.ok(page.includes('Character sheet belum terpasang untuk'), 'peringatan sheet kurang sebelum generate')
   assert.ok(page.includes('sheetKurangDracin'), 'daftar tokoh kurang dihitung dari helper payload yang sama')
@@ -1274,4 +1280,69 @@ test('P1: integrasi prompt realistis 4000-10000 karakter, dialog/narasi/audio/ne
   assert.ok(prompt.includes('soft dramatic Indonesian short-drama background score'), 'audio utuh')
   assert.ok(prompt.trimEnd().endsWith('friendly chat.') || prompt.includes('NO cafe, NO coffee shop'), 'negative prompt anti-kafe utuh di akhir')
   assert.ok(prompt.slice(urutan[3]).includes('subtitles'), 'negative prompt tidak terpotong')
+})
+
+
+test('referensi wajah: hanya https + sidik tokoh cocok yang pulih', () => {
+  const sidik = sidikSemuaTokohDracin(TOKOH)
+  const raw = JSON.stringify({
+    images: { c1: 'https://cdn.example/wajah-sari.png', c2: 'blob:lokal', c3: 'https://cdn.example/nadia.png' },
+    sidik: { c1: sidik.c1, c2: sidik.c2, c3: 'v1|c3|orang lain||' },
+  })
+  const hasil = parseReferensiWajahDracin(raw, TOKOH)
+  assert.deepEqual(Object.keys(hasil.images), ['c1'])
+  assert.equal(hasil.images.c1, 'https://cdn.example/wajah-sari.png')
+  // Tokoh diganti nama: referensi lama tidak pulih.
+  const tokohBaru = TOKOH.map((t) => t.id === 'c1' ? { ...t, nama: 'Dewi' } : t)
+  assert.deepEqual(parseReferensiWajahDracin(raw, tokohBaru).images, {})
+})
+
+test('prompt sheet: dengan referensi wajah ada identity lock, tanpa referensi alur lama', () => {
+  const cerita = { judul: 'Istri Pewaris', genre: 'Drama', settingEn: 'modern Jakarta', sinopsis: 'Sari dihina.' }
+  const dengan = promptSheetKarakterDracin(TOKOH[0], cerita, true)
+  assert.ok(dengan.includes('IDENTITY LOCK'), 'identity lock harus ada bila ada foto referensi')
+  assert.ok(dengan.includes('SAME face'), 'wajah harus sama dengan foto referensi')
+  assert.ok(dengan.includes('three full-body views'), 'layout sheet pose tetap')
+  const tanpa = promptSheetKarakterDracin(TOKOH[0], cerita)
+  assert.ok(!tanpa.includes('IDENTITY LOCK'), 'tanpa referensi tidak boleh mengklaim foto terlampir')
+})
+
+test('validasi rencana: bible luka/musuh/tenggat/janji wajib', () => {
+  const kurang = validasiRencanaDracin({ ...RENCANA, lukaTokoh: '', musuhDekat: '', acaraTenggat: '', janjiCerita: '' }, TOKOH.slice(0, 2))
+  for (const label of ['luka_tokoh', 'musuh_dekat', 'acara_tenggat', 'janji_cerita']) {
+    assert.ok(kurang.some((m) => m.includes(label)), `bible ${label} kosong harus ditolak: ${kurang.join('; ')}`)
+  }
+})
+
+test('validasi rencana: opening tanpa perkenalan/petunjuk rahasia ditolak', () => {
+  const tanpa = {
+    ...RENCANA,
+    scenes: RENCANA.scenes.map((sc) => sc.no === 1 ? { ...sc, perkenalan: '', petunjukRahasia: '' } : sc),
+  }
+  const masalah = validasiRencanaDracin(tanpa, TOKOH.slice(0, 2))
+  assert.ok(masalah.some((m) => /scene 1: perkenalan kosong/.test(m)), masalah.join('; '))
+  assert.ok(masalah.some((m) => /scene 1: petunjuk_rahasia kosong/.test(m)), masalah.join('; '))
+})
+
+test('prompt rencana+scene: ritme opening jelas dan rahasia penonton duluan', () => {
+  const cerita = { judul: 'Istri Pewaris', genre: 'Drama', settingEn: 'modern Jakarta', sinopsis: 'Sari dihina mertua.' }
+  const rencana = promptRencanaDracin(cerita, TOKOH.slice(0, 2))
+  assert.ok(rencana.includes('luka_tokoh') && rencana.includes('musuh_dekat') && rencana.includes('acara_tenggat') && rencana.includes('janji_cerita'))
+  assert.ok(rencana.includes('perkenalan') && rencana.includes('petunjuk_rahasia'))
+  assert.ok(/penonton.*paham siapa|siapa\/relasi\/lokasi\/taruhan/.test(rencana), 'opening wajib jelas siapa/relasi/lokasi/taruhan')
+  assert.ok(!rencana.includes('Bukan perkenalan'), 'larangan perkenalan lama harus dicabut')
+  const scene = promptSceneDracin(cerita, TOKOH.slice(0, 2), RENCANA, [1], '')
+  assert.ok(scene.includes('SCENE 1 KHUSUS'), 'aturan opening scene 1 harus sampai penulis scene')
+  assert.ok(scene.includes('petunjuk_rahasia_penonton'), 'petunjuk rahasia rencana harus diteruskan')
+})
+
+test('prompt video scene 1: opening clarity + petunjuk hanya penonton', () => {
+  const scene1 = { ...SCENE, perkenalan: RENCANA.scenes[0].perkenalan, petunjukRahasia: RENCANA.scenes[0].petunjukRahasia }
+  const prompt = susunPromptVideoDracinBaru(scene1, LOKASI, TOKOH, '9:16', ['c1', 'c2'])
+  assert.ok(prompt.includes('OPENING CLARITY'), 'blok opening clarity harus ada di scene 1')
+  assert.ok(prompt.includes('Audience-only secret clue'), 'petunjuk rahasia hanya penonton')
+  assert.ok(prompt.includes('nama Sari di amplop'), 'isi petunjuk rahasia harus masuk prompt')
+  assert.ok(prompt.length <= 10000, `prompt scene 1 ${prompt.length} karakter melebihi batas 10.000`)
+  const scene2 = susunPromptVideoDracinBaru({ ...scene1, no: 2 }, LOKASI, TOKOH, '9:16', ['c1', 'c2'])
+  assert.ok(!scene2.includes('OPENING CLARITY'), 'opening clarity hanya scene 1')
 })

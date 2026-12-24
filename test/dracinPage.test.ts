@@ -209,10 +209,10 @@ test('dracin P1: sheet terikat sidik identitas tokoh', () => {
   assert.ok(PAGE.includes('sidikTokohDracin'), 'sidik tokoh tidak ditemukan')
   assert.ok(PAGE.includes('JSON.stringify([t.id, t.nama, t.penampilanEn, t.outfitEn])'), 'sidik harus id+nama+penampilan+outfit')
   assert.ok(PAGE.includes('parseSheetLokalDracin'), 'parser sheet lokal bersidik tidak ditemukan')
-  assert.ok(PAGE.includes('sidik === sidikTokohDracin(t)'), 'sheet pulih harus hanya bila sidik cocok')
+  assert.ok(PAGE.includes('sidik === sidikSheetDracin(t, referensiWajah[t.id]'), 'sheet pulih harus hanya bila sidik cocok')
   assert.ok(PAGE.includes('Data lama tanpa sidik TIDAK'), 'data lama tanpa sidik harus dibuang, bukan dipasang membabi buta')
   assert.ok(PAGE.includes('sidik: simpanSidik'), 'sidik harus disimpan bersama sheet persisten')
-  assert.ok(PAGE.includes('bersihkanSheetTokohDracin([id])'), 'hapus/tambah/edit tokoh harus membersihkan sheet tokoh itu')
+  assert.ok(PAGE.includes('bersihkanReferensiWajahTokohDracin([id])'), 'hapus/tambah/edit tokoh harus membersihkan sheet tokoh itu')
   assert.ok(PAGE.includes('identitasBerubah'), 'edit nama/penampilan/outfit harus terdeteksi sebagai identitas berubah')
   assert.ok(PAGE.includes('patch.penampilanEn !== lama!.penampilanEn'), 'edit penampilan harus membersihkan sheet')
   assert.ok(PAGE.includes('patch.outfitEn !== lama!.outfitEn'), 'edit outfit harus membersihkan sheet')
@@ -223,7 +223,7 @@ test('dracin P1: sheet terikat sidik identitas tokoh', () => {
   assert.ok(buatTokohFn.includes('setDracinReferensiNonaktif([])'), 'buat ulang karakter tidak membersihkan nonaktif lama')
   assert.ok(buatTokohFn.includes('localStorage.removeItem(KUNCI_SHEET_DRACIN)'), 'buat ulang karakter tidak membersihkan simpanan sheet lokal')
   // Sheet async selesai setelah tokoh berubah tidak boleh terpasang.
-  assert.ok(PAGE.includes('sidikTokohDracin(tokohKini) !== sidikAwal'), 'sheet selesai setelah tokoh berubah harus dibuang')
+  assert.ok(PAGE.includes('sidikSheetDracin(tokohKini, urlReferensiWajahDracin(tokoh.id)) !== sidikAwal'), 'sheet selesai setelah tokoh berubah harus dibuang')
 })
 
 // 13. P1 foto "Semua scene": untuk semua cast tiap scene + terhitung di
@@ -236,7 +236,7 @@ test('dracin P1: foto Semua scene untuk semua cast, hanya https terpasang', () =
   assert.ok(PAGE.includes('fotoPerTokoh = fotoManualPerTokohDracin(up.url)'), 'submit harus memakai pemetaan foto semua cast')
   assert.ok(PAGE.includes('hitungMediaDracin'), 'hitung media https+sidik tidak ditemukan')
   assert.ok(PAGE.includes("urlHttpsDracin"), 'saringan URL https tidak ditemukan')
-  assert.ok(PAGE.includes('img.sidik === sidikTokohDracin(t)'), 'sheet non-sidik tidak boleh terhitung terpasang')
+  assert.ok(PAGE.includes('img.sidik === sidikSheetDracin(t, urlReferensiWajahDracin(id))'), 'sheet non-sidik/referensi berubah tidak boleh terhitung terpasang')
   assert.ok(PAGE.includes('FOTO_MANUAL_PLACEHOLDER_DRACIN'), 'peringatan sheet kurang harus menghitung foto Semua scene')
   assert.ok(PAGE.includes('URL-nya bukan https, jadi tidak dikirim sebagai referensi'), 'foto unggahan non-https harus ditolak sebelum batch')
   assert.ok(PAGE.includes('ditempel ke semua scene untuk semua tokoh cast'), 'label Semua scene harus jujur')
@@ -296,3 +296,24 @@ test('dracin P1: harga jujur sheet + episode + saldo + blokir kurang', () => {
 })
 
 // retrigger deploy P1 dracin 2026-12-24
+
+
+// 17. Referensi wajah per tokoh + ritme opening: upload per tokoh sebelum
+// sheet, referensi terkirim ke GPT Image 2, ganti foto membatalkan sheet,
+// bible/opening baru masuk skema+petakan+konteks lanjutan.
+test('dracin: foto wajah per tokoh untuk sheet + opening jelas', () => {
+  assert.ok(PAGE.includes('Foto wajah referensi per tokoh (opsional)'), 'upload wajah per tokoh tidak ditemukan')
+  assert.ok(PAGE.includes('pilihReferensiWajahDracin(tokoh,'), 'handler upload per tokoh tidak terpasang')
+  assert.ok(PAGE.includes('parseReferensiWajahDracin'), 'referensi wajah persisten tidak dipulihkan')
+  assert.ok(PAGE.includes('KUNCI_REFERENSI_WAJAH_DRACIN'), 'kunci simpanan referensi wajah tidak ditemukan')
+  assert.ok(PAGE.includes('reference_images: [urlReferensiAwal]'), 'foto wajah harus terkirim sebagai referensi generate sheet')
+  assert.ok(PAGE.includes('model: DRACIN_MODEL_SHEET'), 'sheet tetap GPT Image 2')
+  assert.ok(PAGE.includes('Referensi baru = sheet lama tidak berlaku lagi'), 'ganti foto harus membatalkan sheet lama')
+  assert.ok(PAGE.includes('Upload gratis; biaya generate sheet tidak berubah'), 'harga sheet harus jujur tidak berubah')
+  for (const field of ['luka_tokoh', 'musuh_dekat', 'acara_tenggat', 'janji_cerita', 'perkenalan', 'petunjuk_rahasia']) {
+    assert.ok(PAGE.includes(field), `field ${field} tidak masuk skema/petakan rencana`)
+  }
+  for (const field of ['lukaTokoh', 'musuhDekat', 'acaraTenggat', 'janjiCerita']) {
+    assert.ok(DRACIN_FN.includes(field), `bible ${field} tidak diteruskan ke lanjutan`)
+  }
+})

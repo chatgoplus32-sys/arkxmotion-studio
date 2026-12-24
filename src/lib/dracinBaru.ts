@@ -184,6 +184,33 @@ export function gabungSheetTersimpanDracin(
   return { images: gabung, nonaktif: nonaktifBersih, sidik }
 }
 
+export interface DracinReferensiWajahTersimpan {
+  images: Record<string, string>
+  sidik: Record<string, string>
+}
+
+/** Foto wajah referensi buatan member per tokoh: hanya URL https dan
+ *  hanya bila sidik identitas tokohnya masih cocok. Ganti foto = URL
+ *  berubah, dan sidik sheet (di halaman) ikut memuat URL ini sehingga
+ *  sheet lama otomatis tidak berlaku. */
+export function parseReferensiWajahDracin(raw: unknown, tokoh: DracinIdentitasTokoh[]): DracinReferensiWajahTersimpan {
+  const kosong: DracinReferensiWajahTersimpan = { images: {}, sidik: {} }
+  try {
+    const data = typeof raw === 'string' ? JSON.parse(raw) : raw
+    if (!data || typeof data !== 'object') return kosong
+    const sidikKini = sidikSemuaTokohDracin(tokoh || [])
+    const images: Record<string, string> = {}
+    const sidik: Record<string, string> = {}
+    for (const [id, url] of Object.entries((data as any).images || {})) {
+      if (/^c[123]$/.test(id) && sidikKini[id] && (data as any).sidik?.[id] === sidikKini[id] && urlSheetPersistenDracin(url)) {
+        images[id] = url
+        sidik[id] = sidikKini[id]
+      }
+    }
+    return { images, sidik }
+  } catch { return kosong }
+}
+
 /** Payload media per scene: SEMUA sheet cast scene itu (urutan cast),
  *  kecuali yang dilepas manual; foto manual tokoh menimpa sheet tokohnya.
  *  Kontrak server: HANYA URL https yang benar-benar terkirim — sheet
@@ -288,6 +315,10 @@ export interface DracinScene {
   purpose: string
   /** Keadaan cerita saat masuk scene (lanjutan keluar scene sebelumnya). */
   masuk?: string
+  /** Scene 1: perkenalan siapa/relasi/lokasi/taruhan untuk penonton. */
+  perkenalan?: string
+  /** Scene 1: petunjuk rahasia yang hanya penonton lihat/dengar. */
+  petunjukRahasia?: string
   /** Satu info baru yang hanya boleh terbuka di scene ini. */
   infoBaru?: string
   /** Keadaan/keputusan saat keluar scene — pintu masuk scene berikutnya. */
@@ -309,6 +340,10 @@ export interface DracinRencanaScene {
   beat: string
   purpose: string
   masuk: string
+  /** Wajib scene 1: siapa tokohnya, relasinya, di mana, apa taruhannya. */
+  perkenalan?: string
+  /** Wajib scene 1: petunjuk rahasia hanya untuk penonton. */
+  petunjukRahasia?: string
   infoBaru: string
   keluar: string
 }
@@ -320,7 +355,15 @@ export interface DracinRencanaScene {
  */
 export interface DracinRencana {
   premisTrope?: string
+  /** Luka lama tokoh utama yang membuat penghinaan terasa personal. */
+  lukaTokoh?: string
   rahasia?: string
+  /** Musuh/orang terdekat yang menekan tokoh utama dari dalam lingkaran. */
+  musuhDekat?: string
+  /** Acara tenggat yang memaksa keputusan (rapat, pernikahan, sidang). */
+  acaraTenggat?: string
+  /** Janji cerita ke penonton yang dibayar bertahap sampai akhir. */
+  janjiCerita?: string
   penghinaan?: string
   taruhan?: string
   cliffhangerAkhir?: string
@@ -523,10 +566,14 @@ export function susunPromptVideoDracinBaru(
   // senjata) dan diganti staging konfrontasi verbal — emosi, dialog,
   // arc, dan turn tidak dilemahkan. Live 2026-12-24 scene ditolak
   // filter berulang kali; retry progresif di worker jadi jaring kedua.
+  const pembukaJelas = scene.no === 1
+    ? `OPENING CLARITY (scene 1 only, first 5 seconds): while the humiliation hook is already happening, make the situation instantly readable — who these people are to each other, where they are, and what is at stake must be clear from the staging, props, expressions and the planned dialogue/narration. Audience-only secret clue: ${ganti(scene.petunjukRahasia || 'a visual clue only the audience notices hints at the hidden truth; the other characters do not see or understand it')}. Introduction context: ${ganti(scene.perkenalan || 'the relationship, location and stakes are unmistakable in the first frame')}. Do NOT start as a random argument with no context, and do NOT reveal the full secret to the characters yet.`
+    : ''
   return amankanPromptAwalDracin([
     // Kalimat pertama = PANGGUNG: lokasi + aksi fisik + emosi, kunci
     // lokasi diulang — model membaca awal prompt paling kuat.
     `SCENE STAGE (first frame, non-negotiable): inside ${namaLokasi} — ${deskripsiLokasi} ${namaCast.join(' and ') || 'The cast'} are ALL on screen together in ${namaLokasi} from the very first frame, mid-action: ${aksiFisik}. Raw emotion on every face: ${emosiScene}. This is a staged short-drama confrontation in ${namaLokasi}, NOT a calm conversation${rencanaDiKafe ? '' : ' and NOT a cafe or coffee-shop chat'}. Within the first 3 seconds the planned physical action is already visible and the camera pushes into expressive close-up reaction faces. Nobody sits smiling and chatting; every character is standing, moving, reacting or confronting as planned.`,
+    ...(pembukaJelas ? [pembukaJelas] : []),
     `HARD RULES: ONE continuous ${durasi}-second shot, aspect ratio ${rasio}. NO text or subtitles on screen — absolutely NO burned-in text, timecode, timestamp, name labels, lower thirds, HUD, fps counter, camera overlay or watermark in any frame. NO repeated or looping action. The location never changes. Only the current speaker's lips move; during narrator voiceover all mouths stay closed.`,
     `CONTINUITY LOCK (same in EVERY scene of this episode): each character keeps the EXACT same face, hairstyle, hair color, body and outfit ${kunciSheet} — no costume change, no hairstyle change, no face change between scenes, unless the story plan explicitly says the character changes clothes and the action shows it. The location stays exactly the locked location of this scene; do not move to a different place, room or background without a story reason written in the action timeline.`,
     `SPOKEN LANGUAGE LOCK: every spoken word — dialogue AND narrator voiceover — must be Bahasa Indonesia with a natural Indonesian accent. All characters are Indonesian people in Indonesia.`,
@@ -557,7 +604,7 @@ export function validasiRencanaDracin(
   if (!lokasi.length) masalah.push('locations kosong')
   if (lokasi.length > 3) masalah.push('locations maksimal 3 (alur 90 detik tidak kuat pindah-pindah tempat)')
   if (!teksPunyaKataDracin(rencana.logline)) masalah.push('logline kosong')
-  for (const [field, label] of [['premisTrope', 'premis_trope'], ['rahasia', 'rahasia'], ['penghinaan', 'penghinaan'], ['taruhan', 'taruhan'], ['cliffhangerAkhir', 'cliffhanger_akhir'], ['pertanyaanInti', 'pertanyaan_inti'], ['kebenaranTersembunyi', 'kebenaran_tersembunyi'], ['janjiHook', 'janji_hook'], ['setupPayoff', 'setup_payoff'], ['payoff', 'payoff']] as const) {
+  for (const [field, label] of [['premisTrope', 'premis_trope'], ['lukaTokoh', 'luka_tokoh'], ['rahasia', 'rahasia'], ['musuhDekat', 'musuh_dekat'], ['acaraTenggat', 'acara_tenggat'], ['janjiCerita', 'janji_cerita'], ['penghinaan', 'penghinaan'], ['taruhan', 'taruhan'], ['cliffhangerAkhir', 'cliffhanger_akhir'], ['pertanyaanInti', 'pertanyaan_inti'], ['kebenaranTersembunyi', 'kebenaran_tersembunyi'], ['janjiHook', 'janji_hook'], ['setupPayoff', 'setup_payoff'], ['payoff', 'payoff']] as const) {
     if (!teksPunyaKataDracin((rencana as any)[field])) masalah.push(`bible cerita: ${label} kosong`)
   }
   lokasi.forEach((l) => {
@@ -595,6 +642,10 @@ export function validasiRencanaDracin(
     }
     for (const [field, label] of [['emosi', 'emosi'], ['aksi', 'aksi fisik'], ['turn', 'turn']] as const) {
       if (!teksPunyaKataDracin((s as any)?.[field])) masalah.push(`scene ${i + 1}: ${label} kosong (scene cuma ngomong tanpa alur/emosi)`)
+    }
+    if (s && Number(s.no) === 1) {
+      if (!teksPunyaKataDracin(s.perkenalan)) masalah.push('scene 1: perkenalan kosong (penonton wajib paham siapa tokohnya, relasinya, di mana, dan apa taruhannya sejak opening)')
+      if (!teksPunyaKataDracin(s.petunjukRahasia)) masalah.push('scene 1: petunjuk_rahasia kosong (penonton wajib dapat petunjuk rahasia tokoh utama sejak awal, tokoh lain belum tahu)')
     }
     if (s && aksiNgobrolSajaDracin(s.aksi, s.beat)) {
       masalah.push(`scene ${i + 1}: aksi/beat cuma duduk ngobrol santai (kafe/chat) tanpa aksi fisik/konfrontasi — tambahkan aksi fisik terlihat (menunjukkan dokumen, berdiri, pergi, menahan, menyobek, menunjuk, berlutut, menangis)`)
@@ -910,6 +961,8 @@ export function bangunSceneDracin(
     turn: String(mentah.turn || rencanaScene.turn || ''),
     narasi: (Array.isArray(mentah.narasi) ? mentah.narasi : []).map((n: any) => ({ start: Number(n?.start) || 0, end: Number(n?.end) || 0, text: String(n?.text || '') })),
     masuk: rencanaScene.masuk,
+    perkenalan: rencanaScene.perkenalan,
+    petunjukRahasia: rencanaScene.petunjukRahasia,
     infoBaru: rencanaScene.infoBaru,
     keluar: rencanaScene.keluar,
     shotEn: String(mentah.shot_en || 'Medium close-up at eye level, vertical composition, static camera, faces close to camera.'),
@@ -946,7 +999,7 @@ export interface DracinSeedIde {
 const GAYA_TIKTOK_DRACIN = `GAYA DRAMA PENDEK VERTIKAL (WAJIB — alur drama Cina TikTok/Reels, versi Indonesia):
 - Tokoh orang Indonesia, nama Indonesia, latar Indonesia (Jakarta/kota Indonesia: kantor, rumah mertua, kos, warung, rumah sakit, pengadilan, gala perusahaan). Dialog + narasi voice over Bahasa Indonesia.
 - Mesin cerita: balas dendam + pembalikan status/kelas + identitas tersembunyi. Trope: istri dihina ternyata pewaris/CEO, suami miskin ternyata miliarder, menantu diremehkan ternyata pemilik perusahaan, pernikahan kontrak CEO dingin, mertua jahat, dokumen/warisan, tes DNA, rekaman bukti.
-- Episode 6 scene x 15 detik: S1 cold open hook 0-3 detik penghinaan/krisis di tengah kejadian (BUKAN perkenalan) + narasi hook; S2 tekanan naik; S3 turn pertama bukti/info baru; S4 power flip kecil; S5 konfrontasi emosi puncak (tamparan meja, dokumen, rekaman, identitas nyaris terbongkar); S6 cliffhanger besar berhenti SEBELUM jawaban + narasi penutup DI DALAM cerita (pertanyaan/ancaman, mis. "Malam itu juga, satu rahasia terakhir menunggu dibuka.") — narator/tokoh DILARANG menyebut Part 2, episode berikutnya, atau mengajak menyaksikan; lanjut part urusan UI.
+- Episode 6 scene x 15 detik, ritme hook→eskalasi→reveal→cliffhanger, satu turn tiap scene (~15 detik): S1 hook penghinaan/krisis 0-5 detik SEKALIGUS perkenalan jelas — penonton langsung paham siapa tokohnya, relasinya, di mana, dan apa taruhannya (lewat staging/properti/dialog/narasi, bukan ceramah), plus petunjuk rahasia tokoh utama yang HANYA penonton lihat/dengar (mis. pewaris kaya tersembunyi) sementara tokoh lain belum tahu; S2 tekanan naik dengan sebab-akibat jelas dari S1; S3 turn bukti; S4 power flip; S5 konfrontasi emosi puncak; S6 cliffhanger besar berhenti SEBELUM jawaban + narasi penutup DI DALAM cerita — narator/tokoh DILARANG menyebut Part 2, episode berikutnya, atau mengajak menyaksikan; lanjut part urusan UI. Opening tiba-tiba tanpa konteks = GAGAL, walau hook-nya keras.
 - Tiap scene: satu turn, tujuan emosi jelas, AKSI FISIK terlihat (berdiri, menampar meja, menyobek kontrak, menunjukkan ponsel/dokumen, berlutut, pergi, menahan tangan), reaksi close-up, properti penanda status (kontrak, cincin, kartu, ponsel, mobil, seragam vs jas). Scene yang cuma orang ngomong = GAGAL.
 - NARASI VOICE OVER Bahasa Indonesia wajib: narator membuka hook, menjembatani info/lompatan, menutup cliffhanger. Dialog tokoh pendek tajam sehari-hari, satu baris satu emosi.
 - Sebab-akibat wajib, satu info baru per scene, rahasia tidak dibuka dua kali, tokoh hanya tahu yang sudah ia lihat/dengar.`
@@ -1043,7 +1096,11 @@ TUGAS: rencanakan cerita LENGKAP sebagai TEPAT ${DRACIN_JUMLAH_SCENE} scene. Tia
 
 BIBLE CERITA (wajib diisi sebelum scene, saling konsisten):
 - "premis_trope": trope + premis satu kalimat.
-- "rahasia": identitas/kebenaran tersembunyi + siapa tahu / belum tahu.
+- "luka_tokoh": luka lama tokoh utama yang membuat penghinaan scene 1 terasa personal.
+- "rahasia": identitas/kebenaran tersembunyi + siapa tahu / belum tahu. Penonton diberi petunjuknya sejak scene 1; tokoh yang menghina belum tahu.
+- "musuh_dekat": musuh/orang terdekat yang menekan tokoh utama dari dalam lingkaran (keluarga/pasangan/atasan).
+- "acara_tenggat": acara tenggat yang memaksa keputusan (rapat dewan, pernikahan, sidang, gala) + kapan.
+- "janji_cerita": janji cerita ke penonton yang dibayar bertahap (bukan sekali di akhir).
 - "penghinaan": siapa menghina siapa, di depan siapa, kata/aksi paling menyakitkan di scene 1.
 - "taruhan": yang dipertaruhkan (uang/status/cinta/keluarga) dan harga kegagalan.
 - "cliffhanger_akhir": pertanyaan besar scene 6 yang berhenti sebelum jawaban, pintu Part 2.
@@ -1054,8 +1111,8 @@ BIBLE CERITA (wajib diisi sebelum scene, saling konsisten):
 - "payoff": akibat keputusan tokoh utama yang TERLIHAT di akhir — hubungan berubah, status terbuka, pilihan diambil — bukan sekadar menangis atau pergi tanpa akibat.
 
 BUSUR ${DRACIN_JUMLAH_SCENE} SCENE (purpose wajib persis urutan ini):
-Scene 1 = hook penghinaan: cold open di tengah krisis, 0-3 detik penghinaan/tamparan/kontrak disobek + narasi hook. Tanam bukti setup. Bukan perkenalan.
-Scene 2 = tekanan naik: harga naik karena scene 1, tokoh terpojok, keputusan berisiko.
+Scene 1 = hook penghinaan: 0-5 detik penghinaan/krisis sudah terjadi, SEKALIGUS perkenalan jelas siapa/relasi/lokasi/taruhan + "perkenalan" dan "petunjuk_rahasia" wajib diisi: petunjuk rahasia hanya penonton yang lihat/dengar, tokoh lain belum tahu. Tanam bukti setup. Dilarang opening tiba-tiba tanpa konteks.
+Scene 2 = tekanan naik: harga naik karena akibat langsung scene 1 (sebab-akibat eksplisit), tokoh terpojok, keputusan berisiko.
 Scene 3 = turn bukti: bukti/info baru membalik makna; tokoh tahu sebagian rahasia.
 Scene 4 = power flip: pembalikan kecil, yang menghina mulai goyah, status bergeser terlihat.
 Scene 5 = konfrontasi puncak: emosi tertinggi, dokumen/rekaman/identitas nyaris terbongkar penuh.
@@ -1076,7 +1133,7 @@ ATURAN RANTAI CERITA:
 
 ${catatan ? `\nUPAYA SEBELUMNYA PUNYA MASALAH INI. PERBAIKI SEMUANYA:\n${catatan}\n` : ''}
 Balas hanya JSON:
-{"logline":"satu kalimat Bahasa Indonesia","premis_trope":"","rahasia":"","penghinaan":"","taruhan":"","cliffhanger_akhir":"","pertanyaan_inti":"","kebenaran_tersembunyi":"","janji_hook":"","setup_payoff":"","payoff":"","locations":[{"id":"L1","name":"","description_en":""}],"scenes":[{"no":1,"location_id":"L1","cast":["c1","c2"],"beat":"","purpose":"hook penghinaan","emosi":"","aksi":"","turn":"","masuk":"","info_baru":"","keluar":""}]}`
+{"logline":"satu kalimat Bahasa Indonesia","premis_trope":"","luka_tokoh":"","rahasia":"","musuh_dekat":"","acara_tenggat":"","janji_cerita":"","penghinaan":"","taruhan":"","cliffhanger_akhir":"","pertanyaan_inti":"","kebenaran_tersembunyi":"","janji_hook":"","setup_payoff":"","payoff":"","locations":[{"id":"L1","name":"","description_en":""}],"scenes":[{"no":1,"location_id":"L1","cast":["c1","c2"],"beat":"","purpose":"hook penghinaan","emosi":"","aksi":"","turn":"","masuk":"","perkenalan":"siapa/relasi/lokasi/taruhan scene 1","petunjuk_rahasia":"petunjuk hanya untuk penonton","info_baru":"","keluar":""}]}`
 }
 
 export function promptSceneDracin(
@@ -1092,7 +1149,7 @@ export function promptSceneDracin(
   const total = DRACIN_JUMLAH_SCENE
   const durasi = DRACIN_DURASI_SCENE
   const rencanaTeks = rencana.scenes
-    .map((s) => `${s.no} | ${s.locationId} | ${s.cast.join(',')} | purpose: ${s.purpose} | emosi: ${s.emosi || '-'} | aksi: ${s.aksi || '-'} | turn: ${s.turn || '-'} | masuk: ${s.masuk || '-'} | info_baru: ${s.infoBaru || '-'} | keluar: ${s.keluar || '-'} | beat: ${s.beat}`)
+    .map((s) => `${s.no} | ${s.locationId} | ${s.cast.join(',')} | purpose: ${s.purpose} | emosi: ${s.emosi || '-'} | aksi: ${s.aksi || '-'} | turn: ${s.turn || '-'} | masuk: ${s.masuk || '-'}${s.perkenalan ? ` | perkenalan: ${s.perkenalan}` : ''}${s.petunjukRahasia ? ` | petunjuk_rahasia_penonton: ${s.petunjukRahasia}` : ''} | info_baru: ${s.infoBaru || '-'} | keluar: ${s.keluar || '-'} | beat: ${s.beat}`)
     .join('\n')
   const lokasiTeks = rencana.locations.map((l) => `${l.id}: ${l.nama}. ${l.descriptionEn}`).join('\n')
   const tokohTeks = tokoh
@@ -1102,6 +1159,12 @@ export function promptSceneDracin(
     ? `Scene ${nomorScene[0]} dimulai tepat setelah frame akhir scene sebelumnya: ${akhirSebelumnya}`
     : 'Tidak ada. Scene 1 membuka cerita.'
   const bible = [
+    rencana.lukaTokoh ? `- Luka tokoh utama: ${rencana.lukaTokoh}` : '',
+    rencana.rahasia ? `- Rahasia (penonton diberi petunjuk sejak scene 1, tokoh penghina belum tahu): ${rencana.rahasia}` : '',
+    rencana.musuhDekat ? `- Musuh dekat: ${rencana.musuhDekat}` : '',
+    rencana.acaraTenggat ? `- Acara tenggat: ${rencana.acaraTenggat}` : '',
+    rencana.janjiCerita ? `- Janji cerita: ${rencana.janjiCerita}` : '',
+    rencana.taruhan ? `- Taruhan: ${rencana.taruhan}` : '',
     rencana.pertanyaanInti ? `- Pertanyaan inti: ${rencana.pertanyaanInti}` : '',
     rencana.kebenaranTersembunyi ? `- Kebenaran tersembunyi (siapa tahu apa): ${rencana.kebenaranTersembunyi}` : '',
     rencana.janjiHook ? `- Janji hook scene 1: ${rencana.janjiHook}` : '',
@@ -1156,7 +1219,8 @@ ATURAN:
 7. Satu take: tanpa cut, tanpa transisi. Gerakan kamera yang boleh: static, slow push-in, slow pull-out, slow pan, gentle tracking.
 8. Deskripsikan hanya yang terlihat kamera, kata kerja konkret, AKSI FISIK wajib terlihat tiap beat (bukan cuma berdiri ngomong): menampar meja, menyobek, menunjukkan ponsel/dokumen, berlutut, pergi, menahan tangan, reaksi close-up. Tanpa tulisan/teks di frame.
 9. Dialog percakapan LANGSUNG pendek tajam antar tokoh. Narasi voice over TERPISAH di field narasi (narator, bukan tokoh): gaya dracin, mis. "Tiga tahun ia dihina di rumah itu. Malam ini, semua berubah." Narasi tidak menggantikan aksi/dialog, hanya hook/jembatan/cliffhanger.
-10. Setiap scene mengikuti frame akhir sebelumnya, memenuhi masuk → info_baru → keluar di rencana, dan menjaga alur cerita. Hanya info_baru scene itu yang boleh terbuka; kebenaran besar jangan dibuka lebih awal dari jadwalnya dan jangan dibuka dua kali. Scene ${total} harus menunjukkan payoff penyelesaian dengan jelas PLUS micro-cliffhanger terakhir yang lahir dari payoff itu sebagai tombol lanjut episode berikutnya.${catatan ? `
+10. SCENE 1 KHUSUS: hook penghinaan 0-5 detik berjalan bersamaan dengan perkenalan jelas — dialog/narasi/beat pertama wajib membuat penonton paham siapa tokohnya, relasinya, di mana, dan apa taruhannya, plus petunjuk rahasia dari rencana (perkenalan + petunjuk_rahasia) yang hanya penonton tangkap; tokoh lain tidak boleh bereaksi seolah tahu rahasia itu. Dilarang membuka dengan pertengkaran tiba-tiba tanpa konteks.
+11. Setiap scene mengikuti frame akhir sebelumnya, memenuhi masuk → info_baru → keluar di rencana, dan menjaga alur cerita. Hanya info_baru scene itu yang boleh terbuka; kebenaran besar jangan dibuka lebih awal dari jadwalnya dan jangan dibuka dua kali. Scene ${total} harus menunjukkan payoff penyelesaian dengan jelas PLUS micro-cliffhanger terakhir yang lahir dari payoff itu sebagai tombol lanjut episode berikutnya.${catatan ? `
 
 UPAYA SEBELUMNYA PUNYA MASALAH INI. PERBAIKI SEMUANYA:
 ${catatan}` : ''}
@@ -1164,8 +1228,9 @@ ${catatan}` : ''}
 Balas hanya JSON: {"scenes":[...]}`
 }
 
-export function promptSheetKarakterDracin(tokoh: DracinTokoh, cerita: DracinCerita): string {
+export function promptSheetKarakterDracin(tokoh: DracinTokoh, cerita: DracinCerita, adaReferensiWajah = false): string {
   return [
+    ...(adaReferensiWajah ? [`IDENTITY LOCK — FACE REFERENCE ATTACHED: the attached photo is the exact face of this character, created/chosen by the member. Keep the SAME face, facial structure, eyes, nose, lips, skin tone and hairstyle from the reference photo in every view of the sheet. Do not beautify into a different person, do not swap identity, do not invent a new face. Only change pose, view angle, expression and outfit as instructed below.`] : []),
     `Character design reference sheet of ONE character, landscape 16:9 canvas, plain light grey seamless studio background, soft even studio lighting, photorealistic live-action cinematic drama style, sharp detail, natural skin texture.`,
     `CHARACTER: ${tokoh.nama}, a ${tokoh.umur}-year-old Indonesian person. Story setting: ${cerita.settingEn || 'modern Indonesia'}.`,
     `APPEARANCE: ${tokoh.penampilanEn}`,

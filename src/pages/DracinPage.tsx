@@ -46,6 +46,7 @@ import {
   pesanErrorSheetDracin,
   urlSheetPersistenDracin,
   mediaSheetPerSceneDracin,
+  parseReferensiWajahDracin,
   pesanTokenKedaluwarsaDracin,
   DRACIN_MODEL_SHEET,
   type DracinCerita,
@@ -71,6 +72,7 @@ interface DracinBatchScene { scene: number; role: string; status: 'idle' | 'runn
 // Sheet cast + status referensi persisten antar reload — tanpa ini
 // generate ulang berjalan tanpa referensi (visual datar, cast berubah).
 const KUNCI_SHEET_DRACIN = 'arkxHealthDracinSheets';
+const KUNCI_REFERENSI_WAJAH_DRACIN = 'arkxHealthDracinReferensiWajah';
 
 /** Sheet satu tokoh di state halaman. `sidik` mengikat sheet ke identitas
  *  tokoh persis saat sheet dibuat (id+nama+penampilan+outfit): sheet tokoh
@@ -79,6 +81,17 @@ interface SheetImageDracin { url: string; loading: boolean; error?: string; taha
 
 const sidikTokohDracin = (t: Pick<DracinTokoh, 'id' | 'nama' | 'penampilanEn' | 'outfitEn'>): string =>
   JSON.stringify([t.id, t.nama, t.penampilanEn, t.outfitEn]);
+
+/** Sidik sheet: identitas tokoh + URL foto wajah referensi saat sheet
+ *  dibuat. Ganti/hapus referensi = sidik berubah = sheet lama basi.
+ *  Tanpa referensi formatnya sama persis seperti sebelumnya, jadi sheet
+ *  lama member tetap berlaku. */
+const sidikSheetDracin = (
+  t: Pick<DracinTokoh, 'id' | 'nama' | 'penampilanEn' | 'outfitEn'>,
+  urlReferensiWajah = '',
+): string => urlReferensiWajah
+  ? JSON.stringify([t.id, t.nama, t.penampilanEn, t.outfitEn, urlReferensiWajah])
+  : sidikTokohDracin(t);
 
 /** Hanya URL https yang dianggap referensi terpasang dan boleh dikirim ke
  *  model video. blob:/data:/http/path lokal hanya untuk pratinjau. */
@@ -99,6 +112,7 @@ const FOTO_MANUAL_PLACEHOLDER_DRACIN = 'https://foto-manual.arkx.invalid/referen
 const parseSheetLokalDracin = (
   raw: string | null,
   tokoh: DracinTokoh[],
+  referensiWajah: Record<string, string> = {},
 ): { images: Record<string, SheetImageDracin>; nonaktif: string[] } => {
   const kosong = { images: {} as Record<string, SheetImageDracin>, nonaktif: [] as string[] };
   try {
@@ -108,7 +122,7 @@ const parseSheetLokalDracin = (
     for (const t of tokoh) {
       const url = data.images?.[t.id];
       const sidik = data.sidik?.[t.id];
-      if (urlHttpsDracin(url) && sidik === sidikTokohDracin(t)) {
+      if (urlHttpsDracin(url) && sidik === sidikSheetDracin(t, referensiWajah[t.id] || '')) {
         images[t.id] = { url, loading: false, sidik };
       }
     }
@@ -128,13 +142,14 @@ const tulisSheetDracin = (
   images: Record<string, SheetImageDracin>,
   nonaktif: string[],
   tokoh: DracinTokoh[],
+  referensiWajah: Record<string, string> = {},
 ) => {
   try {
     const simpanImages: Record<string, string> = {};
     const simpanSidik: Record<string, string> = {};
     for (const t of tokoh) {
       const img = images[t.id];
-      if (img && urlHttpsDracin(img.url) && img.sidik === sidikTokohDracin(t)) {
+      if (img && urlHttpsDracin(img.url) && img.sidik === sidikSheetDracin(t, referensiWajah[t.id] || '')) {
         simpanImages[t.id] = img.url;
         simpanSidik[t.id] = img.sidik;
       }
@@ -251,6 +266,20 @@ export default function DracinPage() {
   // diedit selagi sheet dibuat — hasil lama tidak boleh terpasang).
   const dracinTokohRef = useRef<DracinTokoh[]>([]);
   useEffect(() => { dracinTokohRef.current = dracinTokoh; }, [dracinTokoh]);
+  // Foto wajah referensi buatan member per tokoh (opsional): dipakai saat
+  // generate character sheet supaya wajahnya karakter buatan sendiri.
+  const [dracinReferensiWajah, setDracinReferensiWajah] = useState<Record<string, { url: string; loading?: boolean; error?: string }>>({});
+  const dracinReferensiWajahRef = useRef<Record<string, { url: string; loading?: boolean; error?: string }>>({});
+  useEffect(() => { dracinReferensiWajahRef.current = dracinReferensiWajah; }, [dracinReferensiWajah]);
+  const urlReferensiWajahDracin = (id: string): string => {
+    const url = dracinReferensiWajahRef.current[id]?.url || '';
+    return urlHttpsDracin(url) ? url : '';
+  };
+  const petaReferensiWajahDracin = (): Record<string, string> => Object.fromEntries(
+    Object.entries(dracinReferensiWajahRef.current)
+      .filter(([, v]) => urlHttpsDracin(v?.url))
+      .map(([id, v]) => [id, v.url]),
+  );
   const [dracinEpisode, setDracinEpisode] = useState(1);
   // Cerita buatan sendiri: judul + konsep/sinopsis ketikan pengguna sendiri,
   // bukan hanya daftar ide dari Gemini.
@@ -282,16 +311,20 @@ export default function DracinPage() {
         setDracinTokoh(tersimpan.tokoh);
         // Sheet + status referensi terpasang dipulihkan: thumbnail tampil
         // lagi di Langkah 5 dan generate memakai sheet cast yang sama.
-        const sheetPulih = parseSheetLokalDracin(localStorage.getItem(KUNCI_SHEET_DRACIN), tersimpan.tokoh);
+        const referensiPulih = parseReferensiWajahDracin(localStorage.getItem(KUNCI_REFERENSI_WAJAH_DRACIN), tersimpan.tokoh);
+        const referensiState = Object.fromEntries(Object.entries(referensiPulih.images).map(([id, url]) => [id, { url }]));
+        dracinReferensiWajahRef.current = referensiState;
+        setDracinReferensiWajah(referensiState);
+        const sheetPulih = parseSheetLokalDracin(localStorage.getItem(KUNCI_SHEET_DRACIN), tersimpan.tokoh, referensiPulih.images);
         setDracinSheetImages(sheetPulih.images);
         setDracinReferensiNonaktif(sheetPulih.nonaktif);
         // Tulis balik snapshot bersih: data lama tanpa sidik / sidik tak
         // cocok / URL non-https dibuang dari simpanan, bukan dipasang.
-        tulisSheetDracin(sheetPulih.images, sheetPulih.nonaktif, tersimpan.tokoh);
+        tulisSheetDracin(sheetPulih.images, sheetPulih.nonaktif, tersimpan.tokoh, referensiPulih.images);
         if (Object.keys(sheetPulih.images).length) {
           setDracinSheets((tersimpan.tokoh as DracinTokoh[]).map((t) => ({
             tokoh: t,
-            prompt: promptSheetKarakterDracin(t, tersimpan.cerita),
+            prompt: promptSheetKarakterDracin(t, tersimpan.cerita, Boolean(referensiPulih.images[t.id])),
           })));
         }
         if (Array.isArray(tersimpan?.lokasi)) setDracinLokasi(tersimpan.lokasi);
@@ -354,14 +387,37 @@ export default function DracinPage() {
     images: Record<string, SheetImageDracin>,
     nonaktif: string[],
     tokoh: DracinTokoh[] = dracinTokoh,
-  ) => tulisSheetDracin(images, nonaktif, tokoh);
+  ) => tulisSheetDracin(images, nonaktif, tokoh, petaReferensiWajahDracin());
+  const simpanReferensiWajahDracin = (
+    referensi: Record<string, { url: string; loading?: boolean; error?: string }>,
+    tokoh: DracinTokoh[] = dracinTokohRef.current,
+  ) => {
+    try {
+      const images: Record<string, string> = {};
+      const sidik: Record<string, string> = {};
+      for (const t of tokoh) {
+        const url = referensi[t.id]?.url || '';
+        if (urlHttpsDracin(url)) {
+          images[t.id] = url;
+          // Sidik identitas format lib (parseReferensiWajahDracin).
+          sidik[t.id] = [t.id, t.nama, t.penampilanEn, t.outfitEn]
+            .map((x) => String(x || '').toLowerCase().replace(/\s+/g, ' ').trim()).join('|').replace(/^/, 'v1|');
+        }
+      }
+      if (!Object.keys(images).length) localStorage.removeItem(KUNCI_REFERENSI_WAJAH_DRACIN);
+      else localStorage.setItem(KUNCI_REFERENSI_WAJAH_DRACIN, JSON.stringify({ images, sidik }));
+    } catch { /* penyimpanan lokal opsional */ }
+  };
   // Tulis snapshot sheet persisten setiap sheet/tokoh/nonaktif berubah.
   // Snapshot (bukan gabung): sheet tokoh yang diedit/dihapus/dibuat ulang
   // ikut hilang dari simpanan. Mount sebelum tokoh pulih tidak menulis.
   useEffect(() => {
-    if (dracinTokoh.length) simpanSheetDracin(dracinSheetImages, dracinReferensiNonaktif, dracinTokoh);
+    if (dracinTokoh.length) {
+      simpanSheetDracin(dracinSheetImages, dracinReferensiNonaktif, dracinTokoh);
+      simpanReferensiWajahDracin(dracinReferensiWajah, dracinTokoh);
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dracinSheetImages, dracinReferensiNonaktif, dracinTokoh]);
+  }, [dracinSheetImages, dracinReferensiNonaktif, dracinTokoh, dracinReferensiWajah]);
   // Scene yang sudah valid disimpan antar-tekanan tombol: bila satu scene
   // gagal repair, scene lain yang sudah bagus tidak ditulis ulang dari nol
   // (live Episode 1: 4 kali tekan ulang sebelum berhasil).
@@ -491,7 +547,11 @@ export default function DracinPage() {
     properties: {
       logline: { type: Type.STRING },
       premis_trope: { type: Type.STRING },
+      luka_tokoh: { type: Type.STRING },
       rahasia: { type: Type.STRING },
+      musuh_dekat: { type: Type.STRING },
+      acara_tenggat: { type: Type.STRING },
+      janji_cerita: { type: Type.STRING },
       penghinaan: { type: Type.STRING },
       taruhan: { type: Type.STRING },
       cliffhanger_akhir: { type: Type.STRING },
@@ -526,6 +586,8 @@ export default function DracinPage() {
             aksi: { type: Type.STRING },
             turn: { type: Type.STRING },
             masuk: { type: Type.STRING },
+            perkenalan: { type: Type.STRING },
+            petunjuk_rahasia: { type: Type.STRING },
             info_baru: { type: Type.STRING },
             keluar: { type: Type.STRING },
           },
@@ -533,7 +595,7 @@ export default function DracinPage() {
         },
       },
     },
-    required: ['logline', 'premis_trope', 'rahasia', 'penghinaan', 'taruhan', 'cliffhanger_akhir', 'pertanyaan_inti', 'kebenaran_tersembunyi', 'janji_hook', 'setup_payoff', 'payoff', 'locations', 'scenes'],
+    required: ['logline', 'premis_trope', 'luka_tokoh', 'rahasia', 'musuh_dekat', 'acara_tenggat', 'janji_cerita', 'penghinaan', 'taruhan', 'cliffhanger_akhir', 'pertanyaan_inti', 'kebenaran_tersembunyi', 'janji_hook', 'setup_payoff', 'payoff', 'locations', 'scenes'],
   };
   const SKEMA_SCENE_DRACIN = {
     type: Type.OBJECT,
@@ -667,6 +729,57 @@ export default function DracinPage() {
     setDracinReferensiNonaktif((prev) => prev.filter((id) => !ids.includes(id)));
   };
 
+  /** Bersihkan foto wajah referensi tokoh tertentu (identitas berubah,
+   *  dihapus, id dipakai tokoh baru) + sheet-nya: sheet dibuat dari wajah
+   *  referensi lama tidak boleh terpasang ke tokoh/referensi baru. */
+  const bersihkanReferensiWajahTokohDracin = (ids: string[]) => {
+    if (!ids.length) return;
+    setDracinReferensiWajah((prev) => {
+      const berikut = { ...prev };
+      ids.forEach((id) => { delete berikut[id]; });
+      dracinReferensiWajahRef.current = berikut;
+      return berikut;
+    });
+    bersihkanSheetTokohDracin(ids);
+  };
+
+  /** Upload/ganti foto wajah referensi satu tokoh. Diunggah langsung ke
+   *  CDN (URL https persisten) sebelum generate sheet; ganti/hapus foto
+   *  membatalkan sheet lama tokoh itu. Upload gratis, harga sheet tetap. */
+  const pilihReferensiWajahDracin = async (tokoh: DracinTokoh, file: File | null) => {
+    if (!file) {
+      bersihkanReferensiWajahTokohDracin([tokoh.id]);
+      setDracinSheets([]);
+      return;
+    }
+    if (!file.type.startsWith('image/')) { setAppError(`Foto wajah ${tokoh.nama} harus berupa gambar.`); return; }
+    if (file.size > 10 * 1024 * 1024) { setAppError(`Foto wajah ${tokoh.nama} maksimal 10MB.`); return; }
+    setAppError('');
+    setDracinReferensiWajah((prev) => ({ ...prev, [tokoh.id]: { url: prev[tokoh.id]?.url || '', loading: true } }));
+    try {
+      const up = await uploadBlobToCdn(file, file.name);
+      if (!up.ok || !up.url || !urlHttpsDracin(up.url)) {
+        throw new Error(up.error || 'Foto wajah terunggah tetapi URL-nya bukan https, jadi belum bisa dipakai referensi. Coba unggah lagi.');
+      }
+      // Tokoh berubah selagi unggah: jangan pasang ke identitas baru.
+      const tokohKini = dracinTokohRef.current.find((t) => t.id === tokoh.id);
+      if (!tokohKini || sidikTokohDracin(tokohKini) !== sidikTokohDracin(tokoh)) {
+        setDracinReferensiWajah((prev) => ({ ...prev, [tokoh.id]: { url: '', error: `Tokoh ${tokoh.nama} berubah selagi foto diunggah, jadi foto itu tidak dipasang.` } }));
+        return;
+      }
+      setDracinReferensiWajah((prev) => {
+        const berikut = { ...prev, [tokoh.id]: { url: up.url as string } };
+        dracinReferensiWajahRef.current = berikut;
+        return berikut;
+      });
+      // Referensi baru = sheet lama tidak berlaku lagi.
+      bersihkanSheetTokohDracin([tokoh.id]);
+      setDracinSheets([]);
+    } catch (e: any) {
+      setDracinReferensiWajah((prev) => ({ ...prev, [tokoh.id]: { url: prev[tokoh.id]?.url || '', error: String(e?.message || 'Foto wajah gagal diunggah.') } }));
+    }
+  };
+
   const pilihCeritaDracin = (cerita: DracinCerita) => {
     setDracinCerita(cerita);
     setDracinTokoh([]);
@@ -676,7 +789,9 @@ export default function DracinPage() {
     setDracinSheets([]);
     setDracinSheetImages({});
     setDracinReferensiNonaktif([]);
-    try { localStorage.removeItem(KUNCI_SHEET_DRACIN); } catch { /* opsional */ }
+    setDracinReferensiWajah({});
+    dracinReferensiWajahRef.current = {};
+    try { localStorage.removeItem(KUNCI_SHEET_DRACIN); localStorage.removeItem(KUNCI_REFERENSI_WAJAH_DRACIN); } catch { /* opsional */ }
     setDracinEpisode(1);
     setOmniScenes([]);
     setOmniBatch([]);
@@ -768,7 +883,7 @@ export default function DracinPage() {
       outfitEn: `Everyday clothing fitting the story setting: ${dracinCerita.settingEn || 'present day'}, visually distinct outfit colors from the other characters.`,
     };
     const diperbarui = [...dracinTokoh, tokohBaru].sort((a, b) => a.id.localeCompare(b.id));
-    bersihkanSheetTokohDracin([id]);
+    bersihkanReferensiWajahTokohDracin([id]);
     lupakanBatchDracin();
     setDracinTokoh(diperbarui);
     setDracinRencana(null);
@@ -786,7 +901,7 @@ export default function DracinPage() {
   const hapusTokohDracin = (id: string) => {
     if (loadingDracin) return;
     const tersisa = dracinTokoh.filter((t) => t.id !== id);
-    bersihkanSheetTokohDracin([id]);
+    bersihkanReferensiWajahTokohDracin([id]);
     lupakanBatchDracin();
     setDracinTokoh(tersisa);
     setDracinRencana(null);
@@ -828,7 +943,9 @@ export default function DracinPage() {
       // dan status nonaktifnya dibuang dari state + simpanan lokal.
       setDracinSheetImages({});
       setDracinReferensiNonaktif([]);
-      try { localStorage.removeItem(KUNCI_SHEET_DRACIN); } catch { /* opsional */ }
+      setDracinReferensiWajah({});
+      dracinReferensiWajahRef.current = {};
+      try { localStorage.removeItem(KUNCI_SHEET_DRACIN); localStorage.removeItem(KUNCI_REFERENSI_WAJAH_DRACIN); } catch { /* opsional */ }
       lupakanBatchDracin();
       setOmniScenes([]);
       setOmniBatch([]);
@@ -852,7 +969,7 @@ export default function DracinPage() {
       || (patch.penampilanEn !== undefined && patch.penampilanEn !== lama!.penampilanEn)
       || (patch.outfitEn !== undefined && patch.outfitEn !== lama!.outfitEn)
     );
-    if (identitasBerubah) bersihkanSheetTokohDracin([id]);
+    if (identitasBerubah) bersihkanReferensiWajahTokohDracin([id]);
     lupakanBatchDracin();
     const diperbarui = dracinTokoh.map((t) => (t.id === id ? { ...t, ...patch } : t));
     setDracinTokoh(diperbarui);
@@ -867,7 +984,7 @@ export default function DracinPage() {
 
   const buatSheetDracin = () => {
     if (!dracinCerita || !dracinTokoh.length) return;
-    setDracinSheets(dracinTokoh.map((t) => ({ tokoh: t, prompt: promptSheetKarakterDracin(t, dracinCerita) })));
+    setDracinSheets(dracinTokoh.map((t) => ({ tokoh: t, prompt: promptSheetKarakterDracin(t, dracinCerita, Boolean(urlReferensiWajahDracin(t.id))) })));
   };
 
   /** Generate character sheet langsung. Saldo ARKX Nxbot dipotong seperti
@@ -875,7 +992,13 @@ export default function DracinPage() {
   const buatGambarSheetDracin = async (tokoh: DracinTokoh, prompt: string) => {
     if (!authToken) { setAppError('Login dulu untuk membuat character sheet.'); return; }
     const admin = authUser?.role === 'admin';
-    const sidikAwal = sidikTokohDracin(tokoh);
+    const urlReferensiAwal = urlReferensiWajahDracin(tokoh.id);
+    const sidikAwal = sidikSheetDracin(tokoh, urlReferensiAwal);
+    // Prompt dibangun ulang dari referensi TERKINI (prompt di kartu bisa
+    // basi bila foto baru diunggah setelah prompt sheet dibuat).
+    const promptFinal = dracinCerita
+      ? promptSheetKarakterDracin(tokoh, dracinCerita, Boolean(urlReferensiAwal))
+      : prompt;
     const mulaiSheet = Date.now();
     const setTahap = (tahap: string) => setDracinSheetImages((prev) => ({
       ...prev,
@@ -916,7 +1039,16 @@ export default function DracinPage() {
         async (auth) => {
           setTahap('Mengirim sheet');
           const submitted = await submitNexabot(
-            { mode: 'img', prompt, model: DRACIN_MODEL_SHEET, aspect: 2 },
+            {
+              mode: 'img', prompt: promptFinal, model: DRACIN_MODEL_SHEET, aspect: 2,
+              // Foto wajah referensi member: dikirim di semua field yang
+              // diteruskan relay mode img (pola edit ber-referensi yang
+              // sudah terbukti), supaya GPT Image 2 menjaga wajah sama.
+              ...(urlReferensiAwal ? {
+                media: [urlReferensiAwal], images: [urlReferensiAwal], refs: [urlReferensiAwal],
+                reference_images: [urlReferensiAwal], references: [urlReferensiAwal],
+              } : {}),
+            },
             auth,
           );
           if (!submitted.ok || !submitted.jobId) {
@@ -962,7 +1094,7 @@ export default function DracinPage() {
       // Tokoh berubah selagi sheet dibuat: hasil ini milik identitas lama,
       // jangan dipasang ke tokoh baru walau id-nya sama.
       const tokohKini = dracinTokohRef.current.find((t) => t.id === tokoh.id);
-      if (!tokohKini || sidikTokohDracin(tokohKini) !== sidikAwal) {
+      if (!tokohKini || sidikSheetDracin(tokohKini, urlReferensiWajahDracin(tokoh.id)) !== sidikAwal) {
         setDracinSheetImages((prev) => ({
           ...prev,
           [tokoh.id]: { url: '', loading: false, error: `Tokoh ${tokoh.nama} berubah selagi sheet dibuat, jadi sheet lama dibuang dan tidak terpasang. Buat ulang sheet untuk tokoh yang sekarang.` },
@@ -1026,7 +1158,7 @@ export default function DracinPage() {
       Object.entries(dracinSheetImages)
         .filter(([id, img]) => {
           const t = dracinTokoh.find((x) => x.id === id);
-          return Boolean(t && img && !img.loading && urlHttpsDracin(img.url) && img.sidik === sidikTokohDracin(t));
+          return Boolean(t && img && !img.loading && urlHttpsDracin(img.url) && img.sidik === sidikSheetDracin(t, urlReferensiWajahDracin(id)));
         })
         .map(([id, img]) => [id, { url: img.url, loading: false }]),
     );
@@ -1088,7 +1220,11 @@ export default function DracinPage() {
   const petakanRencanaDracin = (parsed: any): DracinRencana => ({
     logline: String(parsed?.logline || ''),
     premisTrope: String(parsed?.premis_trope || ''),
+    lukaTokoh: String(parsed?.luka_tokoh || ''),
     rahasia: String(parsed?.rahasia || ''),
+    musuhDekat: String(parsed?.musuh_dekat || ''),
+    acaraTenggat: String(parsed?.acara_tenggat || ''),
+    janjiCerita: String(parsed?.janji_cerita || ''),
     penghinaan: String(parsed?.penghinaan || ''),
     taruhan: String(parsed?.taruhan || ''),
     cliffhangerAkhir: String(parsed?.cliffhanger_akhir || ''),
@@ -1112,6 +1248,8 @@ export default function DracinPage() {
       aksi: String(sc?.aksi || ''),
       turn: String(sc?.turn || ''),
       masuk: String(sc?.masuk || ''),
+      perkenalan: String(sc?.perkenalan || ''),
+      petunjukRahasia: String(sc?.petunjuk_rahasia || ''),
       infoBaru: String(sc?.info_baru || ''),
       keluar: String(sc?.keluar || ''),
     })),
@@ -1134,7 +1272,11 @@ export default function DracinPage() {
 
   const bibleRencanaDracin = (rencana: DracinRencana | null): string => !rencana ? '' : [
     rencana.premisTrope ? `- premisTrope: ${rencana.premisTrope}` : '',
+    rencana.lukaTokoh ? `- lukaTokoh: ${rencana.lukaTokoh}` : '',
     rencana.rahasia ? `- rahasia: ${rencana.rahasia}` : '',
+    rencana.musuhDekat ? `- musuhDekat: ${rencana.musuhDekat}` : '',
+    rencana.acaraTenggat ? `- acaraTenggat: ${rencana.acaraTenggat}` : '',
+    rencana.janjiCerita ? `- janjiCerita: ${rencana.janjiCerita}` : '',
     rencana.penghinaan ? `- penghinaan: ${rencana.penghinaan}` : '',
     rencana.taruhan ? `- taruhan: ${rencana.taruhan}` : '',
     rencana.cliffhangerAkhir ? `- cliffhangerAkhir: ${rencana.cliffhangerAkhir}` : '',
@@ -1289,7 +1431,11 @@ export default function DracinPage() {
       const narasiScene6 = (scene6Lalu.narasi || []).map((n) => n.text).filter(Boolean).join(' ');
       const konteksWajibLalu = [
         dracinRencana?.premisTrope ? `- premisTrope: ${dracinRencana.premisTrope}` : '',
+        dracinRencana?.lukaTokoh ? `- lukaTokoh: ${dracinRencana.lukaTokoh}` : '',
         dracinRencana?.rahasia ? `- rahasia: ${dracinRencana.rahasia}` : '',
+        dracinRencana?.musuhDekat ? `- musuhDekat: ${dracinRencana.musuhDekat}` : '',
+        dracinRencana?.acaraTenggat ? `- acaraTenggat: ${dracinRencana.acaraTenggat}` : '',
+        dracinRencana?.janjiCerita ? `- janjiCerita: ${dracinRencana.janjiCerita}` : '',
         dracinRencana?.penghinaan ? `- penghinaan: ${dracinRencana.penghinaan}` : '',
         dracinRencana?.taruhan ? `- taruhan: ${dracinRencana.taruhan}` : '',
         dracinRencana?.cliffhangerAkhir ? `- cliffhangerAkhir: ${dracinRencana.cliffhangerAkhir}` : '',
@@ -1823,7 +1969,11 @@ export default function DracinPage() {
                 <div className="mt-2 rounded-xl border border-indigo-100 bg-primary/10 p-3 text-xs leading-relaxed text-muted-foreground">
                   <p>Inti cerita: <strong className="text-foreground">{dracinRencana.logline}</strong></p>
                   {dracinRencana.penghinaan && <p className="mt-1"><strong className="text-foreground">Penghinaan:</strong> {dracinRencana.penghinaan}</p>}
-                  {dracinRencana.rahasia && <p className="mt-1"><strong className="text-foreground">Rahasia:</strong> {dracinRencana.rahasia}</p>}
+                  {dracinRencana.lukaTokoh && <p className="mt-1"><strong className="text-foreground">Luka tokoh:</strong> {dracinRencana.lukaTokoh}</p>}
+                  {dracinRencana.rahasia && <p className="mt-1"><strong className="text-foreground">Rahasia (penonton tahu duluan):</strong> {dracinRencana.rahasia}</p>}
+                  {dracinRencana.musuhDekat && <p className="mt-1"><strong className="text-foreground">Musuh dekat:</strong> {dracinRencana.musuhDekat}</p>}
+                  {dracinRencana.acaraTenggat && <p className="mt-1"><strong className="text-foreground">Acara tenggat:</strong> {dracinRencana.acaraTenggat}</p>}
+                  {dracinRencana.janjiCerita && <p className="mt-1"><strong className="text-foreground">Janji cerita:</strong> {dracinRencana.janjiCerita}</p>}
                   {dracinRencana.taruhan && <p className="mt-1"><strong className="text-foreground">Taruhan:</strong> {dracinRencana.taruhan}</p>}
                   {dracinRencana.cliffhangerAkhir && <p className="mt-1"><strong className="text-foreground">Cliffhanger Part 2:</strong> {dracinRencana.cliffhangerAkhir}</p>}
                   <div className="mt-2 grid gap-1">
@@ -1926,6 +2076,40 @@ export default function DracinPage() {
             {/* Langkah 5 — Character sheet */}
             <div>
               <span className="block text-xs font-bold text-muted-foreground mb-2 uppercase tracking-wider">Langkah 5 · Character Sheet (lanjutan)</span>
+              {dracinTokoh.length > 0 && (
+                <div className="mb-3 rounded-xl border border-indigo-100 bg-primary/10 p-3">
+                  <p className="text-sm font-extrabold text-foreground">Foto wajah referensi per tokoh (opsional)</p>
+                  <p className="text-[11px] text-muted-foreground leading-relaxed mt-0.5">Upload foto wajah buatanmu sendiri untuk tiap tokoh sebelum generate sheet — sheet dibuat dengan wajah yang sama, pose/outfit mengikuti tokohnya. Tanpa foto, wajah dibuat bebas oleh AI seperti biasa. Upload gratis; biaya generate sheet tidak berubah. Ganti/hapus foto membuat sheet lama tokoh itu tidak berlaku lagi.</p>
+                  <div className="grid gap-2 mt-2">
+                    {dracinTokoh.map((tokoh) => {
+                      const ref = dracinReferensiWajah[tokoh.id];
+                      return (
+                        <div key={tokoh.id} className="flex items-center gap-3 rounded-xl border border-border bg-card px-3 py-2.5">
+                          {ref?.url
+                            ? <img src={ref.url} alt={`Foto wajah referensi ${tokoh.nama}`} className="h-14 w-14 shrink-0 rounded-lg object-cover" />
+                            : <span className="flex h-14 w-14 shrink-0 items-center justify-center rounded-lg bg-surface text-muted-foreground"><ImageIcon className="h-5 w-5" /></span>}
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate text-sm font-bold text-foreground">{tokoh.nama}</p>
+                            <p className="text-[11px] text-muted-foreground leading-relaxed">{ref?.loading
+                              ? 'Mengunggah foto wajah…'
+                              : ref?.url
+                                ? 'Wajah referensi terpasang — sheet berikutnya memakai wajah ini.'
+                                : 'Belum ada foto wajah — sheet dibuat bebas oleh AI.'}</p>
+                            {ref?.error && <p className="text-[11px] text-rose-600 leading-relaxed">{ref.error}</p>}
+                          </div>
+                          <label className={`shrink-0 touch-manipulation rounded-lg border border-indigo-300 bg-white px-3 py-2 text-xs font-bold text-indigo-700 hover:bg-indigo-50 ${ref?.loading || loadingDracin || loadingOmniBatch || mergingBatch ? 'pointer-events-none opacity-50' : 'cursor-pointer'}`}>
+                            {ref?.loading ? 'Mengunggah…' : ref?.url ? 'Ganti foto' : 'Upload foto wajah'}
+                            <input type="file" accept="image/*" className="hidden" disabled={ref?.loading || loadingDracin || loadingOmniBatch || mergingBatch} onChange={e => { void pilihReferensiWajahDracin(tokoh, e.target.files?.[0] || null); e.target.value = ''; }} />
+                          </label>
+                          {ref?.url && (
+                            <button type="button" onClick={() => void pilihReferensiWajahDracin(tokoh, null)} disabled={ref?.loading || loadingDracin || loadingOmniBatch || mergingBatch} className="shrink-0 touch-manipulation rounded-lg border border-border bg-card px-3 py-2 text-xs font-bold text-muted-foreground hover:bg-surface disabled:opacity-50">Hapus</button>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
               <button type="button" onClick={buatSheetDracin} disabled={!dracinTokoh.length || loadingDracin} className="inline-flex items-center gap-2 rounded-xl border border-indigo-200 bg-primary/10 hover:bg-indigo-100 disabled:opacity-50 text-indigo-700 text-sm font-bold px-4 py-2.5">
                 <ImageIcon className="w-4 h-4" />
                 {dracinSheets.length ? 'Buat ulang prompt sheet' : 'Buat prompt character sheet'}
@@ -1959,7 +2143,7 @@ export default function DracinPage() {
                           const tokohKini = dracinTokoh.find((t) => t.id === tokoh.id);
                           const sheetValid = Boolean(tokohKini)
                             && urlHttpsDracin(dracinSheetImages[tokoh.id]!.url)
-                            && dracinSheetImages[tokoh.id]!.sidik === sidikTokohDracin(tokohKini!);
+                            && dracinSheetImages[tokoh.id]!.sidik === sidikSheetDracin(tokohKini!, urlReferensiWajahDracin(tokoh.id));
                           if (!sheetValid) {
                             return <span className="inline-flex items-center rounded-xl border border-amber-300 bg-amber-50 text-amber-800 text-xs font-bold px-4 py-2">Belum terpasang sebagai referensi (URL bukan https / tokoh berubah) — buat ulang gambar</span>;
                           }
