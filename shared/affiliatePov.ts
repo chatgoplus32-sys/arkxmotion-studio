@@ -199,6 +199,93 @@ export function segmenVarianAffiliate(
   }))
 }
 
+/** Warna Indonesia di nama varian -> Inggris tegas untuk prompt pendek. */
+const WARNA_VARIAN_EN: Array<[RegExp, string]> = [
+  [/\bhitam\b/i, 'BLACK'], [/\bputih\b/i, 'WHITE'], [/\bbiru\b/i, 'BLUE'],
+  [/\bmerah\b/i, 'RED'], [/\bhijau\b/i, 'GREEN'], [/\bkuning\b/i, 'YELLOW'],
+  [/\bpink\b|merah muda/i, 'PINK'], [/\bungu\b/i, 'PURPLE'],
+  [/\bcokelat\b|coklat/i, 'BROWN'], [/\babu\b|abu-abu/i, 'GREY'],
+  [/\bkrem\b|cream/i, 'CREAM'], [/\bbeige\b/i, 'BEIGE'],
+  [/\boranye\b|orange|jingga/i, 'ORANGE'], [/\bmarun\b|maroon/i, 'MAROON'],
+  [/\bnavy\b/i, 'NAVY'], [/\btoska\b/i, 'TEAL'], [/\blilac\b/i, 'LILAC'],
+]
+
+function warnaVarianEn(nama: string): string {
+  for (const [pola, warna] of WARNA_VARIAN_EN) if (pola.test(nama)) return warna
+  return ''
+}
+
+/** Ciri bentuk versi pendek untuk prompt inti (satu frasa, bukan paragraf). */
+function ciriSingkatVarian(nama: string): string {
+  if (/\bkemeja\b|button[- ]?up/i.test(nama)) return 'collared button-up shirt, buttons down the front, NOT a t-shirt'
+  if (/\bpolo\b/i.test(nama)) return 'polo shirt with knitted collar'
+  if (/\bhoodie\b/i.test(nama)) return 'hoodie with hood and kangaroo pocket'
+  if (/\bkaos\b|t-?shirt/i.test(nama)) return 'plain t-shirt, round neck, short sleeves, no collar, no buttons'
+  if (/\bjaket\b|jacket/i.test(nama)) return 'jacket with front zipper'
+  if (/\bsweater\b|rajut|knit|cardigan/i.test(nama)) return 'knitted sweater'
+  if (/\bblus\b|blouse/i.test(nama)) return 'blouse'
+  if (/\bgamis\b|dress|gaun/i.test(nama)) return 'long flowing dress'
+  if (/\brok\b|skirt/i.test(nama)) return 'skirt'
+  if (/\bcelana\b|pants|jeans/i.test(nama)) return 'pants with two legs'
+  if (/\bhijab\b|kerudung/i.test(nama)) return 'draped hijab'
+  return 'exactly the product type named in the variant'
+}
+
+/** Latar segmen versi pendek — beda jelas, satu frasa. */
+const LATAR_SINGKAT_VARIAN = [
+  'warm cream studio', 'bright white studio', 'pastel-blue room',
+  'green plant corner', 'dark studio, warm spotlight', 'sunny cafe terrace',
+  'beige linen backdrop', 'grey concrete studio',
+]
+
+/**
+ * Prompt INTI PENDEK pamer varian berorang/berjalan — satu blok tegas
+ * menggantikan tumpukan blok lip-sync + staging berjalan + timeline
+ * panjang + video_prompt AI. Bukti live 24 Des 2026 15:38 WIB: prompt
+ * final 8.618 karakter/7 blok berlapis membuat outfit ketiga segmen
+ * meleset total (sweater krem, blazer, coat, jaket kulit/denim — bukan
+ * Kaos Hitam/Putih/Kemeja Biru) walau script/narasi/lip-sync/latar
+ * lulus. Model video mengabaikan outfit di tengah lautan instruksi.
+ * Di sini outfit segmen adalah pakaian SATU-SATUNYA yang boleh dipakai,
+ * disebut dengan warna Inggris tegas + larangan atasan lain, jalan
+ * terlihat lewat framing paha-ke-atas (langkah + latar bergerak) dengan
+ * wajah tetap besar untuk lip-sync. Builder TIDAK lagi menyertakan
+ * video_prompt AI untuk gaya ini.
+ */
+export function promptIntiVarianBerorangAffiliate(
+  varianInput: string | string[],
+  opts?: { berjalan?: boolean; durasiDetik?: number },
+): string {
+  const varian = parseVarianProdukAffiliate(varianInput)
+  const segmen = segmenVarianAffiliate(varian, opts?.durasiDetik)
+  const durasi = segmen.length ? segmen[segmen.length - 1].selesai : 15
+  const aksi = opts?.berjalan
+    ? 'she walks SLOWLY toward the camera (visible steps, gentle sway, background moving past her; camera tracks backward)'
+    : 'she faces the camera'
+  const barisSegmen = segmen.map((sg, i) => {
+    const warna = warnaVarianEn(sg.varian)
+    return `SEGMENT ${i + 1} (${formatDetikPrompt(sg.mulai)}-${formatDetikPrompt(sg.selesai)}s) — HARD CUT IN: ${aksi}, TALKING with clearly moving lips in lip-sync, wearing EXACTLY variant ${i + 1} "${sg.varian}": ONLY a ${warna ? `${warna} ` : ''}${ciriSingkatVarian(sg.varian)}${warna ? `, her whole torso ${warna}` : ''}; background: ${LATAR_SINGKAT_VARIAN[i % LATAR_SINGKAT_VARIAN.length]}.`
+  }).join('\n')
+  return [
+    (opts?.berjalan ? 'TALKING WALKING MODEL — LIP-SYNC FIRST: ' : 'TALKING PRESENTER — LIP-SYNC FIRST: ')
+    + `vertical 9:16, ${formatDetikPrompt(durasi)} seconds, exactly ${segmen.length} hard-cut segments. `
+    + 'One Indonesian woman, same face and hairstyle in every segment, '
+    + (opts?.berjalan
+      ? 'MEDIUM SHOT framed from mid-thigh up so her walking steps are visible, her face LARGE in the upper frame, '
+      : 'MEDIUM SHOT framed from the waist up, her face LARGE, ')
+    + 'talking directly to the camera the WHOLE video: mouth opens and closes articulating every syllable in lip-sync from the first second until the CTA ends, never a closed-mouth smile, never looking away. '
+    + 'EQUAL PRIORITY, NOTHING CANCELS ANYTHING: lip-sync talking, '
+    + (opts?.berjalan ? 'slow walking toward the camera, ' : '')
+    + 'outfit change and background change at every hard cut are ALL mandatory.',
+    barisSegmen,
+    'OUTFIT RULE: in each segment the listed variant is the ONLY top she may wear — no sweater, blazer, coat, jacket, knit top, or any other top outside the segment variant, and never the same outfit across segments. '
+    + 'STRICTLY NEVER one neutral cream/beige/grey knit top for the whole video. '
+    + 'At each hard cut BOTH outfit and background visibly change; she keeps talking'
+    + (opts?.berjalan ? ' and walking' : '')
+    + ' across the cuts. No text burned into the video.',
+  ].join('\n')
+}
+
 /** Latar berbeda per segmen berorang — bergilir, tidak pernah sama berurutan. */
 const LATAR_BERORANG_VARIAN = [
   'a bright warm studio with a soft cream backdrop and window light',
@@ -299,15 +386,14 @@ export function panduanVarianProdukAffiliate(
   if (varian.length < 2) return ''
   const dasar = `PAMER VARIAN: produk ini punya ${varian.length} varian: ${varian.join(', ')}. Narasi WAJIB menyebut pilihan warna/tipe ini secara natural (boleh diringkas "ada warna hitam, putih, sampai kemeja biru" bila kata terbatas) supaya penonton tahu pilihannya lengkap, sejalan urutan varian yang ditampilkan video, lalu tutup CTA affiliate seperti biasa. VIDEO_PROMPT harus menampilkan varian berganti satu per satu sesuai urutan itu, tiap varian terbaca jelas, BENTUK mengikuti tipe varian (kemeja berkerah berkancing, kaos kerah bulat tanpa kancing, hoodie bertudung berkantong, dst — bukan pakaian sama ganti warna), dan suasana/latar/cahaya berganti jelas tiap varian dengan potongan transisi yang tegas.`
   if (opts?.pov) return dasar
-  const formatId = (n: number) => formatDetikPrompt(n).replace('.', ',')
-  const segmen = segmenVarianAffiliate(varian, opts?.durasiDetik)
-    .map((sg, i) => `segmen ${i + 1} detik ${formatId(sg.mulai)}-${formatId(sg.selesai)}: outfit persis varian "${sg.varian}" besar terbaca memenuhi torso, latar berbeda jelas dari segmen lain, `
-      + (opts?.berjalan ? 'model berjalan pelan ke arah kamera medium shot pinggang ke atas sambil BERBICARA lip-sync mulut bergerak' : 'model medium shot pinggang ke atas BERBICARA lip-sync mulut bergerak sambil memakai/menunjukkan varian itu'))
-    .join('; ')
+  // Prompt final pamer varian berorang dibangun dari blok inti pendek
+  // (segmen outfit/jalan/lip-sync) dan video_prompt AI TIDAK disertakan
+  // — bukti live prompt panjang berlapis membuat outfit diabaikan model.
+  // Jadi AI cukup menulis video_prompt SINGKAT; jangan struktur segmen
+  // panjang yang hanya akan dibuang dan membuang token.
   return dasar
-    + ` VIDEO_PROMPT WAJIB STRUKTUR SEGMEN BERWAKTU (tulis persis urutan ini, hard cut antar segmen): ${segmen}. `
-    + 'Lip-sync, '
+    + ' VIDEO_PROMPT CUKUP SINGKAT 1-2 kalimat bahasa Inggris (suasana umum saja): prompt final segmen outfit per varian, '
     + (opts?.berjalan ? 'jalan pelan, ' : '')
-    + 'ganti outfit, dan ganti latar SEMUA wajib sekaligus di tiap segmen — jangan korbankan salah satu. '
-    + 'DILARANG satu outfit netral krem/beige/abu atau atasan rajut yang sama sepanjang video; outfit tiap segmen wajib persis warna+tipe variannya (kaos hitam benar-benar hitam, kemeja biru berkerah berkancing).'
+    + 'lip-sync, dan latar per segmen dibangun otomatis oleh sistem dari daftar varian — jangan tulis struktur segmen/outfit panjang di video_prompt. '
+    + 'DILARANG menyebut outfit lain di luar varian (sweater/blazer/coat/jaket/atasan netral) di video_prompt.'
 }

@@ -92,7 +92,7 @@ import {
   STALE_GENERATING_MINUTES,
 } from '../routes/affiliateAuto.js'
 import { deteksiOverclaimDenganProduk } from '../../shared/affiliateOverclaim.js'
-import { gayaPovAffiliate, stagingPovAffiliate, gayaBerjalanAffiliate, stagingBerjalanAffiliate, stagingLipSyncAffiliate, aturanLipSyncAffiliate, parseVarianProdukAffiliate, stagingVarianProdukAffiliate } from '../../shared/affiliatePov.js'
+import { gayaPovAffiliate, stagingPovAffiliate, gayaBerjalanAffiliate, stagingBerjalanAffiliate, stagingLipSyncAffiliate, aturanLipSyncAffiliate, parseVarianProdukAffiliate, stagingVarianProdukAffiliate, promptIntiVarianBerorangAffiliate } from '../../shared/affiliatePov.js'
 import { outfitUntukUrutan } from '../../shared/affiliateOutfit.js'
 import { isAdminUser } from './nexabotChargeTicket.js'
 
@@ -498,12 +498,24 @@ export function promptKonsistensiAffiliateServer(opts: {
   // Lip-sync berorang ditaruh PALING AWAL prompt (mengalahkan staging
   // video_prompt AI) dan diulang di aturan penutup. POV tidak berubah.
   const lipSyncBerorang = !pov && (berjalan || adaKarakter)
-  const baris: string[] = lipSyncBerorang ? [stagingLipSyncAffiliate({ berjalan, pamerVarian })] : []
-  baris.push(opts.videoPrompt.trim())
+  // Pamer varian berorang/berjalan: prompt INTI PENDEK satu blok tegas.
+  // Bukti live 24 Des 2026 15:38 WIB prompt berlapis 8.618 karakter
+  // membuat outfit segmen diabaikan model; video_prompt AI yang panjang
+  // TIDAK disertakan untuk gaya ini (menenggelamkan segmen outfit).
+  const intiVarian = pamerVarian && !pov
+  const baris: string[] = intiVarian
+    ? [promptIntiVarianBerorangAffiliate(varianProduk, { berjalan, durasiDetik: opts.durationSeconds })]
+    : lipSyncBerorang ? [stagingLipSyncAffiliate({ berjalan, pamerVarian })] : []
+  if (!intiVarian) baris.push(opts.videoPrompt.trim())
   if (pov) baris.push(stagingPovAffiliate(opts.style))
-  if (berjalan) baris.push(stagingBerjalanAffiliate(pamerVarian))
-  if (pamerVarian) baris.push(stagingVarianProdukAffiliate(varianProduk, { pov, berjalan, durasiDetik: opts.durationSeconds }))
-  if (adaKarakter && opts.adaProduk) {
+  if (berjalan && !intiVarian) baris.push(stagingBerjalanAffiliate(pamerVarian))
+  if (pamerVarian && pov) baris.push(stagingVarianProdukAffiliate(varianProduk, { pov, berjalan, durasiDetik: opts.durationSeconds }))
+  if (intiVarian && (adaKarakter || opts.adaProduk)) {
+    baris.push(
+      'CONSISTENCY: ' + (adaKarakter ? 'same face, hairstyle, and skin tone as the reference photo of the person; her outfit is ONLY each segment variant listed above. ' : '')
+      + (opts.adaProduk ? 'Same product design/label as the reference photo; each segment changes color AND garment shape exactly as listed.' : ''),
+    )
+  } else if (adaKarakter && opts.adaProduk) {
     baris.push(
       'CONSISTENCY: The person in the video must be exactly the same person as in the FIRST reference photo — same face, hairstyle, skin tone' + (pamerVarian ? ' (her outfit changes per segment exactly as listed above). ' : outfit ? '. ' : ', and outfit. ') +
       'The product must be exactly the same product as in the SECOND reference photo — same label, logo, and material quality' + (pamerVarian ? ' (the reference photo shows the base design; each variant changes color AND garment shape/type exactly as listed above — a shirt variant must look like a shirt, not the reference garment recolored). ' : ', same shape/design, and colors. ') +
@@ -538,7 +550,9 @@ export function promptKonsistensiAffiliateServer(opts: {
   baris.push(
     'Rules: do not improvise, do not paraphrase, do not add or remove words, no other dialogue, no extra sentences. '
     + infoDurasi
-    + (lipSyncBerorang
+    + (intiVarian
+      ? 'LIP-SYNC IS MANDATORY: mouth opens and closes articulating every syllable until the CTA finishes, outfit and background change at every segment hard cut exactly as listed above. '
+      : lipSyncBerorang
       ? aturanLipSyncAffiliate({ berjalan, pamerVarian })
       : 'A clear Indonesian voiceover speaks these lines; the voice is the only speech track. ')
     + 'The voice must be LOUD, clear, and in the foreground — narration is the main audio track, never quiet or buried under music or ambience. '

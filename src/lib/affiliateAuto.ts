@@ -6,7 +6,7 @@
 // supaya pola klien dan worker tidak pernah meleset satu sama lain.
 export { aturanAntiOverclaim, deteksiOverclaim, deteksiOverclaimDenganProduk, sertifikatTerdukungOlehProduk } from '../../shared/affiliateOverclaim.js'
 export { DAFTAR_OUTFIT_PRESET_AFFILIATE, outfitUntukUrutan } from '../../shared/affiliateOutfit.js'
-import { gayaPovAffiliate, stagingPovAffiliate, gayaBerjalanAffiliate, stagingBerjalanAffiliate, stagingLipSyncAffiliate, aturanLipSyncAffiliate, parseVarianProdukAffiliate, stagingVarianProdukAffiliate, panduanVarianProdukAffiliate } from '../../shared/affiliatePov.js'
+import { gayaPovAffiliate, stagingPovAffiliate, gayaBerjalanAffiliate, stagingBerjalanAffiliate, stagingLipSyncAffiliate, aturanLipSyncAffiliate, parseVarianProdukAffiliate, stagingVarianProdukAffiliate, promptIntiVarianBerorangAffiliate, panduanVarianProdukAffiliate } from '../../shared/affiliatePov.js'
 import { aturanAntiOverclaim } from '../../shared/affiliateOverclaim.js'
 export { gayaPovAffiliate, gayaBerjalanAffiliate, GAYA_UNBOXING_POV, GAYA_REVIEW_POV, GAYA_PAMER_VARIAN_BERJALAN, parseVarianProdukAffiliate, MAKS_VARIAN_PRODUK_AFFILIATE } from '../../shared/affiliatePov.js'
 
@@ -61,12 +61,24 @@ export function promptKonsistensiAffiliate(opts: {
   // Lip-sync berorang ditaruh PALING AWAL prompt (mengalahkan staging
   // video_prompt AI) dan diulang di aturan penutup. POV tidak berubah.
   const lipSyncBerorang = !pov && (berjalan || adaKarakter)
-  const baris: string[] = lipSyncBerorang ? [stagingLipSyncAffiliate({ berjalan, pamerVarian })] : []
-  baris.push(opts.videoPrompt.trim())
+  // Pamer varian berorang/berjalan: prompt INTI PENDEK satu blok tegas.
+  // Bukti live 24 Des 2026 15:38 WIB prompt berlapis 8.618 karakter
+  // membuat outfit segmen diabaikan model; video_prompt AI yang panjang
+  // TIDAK disertakan untuk gaya ini (menenggelamkan segmen outfit).
+  const intiVarian = pamerVarian && !pov
+  const baris: string[] = intiVarian
+    ? [promptIntiVarianBerorangAffiliate(varianProduk, { berjalan, durasiDetik: opts.durationSeconds })]
+    : lipSyncBerorang ? [stagingLipSyncAffiliate({ berjalan, pamerVarian })] : []
+  if (!intiVarian) baris.push(opts.videoPrompt.trim())
   if (pov) baris.push(stagingPovAffiliate(opts.style))
-  if (berjalan) baris.push(stagingBerjalanAffiliate(pamerVarian))
-  if (pamerVarian) baris.push(stagingVarianProdukAffiliate(varianProduk, { pov, berjalan, durasiDetik: opts.durationSeconds }))
-  if (adaKarakter && opts.adaProduk) {
+  if (berjalan && !intiVarian) baris.push(stagingBerjalanAffiliate(pamerVarian))
+  if (pamerVarian && pov) baris.push(stagingVarianProdukAffiliate(varianProduk, { pov, berjalan, durasiDetik: opts.durationSeconds }))
+  if (intiVarian && (adaKarakter || opts.adaProduk)) {
+    baris.push(
+      'CONSISTENCY: ' + (adaKarakter ? 'same face, hairstyle, and skin tone as the reference photo of the person; her outfit is ONLY each segment variant listed above. ' : '')
+      + (opts.adaProduk ? 'Same product design/label as the reference photo; each segment changes color AND garment shape exactly as listed.' : ''),
+    )
+  } else if (adaKarakter && opts.adaProduk) {
     baris.push(
       'CONSISTENCY: The person in the video must be exactly the same person as in the FIRST reference photo — same face, hairstyle, skin tone' + (pamerVarian ? ' (her outfit changes per segment exactly as listed above). ' : outfit ? '. ' : ', and outfit. ') +
       'The product must be exactly the same product as in the SECOND reference photo — same label, logo, and material quality' + (pamerVarian ? ' (the reference photo shows the base design; each variant changes color AND garment shape/type exactly as listed above — a shirt variant must look like a shirt, not the reference garment recolored). ' : ', same shape/design, and colors. ') +
@@ -101,7 +113,9 @@ export function promptKonsistensiAffiliate(opts: {
   baris.push(
     'Rules: do not improvise, do not paraphrase, do not add or remove words, no other dialogue, no extra sentences. '
     + infoDurasi
-    + (lipSyncBerorang
+    + (intiVarian
+      ? 'LIP-SYNC IS MANDATORY: mouth opens and closes articulating every syllable until the CTA finishes, outfit and background change at every segment hard cut exactly as listed above. '
+      : lipSyncBerorang
       ? aturanLipSyncAffiliate({ berjalan, pamerVarian })
       : 'A clear Indonesian voiceover speaks these lines; the voice is the only speech track. ')
     + 'The voice must be LOUD, clear, and in the foreground — narration is the main audio track, never quiet or buried under music or ambience. '
@@ -364,7 +378,7 @@ const PANDUAN_NARASI: Record<string, string> = {
   'Listicle': 'Sebut 2-3 alasan/poin cepat yang jelas berbeda, masing-masing satu kalimat pendek, diakhiri CTA.',
   'Comparison': 'Bandingkan "cara lama" vs produk ini secara adil: masalah umum, lalu kenapa produk ini masuk akal. Tanpa menjelekkan merek lain.',
   'Problem Solution': 'Mulai dari masalah sehari-hari yang relatable, tunjukkan produk sebagai solusinya, tutup dengan hasil yang wajar.',
-  'Pamer Varian Model Berjalan': 'Model berjalan pelan ke arah kamera medium shot pinggang ke atas sambil BERBICARA langsung ke kamera (lip-sync, mulut bergerak jelas), dalam SEGMEN berwaktu per varian: tiap segmen outfit persis varian itu dan latar berbeda, hard cut antar segmen; narasi menyebut pilihan variannya sejalan urutan segmen, wajah model sama dan besar di frame, tutup CTA. Lip-sync, jalan, ganti outfit, dan ganti latar semua wajib sekaligus — bukan catwalk full-body pose senyum diam, bukan satu outfit netral sepanjang video.',
+  'Pamer Varian Model Berjalan': 'Model berjalan pelan ke arah kamera sambil BERBICARA langsung ke kamera (lip-sync, mulut bergerak jelas), outfit berganti persis per varian dan latar berbeda tiap segmen; narasi menyebut pilihan variannya sejalan urutan segmen, wajah model sama dan besar di frame, tutup CTA. Bukan catwalk full-body pose senyum diam, bukan satu outfit netral sepanjang video.',
   'Storytelling': 'Cerita mini: situasi → konflik kecil → produk muncul sebagai bagian cerita → akhir menyenangkan → CTA.',
 }
 
@@ -387,7 +401,7 @@ export function panduanNarasiAffiliate(style: string, durasiDetik: number, produ
     `KALIMAT HARUS LENGKAP: setiap kalimat script dan CTA utuh dengan subjek-predikat jelas dan diakhiri tanda baca. DILARANG kalimat berakhir kata gantung seperti "dengan", "dan", "untuk", "yang", "di", "ke", atau "dari" — kalimat seperti "...nyaman dipakai sehari-hari dengan." itu SALAH. Kalau kata tidak cukup, buang satu klausa utuh, jangan potong kalimat di tengah.`,
     `JATAH KATA per bagian (dari target ${target}): hook sekitar ${hook} kata (1 kalimat pendek, WAJIB jadi kalimat pertama script — jangan diulang di tempat lain), inti sekitar ${inti} kata, CTA sekitar ${cta} kata (1 kalimat terakhir). Setiap kalimat maks 12 kata dan satu klausa — hindari kalimat majemuk panjang yang bikin cepat. Isi inti dengan detail konkret dari data produk (warna/tipe/harga/cara pakai) supaya kata cukup tanpa mengarang klaim.`,
     `GAYA "${style}": ${gaya}`,
-    `VIDEO_PROMPT: bahasa Inggris, video vertikal 9:16 tepat ${d} detik, sebutkan 3 beat adegan yang mengikuti narasi (hook → inti → CTA), tampilkan produk konsisten, tanpa teks di dalam video.` + (gayaPovAffiliate(style) ? ' GAYA POV WAJIB: kamera sudut pandang orang pertama melihat ke bawah ke meja/produk, HANYA tangan (dan lengan bawah seperlunya) yang masuk frame membuka kemasan/memegang dan menunjukkan produk; TIDAK ada wajah, kepala, badan, orang lain, atau cermin; produk fokus utama dan terbaca jelas.' : gayaBerjalanAffiliate(style) ? ' GAYA MODEL BERJALAN WAJIB: model yang sama berjalan PELAN ke arah kamera MEDIUM SHOT pinggang ke atas, wajah besar jelas terlihat menghadap kamera dan BERBICARA langsung ke kamera sepanjang video dengan mulut bergerak mengartikulasi narasi (lip-sync); outfit berganti tiap varian warna/tipe dengan bentuk mengikuti tipenya dan tetap terbaca jelas, suasana/latar berganti jelas tiap varian, wajah model tetap sama, ditulis sebagai SEGMEN berwaktu per varian (hard cut antar segmen, tiap segmen: jalan pelan + bicara lip-sync + outfit persis varian itu + latar berbeda). DILARANG satu outfit netral/rajut yang sama sepanjang video, DILARANG full-body jauh/seluruh badan kecil di frame, DILARANG pose senyum mulut tertutup diam, DILARANG berputar/menoleh menjauh sampai mulut tidak terlihat.' : ' GAYA BERORANG WAJIB: presenter MEDIUM SHOT pinggang ke atas (atau lebih dekat), wajah besar jelas terlihat, menghadap kamera dan BERBICARA langsung ke kamera sepanjang video dengan mulut bergerak mengartikulasi narasi (lip-sync), produk ditunjukkan di samping wajah/badan tanpa menutupi mulut. DILARANG full-body jauh wajah kecil, DILARANG pose senyum mulut tertutup diam, DILARANG b-roll bisu tanpa presenter.'),
+    `VIDEO_PROMPT: bahasa Inggris, video vertikal 9:16 tepat ${d} detik, sebutkan 3 beat adegan yang mengikuti narasi (hook → inti → CTA), tampilkan produk konsisten, tanpa teks di dalam video.` + (gayaPovAffiliate(style) ? ' GAYA POV WAJIB: kamera sudut pandang orang pertama melihat ke bawah ke meja/produk, HANYA tangan (dan lengan bawah seperlunya) yang masuk frame membuka kemasan/memegang dan menunjukkan produk; TIDAK ada wajah, kepala, badan, orang lain, atau cermin; produk fokus utama dan terbaca jelas.' : gayaBerjalanAffiliate(style) ? ' GAYA MODEL BERJALAN WAJIB: model yang sama berjalan PELAN ke arah kamera, wajah besar menghadap kamera dan BERBICARA lip-sync sepanjang video; outfit berganti persis tiap varian, latar berganti tiap segmen (prompt segmen dibangun otomatis sistem, video_prompt cukup singkat). DILARANG outfit netral/rajut sama sepanjang video, DILARANG full-body jauh, DILARANG pose senyum mulut tertutup diam.' : ' GAYA BERORANG WAJIB: presenter wajah besar menghadap kamera dan BERBICARA lip-sync sepanjang video, produk ditunjukkan tanpa menutupi mulut. DILARANG full-body jauh wajah kecil, DILARANG pose senyum mulut tertutup diam, DILARANG b-roll bisu.'),
     'Narasi boleh menyebut nama produk dan harga HANYA dari data produk; sisanya gunakan kata kerja yang wajar ("bisa dipakai untuk", "dirancang untuk", "cocok kalau").',
     // Anti-overclaim SELALU aktif di panduan semua gaya (termasuk POV,
     // pamer varian, model berjalan) — fitur baru hanya menambah cara
