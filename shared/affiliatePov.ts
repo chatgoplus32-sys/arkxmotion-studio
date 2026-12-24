@@ -484,8 +484,8 @@ export function blokUcapanAffiliate(opts: {
   const durasi = Number(opts.durasiDetik)
   const adaDurasi = Number.isFinite(durasi) && durasi > 0
   const pace = adaDurasi
-    ? `The video is exactly ${durasi} seconds long. Start speaking immediately and pace the Indonesian speech naturally so it fills the ${durasi} seconds without rushing; the final CTA sentence comes near the end and the last word finishes before the final second, never cut off. `
-    : 'Start speaking immediately, pace the Indonesian speech naturally, put the final CTA sentence near the end, and finish before the final second, never cut off. '
+    ? `The video is exactly ${durasi} seconds long. Start speaking immediately and pace the Indonesian speech naturally without rushing; ALL speech must finish by second ${Math.max(1, durasi - 2)} — the final CTA sentence stays intact before that deadline, never cut off mid-word at the end. `
+    : 'Start speaking immediately, pace the Indonesian speech naturally, put the final CTA sentence near the end, and finish all speech well before the final second, never cut off mid-word. '
   if (opts.pov) {
     return `VOICEOVER — SAY EXACTLY THIS, word for word, and NOTHING else: "${teks}"\n`
       + 'Rules: a clear Indonesian voiceover speaks these lines; the voice is the only speech track. Do not improvise, paraphrase, add or remove words, or add extra dialogue. '
@@ -792,7 +792,7 @@ export function susunPromptBerorangAffiliate(opts: {
     : `DIALOG (bahasa ucapan: Bahasa Indonesia). Ucapkan persis baris ini saja, tidak lebih:\n${barisDialog.join('\n')}\n`
       + 'Hanya presenter yang berbicara, mulutnya bergerak lip-sync mengikuti suaranya sendiri dari detik pertama sampai kata terakhir. '
       + 'Jangan mengubah, menambah, mengurangi, atau mengulang kata apa pun; setiap kata satu kali saja, tanpa Bahasa Inggris, dan jangan mengucapkan teks lain dari prompt ini. '
-      + `Tempo natural mengisi ${formatDetikId(durasi)} detik, baris terakhir (CTA termasuk harga bila disebut) diucapkan utuh di dekat akhir dan selesai sebelum video berakhir.`
+      + `Tempo natural, semua ucapan selesai paling lambat detik ke-${formatDetikId(Math.max(1, durasi - 2))} dari ${formatDetikId(durasi)} detik — baris terakhir (CTA termasuk harga bila disebut) diucapkan utuh sebelum detik itu, tidak ada kata yang masih diucapkan di detik terakhir.`
 
   const penutup = 'Hanya dia yang ada di video, suaranya jelas di depan, musik latar pelan saja, tanpa teks, subtitle, logo, atau watermark di dalam video.'
 

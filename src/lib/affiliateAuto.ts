@@ -204,12 +204,14 @@ export function durasiVideoAffiliate(value: unknown): DurasiVideoAffiliate {
  * anggaran kata yang sama supaya ucapan mengisi durasi.
  * Anggaran lama 1,5 kata/detik membuat narasi selesai di tengah video
  * (bukti live 24 Des 2026: 17 kata di video 15 detik sudah CTA di ~detik
- * 7, separuh video tanpa narasi — keluhan Citra). Sekarang script
- * diarahkan MENDEKATI target kata supaya narasi mengisi ~85-95% durasi
- * dengan kecepatan natural ~2,2-2,7 kata/detik, bukan sekadar di bawah
- * batas atas.
+ * 7, separuh video tanpa narasi — keluhan Citra). Anggaran 2,4 kata/detik
+ * berikutnya membuat narasi TERPOTONG di akhir (keluhan yang sama di
+ * sore hari): tempo bicara native Omni efektif hanya ~1,6-1,9 kata/detik
+ * setelah jeda napas antar kalimat + transisi outfit/latar antar segmen.
+ * Sekarang target DIKURANGI lagi (15 dtk: 20 kata) supaya seluruh ucapan
+ * selesai ~2 detik sebelum video berakhir, bukan di detik terakhir.
  */
-export const KATA_PER_DETIK_NARASI = 2.4
+export const KATA_PER_DETIK_NARASI = 1.9
 
 export interface TargetKataNarasiAffiliate {
   /** Di bawah ini narasi terasa kosong/terlalu cepat selesai. */
@@ -221,21 +223,22 @@ export interface TargetKataNarasiAffiliate {
 }
 
 /**
- * Target kata script+CTA per durasi (audit final 24 Des 2026):
- * 5 dtk → min 8, target 9, maks 11; 10 dtk → 14/16/24;
- * 15 dtk → 21/24/36. Target diturunkan dari 26-31 @15 dtk karena
- * bukti live dialog native Omni 1.2 pada 29-31 kata jadi parafrase
- * dan CTA/harga hilang; ~24 kata memberi ruang jeda napas + transisi
- * outfit supaya Omni sanggup mengucapkan persis tanpa berulang, dan
- * CTA tetap jatuh di detik terakhir. Maks aman tidak berubah (kunci
- * generate edit manual). Input di luar daftar dinormalisasi ke 15.
+ * Target kata script+CTA per durasi (revisi kedua 24 Des 2026):
+ * 5 dtk → min 6, target 7, maks 9; 10 dtk → 11/13/17;
+ * 15 dtk → 17/20/26. Penurunan dari 21/24/36 di pagi hari karena narasi
+ * tetap terpotong di akhir video: tempo efektif Omni native (termasuk
+ * jeda transisi outfit/latar antar segmen) hanya ~1,6-1,9 kata/detik,
+ * jadi 24 kata @15 dtk baru selesai di detik ~14-16. Dengan target 20
+ * kata ucapan selesai sekitar detik ke-13 dan CTA utuh, sisanya ruang
+ * napas penutup. Maks aman ikut diturunkan (kunci generate edit manual).
+ * Input di luar daftar dinormalisasi ke 15.
  */
 export function targetKataNarasiAffiliate(durasiDetik: number): TargetKataNarasiAffiliate {
   const d = durasiVideoAffiliate(durasiDetik)
   const peta: Record<number, TargetKataNarasiAffiliate> = {
-    5: { min: 8, target: 9, maks: 11 },
-    10: { min: 14, target: 16, maks: 24 },
-    15: { min: 21, target: 24, maks: 36 },
+    5: { min: 6, target: 7, maks: 9 },
+    10: { min: 11, target: 13, maks: 17 },
+    15: { min: 17, target: 20, maks: 26 },
   }
   return peta[d] || peta[15]
 }
@@ -245,7 +248,7 @@ export function maksKataScriptAffiliate(durasiDetik: number): number {
   return targetKataNarasiAffiliate(durasiDetik).maks
 }
 
-/** Perkiraan detik membacakan narasi kecepatan natural (2,4 kata/detik, belum termasuk jeda antar kalimat). */
+/** Perkiraan detik membacakan narasi kecepatan natural (1,9 kata/detik efektif termasuk jeda antar kalimat). */
 export function estimasiDetikBaca(teks: string): number {
   const kata = String(teks || '').trim().split(/\s+/).filter(Boolean).length
   return Math.round((kata / KATA_PER_DETIK_NARASI) * 10) / 10
@@ -573,6 +576,7 @@ export function panduanNarasiAffiliate(style: string, durasiDetik: number, produ
     `ANGGARAN GABUNGAN script+CTA: field "script" sekitar ${target - cta} kata dan field "cta" sekitar ${cta} kata, jumlahnya ${min}-${target} kata. Jatah script = ${target} dikurangi kata CTA yang kamu tulis (mis. CTA ${cta + 1} kata → script maksimal ${target - cta - 1} kata). Hitung kata script dan CTA SEBELUM output; kalau totalnya di atas ${target} kata, persingkat script-nya dulu — jangan korbankan hook, sebutan varian, atau CTA.`,
     `KALIMAT HARUS LENGKAP: setiap kalimat script dan CTA utuh dengan subjek-predikat jelas dan diakhiri tanda baca. DILARANG kalimat berakhir kata gantung seperti "dengan", "dan", "untuk", "yang", "di", "ke", atau "dari" — kalimat seperti "...nyaman dipakai sehari-hari dengan." itu SALAH. Kalau kata tidak cukup, buang satu klausa utuh, jangan potong kalimat di tengah.`,
     `JATAH KATA per bagian (dari target ${target}): hook sekitar ${hook} kata (1 kalimat pendek, WAJIB jadi kalimat pertama script — field hook hanya judul, TIDAK diucapkan terpisah dan jangan diulang di tempat lain), inti sekitar ${inti} kata, CTA sekitar ${cta} kata (1 kalimat terakhir). Setiap kalimat maks 12 kata dan satu klausa — hindari kalimat majemuk panjang yang bikin cepat. Isi inti dengan detail konkret dari data produk (warna/tipe/harga/cara pakai) supaya kata cukup tanpa mengarang klaim.`,
+    'HOOK MENJUAL (kalimat pertama script, yang diucapkan): spesifik dan menjual — sebut detail konkret dari data produk (warna/varian, bahan, harga, atau masalah nyata audiens) dengan gaya creator yang langsung personal ke penonton. DILARANG hook generik tanpa detail seperti "bosan dengan...", "bingung cari...", "mau tampil beda?", "sudah coba...?", atau pertanyaan umum apa pun yang bisa ditempel ke produk apa saja — hook seperti itu terasa basi dan tidak menjual. Hook yang baik memicu penasaran lewat detail nyata (mis. pola "[detail produk] ini yang bikin [situasi konkret] jadi [hasil]" atau "[manfaat/harga konkret] untuk [situasi]"); variasikan bentuknya antarvarian, jangan pakai pola kalimat yang sama berulang.',
     `GAYA "${style}": ${gaya}`,
     gayaPovAffiliate(style)
       ? 'SUMBER SUARA: narasi voiceover (POV tangan saja, tidak ada orang berbicara di kamera).'
