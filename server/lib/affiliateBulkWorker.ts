@@ -92,7 +92,7 @@ import {
   STALE_GENERATING_MINUTES,
 } from '../routes/affiliateAuto.js'
 import { deteksiOverclaimDenganProduk } from '../../shared/affiliateOverclaim.js'
-import { gayaPovAffiliate, stagingPovAffiliate, gayaBerjalanAffiliate, stagingBerjalanAffiliate, stagingLipSyncAffiliate, blokUcapanAffiliate, parseVarianProdukAffiliate, stagingVarianProdukAffiliate, promptIntiVarianBerorangAffiliate } from '../../shared/affiliatePov.js'
+import { gayaPovAffiliate, stagingPovAffiliate, gayaBerjalanAffiliate, stagingBerjalanAffiliate, stagingLipSyncAffiliate, blokUcapanAffiliate, parseVarianProdukAffiliate, stagingVarianProdukAffiliate, promptIntiVarianBerorangAffiliate, susunPromptBerorangAffiliate } from '../../shared/affiliatePov.js'
 import { outfitUntukUrutan } from '../../shared/affiliateOutfit.js'
 import { isAdminUser } from './nexabotChargeTicket.js'
 
@@ -506,6 +506,28 @@ export function promptKonsistensiAffiliateServer(opts: {
   // membuat outfit segmen diabaikan model; video_prompt AI yang panjang
   // TIDAK disertakan untuk gaya ini (menenggelamkan segmen outfit).
   const intiVarian = pamerVarian && !pov
+  // Berorang: pola prompt scene Dracin yang terbukti live (SCENE STAGE ->
+  // HARD RULES -> CONTINUITY/WARDROBE LOCK -> SPOKEN LANGUAGE LOCK ->
+  // ACTION TIMELINE -> DIALOGUE ber-timestamp -> AUDIO -> NEGATIVE).
+  // Bukti live 24 Des 2026 16:02 WIB pola lama (meta LIP-SYNC FIRST +
+  // dialog blob) membuat model mengarang dialog Inggris + outfit lain.
+  // Satu builder shared = paritas client/server. POV tidak berubah.
+  if (!pov) {
+    return susunPromptBerorangAffiliate({
+      videoPrompt: opts.videoPrompt,
+      script: opts.script,
+      cta: opts.cta,
+      durationSeconds: opts.durationSeconds,
+      namaProduk: opts.namaProduk,
+      deskripsiProduk: opts.deskripsiProduk,
+      catatanKarakter: opts.catatanKarakter,
+      outfit,
+      adaKarakter,
+      adaProduk: opts.adaProduk,
+      berjalan,
+      varianProduk,
+    })
+  }
   const baris: string[] = intiVarian
     ? [promptIntiVarianBerorangAffiliate(varianProduk, { berjalan, durasiDetik: opts.durationSeconds })]
     : lipSyncBerorang ? [stagingLipSyncAffiliate({ berjalan, pamerVarian })] : []

@@ -286,7 +286,7 @@ test('outfit otomatis bulk: varian kosong diisi preset bergilir, outfit manual t
   for (let i = 0; i < 3; i++) {
     const v = varianDb(ids[i])
     assert.ok(v.outfit, `outfit varian ${ids[i]} harus terisi`)
-    assert.ok(prompts[i]?.includes(`OUTFIT & NUANCE: ${v.outfit}`), `prompt submit varian ${i} harus memakai outfit tersimpan`)
+    assert.ok(prompts[i]?.includes(`WARDROBE LOCK: her clothing is changed to exactly this outfit for the whole video: ${v.outfit}`), `prompt submit varian ${i} harus memakai outfit tersimpan`)
   }
   assert.equal(varianDb(ids[1]).outfit, 'Outfit manual khusus')
   assert.notEqual(varianDb(ids[0]).outfit, varianDb(ids[2]).outfit, 'preset varian kosong harus bergilir berbeda')
@@ -743,8 +743,11 @@ test('segel lipsync: prompt builder menyuruh karakter bicara ke kamera (dengan &
     adaProduk: true,
   })
   assert.ok(dgnKarakter.includes('lip-sync'), 'prompt dengan karakter wajib menyebut lip-sync')
-  assert.ok(dgnKarakter.includes('SAY EXACTLY THIS, word for word'), 'ucapan harus dikunci persis')
-  assert.ok(dgnKarakter.includes('"Lapar tapi mager keluar? Ambil Fukumi saja."'), 'script harus dikutip utuh')
+  assert.ok(dgnKarakter.includes('Say exactly these lines and nothing more'), 'ucapan harus dikunci persis')
+  assert.ok(dgnKarakter.includes('the presenter speaks'), 'baris dialog berlabel pembicara pola Dracin')
+  assert.ok(dgnKarakter.includes('"Lapar tapi mager keluar?"'), 'script kalimat 1 dikutip utuh')
+  assert.ok(dgnKarakter.includes('"Ambil Fukumi saja."'), 'script kalimat 2 dikutip utuh')
+  assert.ok(dgnKarakter.includes('SPOKEN LANGUAGE LOCK'), 'language lock Indonesia')
   const tanpaKarakter = promptKonsistensiAffiliateServer({
     videoPrompt: 'Vertical 9:16 video. Product on table.',
     script: 'Narasi produk ini bagus.',
@@ -752,10 +755,10 @@ test('segel lipsync: prompt builder menyuruh karakter bicara ke kamera (dengan &
     adaKarakter: false,
     adaProduk: true,
   })
-  assert.ok(tanpaKarakter.startsWith('TALKING PRESENTER — LIP-SYNC FIRST'), 'tanpa foto karakter: gaya berorang tetap presenter berbicara')
-  assert.ok(tanpaKarakter.includes('DIALOGUE — native Omni Flash 1.2 speech'), 'tanpa karakter: dialog native Omni, bukan voiceover')
+  assert.ok(tanpaKarakter.startsWith('SCENE STAGE (first frame, non-negotiable)'), 'tanpa foto karakter: gaya berorang tetap presenter berbicara')
+  assert.ok(tanpaKarakter.includes('DIALOGUE (spoken language: Indonesian / Bahasa Indonesia)'), 'tanpa karakter: dialog pola Dracin, bukan voiceover')
   assert.ok(!tanpaKarakter.includes('VOICEOVER — SAY EXACTLY'), 'berorang tidak memakai blok voiceover')
-  assert.ok(tanpaKarakter.includes('SAY EXACTLY THIS, word for word'), 'tanpa karakter: ucapan tetap dikunci persis')
+  assert.ok(tanpaKarakter.includes('Say exactly these lines and nothing more'), 'tanpa karakter: ucapan tetap dikunci persis')
 })
 
 test('reclaim hasil: varian terlanjur failed saat bersihkan -> done tanpa refund', async () => {

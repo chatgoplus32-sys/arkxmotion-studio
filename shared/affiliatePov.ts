@@ -440,3 +440,170 @@ export function blokUcapanAffiliate(opts: {
       : aturanLipSyncAffiliate({ berjalan: opts.berjalan, pamerVarian: opts.pamerVarian }))
     + 'Her voice must be LOUD, clear, and in the foreground; background music optional but must stay quiet under her voice.'
 }
+
+/**
+ * Pisah script+CTA jadi baris dialog per kalimat (CTA baris terakhir),
+ * seperti lines Dracin. Tanda baca akhir dipertahankan.
+ */
+export function barisDialogAffiliate(script: string, cta?: string): string[] {
+  const pisah = (teks: string): string[] =>
+    String(teks || '').replace(/\s+/g, ' ').trim()
+      .split(/(?<=[.!?…])\s+/)
+      .map((s) => s.trim())
+      .filter(Boolean)
+  return [...pisah(script), ...pisah(cta || '')]
+}
+
+/**
+ * Blok DIALOGUE pola Dracin (terbukti live 24 Des 2026: dialog Indonesia
+ * diucapkan persis + lip-sync otomatis): header bahasa eksplisit, tiap
+ * baris ber-timestamp + label pembicara + kutipan Indonesia persis,
+ * SPEAKER RULE penutup. Bukti live affiliate 16:02 WIB: dialog satu blob
+ * kutipan di akhir prompt tanpa timestamp/label membuat model mengarang
+ * monolog fashion vlog Bahasa Inggris dan mengabaikan script Indonesia.
+ * Timestamp dibagi proporsional jumlah kata dari 0,3 dtk sampai 0,4 dtk
+ * sebelum video selesai (CTA di akhir, tidak terpotong).
+ */
+export function blokDialogAffiliate(script: string, cta: string | undefined, durasiDetik?: number): string {
+  const baris = barisDialogAffiliate(script, cta)
+  const d = Number(durasiDetik)
+  const durasi = Number.isFinite(d) && d > 0 ? d : 15
+  if (!baris.length) return 'DIALOGUE: none. The presenter keeps her mouth closed. No voices.'
+  const kata = baris.map((b) => Math.max(1, b.split(/\s+/).filter(Boolean).length))
+  const totalKata = kata.reduce((n, x) => n + x, 0)
+  const mulai0 = 0.3
+  const rentang = Math.max(1, durasi - 0.4 - mulai0)
+  let kursor = mulai0
+  const lines = baris.map((b, i) => {
+    const mulai = kursor
+    const selesai = i === baris.length - 1 ? durasi - 0.4 : mulai + (kata[i] / totalKata) * rentang
+    kursor = selesai
+    return `${formatDetikPrompt(mulai)}–${formatDetikPrompt(selesai)} s: the presenter speaks (warm, energetic Indonesian seller tone, smiling while talking): "${b}"`
+  })
+  return 'DIALOGUE (spoken language: Indonesian / Bahasa Indonesia). Say exactly these lines and nothing more:\n'
+    + lines.join('\n')
+    + '\nSPEAKER RULE: the presenter is the only speaker and the only voice heard; her lips move in lip-sync with every word of every line above, from the first line until the final CTA word ends. No other voice, no narrator, no voiceover track.'
+}
+
+/** Negative prompt pola Dracin untuk gaya berorang affiliate. */
+export function negativePromptAffiliate(opts?: { berjalan?: boolean; pamerVarian?: boolean }): string {
+  return 'NEGATIVE PROMPT (strict): English speech, foreign-language dialogue, improvised dialogue, fashion-vlog monologue, greeting the audience in English, singing, lyrics, loud music over dialogue; '
+    + 'text, subtitles, captions, titles, logos, watermarks, burned-in text, timecode, timestamp, name labels, lower thirds, HUD, camera/recording overlay, letters or numbers anywhere in frame; '
+    + 'extra people, background people, crowds, any person besides the presenter; '
+    + 'closed-mouth smile pose, still or frozen mouth while speech plays, looking away from the camera, turning her back to the camera, silent b-roll, beauty pose instead of talking; '
+    + (opts?.berjalan ? 'standing still in one spot, static background, distant full-body runway shot, spin hiding her face or mouth; ' : 'distant full-body shot with a small face; ')
+    + (opts?.pamerVarian
+      ? 'any outfit outside the segment variant list — no leather jacket, no pink jacket, no trench coat, no sweater, no blazer, no coat, no knit top, no other fashion look; the same outfit across segments, the same background across segments, outfit or background not changing at a hard cut; '
+      : 'outfit changing between frames, face or hairstyle changing between frames; ')
+    + 'face, hairstyle or identity changing between segments, non-Indonesian presenter; '
+    + 'morphing between variants, repeated actions, looping, freezing, glitches; distorted faces, deformed hands, extra fingers, blurry, cartoon, anime, CGI look.'
+}
+
+/**
+ * Susun prompt video affiliate BERORANG mengikuti pola prompt scene
+ * Dracin yang terbukti live 24 Des 2026 (susunPromptVideoDracinBaru):
+ * SCENE STAGE konkret di kalimat pertama -> HARD RULES -> CONTINUITY
+ * LOCK (wardrobe) -> SPOKEN LANGUAGE LOCK -> STYLE -> REFERENCE/
+ * PRESENTER -> ACTION TIMELINE ber-timestamp -> DIALOGUE ber-timestamp
+ * berlabel pembicara -> AUDIO -> NEGATIVE PROMPT. Audit banding
+ * 24 Des 2026: prompt Dracin contoh 6.104 karakter/16 blok, affiliate
+ * lama 3.245/8 blok membuka meta "LIP-SYNC FIRST" + kosakata fashion
+ * vlog (creator/CTA/segment) tanpa language lock dan tanpa negative
+ * prompt, dialog satu blob di akhir — model mengarang dialog Inggris
+ * + outfit jaket/trench coat. Panjang bukan masalah; struktur yang
+ * terbukti yang disamakan. Satu builder shared = paritas client/server.
+ * POV tidak memakai builder ini (voiceover tangan saja, tidak berubah).
+ */
+export function susunPromptBerorangAffiliate(opts: {
+  videoPrompt: string
+  script: string
+  cta?: string
+  durationSeconds?: number
+  namaProduk: string
+  deskripsiProduk?: string
+  catatanKarakter?: string
+  /** Preset outfit satuan (sudah dikosongkan pemanggil saat pamer varian). */
+  outfit?: string
+  adaKarakter: boolean
+  adaProduk: boolean
+  berjalan?: boolean
+  varianProduk?: string[]
+}): string {
+  const varian = parseVarianProdukAffiliate(opts.varianProduk)
+  const pamerVarian = varian.length >= 2
+  const berjalan = !!opts.berjalan
+  const d = Number(opts.durationSeconds)
+  const durasi = Number.isFinite(d) && d > 0 ? d : 15
+  const segmen = pamerVarian ? segmenVarianAffiliate(varian, durasi) : []
+  const outfit = (opts.outfit || '').trim()
+  const produk = `${opts.namaProduk}${opts.deskripsiProduk ? `. ${opts.deskripsiProduk}` : ''}`
+
+  const stage = berjalan
+    ? `SCENE STAGE (first frame, non-negotiable): a bright Indonesian studio. One Indonesian woman presenter is ALREADY walking slowly toward the camera and speaking to the camera from the very first frame, mid-step and mid-sentence, presenting ${opts.namaProduk}. MEDIUM SHOT framed from mid-thigh up so her walking steps are visible, her face LARGE in the upper frame, facing the camera. The walking is visible: natural slow steps, gentle body sway, background scenery moving past her, camera tracking backward smoothly. This is an Indonesian seller presenting her product while walking and talking, NOT a fashion runway and NOT a silent pose.`
+    : `SCENE STAGE (first frame, non-negotiable): a bright Indonesian studio. One Indonesian woman presenter faces the camera and is ALREADY speaking to the camera from the very first frame, mid-sentence, presenting ${opts.namaProduk} beside her face/body without ever covering her mouth. MEDIUM SHOT framed from the waist up, her face LARGE and clearly visible. This is an Indonesian seller talking about her product, NOT a silent beauty pose and NOT silent b-roll.`
+
+  const hardRules = `HARD RULES: vertical 9:16, exactly ${formatDetikPrompt(durasi)} seconds`
+    + (pamerVarian
+      ? `, exactly ${segmen.length} hard-cut segments as listed in the ACTION TIMELINE — no other cuts, no transitions, no fade in or fade out. `
+      : ', ONE continuous shot, no cuts, no transitions, no fade in or fade out. ')
+    + 'NO text or subtitles on screen — absolutely NO burned-in text, timecode, timestamp, name labels, lower thirds, HUD, camera overlay or watermark in any frame. '
+    + 'Only the presenter is on screen; no other people anywhere in frame. Her mouth stays clearly visible and uncovered the whole video.'
+
+  const wardrobe = pamerVarian
+    ? segmen.map((sg, i) => {
+        const warna = warnaVarianEn(sg.varian)
+        return `segment ${i + 1} ONLY a ${warna ? `${warna} ` : ''}${ciriSingkatVarian(sg.varian)} ("${sg.varian}")${warna ? `, her whole torso ${warna}` : ''}`
+      }).join('; ')
+    : ''
+  const continuity = 'CONTINUITY LOCK (same in EVERY segment of this video): the presenter keeps the EXACT same face, hairstyle, hair color, skin tone and body in every frame'
+    + (opts.adaKarakter ? ' as her reference photo' : '')
+    + '. '
+    + (pamerVarian
+      ? `WARDROBE LOCK: her outfit in each segment is EXACTLY and ONLY the segment variant — ${wardrobe}. No other top, jacket, coat, sweater or fashion look may appear in any segment; the outfit and the background change ONLY at the segment hard cuts, exactly as listed. `
+      : outfit
+        ? `WARDROBE LOCK: her clothing is changed to exactly this outfit for the whole video: ${outfit} — no costume change between frames. `
+        : 'WARDROBE LOCK: she keeps the exact same outfit in every frame — no costume change between frames. ')
+    + (opts.adaProduk
+      ? 'The product keeps the exact same design, label, logo and material quality as its reference photo'
+        + (pamerVarian ? '; each segment changes its color AND garment shape exactly as listed — a shirt variant looks like a shirt, not the reference garment recolored.' : ', same shape/design and colors, unchanged in every frame.')
+      : `The product is ${produk}, large, sharp and clearly readable.`)
+
+  const languageLock = 'SPOKEN LANGUAGE LOCK: every spoken word must be Bahasa Indonesia with a natural Indonesian accent. The presenter is an Indonesian woman in Indonesia speaking Indonesian to Indonesian buyers. NO English words at all.'
+
+  const style = 'STYLE: photorealistic live-action Indonesian affiliate product video (video jualan Indonesia ala TikTok/Reels), bright clean lighting, expressive friendly seller energy, stable camera, 24 fps. She talks directly to the camera the WHOLE video, mouth opens and closes articulating every syllable in lip-sync, never a closed-mouth smile, never looking away for more than a brief glance.'
+
+  const referensi = (opts.adaKarakter || opts.adaProduk)
+    ? 'REFERENCE IMAGES (upload in this order): '
+      + [
+          opts.adaKarakter ? 'FIRST reference photo = the presenter; keep her face, hairstyle, body and identity identical to it in every frame' + (pamerVarian ? ' (her outfit is ONLY each segment variant listed above)' : outfit ? ' (her outfit follows the WARDROBE LOCK above)' : ', including her outfit') + '.' : '',
+          opts.adaProduk ? `${opts.adaKarakter ? 'SECOND' : 'FIRST'} reference photo = the product ${produk}; keep the same product as in the reference photo — same design, label and material, clearly visible and recognizable${pamerVarian ? ' in every variant' : ' in every frame'}.` : '',
+        ].filter(Boolean).join(' ')
+      + ' The presenter is Indonesian.'
+    : `PRESENTER: one Indonesian woman seller${opts.catatanKarakter ? ` (${opts.catatanKarakter})` : ''}, same face and hairstyle in every segment. PRODUCT: ${produk}.`
+
+  const timeline = pamerVarian
+    ? `ACTION TIMELINE (exactly ${formatDetikPrompt(durasi)} seconds; hard cut at every segment change; she keeps ${berjalan ? 'walking and ' : ''}talking across the cuts, no idle time):\n`
+      + segmen.map((sg, i) => {
+          const warna = warnaVarianEn(sg.varian)
+          return `${formatDetikPrompt(sg.mulai)}–${formatDetikPrompt(sg.selesai)} s: HARD CUT IN. She ${berjalan ? 'walks SLOWLY toward the camera (visible steps, gentle sway, background moving past her; camera tracks backward)' : 'faces the camera'}, TALKING with clearly moving lips in lip-sync, wearing EXACTLY variant ${i + 1} "${sg.varian}": ONLY a ${warna ? `${warna} ` : ''}${ciriSingkatVarian(sg.varian)}${warna ? `, her whole torso ${warna}` : ''}; background: ${LATAR_SINGKAT_VARIAN[i % LATAR_SINGKAT_VARIAN.length]}, clearly different from every other segment.`
+        }).join('\n')
+    : berjalan
+      ? `ACTION TIMELINE (exactly ${formatDetikPrompt(durasi)} seconds): 0–${formatDetikPrompt(durasi)} s: she walks SLOWLY toward the camera the whole time (visible steps, gentle sway, background scenery moving past her; camera tracks backward keeping the mid-thigh-up framing), TALKING to the camera with clearly moving lips in lip-sync, outfit large, sharp and clearly readable while she walks. Never standing still, never a spin that hides her face or mouth.${opts.videoPrompt.trim() ? ` Staging detail: ${opts.videoPrompt.trim()}` : ''}`
+      : `ACTION TIMELINE (exactly ${formatDetikPrompt(durasi)} seconds): 0–${formatDetikPrompt(durasi)} s: she faces the camera presenting the product, TALKING the whole time with clearly moving lips in lip-sync, natural hand gestures, product beside her face/body never covering her mouth.${opts.videoPrompt.trim() ? ` Staging detail: ${opts.videoPrompt.trim()}` : ''}`
+
+  const audio = 'AUDIO: the spoken Indonesian dialogue above is her own native voice on camera, LOUD, clear and in the foreground, plus soft natural sounds. Background music optional but kept well below her voice. No singing, no lyrics, no narrator, no separate voiceover track.'
+
+  return [
+    stage,
+    hardRules,
+    continuity,
+    languageLock,
+    style,
+    referensi,
+    ...(opts.catatanKarakter && (opts.adaKarakter || opts.adaProduk) ? [`Character note: ${opts.catatanKarakter}`] : []),
+    timeline,
+    blokDialogAffiliate(opts.script, opts.cta, durasi),
+    audio,
+    negativePromptAffiliate({ berjalan, pamerVarian }),
+  ].join('\n\n')
+}

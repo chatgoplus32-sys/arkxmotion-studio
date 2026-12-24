@@ -6,7 +6,7 @@
 // supaya pola klien dan worker tidak pernah meleset satu sama lain.
 export { aturanAntiOverclaim, deteksiOverclaim, deteksiOverclaimDenganProduk, sertifikatTerdukungOlehProduk } from '../../shared/affiliateOverclaim.js'
 export { DAFTAR_OUTFIT_PRESET_AFFILIATE, outfitUntukUrutan } from '../../shared/affiliateOutfit.js'
-import { gayaPovAffiliate, stagingPovAffiliate, gayaBerjalanAffiliate, stagingBerjalanAffiliate, stagingLipSyncAffiliate, blokUcapanAffiliate, parseVarianProdukAffiliate, stagingVarianProdukAffiliate, promptIntiVarianBerorangAffiliate, panduanVarianProdukAffiliate } from '../../shared/affiliatePov.js'
+import { gayaPovAffiliate, stagingPovAffiliate, gayaBerjalanAffiliate, stagingBerjalanAffiliate, stagingLipSyncAffiliate, blokUcapanAffiliate, parseVarianProdukAffiliate, stagingVarianProdukAffiliate, promptIntiVarianBerorangAffiliate, panduanVarianProdukAffiliate, susunPromptBerorangAffiliate } from '../../shared/affiliatePov.js'
 import { aturanAntiOverclaim } from '../../shared/affiliateOverclaim.js'
 export { gayaPovAffiliate, gayaBerjalanAffiliate, GAYA_UNBOXING_POV, GAYA_REVIEW_POV, GAYA_PAMER_VARIAN_BERJALAN, parseVarianProdukAffiliate, MAKS_VARIAN_PRODUK_AFFILIATE } from '../../shared/affiliatePov.js'
 
@@ -69,6 +69,28 @@ export function promptKonsistensiAffiliate(opts: {
   // membuat outfit segmen diabaikan model; video_prompt AI yang panjang
   // TIDAK disertakan untuk gaya ini (menenggelamkan segmen outfit).
   const intiVarian = pamerVarian && !pov
+  // Berorang: pola prompt scene Dracin yang terbukti live (SCENE STAGE ->
+  // HARD RULES -> CONTINUITY/WARDROBE LOCK -> SPOKEN LANGUAGE LOCK ->
+  // ACTION TIMELINE -> DIALOGUE ber-timestamp -> AUDIO -> NEGATIVE).
+  // Bukti live 24 Des 2026 16:02 WIB pola lama (meta LIP-SYNC FIRST +
+  // dialog blob) membuat model mengarang dialog Inggris + outfit lain.
+  // Satu builder shared = paritas client/server. POV tidak berubah.
+  if (!pov) {
+    return susunPromptBerorangAffiliate({
+      videoPrompt: opts.videoPrompt,
+      script: opts.script,
+      cta: opts.cta,
+      durationSeconds: opts.durationSeconds,
+      namaProduk: opts.namaProduk,
+      deskripsiProduk: opts.deskripsiProduk,
+      catatanKarakter: opts.catatanKarakter,
+      outfit,
+      adaKarakter,
+      adaProduk: opts.adaProduk,
+      berjalan,
+      varianProduk,
+    })
+  }
   const baris: string[] = intiVarian
     ? [promptIntiVarianBerorangAffiliate(varianProduk, { berjalan, durasiDetik: opts.durationSeconds })]
     : lipSyncBerorang ? [stagingLipSyncAffiliate({ berjalan, pamerVarian })] : []
