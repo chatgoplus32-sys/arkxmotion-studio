@@ -16,6 +16,7 @@ import {
   areaCropTengah,
   cropGambarKeRasio,
   normalisasiGambarKeJpeg,
+  gabungFotoJadiGrid,
 } from '../server/lib/aspectCrop.ts'
 
 test('parseRasio: bentuk valid dan sampah ditolak', () => {
@@ -80,6 +81,17 @@ test('normalisasiGambarKeJpeg: PNG menjadi JPEG; sampah tetap null (bukan throw)
   // Sampah yang tidak dikenali ffmpeg -> null, tidak melempar (route membalas 422).
   assert.equal(await normalisasiGambarKeJpeg(Buffer.from('ini sama sekali bukan gambar', 'utf8')), null)
   assert.equal(await normalisasiGambarKeJpeg(Buffer.alloc(0)), null)
+})
+
+test('gabungFotoJadiGrid: 3 foto menjadi grid JPEG 1536x640; <2 foto / sampah -> null', async () => {
+  const grid = await gabungFotoJadiGrid([buatDataUri(200, 300), buatDataUri(200, 300), buatDataUri(200, 300)])
+  assert.ok(grid && grid.startsWith('data:image/jpeg;base64,'), 'hasil harus data URI JPEG')
+  assert.deepEqual(dimensiDataUri(grid), [1536, 640], '3 sel x 512px, tinggi 640')
+  const dua = await gabungFotoJadiGrid([buatDataUri(200, 300), buatDataUri(200, 300)])
+  assert.ok(dua && dimensiDataUri(dua)[0] === 1024)
+  assert.equal(await gabungFotoJadiGrid([buatDataUri(200, 300)]), null)
+  assert.equal(await gabungFotoJadiGrid(['bukan data uri', 'steen']), null)
+  assert.equal(await gabungFotoJadiGrid([]), null)
 })
 
 test('segel sumber: ketiga route premium meng-crop frame i2v di server', () => {

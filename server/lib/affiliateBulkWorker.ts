@@ -95,6 +95,7 @@ import { deteksiOverclaimDenganProduk } from '../../shared/affiliateOverclaim.js
 import { gayaPovAffiliate, stagingPovAffiliate, gayaBerjalanAffiliate, gayaHangerAffiliate, stagingBerjalanAffiliate, stagingLipSyncAffiliate, blokUcapanAffiliate, parseVarianProdukAffiliate, stagingVarianProdukAffiliate, promptIntiVarianBerorangAffiliate, susunPromptBerorangAffiliate, parseFotoProdukAffiliate } from '../../shared/affiliatePov.js'
 import { outfitUntukUrutan } from '../../shared/affiliateOutfit.js'
 import { isAdminUser } from './nexabotChargeTicket.js'
+import { gabungFotoJadiGrid } from './aspectCrop.js'
 
 /** Jeda antar poll status ARKX Nxbot (setelah tahap awal yang rapat). */
 export const BULK_JEDA_POLL_MS = 10_000
@@ -484,6 +485,8 @@ export function promptKonsistensiAffiliateServer(opts: {
   adaProduk: boolean
   /** Jumlah foto produk referensi yang dikirim (>1 = urut varian warna). */
   jumlahFotoProduk?: number
+  /** Foto produk digabung satu gambar grid (batas upstream 2 media/job). */
+  fotoProdukDigabung?: boolean
   /** Gaya campaign; gaya POV = tangan saja tanpa orang (foto karakter diabaikan). */
   style?: string
   /** Daftar varian produk (warna/tipe) untuk pamer varian; <2 = perilaku lama. */
@@ -530,6 +533,7 @@ export function promptKonsistensiAffiliateServer(opts: {
       adaKarakter,
       adaProduk: opts.adaProduk,
       jumlahFotoProduk: opts.jumlahFotoProduk,
+      fotoProdukDigabung: opts.fotoProdukDigabung,
       berjalan,
       hanger,
       varianProduk,
@@ -543,9 +547,13 @@ export function promptKonsistensiAffiliateServer(opts: {
   if (berjalan && !intiVarian) baris.push(stagingBerjalanAffiliate(pamerVarian))
   if (pamerVarian && pov) baris.push(stagingVarianProdukAffiliate(varianProduk, { pov, berjalan, durasiDetik: opts.durationSeconds }))
   if (pov && (opts.jumlahFotoProduk || 0) > 1) {
-    baris.push(pamerVarian
-      ? `Product reference photos are sent in variant order: ${varianProduk.slice(0, opts.jumlahFotoProduk).map((v, i) => `${['1st', '2nd', '3rd'][i] || `${i + 1}th`} photo = ${v}`).join(', ')} — show each variant exactly as its own photo.`
-      : 'The following product reference photos show the other colors/types of the same product — show each variant exactly as its own photo.')
+    baris.push(opts.fotoProdukDigabung
+      ? (pamerVarian
+        ? `The product reference photos are combined side by side into ONE grid image (left to right in variant order: ${varianProduk.slice(0, opts.jumlahFotoProduk).map((v, i) => `${['1st', '2nd', '3rd'][i] || `${i + 1}th`} = ${v}`).join(', ')}) — show each variant exactly as its section of the grid.`
+        : 'The product reference photos are combined side by side into ONE grid image (left to right) — show every color/type exactly as its section of the grid.')
+      : pamerVarian
+        ? `Product reference photos are sent in variant order: ${varianProduk.slice(0, opts.jumlahFotoProduk).map((v, i) => `${['1st', '2nd', '3rd'][i] || `${i + 1}th`} photo = ${v}`).join(', ')} — show each variant exactly as its own photo.`
+        : 'The following product reference photos show the other colors/types of the same product — show each variant exactly as its own photo.')
   }
   if (intiVarian && (adaKarakter || opts.adaProduk)) {
     baris.push(
@@ -810,7 +818,11 @@ export interface MediaBulk {
   produk?: string
   /** Semua foto produk yang berhasil diambil, urut varian warna (maks 3). */
   produkList: string[]
-  /** [karakter, ...fotoProduk] yang berhasil diambil — urutan i2v. */
+  /** True bila foto produk digabung satu grid karena total media asli
+   *  melebihi batas upstream sesi cookie (2 media/job, audit live
+   *  24 Des 2026). Prompt menyebut posisi grid-nya. */
+  digabungFotoProduk?: boolean
+  /** Media yang benar-benar dikirim — selalu <= 2 item. */
   media: string[]
 }
 
@@ -829,8 +841,23 @@ export async function siapkanMediaBulk(
   ])
   const gagal = [karakter.gagal, ...produkSatu.map((p) => p.gagal)].filter((g): g is string => !!g)
   const produkList = produkSatu.map((p) => p.media).filter((m): m is string => !!m)
-  const media = [karakter.media, ...produkList].filter((m): m is string => !!m)
-  return { karakter: karakter.media, produk: produkList[0], produkList, media, gagal }
+  // Batas upstream sesi cookie terbukti live: >2 media per job i2v gagal
+  // render instan (1–2 sukses). Bila karakter+foto produk melebihi 2,
+  // seluruh foto produk digabung satu gambar grid berdampingan (urutan
+  // varian kiri→kanan, prompt menyebutnya) sehingga media terkirim <= 2.
+  // Gagal menggabung -> kirim 2 media pertama supaya job tetap jalan.
+  let media = [karakter.media, ...produkList].filter((m): m is string => !!m)
+  let digabungFotoProduk = false
+  if (media.length > 2 && produkList.length > 1) {
+    const grid = await gabungFotoJadiGrid(produkList)
+    if (grid) {
+      media = [karakter.media, grid].filter((m): m is string => !!m)
+      digabungFotoProduk = true
+    } else {
+      media = media.slice(0, 2)
+    }
+  }
+  return { karakter: karakter.media, produk: produkList[0], produkList, digabungFotoProduk, media, gagal }
 }
 
 /** Run diminta berhenti ATAU sudah berakhir (oleh pekerja lain — mis. stop
@@ -1032,6 +1059,7 @@ export async function prosesSatuVarianBulk(
       adaKarakter: !!media.karakter,
       adaProduk: media.produkList.length > 0,
       jumlahFotoProduk: media.produkList.length,
+      fotoProdukDigabung: media.digabungFotoProduk,
       style: campaign.style,
       productVariants: campaign.product_variants,
     })
@@ -1291,7 +1319,7 @@ export async function prosesBulkRun(runId: number, deps: BulkDeps): Promise<void
   }
   run = ambilBulkRun(runId) ?? run
   if (media.gagal.length) tambahLogBulkRun(runId, `Foto referensi gagal: ${media.gagal.join('; ')} — generate lanjut tanpa referensi itu`)
-  else if (media.media.length) tambahLogBulkRun(runId, 'Foto referensi: ' + [media.karakter && 'karakter', media.produkList.length && `produk x${media.produkList.length}`].filter(Boolean).join(' + '))
+  else if (media.media.length) tambahLogBulkRun(runId, 'Foto referensi: ' + [media.karakter && 'karakter', media.produkList.length && `produk x${media.produkList.length}${media.digabungFotoProduk ? ' (digabung grid 1 gambar — batas upstream 2 media/job)' : ''}`].filter(Boolean).join(' + '))
   else tambahLogBulkRun(runId, 'Tanpa foto referensi (t2v) — upload foto produk/karakter agar lebih konsisten')
   if (run.status === 'stopping') {
     akhiriBulkRun(runId, 'stopped', 'Antrean dihentikan sebelum varian pertama.')

@@ -104,7 +104,11 @@ test('siapkanMediaBulk: foto produk jamak maks 3 urut varian + karakter konsiste
     { image_url: 'https://x/1.jpg', image_urls: JSON.stringify(['https://x/1.jpg', 'https://x/2.jpg', 'https://x/3.jpg', 'https://x/4.jpg']) },
     deps,
   )
-  assert.deepEqual(tiga.media, ['data:https://x/karakter.jpg', 'data:https://x/1.jpg', 'data:https://x/2.jpg', 'data:https://x/3.jpg'], 'karakter pertama lalu 3 foto produk (ke-4 dipotong)')
+  // Stub mengembalikan "data:<url>" (BUKAN data URI base64 valid) sehingga
+  // penggabungan grid gagal dan media terpotong ke 2 pertama — perilaku
+  // cadangan yang disengaja (batas upstream: maks 2 media/job).
+  assert.deepEqual(tiga.media, ['data:https://x/karakter.jpg', 'data:https://x/1.jpg'], 'grid gagal di stub -> 2 media pertama (ke-4 tetap dipotong parse)')
+  assert.equal(tiga.digabungFotoProduk, false)
   assert.equal(tiga.produkList.length, 3)
   assert.equal(tiga.produk, 'data:https://x/1.jpg')
   assert.deepEqual(tiga.gagal, [])
@@ -122,6 +126,39 @@ test('siapkanMediaBulk: foto produk jamak maks 3 urut varian + karakter konsiste
     deps,
   )
   assert.deepEqual(lama.media, ['data:https://x/karakter.jpg', 'data:https://x/utama.jpg'], 'produk lama satu foto tetap jalan')
+})
+
+test('siapkanMediaBulk: total media >2 digabung grid jadi <=2 media terkirim (batas upstream audit live)', async () => {
+  // JPEG 1x1 valid sebagai media stub supaya ffmpeg grid benar-benar jalan.
+  const TINY = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////2wBDAf//////////////////////////////////////////////////////////////////////////////////////wAARCAABAAEDASIAAhEBAxEB/8QAFAABAAAAAAAAAAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAADP/xAAUAQEAAAAAAAAAAAAAAAAAAAAA/8QAFBEBAAAAAAAAAAAAAAAAAAAAAP/aAAwDAQACEQMRAD8AvwH/2Q=='
+  const { deps } = depsStub({
+    ambilMedia: async (url: string, label: string) => (url ? { media: TINY } : { gagal: `${label} kosong` }),
+  })
+  const berorang = await siapkanMediaBulk(
+    { character_image_url: 'https://x/karakter.jpg', style: 'Pamer Varian Pegang Hanger' },
+    { image_url: 'https://x/1.jpg', image_urls: JSON.stringify(['https://x/1.jpg', 'https://x/2.jpg', 'https://x/3.jpg']) },
+    deps,
+  )
+  assert.equal(berorang.media.length, 2, 'karakter + grid(3 produk) = 2 media')
+  assert.equal(berorang.digabungFotoProduk, true)
+  assert.equal(berorang.produkList.length, 3, 'daftar asli tetap 3 untuk prompt')
+  assert.ok(berorang.media[1] !== TINY, 'media kedua adalah hasil grid, bukan foto mentah')
+
+  const pov = await siapkanMediaBulk(
+    { character_image_url: 'https://x/karakter.jpg', style: 'Unboxing POV' },
+    { image_url: 'https://x/1.jpg', image_urls: JSON.stringify(['https://x/1.jpg', 'https://x/2.jpg', 'https://x/3.jpg']) },
+    deps,
+  )
+  assert.equal(pov.media.length, 1, 'POV: hanya grid produk')
+  assert.equal(pov.digabungFotoProduk, true)
+
+  const duaPov = await siapkanMediaBulk(
+    { character_image_url: '', style: 'Review POV' },
+    { image_url: 'https://x/1.jpg', image_urls: JSON.stringify(['https://x/1.jpg', 'https://x/2.jpg']) },
+    deps,
+  )
+  assert.equal(duaPov.media.length, 2, 'total 2 tidak perlu digabung')
+  assert.equal(duaPov.digabungFotoProduk, false)
 })
 
 /** Seed baris job per varian (sumber kebenaran resume/stop paralel). */

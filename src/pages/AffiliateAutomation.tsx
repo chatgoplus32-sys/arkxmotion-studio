@@ -552,6 +552,35 @@ export default function AffiliateAutomationPage() {
     }
   }
 
+  // Gabung beberapa data URI foto produk menjadi satu grid horizontal
+  // (tiap sel 512x640 cover-crop) sebagai satu data URI. Audit live
+  // 24 Des 2026: upstream i2v sesi cookie gagal render instan untuk
+  // >2 media per job — grid menjaga total media terkirim <= 2.
+  const gabungGridBrowser = async (daftar: string[]): Promise<string | null> => {
+    try {
+      const imgs = await Promise.all(daftar.map((src) => new Promise<HTMLImageElement>((resolve, reject) => {
+        const im = new Image()
+        im.onload = () => resolve(im)
+        im.onerror = () => reject(new Error('gambar grid gagal dimuat'))
+        im.src = src
+      })))
+      const canvas = document.createElement('canvas')
+      canvas.width = 512 * imgs.length
+      canvas.height = 640
+      const ctx = canvas.getContext('2d')
+      if (!ctx) return null
+      imgs.forEach((im, i) => {
+        const skala = Math.max(512 / im.naturalWidth, 640 / im.naturalHeight)
+        const w = im.naturalWidth * skala
+        const h = im.naturalHeight * skala
+        ctx.drawImage(im, i * 512 + (512 - w) / 2, (640 - h) / 2, w, h)
+      })
+      return canvas.toDataURL('image/jpeg', 0.85)
+    } catch {
+      return null
+    }
+  }
+
   // Siapkan media referensi sekali per antrean: [karakter, ...fotoProduk]
   // dengan foto produk sampai 3 mengikuti urutan varian warna. Gaya POV
   // tetap tanpa foto karakter (tangan saja).
@@ -563,7 +592,20 @@ export default function AffiliateAutomationPage() {
     ])
     const gagal = [karakter.gagal, ...semuaProduk.map((p) => p.gagal)].filter(Boolean) as string[]
     const produkList = semuaProduk.map((p) => p.media).filter((m): m is string => !!m)
-    return { karakter: karakter.media, produk: produkList[0], produkList, gagal, media: urutanMediaAffiliate({ karakter: karakter.media, produk: produkList }) }
+    // Batas upstream 2 media/job (audit live): total >2 -> foto produk
+    // digabung satu grid; gagal menggabung -> 2 media pertama saja.
+    let media = urutanMediaAffiliate({ karakter: karakter.media, produk: produkList })
+    let digabungFotoProduk = false
+    if (media.length > 2 && produkList.length > 1) {
+      const grid = await gabungGridBrowser(produkList)
+      if (grid) {
+        media = urutanMediaAffiliate({ karakter: karakter.media, produk: grid })
+        digabungFotoProduk = true
+      } else {
+        media = media.slice(0, 2)
+      }
+    }
+    return { karakter: karakter.media, produk: produkList[0], produkList, digabungFotoProduk, gagal, media }
   }
 
   // Inti generate satu varian: pola charge/submit/poll/save persis ARKX
@@ -580,7 +622,7 @@ export default function AffiliateAutomationPage() {
   // itu selesai dan saldo di-refund lewat catch di bawah.
   const generateSatuVarian = async (
     v: Variant,
-    ref: { karakter?: string; produk?: string; produkList?: string[]; media: string[] },
+    ref: { karakter?: string; produk?: string; produkList?: string[]; digabungFotoProduk?: boolean; media: string[] },
     taskId?: string,
   ): Promise<string> => {
     if (!token) throw new Error('Sesi berakhir — login ulang')
@@ -612,6 +654,7 @@ export default function AffiliateAutomationPage() {
         adaKarakter: !!ref.karakter,
         adaProduk: (ref.produkList?.length || 0) > 0 || !!ref.produk,
         jumlahFotoProduk: ref.produkList?.length || (ref.produk ? 1 : 0),
+        fotoProdukDigabung: ref.digabungFotoProduk,
         style: camp?.style,
         productVariants: camp?.product_variants,
       })

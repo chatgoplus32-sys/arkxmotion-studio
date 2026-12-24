@@ -165,13 +165,16 @@ export function parseFotoProdukAffiliate(input?: string | string[] | null): stri
     mentah = input
   } else if (typeof input === 'string' && input.trim()) {
     const teks = input.trim()
+    let jsonValid = false
     if (teks.startsWith('[')) {
       try {
         const parsed: unknown = JSON.parse(teks)
-        if (Array.isArray(parsed)) mentah = parsed
+        if (Array.isArray(parsed)) { mentah = parsed; jsonValid = true }
       } catch { /* bukan JSON valid — diperlakukan sebagai satu URL di bawah */ }
     }
-    if (!mentah.length) mentah = [teks]
+    // String JSON array kosong ('[]' dari produk tanpa foto) adalah daftar
+    // kosong yang sah — jangan diperlakukan sebagai URL harfiah.
+    if (!jsonValid && !mentah.length) mentah = [teks]
   }
   const hasil: string[] = []
   const terlihat = new Set<string>()
@@ -615,6 +618,10 @@ export function susunPromptBerorangAffiliate(opts: {
   /** Jumlah foto produk referensi yang benar-benar dikirim (>1 = urut
    *  varian warna/tipe; prompt menyebut pemetaannya secara eksplisit). */
   jumlahFotoProduk?: number
+  /** Foto produk digabung jadi satu gambar grid berdampingan sebelum
+   *  dikirim (batas upstream sesi cookie: maks 2 media per job — audit
+   *  live 24 Des 2026: 3–4 media gagal render instan, 1–2 sukses). */
+  fotoProdukDigabung?: boolean
   berjalan?: boolean
   /** Gaya pegang hanger: varian diangkat di hanger, outfit presenter tetap. */
   hanger?: boolean
@@ -716,9 +723,13 @@ export function susunPromptBerorangAffiliate(opts: {
       ? `${hanger ? 'Pakaian di hanger' : 'Produknya'} sama persis seperti foto referensi ${opts.adaKarakter ? 'kedua' : 'produk itu'} — desain, label, dan bahannya sama${pamerVarian ? ', warna dan bentuknya berubah mengikuti tiap varian yang disebut' : ''}, terlihat jelas.`
       : '',
     (opts.jumlahFotoProduk || 0) > 1
-      ? pamerVarian
-        ? `Foto produk referensi dikirim berurutan sesuai varian: ${varian.slice(0, opts.jumlahFotoProduk).map((v, i) => `${['pertama', 'kedua', 'ketiga'][i] || `ke-${i + 1}`} ${v}`).join(', ')} — tampilkan tiap pakaian persis seperti foto variasinya masing-masing.`
-        : 'Foto produk referensi berikutnya menunjukkan warna/tipe lain dari produk yang sama — tampilkan tiap varian persis seperti foto masing-masing.'
+      ? opts.fotoProdukDigabung
+        ? pamerVarian
+          ? `Foto-foto produk referensi digabung berdampingan dalam satu gambar grid (kiri ke kanan sesuai urutan varian: ${varian.slice(0, opts.jumlahFotoProduk).map((v, i) => `${['pertama', 'kedua', 'ketiga'][i] || `ke-${i + 1}`} ${v}`).join(', ')}) — tampilkan tiap pakaian persis seperti gambarnya di posisi grid tersebut.`
+          : 'Foto-foto produk referensi digabung berdampingan dalam satu gambar grid (kiri ke kanan) — tampilkan semua warna/tipe produk persis seperti gambarnya di grid itu.'
+        : pamerVarian
+          ? `Foto produk referensi dikirim berurutan sesuai varian: ${varian.slice(0, opts.jumlahFotoProduk).map((v, i) => `${['pertama', 'kedua', 'ketiga'][i] || `ke-${i + 1}`} ${v}`).join(', ')} — tampilkan tiap pakaian persis seperti foto variasinya masing-masing.`
+          : 'Foto produk referensi berikutnya menunjukkan warna/tipe lain dari produk yang sama — tampilkan tiap varian persis seperti foto masing-masing.'
       : '',
     !pamerVarian && !hanger && opts.videoPrompt.trim()
       ? `Adegannya: ${potongRingkas(opts.videoPrompt.replace(/"[^"]*"/g, ''), 280)}`

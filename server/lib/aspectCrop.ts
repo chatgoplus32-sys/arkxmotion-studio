@@ -187,3 +187,41 @@ export async function normalisasiGambarKeJpeg(
     fs.rmSync(dir, { recursive: true, force: true })
   }
 }
+
+/**
+ * Gabung beberapa data URI gambar menjadi satu grid horizontal (tiap sel
+ * 512x640 cover-crop) dan kembalikan sebagai data URI JPEG. Dipakai jalur
+ * Affiliate Automation: audit live 24 Des 2026 membuktikan endpoint i2v
+ * sesi cookie ARKX Nxbot gagal render instan untuk >2 media (1–2 sukses),
+ * jadi foto produk ke-2/3 digabung ke dalam satu gambar grid agar total
+ * media yang dikirim tetap <= 2. Gagal apa pun -> null (pemanggil memakai
+ * cadangan lama).
+ */
+export async function gabungFotoJadiGrid(dataUris: string[]): Promise<string | null> {
+  const valid = dataUris.filter((u) => DATA_URI_RE.test(u))
+  if (valid.length < 2) return null
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'arkx-grid-'))
+  try {
+    const berkas: string[] = []
+    for (let i = 0; i < valid.length; i++) {
+      const m = DATA_URI_RE.exec(valid[i])!
+      const f = path.join(dir, `masuk${i}.img`)
+      fs.writeFileSync(f, Buffer.from(m[2], 'base64'))
+      berkas.push(f)
+    }
+    const keluar = path.join(dir, 'keluar.jpg')
+    const rantai = berkas.map((_, i) => `[${i}:v]scale=512:640:force_original_aspect_ratio=increase,crop=512:640,format=yuvj420p[v${i}]`).join(';')
+    const tumpuk = berkas.map((_, i) => `[v${i}]`).join('') + `hstack=inputs=${berkas.length}[out]`
+    const args = ['-v', 'error', '-y']
+    for (const f of berkas) args.push('-i', f)
+    args.push('-filter_complex', `${rantai};${tumpuk}`, '-map', '[out]', '-frames:v', '1', '-q:v', '3', keluar)
+    await jalankanProses('ffmpeg', args)
+    if (!fs.existsSync(keluar) || fs.statSync(keluar).size === 0) return null
+    return `data:image/jpeg;base64,${fs.readFileSync(keluar).toString('base64')}`
+  } catch (err) {
+    console.warn(`[gabung-grid] gagal: ${err instanceof Error ? err.message : String(err)}`)
+    return null
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+}

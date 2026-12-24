@@ -142,6 +142,7 @@ test('parseFotoProdukAffiliate: array/JSON/single dinormalisasi, maks 3, dedupe'
   assert.deepEqual(parseFotoProdukAffiliate('https://x/utama.jpg'), ['https://x/utama.jpg'])
   assert.deepEqual(parseFotoProdukAffiliate(['a', 'b', 'c', 'd']), ['a', 'b', 'c'], 'lebih dari 3 dipotong ke 3')
   assert.deepEqual(parseFotoProdukAffiliate(''), [])
+  assert.deepEqual(parseFotoProdukAffiliate('[]'), [], 'JSON array kosong dari DB adalah daftar kosong, bukan URL')
   assert.deepEqual(parseFotoProdukAffiliate(undefined), [])
   assert.deepEqual(parseFotoProdukAffiliate(null), [])
   assert.deepEqual(parseFotoProdukAffiliate('[bukan json'), ['[bukan json'])
@@ -158,6 +159,13 @@ test('prompt multi-foto produk: pemetaan foto->varian disebut eksplisit (berjala
   const pov = promptKonsistensiAffiliate({ ...dasar, style: 'Review POV', adaKarakter: false, productVariants: ['Kaos Hitam', 'Kaos Putih'] })
   assert.match(pov, /Product reference photos are sent in variant order: 1st photo = Kaos Hitam, 2nd photo = Kaos Putih/)
   assert.equal(promptKonsistensiAffiliateServer({ ...dasar, style: 'Review POV', adaKarakter: false, productVariants: ['Kaos Hitam', 'Kaos Putih'] }), pov, 'POV paritas server')
+  // Varian digabung grid (batas upstream 2 media/job): wording menyebut grid.
+  const gridJalan = promptKonsistensiAffiliate({ ...dasar, style: 'Pamer Varian Model Berjalan', productVariants: varian, fotoProdukDigabung: true })
+  assert.ok(gridJalan.includes('digabung berdampingan dalam satu gambar grid (kiri ke kanan sesuai urutan varian: pertama Kaos Hitam, kedua Kaos Putih, ketiga Kemeja Biru)'))
+  assert.equal(promptKonsistensiAffiliateServer({ ...dasar, style: 'Pamer Varian Model Berjalan', productVariants: varian, fotoProdukDigabung: true }), gridJalan, 'grid paritas server')
+  const gridPov = promptKonsistensiAffiliate({ ...dasar, style: 'Review POV', adaKarakter: false, productVariants: ['Kaos Hitam', 'Kaos Putih'], fotoProdukDigabung: true })
+  assert.match(gridPov, /combined side by side into ONE grid image \(left to right in variant order: 1st = Kaos Hitam, 2nd = Kaos Putih\)/)
+  assert.equal(promptKonsistensiAffiliateServer({ ...dasar, style: 'Review POV', adaKarakter: false, productVariants: ['Kaos Hitam', 'Kaos Putih'], fotoProdukDigabung: true }), gridPov, 'grid POV paritas server')
   // Satu foto: tidak ada kalimat pemetaan (perilaku lama utuh).
   const satu = promptKonsistensiAffiliate({ ...dasar, style: 'Pamer Varian Model Berjalan', jumlahFotoProduk: 1, productVariants: varian })
   assert.doesNotMatch(satu, /dikirim berurutan sesuai varian/)
