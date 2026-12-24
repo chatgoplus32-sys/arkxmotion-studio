@@ -8,7 +8,7 @@ export { aturanAntiOverclaim, deteksiOverclaim, deteksiOverclaimDenganProduk, se
 export { DAFTAR_OUTFIT_PRESET_AFFILIATE, outfitUntukUrutan } from '../../shared/affiliateOutfit.js'
 import { gayaPovAffiliate, stagingPovAffiliate, gayaBerjalanAffiliate, stagingBerjalanAffiliate, stagingLipSyncAffiliate, blokUcapanAffiliate, parseVarianProdukAffiliate, stagingVarianProdukAffiliate, promptIntiVarianBerorangAffiliate, panduanVarianProdukAffiliate, susunPromptBerorangAffiliate } from '../../shared/affiliatePov.js'
 import { aturanAntiOverclaim } from '../../shared/affiliateOverclaim.js'
-export { gayaPovAffiliate, gayaBerjalanAffiliate, GAYA_UNBOXING_POV, GAYA_REVIEW_POV, GAYA_PAMER_VARIAN_BERJALAN, parseVarianProdukAffiliate, MAKS_VARIAN_PRODUK_AFFILIATE } from '../../shared/affiliatePov.js'
+export { gayaPovAffiliate, gayaBerjalanAffiliate, GAYA_UNBOXING_POV, GAYA_REVIEW_POV, GAYA_PAMER_VARIAN_BERJALAN, parseVarianProdukAffiliate, MAKS_VARIAN_PRODUK_AFFILIATE, rencanaKlipSegmenAffiliate, promptKlipSegmenAffiliate, MAKS_RETRY_SEGMEN_AFFILIATE } from '../../shared/affiliatePov.js'
 
 export interface ReferensiAffiliate {
   /** Data URI foto karakter/model (subjek utama) bila berhasil diambil. */

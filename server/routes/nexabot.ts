@@ -1115,9 +1115,15 @@ function selesaikanTiket(usageId: number, status: number, bodyText: string): voi
 function refundTiketJobGagal(jobId: string): void {
   try {
     const tiket = db.prepare(
-      "SELECT usage_id FROM nexabot_charge_ticket WHERE job_id = ? AND state = 'consumed' ORDER BY updated_at DESC LIMIT 1",
-    ).get(jobId) as { usage_id: number } | undefined
+      `SELECT t.usage_id, COALESCE(u.segment_jobs_allowed, 1) AS segment_jobs_allowed
+       FROM nexabot_charge_ticket t LEFT JOIN nexabot_usage u ON u.id = t.usage_id
+       WHERE t.job_id = ? AND t.state = 'consumed' ORDER BY t.updated_at DESC LIMIT 1`,
+    ).get(jobId) as { usage_id: number; segment_jobs_allowed?: number } | undefined
     if (!tiket?.usage_id) return
+    // Tiket klip segmen: satu job segmen gagal terminal BUKAN kegagalan
+    // video final (segmen di-retry); refund hanya di akhir oleh klien/
+    // worker bila seluruh segmen gagal.
+    if (Number(tiket.segment_jobs_allowed) > 1) return
     const r = refundNexabotUsageId(tiket.usage_id)
     if (r.refunded) {
       console.warn(`[nexabot-local] job ${jobId} gagal terminal — saldo member dikembalikan otomatis (usage ${tiket.usage_id})`)

@@ -2,7 +2,7 @@ import { Router, Response } from 'express'
 import db from '../db.js'
 import { authenticateToken, AuthRequest } from '../middleware/auth.js'
 import { potongSaldoNexabotServer } from '../routes/nexabotWallet.js'
-import { isAdminUser } from '../lib/nexabotChargeTicket.js'
+import { isAdminUser, izinkanJobSegmen } from '../lib/nexabotChargeTicket.js'
 import {
   bacaBulkRunUntukKlien,
   buatBulkRun,
@@ -17,7 +17,10 @@ import {
 } from '../lib/affiliateBulkWorker.js'
 import { bulkCookieEligible } from '../lib/nexabotAccounts.js'
 import { studioQuotaStatus } from '../lib/studioAi.js'
-import { parseVarianProdukAffiliate } from '../../shared/affiliatePov.js'
+import { parseVarianProdukAffiliate, rencanaKlipSegmenAffiliate, MAKS_RETRY_SEGMEN_AFFILIATE } from '../../shared/affiliatePov.js'
+import { gabungKlipSegmenAffiliate } from '../lib/affiliateSegmen.js'
+import { jaminNarasiAffiliate } from '../lib/affiliateNarasi.js'
+import { storeMedia, DISK_FILE_BASE } from '../lib/mediaStorage.js'
 import {
   addSocialConnection, listSocialConnections, deleteSocialConnection,
   addScheduledPost, listScheduledPosts, deleteScheduledPost, getSocialConnectionFull, listPippitAccounts,
@@ -572,6 +575,20 @@ router.post('/variants/:id/start', authenticateToken, (req: AuthRequest, res: Re
       balance = potong.hasil.balance
       deducted = potong.hasil.deducted
     }
+    // Klip segmen pamer varian: satu potongan ini sah untuk segmen x
+    // percobaan job terbatas (tarif member tidak berubah). Tanpa ini
+    // tiket relay hangus di klip pertama dan klip berikutnya ditolak.
+    if (usageId) {
+      const campaign = campaignMilik(req.user!.id, milik.campaign_id)
+      const rencana = campaign ? rencanaKlipSegmenAffiliate({
+        style: campaign.style,
+        varianProduk: campaign.product_variants,
+        script: milik.script,
+        cta: milik.cta,
+        durasiDetik: durasiVideoAffiliate(campaign.video_duration),
+      }) : []
+      if (rencana.length) izinkanJobSegmen(usageId, rencana.length * (1 + MAKS_RETRY_SEGMEN_AFFILIATE))
+    }
     catatVideoHariIni(req.user!.id)
     db.prepare(
       "UPDATE affiliate_auto_variant SET status = 'generating', error = '', updated_at = CURRENT_TIMESTAMP WHERE id = ? AND user_id = ?",
@@ -647,6 +664,91 @@ router.post('/variants/:id/complete', authenticateToken, (req: AuthRequest, res:
     "UPDATE affiliate_auto_variant SET status = 'done', result_url = ?, error = '', updated_at = CURRENT_TIMESTAMP WHERE id = ? AND user_id = ?",
   ).run(resultUrl, id, req.user!.id)
   res.json({ variant: varianMilik(req.user!.id, id) })
+})
+
+/** Gabung klip segmen pamer varian (jalur satuan) jadi video final.
+ *  Klien menggenerate satu klip per varian lewat relay biasa lalu
+ *  mengirim URL klip tersimpan di sini; server memvalidasi jumlah +
+ *  URL hasil server, menggabung hard cut (tiap klip dipotong ke durasi
+ *  tampil segmennya, loudnorm), menangani narasi final (dialog asli
+ *  Omni dipertahankan; fallback TTS hanya bila nyaris bisu), menyimpan
+ *  hasil, dan mengembalikan URL untuk /complete. Rencana segmen dihitung
+ *  server dari campaign+varian — klien tidak menentukan durasi. */
+router.post('/variants/:id/merge-segments', authenticateToken, async (req: AuthRequest, res: Response) => {
+  const id = idValid(req.params.id)
+  const milik = id ? varianMilik(req.user!.id, id) : null
+  if (!milik) return res.status(404).json({ error: 'Varian tidak ditemukan' })
+  if (milik.status !== 'generating') {
+    return res.status(400).json({ error: 'Hanya varian yang sedang digenerate yang bisa digabung segmennya' })
+  }
+  const campaign = campaignMilik(req.user!.id, milik.campaign_id)
+  if (!campaign) return res.status(404).json({ error: 'Campaign tidak ditemukan' })
+  const rencana = rencanaKlipSegmenAffiliate({
+    style: campaign.style,
+    varianProduk: campaign.product_variants,
+    script: milik.script,
+    cta: milik.cta,
+    durasiDetik: durasiVideoAffiliate(campaign.video_duration),
+  })
+  if (!rencana.length) return res.status(400).json({ error: 'Campaign ini tidak memakai klip segmen' })
+  const urls = Array.isArray(req.body?.urls) ? req.body.urls.map((u: unknown) => teks(u, 2000)) : []
+  if (urls.length !== rencana.length || urls.some((u: string) => !resultUrlValid(u))) {
+    return res.status(400).json({ error: `URL klip segmen harus ${rencana.length} URL hasil server yang valid` })
+  }
+  try {
+    const buffers: Buffer[] = []
+    for (const url of urls) {
+      // URL milik aplikasi dibaca lewat localhost (tanpa putaran
+      // Cloudflare); URL R2 publik dibaca apa adanya. Redirect ditolak
+      // supaya validasi host tidak bisa dialihkan ke host lain.
+      let target = url
+      try {
+        const u = new URL(url)
+        if (u.pathname.startsWith('/api/public/r2-file/') || u.pathname.startsWith('/api/public/r2-object/')) {
+          target = `http://127.0.0.1:${Number(process.env.PORT) || 6000}${u.pathname}${u.search}`
+        }
+      } catch {
+        target = `http://127.0.0.1:${Number(process.env.PORT) || 6000}${url}`
+      }
+      const r = await fetch(target, { redirect: 'manual', signal: AbortSignal.timeout(60_000) })
+      if (!r.ok || !r.body) throw new Error(`Klip segmen tidak bisa dibaca (HTTP ${r.status})`)
+      const reader = r.body.getReader()
+      const chunks: Buffer[] = []
+      let total = 0
+      for (;;) {
+        const { done, value } = await reader.read()
+        if (done) break
+        total += value.byteLength
+        if (total > 100 * 1024 * 1024) {
+          await reader.cancel().catch(() => {})
+          throw new Error('Klip segmen terlalu besar (maks 100 MB per klip)')
+        }
+        chunks.push(Buffer.from(value))
+      }
+      if (!total) throw new Error('Klip segmen kosong')
+      buffers.push(Buffer.concat(chunks))
+    }
+    let buf = await gabungKlipSegmenAffiliate(buffers, rencana)
+    const hasilNarasi = await jaminNarasiAffiliate(buf, {
+      userId: req.user!.id, script: milik.script, cta: milik.cta, style: campaign.style,
+    })
+    if (hasilNarasi.applied && hasilNarasi.sumber !== 'omni') buf = hasilNarasi.buffer
+    const stored = await storeMedia(buf, { ext: 'mp4', mimeType: 'video/mp4', prefix: 'affiliate-auto' })
+    const url = stored.cdnUrl ?? `${DISK_FILE_BASE}/${stored.key}`
+    res.json({
+      ok: true,
+      url,
+      segmen: rencana.length,
+      narasi: {
+        applied: hasilNarasi.applied,
+        sumber: hasilNarasi.sumber,
+        ...(hasilNarasi.reason ? { reason: hasilNarasi.reason } : {}),
+      },
+    })
+  } catch (e: any) {
+    console.error('[affiliate-auto] merge segmen gagal:', e?.message || e)
+    res.status(502).json({ error: `Penggabungan klip segmen gagal: ${String(e?.message || e).slice(0, 300)}` })
+  }
 })
 
 router.delete('/variants/:id', authenticateToken, (req: AuthRequest, res: Response) => {
