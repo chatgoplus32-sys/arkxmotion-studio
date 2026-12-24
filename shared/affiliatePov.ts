@@ -476,9 +476,9 @@ function ciriSingkatVarianId(nama: string): string {
 
 /** Latar natural per varian — beda jelas, satu frasa Indonesia. */
 const LATAR_NATURAL_VARIAN = [
-  'studio krem hangat yang terang',
-  'taman hijau terang di siang hari',
-  'ruangan biru pastel yang nyaman',
+  'dinding studio krem polos yang terang',
+  'taman hijau terbuka dengan pohon dan langit biru siang hari (bukan studio)',
+  'ruangan biru pastel dengan rak buku (bukan studio krem, bukan taman)',
   'sudut ruangan hijau penuh tanaman',
   'studio gelap elegan dengan sorot cahaya hangat',
   'teras kafe cerah di siang hari',
@@ -585,10 +585,6 @@ export function susunPromptBerorangAffiliate(opts: {
   const durasi = Number.isFinite(d) && d > 0 ? d : 15
   const segmen = pamerVarian ? segmenVarianAffiliate(varian, durasi) : []
   const outfit = (opts.outfit || '').trim()
-  const produk = potongRingkas(
-    `${opts.namaProduk}${opts.deskripsiProduk ? ` (${opts.deskripsiProduk})` : ''}`,
-    200,
-  )
   const scriptRapi = String(opts.script || '').trim()
   const ctaRapi = String(opts.cta || '').trim()
   const dialog = [scriptRapi && ctaRapi && !/[.!?…]$/.test(scriptRapi) ? `${scriptRapi}.` : scriptRapi, ctaRapi]
@@ -596,15 +592,18 @@ export function susunPromptBerorangAffiliate(opts: {
 
   const pembuka = `Video vertikal 9:16 selama ${formatDetikId(durasi)} detik, satu klip utuh. `
     + (hanger
-      ? `Seorang presenter Indonesia berbicara langsung ke kamera memperkenalkan ${produk}, wajahnya besar dan jelas. Pakaian presenter sendiri tetap sama persis sepanjang video; yang berganti hanya pakaian di hanger kayu. Latar terang yang sama, cahaya berubah ringan saja. `
+      ? `Seorang presenter Indonesia berbicara langsung ke kamera memperkenalkan produk ini, wajahnya besar dan jelas. Pakaian presenter sendiri tetap sama persis sepanjang video; yang berganti hanya pakaian di hanger kayu. Latar terang yang sama, cahaya berubah ringan saja. `
       : berjalan
       // Bukti live 17:27 WIB: framing pinggang ke atas diam di tengah,
       // jalan tidak terlihat. Lutut ke atas: langkah kaki terlihat
       // bergantian, tubuh bergerak maju, wajah tetap besar di atas.
-      ? `Seorang wanita Indonesia berjalan pelan ke arah kamera sambil berbicara langsung ke kamera memperkenalkan ${produk}. Kamera memperlihatkan seluruh badannya dari kepala sampai kaki utuh di dalam frame (kaki dan langkahnya tidak terpotong tepi bawah frame), wajahnya tetap besar dan jelas di bagian atas frame, kedua kakinya terlihat melangkah bergantian dan tubuhnya bergerak maju mendekat, latar bergerak melewatinya, dan kamera mundur halus mengikuti langkahnya — ia benar-benar berjalan, bukan berdiri diam. `
-      : `Seorang wanita Indonesia berbicara langsung ke kamera memperkenalkan ${produk}, wajahnya besar dan jelas, produk ditunjukkan di samping wajahnya tanpa menutupi mulut. `)
+      ? `Seorang wanita Indonesia berjalan pelan ke arah kamera sambil berbicara langsung ke kamera memperkenalkan produk ini. Kamera memperlihatkan seluruh badannya dari kepala sampai kaki utuh di dalam frame (kaki dan langkahnya tidak terpotong tepi bawah frame), wajahnya tetap besar dan jelas di bagian atas frame, kedua kakinya terlihat melangkah bergantian dan tubuhnya bergerak maju mendekat, latar bergerak melewatinya, dan kamera mundur halus mengikuti langkahnya — ia benar-benar berjalan, bukan berdiri diam. `
+      : `Seorang wanita Indonesia berbicara langsung ke kamera memperkenalkan produk ini, wajahnya besar dan jelas, produk ditunjukkan di samping wajahnya tanpa menutupi mulut. `)
 
   let adegan: string
+  // Baris dialog ber-timestamp pola Dracin (terbukti persis): satu-satunya
+  // teks ucapan di prompt, terpisah dari adegan visual.
+  const barisDialog: string[] = []
   if (hanger) {
     // Contoh video Citra: angkat varian di hanger kayu ke depan dada,
     // tukar hanger per varian, terakhir pegang DUA hanger kiri-kanan
@@ -622,34 +621,26 @@ export function susunPromptBerorangAffiliate(opts: {
       )
       const potongan = dialog ? bagiDialogPerFaseAffiliate(dialog, beat.length, kataCtaHanger) : []
       const fase = beat.map((sg, i) => {
-        const ucap = potongan[i]
-          ? (i === 0
-            ? ` Sambil memegang hanger ia mengucapkan kata demi kata persis: "${potongan[i]}"`
-            : i === beat.length - 1
-              ? ` Sambil membandingkan dua hanger ia menutup ucapannya kata demi kata persis: "${potongan[i]}"`
-              : ` Ia melanjutkan ucapannya kata demi kata persis: "${potongan[i]}"`)
-          : ''
+        if (potongan[i]) barisDialog.push(`${formatDetikId(sg.mulai)}–${formatDetikId(sg.selesai)} dtk: presenter berkata: "${potongan[i]}"`)
         if (i < varian.length) {
           const pakaian = `${varian[i]} (${ciriSingkatVarianId(varian[i])}) di hanger kayu`
           return i === 0
-            ? `Dari detik 0 sampai ${formatDetikId(sg.selesai)}, ia mengangkat ${pakaian} ke depan dada dengan satu tangan memegang bahu hanger, pakaian besar terbaca warna/tipenya, tidak menutupi wajah/mulut.${ucap}`
-            : `Tepat di detik ke-${formatDetikId(sg.mulai)}, tanpa berhenti berbicara, ia menurunkan hanger sebelumnya dan menukar dengan ${pakaian} yang ia angkat ke depan dada dengan satu tangan memegang bahu hanger, pakaian besar terbaca warna/tipenya, tidak menutupi wajah/mulut.${ucap}`
+            ? `Dari detik 0 sampai ${formatDetikId(sg.selesai)}, ia mengangkat ${pakaian} ke depan dada dengan satu tangan memegang bahu hanger, pakaian besar terbaca warna/tipenya, tidak menutupi wajah/mulut.`
+            : `Tepat di detik ke-${formatDetikId(sg.mulai)}, tanpa berhenti berbicara, ia menurunkan hanger sebelumnya dan menukar dengan ${pakaian} yang ia angkat ke depan dada dengan satu tangan memegang bahu hanger, pakaian besar terbaca warna/tipenya, tidak menutupi wajah/mulut.`
         }
         const kiri = varian[varian.length - 2]
         const kanan = varian[varian.length - 1]
-        return `Tepat di detik ke-${formatDetikId(sg.mulai)}, tanpa berhenti berbicara, ia memegang TEPAT dua hanger kayu sekaligus, satu di tangan kiri dan satu di tangan kanan, setinggi dada untuk membandingkan: di kiri ${kiri} (${ciriSingkatVarianId(kiri)}), di kanan ${kanan} (${ciriSingkatVarianId(kanan)}); hanya dua pakaian itu yang ada di frame — tidak ada hanger ketiga, tidak ada pakaian/varian lain yang muncul; kedua pakaian besar terbaca warna/tipenya, wajahnya terlihat di tengah.${ucap}`
+        return `Tepat di detik ke-${formatDetikId(sg.mulai)}, tanpa berhenti berbicara, ia memegang TEPAT dua hanger kayu sekaligus, satu di tangan kiri dan satu di tangan kanan, setinggi dada untuk membandingkan: di kiri ${kiri} (${ciriSingkatVarianId(kiri)}), di kanan ${kanan} (${ciriSingkatVarianId(kanan)}); hanya dua pakaian itu yang ada di frame — tidak ada hanger ketiga, tidak ada pakaian/varian lain yang muncul; kedua pakaian besar terbaca warna/tipenya, wajahnya terlihat di tengah.`
       }).join(' ')
       adegan = outfitPresenter + fase
-        + ' Wajah, rambut, tubuh, dan pakaian presenter sendiri tetap sama persis; hanya pakaian di hanger yang berganti. Fase terakhir WAJIB tepat dua hanger kiri-kanan seperti disebut itu — jangan akhiri dengan satu hanger dan jangan munculkan varian ketiga.'
+        + ' Wajah, rambut, tubuh, dan pakaian presenter sendiri tetap sama persis; hanya pakaian di hanger yang berganti. Sepanjang video hanya pakaian varian yang disebut itu yang boleh ada di hanger/frame — pakaian lain apa pun tidak boleh muncul sama sekali. Fase terakhir WAJIB tepat dua hanger kiri-kanan — jangan akhiri dengan satu hanger.'
     } else {
       const item = varian[0]
         ? `${varian[0]} (${ciriSingkatVarianId(varian[0])})`
-        : potongRingkas(opts.namaProduk, 120)
-      const ucap = dialog
-        ? ` Sambil memegang hanger ia mengucapkan kata demi kata persis: "${dialog}"`
-        : ''
+        : 'produk ini'
+      if (dialog) barisDialog.push(`0–${formatDetikId(durasi)} dtk: presenter berkata: "${dialog}"`)
       adegan = outfitPresenter
-        + `Sepanjang video ia mengangkat ${item} di hanger kayu ke depan dada dengan satu tangan memegang bahu hanger, pakaian besar terbaca warna/tipenya, tidak menutupi wajah/mulut.${ucap}`
+        + `Sepanjang video ia mengangkat ${item} di hanger kayu ke depan dada dengan satu tangan memegang bahu hanger, pakaian besar terbaca warna/tipenya, tidak menutupi wajah/mulut.`
         + ' Wajah, rambut, tubuh, dan pakaian presenter sendiri tetap sama persis sepanjang video.'
     }
   } else if (pamerVarian) {
@@ -660,17 +651,11 @@ export function susunPromptBerorangAffiliate(opts: {
     const fase = segmen.map((sg, i) => {
       const pakaian = `pakaiannya ${sg.varian} (${ciriSingkatVarianId(sg.varian)})`
       const latar = LATAR_NATURAL_VARIAN[i % LATAR_NATURAL_VARIAN.length]
-      const ucap = potongan[i]
-        ? (i === 0
-          ? ` Sambil ${berjalan ? 'berjalan ' : ''}ia mengucapkan kata demi kata persis: "${potongan[i]}"`
-          : i === segmen.length - 1
-            ? ` Ia menutup ucapannya kata demi kata persis: "${potongan[i]}"`
-            : ` Ia melanjutkan ucapannya kata demi kata persis: "${potongan[i]}"`)
-        : ''
+      if (potongan[i]) barisDialog.push(`${formatDetikId(sg.mulai)}–${formatDetikId(sg.selesai)} dtk: presenter berkata: "${potongan[i]}"`)
       if (i === 0) {
-        return `Dari detik 0 sampai ${formatDetikId(sg.selesai)}, ${pakaian} dengan latar ${latar}.${ucap}`
+        return `Dari detik 0 sampai ${formatDetikId(sg.selesai)}, ${pakaian} dengan latar ${latar}.`
       }
-      return `Tepat di detik ke-${formatDetikId(sg.mulai)}, tanpa berhenti ${berjalan ? 'berjalan dan ' : ''}berbicara, ${pakaian.replace(/^pakaiannya/, 'pakaiannya berubah mulus menjadi')} dan latarnya berubah total menjadi ${latar} (latar sebelumnya hilang sepenuhnya, bukan studio yang sama).${ucap}`
+      return `Tepat di detik ke-${formatDetikId(sg.mulai)}, tanpa berhenti ${berjalan ? 'berjalan dan ' : ''}berbicara, ${pakaian.replace(/^pakaiannya/, 'pakaiannya berubah mulus menjadi')} dan latarnya berubah total menjadi ${latar} (latar sebelumnya hilang sepenuhnya, bukan studio yang sama).`
     }).join(' ')
     adegan = fase
       + ' Wajah, rambut, dan tubuhnya tetap sama persis sebelum dan sesudah setiap perubahan; hanya pakaian dan latar yang berubah, tidak ada pakaian lain di luar yang disebut itu.'
@@ -687,20 +672,20 @@ export function susunPromptBerorangAffiliate(opts: {
     opts.adaProduk
       ? `${hanger ? 'Pakaian di hanger' : 'Produknya'} sama persis seperti foto referensi ${opts.adaKarakter ? 'kedua' : 'produk itu'} — desain, label, dan bahannya sama${pamerVarian ? ', warna dan bentuknya berubah mengikuti tiap varian yang disebut' : ''}, terlihat jelas.`
       : '',
-    opts.catatanKarakter ? `Catatan modelnya: ${potongRingkas(opts.catatanKarakter, 160)}.` : '',
     !pamerVarian && !hanger && opts.videoPrompt.trim()
-      ? `Adegannya: ${potongRingkas(opts.videoPrompt, 280)}`
+      ? `Adegannya: ${potongRingkas(opts.videoPrompt.replace(/"[^"]*"/g, ''), 280)}`
       : '',
   ].filter(Boolean).join(' ')
 
+  if (dialog && !barisDialog.length) {
+    barisDialog.push(`0–${formatDetikId(durasi)} dtk: presenter berkata: "${dialog}"`)
+  }
   const ucapan = !dialog
     ? 'Ia tidak berbicara dan tidak ada suara orang lain.'
-    : pamerVarian || hanger
-      // Dialog sudah ditempel per fase di adegan; di sini cukup aturan
-      // mainnya, tanpa mengulang dialog utuh (pengulangan memicu kata
-      // berulang/parafrase).
-      ? `Semua ucapan itu satu narasi utuh dalam Bahasa Indonesia yang ia ucapkan sendiri kata demi kata persis seperti tertulis di tiap fase — bukan parafrase, jangan mengubah, menambah, mengurangi, atau mengulang kata apa pun, setiap kata satu kali saja, dan jangan berbicara dalam Bahasa Inggris. Tempo natural mengisi ${formatDetikId(durasi)} detik, ia tidak berhenti sebelum kalimat CTA terakhir (termasuk harga bila disebut di CTA) diucapkan utuh di dekat akhir, ucapan terakhir selesai sebelum video berakhir, mulutnya bergerak lip-sync mengikuti suaranya sendiri.`
-      : `Ia mengucapkan persis kalimat ini dalam Bahasa Indonesia, mulai sejak awal video dengan tempo natural mengisi ${formatDetikId(durasi)} detik dan kalimat terakhir selesai sebelum video berakhir, mulutnya bergerak lip-sync mengikuti suaranya sendiri: "${dialog}" Jangan mengubah, menambah, mengurangi, atau mengulang kata apa pun; ucapkan setiap kata satu kali saja, dan jangan berbicara dalam Bahasa Inggris.`
+    : `DIALOG (bahasa ucapan: Bahasa Indonesia). Ucapkan persis baris ini saja, tidak lebih:\n${barisDialog.join('\n')}\n`
+      + 'Hanya presenter yang berbicara, mulutnya bergerak lip-sync mengikuti suaranya sendiri dari detik pertama sampai kata terakhir. '
+      + 'Jangan mengubah, menambah, mengurangi, atau mengulang kata apa pun; setiap kata satu kali saja, tanpa Bahasa Inggris, dan jangan mengucapkan teks lain dari prompt ini. '
+      + `Tempo natural mengisi ${formatDetikId(durasi)} detik, baris terakhir (CTA termasuk harga bila disebut) diucapkan utuh di dekat akhir dan selesai sebelum video berakhir.`
 
   const penutup = 'Hanya dia yang ada di video, suaranya jelas di depan, musik latar pelan saja, tanpa teks, subtitle, logo, atau watermark di dalam video.'
 

@@ -743,9 +743,9 @@ test('segel lipsync: prompt builder menyuruh karakter bicara ke kamera (dengan &
     adaProduk: true,
   })
   assert.ok(dgnKarakter.includes('lip-sync'), 'prompt dengan karakter wajib menyebut lip-sync')
-  assert.ok(dgnKarakter.includes('mengucapkan persis kalimat ini dalam Bahasa Indonesia'), 'ucapan harus dikunci persis')
+  assert.ok(dgnKarakter.includes('DIALOG (bahasa ucapan: Bahasa Indonesia). Ucapkan persis baris ini saja'), 'ucapan harus dikunci persis')
   assert.ok(dgnKarakter.includes('"Lapar tapi mager keluar? Ambil Fukumi saja."'), 'dialog dikutip utuh satu kutipan')
-  assert.ok(dgnKarakter.includes('jangan berbicara dalam Bahasa Inggris'), 'kunci bahasa Indonesia')
+  assert.ok(dgnKarakter.includes('tanpa Bahasa Inggris'), 'kunci bahasa Indonesia')
   assert.ok(!/SCENE STAGE|NEGATIVE PROMPT/.test(dgnKarakter), 'tanpa blok meta')
   const tanpaKarakter = promptKonsistensiAffiliateServer({
     videoPrompt: 'Vertical 9:16 video. Product on table.',
@@ -755,7 +755,7 @@ test('segel lipsync: prompt builder menyuruh karakter bicara ke kamera (dengan &
     adaProduk: true,
   })
   assert.ok(tanpaKarakter.startsWith('Video vertikal 9:16 selama 15 detik'), 'tanpa foto karakter: gaya berorang tetap presenter berbicara')
-  assert.ok(tanpaKarakter.includes('mengucapkan persis kalimat ini dalam Bahasa Indonesia'), 'tanpa karakter: dialog natural, bukan voiceover')
+  assert.ok(tanpaKarakter.includes('DIALOG (bahasa ucapan: Bahasa Indonesia). Ucapkan persis baris ini saja'), 'tanpa karakter: dialog natural, bukan voiceover')
   assert.ok(!tanpaKarakter.includes('VOICEOVER — SAY EXACTLY'), 'berorang tidak memakai blok voiceover')
   assert.ok(tanpaKarakter.includes('"Narasi produk ini bagus."'), 'tanpa karakter: ucapan tetap dikunci persis')
 })

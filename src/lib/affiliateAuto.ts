@@ -340,6 +340,36 @@ function sanitasiCtaVarianAffiliate(cta: string, productVariants?: string | stri
 }
 
 /**
+ * Sanitasi caption/hashtags terhadap varian asing (bukti live 24 Des
+ * 2026: caption memuat #kemejabiru padahal varian campaign Marun/Sage).
+ * Kalimat caption & hashtag yang menyebut warna/tipe di luar daftar
+ * varian dibuang; hashtag gabungan (#kemejabiru) dicek substring.
+ */
+export function sanitasiCaptionVarianAffiliate(
+  caption: string,
+  hashtags: string,
+  productVariants?: string | string[],
+): { caption: string; hashtags: string } {
+  const varian = parseVarianProdukAffiliate(productVariants)
+  const cap = String(caption || '').trim()
+  const tag = String(hashtags || '').trim()
+  if (varian.length < 2) return { caption: cap, hashtags: tag }
+  const diizinkan = new Set(varian.flatMap((v) => tokenNarasi(v)))
+  const asingTeks = (teks: string) => tokenNarasi(teks.replace(/keranjang kuning/gi, 'keranjang'))
+    .some((t) => WARNA_TIPE_VARIAN.has(t) && !diizinkan.has(t))
+  const asingTag = (t: string) => {
+    const bersih = t.replace(/^#/, '').toLowerCase()
+    if (asingTeks(bersih)) return true
+    return [...WARNA_TIPE_VARIAN].some((w) => !diizinkan.has(w) && bersih.includes(w))
+  }
+  const captionBersih = (cap.match(/[^.!?\n]+[.!?]?/g) || [])
+    .map((k) => k.trim()).filter((k) => k && !asingTeks(k) && !k.split(/\s+/).some((t) => t.startsWith('#') && asingTag(t)))
+    .join(' ')
+  const hashtagsBersih = tag.split(/\s+/).filter((t) => t && !asingTag(t)).join(' ')
+  return { caption: captionBersih, hashtags: hashtagsBersih }
+}
+
+/**
  * Rapikan script+CTA hasil AI ke TARGET atas durasi (bukan maks aman):
  * bukti live 24 Des 2026 script AI 31 kata + CTA 5 = 36 kata — tepat di
  * maks aman tapi di atas target @15 dtk, dan kalimatnya berakhir
@@ -358,7 +388,7 @@ export function rapikanNarasiAffiliate(
   durasiDetik: number,
   productVariants?: string | string[],
 ): { script: string; cta: string; dirapikan: boolean } {
-  const { target } = targetKataNarasiAffiliate(durasiDetik)
+  const { min, target } = targetKataNarasiAffiliate(durasiDetik)
   const hitung = (t: string) => t.trim().split(/\s+/).filter(Boolean).length
   let s = String(script || '').replace(/\s+/g, ' ').trim()
   let c = String(cta || '').replace(/\s+/g, ' ').trim()
@@ -375,6 +405,23 @@ export function rapikanNarasiAffiliate(
   c = sanitasiCtaVarianAffiliate(c, productVariants)
   const jatahScript = Math.max(1, target - hitung(c))
   s = sanitasiScriptVarianAffiliate(s, productVariants, jatahScript)
+  // Script hasil sanitasi/AI bisa jauh di bawah target (bukti live:
+  // 8 kata + CTA 4 = 12 dari target 21-24) sehingga Omni mengisi sisa
+  // durasi dengan improvisasi. Tambah kalimat pengisi aman (tanpa
+  // warna/tipe/klaim) sampai total script+CTA mencapai min target.
+  const PENGISI_AMAN = [
+    'Bahannya nyaman dipakai untuk aktivitas harian kamu.',
+    'Modelnya simpel dan mudah dipadukan setiap hari.',
+    'Cocok dipakai santai maupun untuk acara rapi.',
+    'Modelnya simpel mudah dipadukan harian.',
+    'Pilih yang paling pas dengan gaya kamu.',
+    'Nyaman dipakai seharian penuh.',
+  ]
+  for (const kalimat of parseVarianProdukAffiliate(productVariants).length >= 2 ? PENGISI_AMAN : []) {
+    if (hitung(s) + hitung(c) >= min) break
+    if (hitung(s) + hitung(kalimat) > jatahScript) continue
+    s = `${s.replace(/\s+$/, '')}${s && !/[.!?]$/.test(s.trim()) ? '.' : ''} ${kalimat}`.trim()
+  }
   if (hitung(s) <= jatahScript) {
     if (s && kataTerakhirGantung(s)) s = tutupKalimatUtuh(s)
     return { script: s, cta: c, dirapikan: s !== awalS || c !== awalC }
@@ -497,7 +544,7 @@ export function panduanNarasiAffiliate(style: string, durasiDetik: number, produ
     `STRUKTUR ${d} DETIK: ${beatNarasi(d)}. Hook di awal, isi di tengah, CTA kalimat TERAKHIR di dekat akhir video — jangan taruh CTA di tengah. Frasa antar beat harus nyambung (ada jembatan kalimat), tidak melompat topik. Tulis 3-5 kalimat pendek terpisah (hook, 1-3 kalimat inti, CTA) supaya ada jeda napas natural antar kalimat.`,
     `ANGGARAN GABUNGAN script+CTA: field "script" sekitar ${target - cta} kata dan field "cta" sekitar ${cta} kata, jumlahnya ${min}-${target} kata. Jatah script = ${target} dikurangi kata CTA yang kamu tulis (mis. CTA ${cta + 1} kata → script maksimal ${target - cta - 1} kata). Hitung kata script dan CTA SEBELUM output; kalau totalnya di atas ${target} kata, persingkat script-nya dulu — jangan korbankan hook, sebutan varian, atau CTA.`,
     `KALIMAT HARUS LENGKAP: setiap kalimat script dan CTA utuh dengan subjek-predikat jelas dan diakhiri tanda baca. DILARANG kalimat berakhir kata gantung seperti "dengan", "dan", "untuk", "yang", "di", "ke", atau "dari" — kalimat seperti "...nyaman dipakai sehari-hari dengan." itu SALAH. Kalau kata tidak cukup, buang satu klausa utuh, jangan potong kalimat di tengah.`,
-    `JATAH KATA per bagian (dari target ${target}): hook sekitar ${hook} kata (1 kalimat pendek, WAJIB jadi kalimat pertama script — jangan diulang di tempat lain), inti sekitar ${inti} kata, CTA sekitar ${cta} kata (1 kalimat terakhir). Setiap kalimat maks 12 kata dan satu klausa — hindari kalimat majemuk panjang yang bikin cepat. Isi inti dengan detail konkret dari data produk (warna/tipe/harga/cara pakai) supaya kata cukup tanpa mengarang klaim.`,
+    `JATAH KATA per bagian (dari target ${target}): hook sekitar ${hook} kata (1 kalimat pendek, WAJIB jadi kalimat pertama script — field hook hanya judul, TIDAK diucapkan terpisah dan jangan diulang di tempat lain), inti sekitar ${inti} kata, CTA sekitar ${cta} kata (1 kalimat terakhir). Setiap kalimat maks 12 kata dan satu klausa — hindari kalimat majemuk panjang yang bikin cepat. Isi inti dengan detail konkret dari data produk (warna/tipe/harga/cara pakai) supaya kata cukup tanpa mengarang klaim.`,
     `GAYA "${style}": ${gaya}`,
     gayaPovAffiliate(style)
       ? 'SUMBER SUARA: narasi voiceover (POV tangan saja, tidak ada orang berbicara di kamera).'
