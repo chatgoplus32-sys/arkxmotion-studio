@@ -54,10 +54,12 @@ export function promptKonsistensiAffiliate(opts: {
   const varianProduk = parseVarianProdukAffiliate(opts.productVariants)
   const pamerVarian = varianProduk.length >= 2
   const adaKarakter = pov ? false : opts.adaKarakter
-  const outfit = pov ? '' : (opts.outfit || '').trim()
+  // Pamer varian: outfit ditentukan daftar varian — preset outfit satuan
+  // akan bertabrakan ("MUST be changed to this outfit" vs ganti tiap varian).
+  const outfit = pov || pamerVarian ? '' : (opts.outfit || '').trim()
   const baris: string[] = [opts.videoPrompt.trim()]
   if (pov) baris.push(stagingPovAffiliate(opts.style))
-  if (berjalan) baris.push(stagingBerjalanAffiliate())
+  if (berjalan) baris.push(stagingBerjalanAffiliate(pamerVarian))
   if (pamerVarian) baris.push(stagingVarianProdukAffiliate(varianProduk, { pov, berjalan }))
   if (adaKarakter && opts.adaProduk) {
     baris.push(
@@ -99,6 +101,7 @@ export function promptKonsistensiAffiliate(opts: {
         ? 'The model walks toward the camera and keeps her face visible to the camera while walking and turning, and her mouth visibly articulates every word in natural lip-sync with these lines. '
         : 'The character faces the camera the whole time, holding/showing the product, and her mouth visibly articulates every word in natural lip-sync with these lines. ')
       : 'A clear Indonesian voiceover speaks these lines; the voice is the only speech track. ')
+    + 'The voice must be LOUD, clear, and in the foreground — narration is the main audio track, never quiet or buried under music or ambience. '
     + 'Finish speaking completely BEFORE the final second — the last word must end before the video ends, never cut off mid-word or mid-sentence. Background music optional but must stay quiet under the voice.',
   )
   return baris.filter(Boolean).join('\n')
@@ -175,6 +178,39 @@ export function narasiKepanjangan(
   const maks = maksKataScriptAffiliate(durasiDetik)
   if (kata <= maks) return null
   return { kata, maks, kelebihan: kata - maks, persen: Math.round((kata / maks) * 100) }
+}
+
+/**
+ * Rapikan script+CTA hasil AI supaya total kata yang diucapkan tidak pernah
+ * melebihi anggaran durasi (bukti live 24 Des 2026: AI mengembalikan 24 kata
+ * untuk batas 22 walau panduan sudah tegas — varian tersimpan tapi generate
+ * ditolak). CTA dipertahankan utuh sebisa mungkin; script dipangkas dari
+ * kalimat terakhir, dan bila masih lebih, kata ekor kalimat terakhir dibuang
+ * lalu ditutup tanda baca. Tidak mengubah apa pun bila sudah pas.
+ */
+export function rapikanNarasiAffiliate(
+  script: string,
+  cta: string,
+  durasiDetik: number,
+): { script: string; cta: string; dirapikan: boolean } {
+  const maks = maksKataScriptAffiliate(durasiDetik)
+  const hitung = (t: string) => t.trim().split(/\s+/).filter(Boolean).length
+  let s = String(script || '').replace(/\s+/g, ' ').trim()
+  let c = String(cta || '').replace(/\s+/g, ' ').trim()
+  if (hitung(s) + hitung(c) <= maks) return { script: s, cta: c, dirapikan: false }
+  // CTA sendiri kepanjangan: pangkas CTA ke jatah wajar (maks 1/3 anggaran).
+  const jatahCta = Math.max(3, Math.floor(maks / 3))
+  if (hitung(c) > jatahCta) {
+    c = c.split(/\s+/).slice(0, jatahCta).join(' ').replace(/[,;:]+$/, '') + '!'
+  }
+  const jatahScript = Math.max(1, maks - hitung(c))
+  if (hitung(s) > jatahScript) {
+    // Pangkas kata ekor saja — membuang kalimat terakhir utuh bisa
+    // menghilangkan sebutan varian/harga yang justru inti narasinya.
+    s = s.split(/\s+/).slice(0, jatahScript).join(' ').replace(/[,;:]+$/, '')
+    if (!/[.!?]$/.test(s)) s += '.'
+  }
+  return { script: s, cta: c, dirapikan: true }
 }
 
 /** Struktur beat narasi untuk satu durasi video (detik): hook → inti → CTA. */

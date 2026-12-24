@@ -2636,7 +2636,11 @@ async function simpanHasilJob(
         if (bersih && !bersih.applied && bersih.reason) {
           console.warn(`[nexabot-local] save ${jobId} pipeline python tidak membersihkan (${bersih.reason}) — pakai pembersih standar`)
         }
-        bersih = await cleanVideoIfVideo(bufferHasil, mimeType, ext)
+        // Hasil Affiliate Automation (nama file affiliate-auto-*) sekalian
+        // dinormalisasi volumenya supaya narasi voiceover jelas terdengar.
+        bersih = await cleanVideoIfVideo(bufferHasil, mimeType, ext, {
+          normalisasiAudio: String(req.body?.filename || '').startsWith('affiliate-auto-'),
+        })
       }
       watermark = { applied: bersih.applied, via: bersih.via }
       if (bersih.applied) {

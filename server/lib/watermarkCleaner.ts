@@ -319,11 +319,19 @@ function jalankanProses(
  * (libx264 + audio asli disalin). Frame diproses streaming, jadi memori
  * hanya menahan sepotong frame terakhir — bukan seluruh video mentah.
  */
+/**
+ * Filter normalisasi volume narasi affiliate: voiceover hasil generate
+ * sering pelan (mean -36 s.d. -51 dB pada contoh live 24 Des 2026).
+ * loudnorm satu lintasan ke -16 LUFS, true-peak -1,5 dB (aman clipping).
+ */
+export const FILTER_NORMALISASI_AUDIO_AFFILIATE = 'loudnorm=I=-16:TP=-1.5:LRA=11'
+
 async function prosesExact(
   inFile: string,
   outFile: string,
   info: ProbeInfo,
   plan: FramePlan,
+  normalisasiAudio = false,
 ): Promise<void> {
   const frameBytes = info.width * info.height * 4
   const decode = spawn('ffmpeg', [
@@ -341,7 +349,11 @@ async function prosesExact(
       ? ['-vf', 'pad=ceil(iw/2)*2:ceil(ih/2)*2']
       : []),
     '-c:v', 'libx264', '-preset', 'superfast', '-crf', '17', '-pix_fmt', 'yuv420p',
-    ...(info.hasAudio ? ['-c:a', 'copy'] : []),
+    ...(info.hasAudio
+      ? normalisasiAudio
+        ? ['-af', FILTER_NORMALISASI_AUDIO_AFFILIATE, '-c:a', 'aac', '-b:a', '160k']
+        : ['-c:a', 'copy']
+      : []),
     '-shortest', outFile,
   )
   const encode = spawn('ffmpeg', ['-v', 'error', ...encodeArgs], { stdio: ['pipe', 'ignore', 'pipe'] })
@@ -394,6 +406,7 @@ async function prosesBlurRegion(
   inFile: string,
   outFile: string,
   info: ProbeInfo,
+  normalisasiAudio = false,
 ): Promise<void> {
   const cfg = detectWatermarkConfig(info.width, info.height)
   const pos = calculateWatermarkPosition(info.width, info.height, cfg)
@@ -412,7 +425,11 @@ async function prosesBlurRegion(
     '-map', '[v]',
     ...(info.hasAudio ? ['-map', '0:a?'] : []),
     '-c:v', 'libx264', '-preset', 'superfast', '-crf', '17', '-pix_fmt', 'yuv420p',
-    ...(info.hasAudio ? ['-c:a', 'copy'] : []),
+    ...(info.hasAudio
+      ? normalisasiAudio
+        ? ['-af', FILTER_NORMALISASI_AUDIO_AFFILIATE, '-c:a', 'aac', '-b:a', '160k']
+        : ['-c:a', 'copy']
+      : []),
     outFile,
   ]
   await jalankanProses('ffmpeg', ['-v', 'error', ...args])
@@ -428,6 +445,7 @@ export async function cleanVideoIfVideo(
   input: Buffer,
   mimeType: string,
   ext: string,
+  opts?: { normalisasiAudio?: boolean },
 ): Promise<CleanVideoResult> {
   const mime = (mimeType || '').split(';')[0].trim().toLowerCase()
   const e = (ext || '').toLowerCase().replace(/^\./, '')
@@ -435,7 +453,7 @@ export async function cleanVideoIfVideo(
   if (!isVideo) {
     return { buffer: input, applied: false, via: 'none', reason: 'bukan video' }
   }
-  return cleanVideoWatermark(input)
+  return cleanVideoWatermark(input, opts)
 }
 
 /**
@@ -444,7 +462,10 @@ export async function cleanVideoIfVideo(
  * katalog. Selalu mengembalikan buffer yang bisa diputar; `applied=false`
  * hanya bila kedua jalur gagal menyiapkan output (buffer asli utuh).
  */
-export async function cleanVideoWatermark(input: Buffer): Promise<CleanVideoResult> {
+export async function cleanVideoWatermark(
+  input: Buffer,
+  opts?: { normalisasiAudio?: boolean },
+): Promise<CleanVideoResult> {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'arkx-wm-'))
   const inFile = path.join(dir, 'in.mp4')
   const outFile = path.join(dir, 'out.mp4')
@@ -465,13 +486,13 @@ export async function cleanVideoWatermark(input: Buffer): Promise<CleanVideoResu
     }
 
     if (plan) {
-      await prosesExact(inFile, outFile, info, plan)
+      await prosesExact(inFile, outFile, info, plan, !!opts?.normalisasiAudio)
       const buffer = fs.readFileSync(outFile)
       if (!buffer.length) throw new Error('Hasil pembersihan exact kosong')
       return { buffer, applied: true, via: 'gemini-exact' }
     }
 
-    await prosesBlurRegion(inFile, outFile, info)
+    await prosesBlurRegion(inFile, outFile, info, !!opts?.normalisasiAudio)
     const buffer = fs.readFileSync(outFile)
     if (!buffer.length) throw new Error('Hasil pembersihan blur kosong')
     return { buffer, applied: true, via: 'seam-area' }

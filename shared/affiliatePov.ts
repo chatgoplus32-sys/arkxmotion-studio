@@ -24,11 +24,14 @@ export function gayaBerjalanAffiliate(style?: string | null): boolean {
  * outfit berganti tiap varian, wajah sama konsisten, suasana berganti.
  * Narasi mengikuti pola berorang (script+CTA diucapkan, lip-sync).
  */
-export function stagingBerjalanAffiliate(): string {
+export function stagingBerjalanAffiliate(adaVarian = true): string {
   return [
     'WALKING MODEL SHOWCASE: the same model walks toward the camera in a relaxed, confident catwalk — full body visible head to toe, natural stride, gentle turn/spin to show the outfit from the side and back, then faces the camera again with a friendly smile. '
-    + 'Her face, hairstyle, and identity stay EXACTLY the same in every segment; only the outfit/product variant and the setting change. '
-    + 'Each variant gets its own walking segment with a clean hard cut to the next outfit in a clearly different setting/background and lighting that matches the variant. '
+    + 'Her face, hairstyle, and identity stay EXACTLY the same in every segment'
+    + (adaVarian
+      ? '; only the outfit/product variant and the setting change. '
+        + 'Each variant gets its own walking segment with a clean hard cut to the next outfit in a clearly different setting/background and lighting that matches the variant. '
+      : '; she wears the same outfit for the whole walk in one consistent setting. ')
     + 'The outfit/product stays large, sharp, and clearly readable while she walks; the camera stays steady at a flattering full-body distance and never crops the outfit out of frame.',
   ].join('\n')
 }

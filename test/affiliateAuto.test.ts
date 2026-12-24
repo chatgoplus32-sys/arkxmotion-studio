@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import db from '../server/db.ts'
 import { deteksiMarketplace, urlValid, countValid, characterImageValid, httpsUrlValid, resultUrlValid, varianScriptError, pulihkanVarianMacet, AFFILIATE_STYLES, normalisasiUrlProduk, produkDuplikat, batasProdukError, batasCampaignError, batasScriptError, batasVideoError, hitungScriptHariIni, catatScriptHariIni, hitungVideoHariIni, catatVideoHariIni, MAKS_PRODUK_PER_USER, MAKS_CAMPAIGN_PER_PRODUK, MAKS_SCRIPT_PER_HARI, MAKS_VIDEO_PER_HARI } from '../server/routes/affiliateAuto.ts'
-import { urutanMediaAffiliate, promptKonsistensiAffiliate, varianAntrean, sanitasiNamaFile, namaFileVideoAffiliate, validasiDaftarVarian, varianScriptTidakLengkap, durasiVideoAffiliate, maksKataScriptAffiliate, DURASI_VIDEO_AFFILIATE, panduanNarasiAffiliate, aturanAntiOverclaim, deteksiOverclaim, deteksiOverclaimDenganProduk, sertifikatTerdukungOlehProduk, narasiKepanjangan, estimasiDetikBaca, DAFTAR_OUTFIT_PRESET_AFFILIATE, outfitUntukUrutan, gayaPovAffiliate } from '../src/lib/affiliateAuto.ts'
+import { urutanMediaAffiliate, promptKonsistensiAffiliate, varianAntrean, sanitasiNamaFile, namaFileVideoAffiliate, validasiDaftarVarian, varianScriptTidakLengkap, durasiVideoAffiliate, maksKataScriptAffiliate, DURASI_VIDEO_AFFILIATE, panduanNarasiAffiliate, aturanAntiOverclaim, deteksiOverclaim, deteksiOverclaimDenganProduk, sertifikatTerdukungOlehProduk, narasiKepanjangan, rapikanNarasiAffiliate, estimasiDetikBaca, DAFTAR_OUTFIT_PRESET_AFFILIATE, outfitUntukUrutan, gayaPovAffiliate } from '../src/lib/affiliateAuto.ts'
 import { promptKonsistensiAffiliateServer } from '../server/lib/affiliateBulkWorker.ts'
 
 after(() => bersihkanTempDb())
@@ -761,4 +761,47 @@ test('panduan narasi pamer varian + menu UI/API varian terdaftar', () => {
   assert.match(routes, /parseVarianProdukAffiliate/)
   const kolom = db.prepare('PRAGMA table_info(affiliate_auto_campaign)').all() as { name: string }[]
   assert.ok(kolom.some((c) => c.name === 'product_variants'), 'kolom product_variants ada')
+})
+
+test('audit final: rapikan narasi AI, outfit tak tabrakan varian, berjalan tanpa varian, loudnorm affiliate', () => {
+  // Bukti live: script AI 24 kata untuk batas 22 (15 dtk) dirapikan, CTA utuh.
+  const rapi = rapikanNarasiAffiliate(
+    'Cari outfit harian? Tersedia kaos hitam, putih, sampai kemeja biru yang nyaman dipakai setiap hari untuk semua aktivitasmu.',
+    'Harganya cuma sembilan puluh sembilan ribu rupiah!',
+    15,
+  )
+  assert.equal(rapi.dirapikan, true)
+  assert.equal(narasiKepanjangan(rapi.script, 15, rapi.cta), null)
+  assert.match(rapi.script, /kaos hitam/)
+  const pas = rapikanNarasiAffiliate('Kaos nyaman dipakai.', 'Klik sekarang!', 15)
+  assert.deepEqual(pas, { script: 'Kaos nyaman dipakai.', cta: 'Klik sekarang!', dirapikan: false })
+  // Outfit preset tidak boleh bertabrakan dengan outfit varian (client=server).
+  const dasar = {
+    videoPrompt: 'Show the product.', script: 'Kaos nyaman.', cta: 'Klik sekarang!',
+    namaProduk: 'Kaos Polos', adaKarakter: true, adaProduk: true, durationSeconds: 15,
+    outfit: 'Blazer krem elegan di kafe modern',
+  }
+  const varian = ['Kaos Hitam', 'Kemeja Biru']
+  const pamer = promptKonsistensiAffiliate({ ...dasar, style: 'Pamer Varian Model Berjalan', productVariants: varian })
+  assert.doesNotMatch(pamer, /OUTFIT & NUANCE/)
+  assert.equal(promptKonsistensiAffiliateServer({ ...dasar, style: 'Pamer Varian Model Berjalan', productVariants: varian }), pamer)
+  assert.match(pamer, /voice must be LOUD, clear, and in the foreground/)
+  // Berjalan tanpa varian: satu outfit konsisten, bukan janji ganti outfit.
+  const jalanPolos = promptKonsistensiAffiliate({ ...dasar, style: 'Pamer Varian Model Berjalan' })
+  assert.match(jalanPolos, /same outfit for the whole walk/)
+  assert.doesNotMatch(jalanPolos, /Each variant gets its own walking segment/)
+  assert.equal(promptKonsistensiAffiliateServer({ ...dasar, style: 'Pamer Varian Model Berjalan' }), jalanPolos)
+  // Seal: rapikan dipakai sebelum simpan script, CTA bisa diedit, loudnorm
+  // hanya jalur affiliate (bulk + nama file affiliate-auto- di relay simpan).
+  const halaman = fs.readFileSync(new URL('../src/pages/AffiliateAutomation.tsx', import.meta.url), 'utf8')
+  assert.match(halaman, /rapikanNarasiAffiliate\(String\(v\.script/)
+  assert.match(halaman, /CTA \(ikut diucapkan di akhir narasi\)/)
+  assert.match(halaman, /Gaya model berjalan paling bagus dengan minimal 2 varian/)
+  const worker = fs.readFileSync(new URL('../server/lib/affiliateBulkWorker.ts', import.meta.url), 'utf8')
+  assert.match(worker, /cleanVideoWatermark\(buf, \{ normalisasiAudio: true \}\)/)
+  assert.match(worker, /!gayaPovAffiliate\(campaign\.style\)/)
+  const cleaner = fs.readFileSync(new URL('../server/lib/watermarkCleaner.ts', import.meta.url), 'utf8')
+  assert.match(cleaner, /loudnorm=I=-16:TP=-1\.5:LRA=11/)
+  const relay = fs.readFileSync(new URL('../server/routes/nexabot.ts', import.meta.url), 'utf8')
+  assert.match(relay, /startsWith\('affiliate-auto-'\)/)
 })

@@ -487,10 +487,12 @@ export function promptKonsistensiAffiliateServer(opts: {
   const varianProduk = parseVarianProdukAffiliate(opts.productVariants)
   const pamerVarian = varianProduk.length >= 2
   const adaKarakter = pov ? false : opts.adaKarakter
-  const outfit = pov ? '' : (opts.outfit || '').trim()
+  // Pamer varian: outfit ditentukan daftar varian — preset outfit satuan
+  // akan bertabrakan ("MUST be changed to this outfit" vs ganti tiap varian).
+  const outfit = pov || pamerVarian ? '' : (opts.outfit || '').trim()
   const baris: string[] = [opts.videoPrompt.trim()]
   if (pov) baris.push(stagingPovAffiliate(opts.style))
-  if (berjalan) baris.push(stagingBerjalanAffiliate())
+  if (berjalan) baris.push(stagingBerjalanAffiliate(pamerVarian))
   if (pamerVarian) baris.push(stagingVarianProdukAffiliate(varianProduk, { pov, berjalan }))
   if (adaKarakter && opts.adaProduk) {
     baris.push(
@@ -532,6 +534,7 @@ export function promptKonsistensiAffiliateServer(opts: {
         ? 'The model walks toward the camera and keeps her face visible to the camera while walking and turning, and her mouth visibly articulates every word in natural lip-sync with these lines. '
         : 'The character faces the camera the whole time, holding/showing the product, and her mouth visibly articulates every word in natural lip-sync with these lines. ')
       : 'A clear Indonesian voiceover speaks these lines; the voice is the only speech track. ')
+    + 'The voice must be LOUD, clear, and in the foreground — narration is the main audio track, never quiet or buried under music or ambience. '
     + 'Finish speaking completely BEFORE the final second — the last word must end before the video ends, never cut off mid-word or mid-sentence. Background music optional but must stay quiet under the voice.',
   )
   return baris.filter(Boolean).join('\n')
@@ -616,7 +619,7 @@ export function buatDepsDefault(): BulkDeps {
     submit: (payload) => submitNexabotOmniSession(payload),
     pollStatus: (taskId, accountId) => fetchNexabotOmniStatusSession(taskId, accountId),
     unduh: (taskId, accountId) => fetchNexabotOmniDownloadSession(taskId, accountId),
-    bersihkan: (buf) => cleanVideoWatermark(buf),
+    bersihkan: (buf) => cleanVideoWatermark(buf, { normalisasiAudio: true }),
     simpan: simpanHasilDefault,
     ambilMedia: (url, label) => ambilMediaReferensi(url, label),
     cekKelayakanKunci: (userId) => bulkCookieEligible(userId),
@@ -898,7 +901,9 @@ export async function prosesSatuVarianBulk(
     // supaya tiap video dalam satu run berkostum/bernuansa berbeda
     // tanpa user harus menekan "Variasikan outfit" dulu. Outfit yang
     // sudah diisi manual/tombol variasikan TIDAK ditimpa.
-    if (!variant.outfit?.trim()) {
+    // POV tidak memakai outfit (tangan saja) dan pamer varian outfit-nya
+    // ditentukan daftar varian — preset di sini hanya membingungkan log/UI.
+    if (!variant.outfit?.trim() && !gayaPovAffiliate(campaign.style) && parseVarianProdukAffiliate(campaign.product_variants).length < 2) {
       const preset = outfitUntukUrutan(variant.id)
       db.prepare(
         `UPDATE affiliate_auto_variant SET outfit = ?, updated_at = CURRENT_TIMESTAMP

@@ -226,7 +226,7 @@ test('cleanVideoIfVideo: non-video dilewati apa adanya tanpa FFmpeg', async () =
 test('route relay /save memakai cleanVideoIfVideo di simpanHasilJob (jalur ARKX Animasi)', () => {
   const route = fs.readFileSync(new URL('../server/routes/nexabot.ts', import.meta.url), 'utf8')
   assert.ok(route.includes("import { cleanVideoIfVideo } from '../lib/watermarkCleaner.js'"), 'route mengimpor cleaner server')
-  assert.ok(route.includes('cleanVideoIfVideo(bufferHasil, mimeType, ext)'), 'simpanHasilJob membersihkan sebelum storeMedia')
+  assert.ok(route.includes('cleanVideoIfVideo(bufferHasil, mimeType, ext, {'), 'simpanHasilJob membersihkan sebelum storeMedia')
   // Kedua endpoint simpan (Omni dan Veo) berbagi simpanHasilJob yang sama.
   assert.ok(route.includes("router.post('/save/:id'"), 'endpoint /save ada')
   assert.ok(route.includes("router.post('/veo/save/:id'"), 'endpoint /veo/save ada')

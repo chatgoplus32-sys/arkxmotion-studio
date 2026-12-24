@@ -10,7 +10,7 @@ import {
 import { refundNexabotWallet, fetchNexabotWallet, nexabotFreeForModel, NEXABOT_PRICE_FALLBACK } from '@/lib/nexabotWallet'
 import { rememberPendingCharge } from '@/lib/pendingCharges'
 import { uploadBlobToCdn } from '@/lib/cdn'
-import { promptKonsistensiAffiliate, urutanMediaAffiliate, varianAntrean, sanitasiNamaFile, namaFileVideoAffiliate, varianScriptTidakLengkap, DURASI_VIDEO_AFFILIATE, durasiVideoAffiliate, maksKataScriptAffiliate, panduanNarasiAffiliate, aturanAntiOverclaim, deteksiOverclaim, deteksiOverclaimDenganProduk, narasiKepanjangan, estimasiDetikBaca, outfitUntukUrutan, gayaPovAffiliate, gayaBerjalanAffiliate, parseVarianProdukAffiliate, MAKS_VARIAN_PRODUK_AFFILIATE } from '@/lib/affiliateAuto'
+import { promptKonsistensiAffiliate, urutanMediaAffiliate, varianAntrean, sanitasiNamaFile, namaFileVideoAffiliate, varianScriptTidakLengkap, DURASI_VIDEO_AFFILIATE, durasiVideoAffiliate, maksKataScriptAffiliate, panduanNarasiAffiliate, aturanAntiOverclaim, deteksiOverclaim, deteksiOverclaimDenganProduk, narasiKepanjangan, rapikanNarasiAffiliate, estimasiDetikBaca, outfitUntukUrutan, gayaPovAffiliate, gayaBerjalanAffiliate, parseVarianProdukAffiliate, MAKS_VARIAN_PRODUK_AFFILIATE } from '@/lib/affiliateAuto'
 import { startGenerationTask, removeActiveTask, throwIfGenerationStopped, GenerationStoppedError } from '@/lib/backgroundTasks'
 import { putarGemini, kunciGeminiPribadi } from '@/lib/geminiRotation'
 import { runNexabotJobWithSessionFallback } from '@/pages/image-to-video/nexabotSessionFallback'
@@ -418,7 +418,9 @@ export default function AffiliateAutomationPage() {
           panduanNarasiAffiliate(camp.style, durasiScript, camp.product_variants),
           gayaPovAffiliate(camp.style)
             ? 'Setiap varian: hook 1 kalimat pendek (maks 10 kata), script voiceover sebagai satu narasi mengalir (bukan bullet), cta 1 kalimat, caption siap posting, hashtags (8-12, pisah spasi), video_prompt bahasa Inggris untuk video vertikal 9:16 gaya POV: kamera sudut pandang orang pertama, HANYA tangan yang membuka/memegang/menunjukkan produk, tanpa wajah/orang/cermin, narasi voiceover.'
-            : 'Setiap varian: hook 1 kalimat pendek (maks 10 kata), script voiceover sebagai satu narasi mengalir (bukan bullet), cta 1 kalimat, caption siap posting, hashtags (8-12, pisah spasi), video_prompt bahasa Inggris untuk video vertikal 9:16: presenter SELALU menghadap kamera sambil memegang produk dan berbicara ke kamera di setiap beat (bukan adegan membelakangi/b-roll bisu), wajah terlihat jelas agar gerakan bibirnya mengikuti narasi.',
+            : gayaBerjalanAffiliate(camp.style)
+              ? 'Setiap varian: hook 1 kalimat pendek (maks 10 kata), script voiceover sebagai satu narasi mengalir (bukan bullet), cta 1 kalimat, caption siap posting, hashtags (8-12, pisah spasi), video_prompt bahasa Inggris untuk video vertikal 9:16 gaya model berjalan: model yang sama berjalan catwalk santai ke arah kamera (seluruh badan terlihat), berputar menunjukkan outfit, outfit berganti tiap varian warna/tipe dengan suasana berbeda, wajah tetap sama dan terlihat ke kamera agar gerakan bibir mengikuti narasi.'
+              : 'Setiap varian: hook 1 kalimat pendek (maks 10 kata), script voiceover sebagai satu narasi mengalir (bukan bullet), cta 1 kalimat, caption siap posting, hashtags (8-12, pisah spasi), video_prompt bahasa Inggris untuk video vertikal 9:16: presenter SELALU menghadap kamera sambil memegang produk dan berbicara ke kamera di setiap beat (bukan adegan membelakangi/b-roll bisu), wajah terlihat jelas agar gerakan bibirnya mengikuti narasi.',
           'DILARANG membuat klaim produk di luar data di atas (manfaat, garansi, diskon, testimoni). Bahasa natural, tiap varian berbeda sudutnya.',
           ...(antiOverclaim ? [aturanAntiOverclaim()] : []),
         ].join('\n')
@@ -453,7 +455,15 @@ export default function AffiliateAutomationPage() {
         const teks = (hasil.candidates?.[0]?.content?.parts || []).filter((p: any) => !p.thought).map((p: any) => p.text || '').join('')
         const parsed = JSON.parse(teks)
         const mentah = (Array.isArray(parsed.variants) ? parsed.variants : []).slice(0, ukuranChunk)
-        const daftar = mentah.filter((v: any) => !varianScriptTidakLengkap(v || {}))
+        // AI kadang melebihi anggaran kata walau panduan tegas (24/22 kata
+        // pada uji live) — rapikan script+CTA ke batas durasi SEBELUM
+        // tersimpan supaya generate tidak ditolak.
+        const daftar = mentah
+          .filter((v: any) => !varianScriptTidakLengkap(v || {}))
+          .map((v: any) => {
+            const rapi = rapikanNarasiAffiliate(String(v.script || ''), String(v.cta || ''), durasiScript)
+            return rapi.dirapikan ? { ...v, script: rapi.script, cta: rapi.cta } : v
+          })
         dilewati += mentah.length - daftar.length
         if (!daftar.length) continue
         const data = await api(`/campaigns/${camp.id}/scripts`, { method: 'POST', body: JSON.stringify({ count: ukuranChunk, style: camp.style, variants: daftar }) })
@@ -925,6 +935,8 @@ export default function AffiliateAutomationPage() {
             )}
             {parseVarianProdukAffiliate(varianProduk).length === 1 && <p className="text-xs text-amber-500 mt-1">Baru 1 varian — tambahkan minimal 1 lagi agar menu pamer varian aktif.</p>}
             {parseVarianProdukAffiliate(varianProduk).length >= 2 && <p className="text-xs text-emerald-500 mt-1">✓ Pamer varian aktif: {parseVarianProdukAffiliate(varianProduk).join(' → ')}</p>}
+            {gayaBerjalanAffiliate(campaign.style) && parseVarianProdukAffiliate(varianProduk).length < 2 && <p className="text-xs text-amber-500 mt-1">⚠ Gaya model berjalan paling bagus dengan minimal 2 varian di atas — tanpa varian, model berjalan dengan satu outfit saja.</p>}
+            {parseVarianProdukAffiliate(varianProduk).length > Math.floor(campaign.video_duration / 2.5) && <p className="text-xs text-amber-500 mt-1">⚠ {parseVarianProdukAffiliate(varianProduk).length} varian dalam video {campaign.video_duration} detik itu padat (tiap varian kurang dari 2,5 detik) — kurangi varian atau pakai durasi 15 detik agar tiap varian terbaca.</p>}
           </div>
           <div><Label>Bahasa</Label><Input value={campaign.language} onChange={(e) => setCampaign({ ...campaign, language: e.target.value })} /></div>
           <div><Label>Catatan karakter</Label><Input value={campaign.character_note} onChange={(e) => setCampaign({ ...campaign, character_note: e.target.value })} placeholder="mis. model Yogi, pria 30an" /></div>
@@ -1056,10 +1068,12 @@ export default function AffiliateAutomationPage() {
                 {busy === 'antrean' ? <Loader2 className="h-4 w-4 animate-spin" /> : <ListVideo className="h-4 w-4" />}
                 Generate semua varian (antrean {varianAntrean(variants).length})
               </Button>
+              {!gayaPovAffiliate(campaigns.find((c) => c.id === campaignId)?.style) && parseVarianProdukAffiliate(campaigns.find((c) => c.id === campaignId)?.product_variants).length < 2 && (
               <Button variant="outline" onClick={variasikanOutfitSemua} disabled={!!busy} title="Isi outfit & nuansa berbeda (bergilir) untuk semua varian antrean">
                 {busy === 'outfit' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
                 Variasikan outfit ({varianAntrean(variants).length})
               </Button>
+              )}
             </>
           )}
           {campaignId && jumlahVideoSiapUnduh > 0 && (
@@ -1139,6 +1153,7 @@ export default function AffiliateAutomationPage() {
               </div>
               <div><Label>Hook</Label><Input defaultValue={v.hook} disabled={!!busy} onBlur={(e) => e.target.value !== v.hook && void simpanEditVarian(v, { hook: e.target.value })} /></div>
               <div><Label>Script voiceover</Label><textarea className={inputCls} rows={2} defaultValue={v.script} disabled={!!busy} onBlur={(e) => e.target.value !== v.script && void simpanEditVarian(v, { script: e.target.value })} /></div>
+              <div><Label>CTA (ikut diucapkan di akhir narasi)</Label><Input defaultValue={v.cta || ''} disabled={!!busy} placeholder="mis. Klik keranjang kuning sekarang!" onBlur={(e) => e.target.value !== (v.cta || '') && void simpanEditVarian(v, { cta: e.target.value })} /></div>
               <div><Label>Outfit &amp; nuansa (opsional — kosongkan untuk pakai outfit foto referensi)</Label><Input defaultValue={v.outfit || ''} disabled={!!busy} placeholder="mis. Blazer krem elegan, di kafe modern sore hari" onBlur={(e) => e.target.value !== (v.outfit || '') && void simpanEditVarian(v, { outfit: e.target.value })} /></div>
               <div><Label>Caption</Label><textarea className={inputCls} rows={2} defaultValue={v.caption} disabled={!!busy} onBlur={(e) => e.target.value !== v.caption && void simpanEditVarian(v, { caption: e.target.value })} /></div>
               <p className="text-xs text-muted-foreground">{v.hashtags}</p>
