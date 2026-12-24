@@ -7,6 +7,7 @@ import {
   pilihVarianBulkRun,
   promptKonsistensiAffiliateServer,
   ambilMediaReferensi,
+  siapkanMediaBulk,
   buatBulkRun,
   ambilBulkRun,
   ambilBulkRunAktifCampaign,
@@ -93,6 +94,35 @@ function depsStub(overrides: Partial<BulkDeps> = {}) {
   }
   return { deps: { ...deps, ...overrides }, calls }
 }
+
+test('siapkanMediaBulk: foto produk jamak maks 3 urut varian + karakter konsisten; POV tanpa karakter', async () => {
+  const { deps } = depsStub({
+    ambilMedia: async (url: string, label: string) => (url ? { media: `data:${url}` } : { gagal: `${label} kosong` }),
+  })
+  const tiga = await siapkanMediaBulk(
+    { character_image_url: 'https://x/karakter.jpg', style: 'Pamer Varian Model Berjalan' },
+    { image_url: 'https://x/1.jpg', image_urls: JSON.stringify(['https://x/1.jpg', 'https://x/2.jpg', 'https://x/3.jpg', 'https://x/4.jpg']) },
+    deps,
+  )
+  assert.deepEqual(tiga.media, ['data:https://x/karakter.jpg', 'data:https://x/1.jpg', 'data:https://x/2.jpg', 'data:https://x/3.jpg'], 'karakter pertama lalu 3 foto produk (ke-4 dipotong)')
+  assert.equal(tiga.produkList.length, 3)
+  assert.equal(tiga.produk, 'data:https://x/1.jpg')
+  assert.deepEqual(tiga.gagal, [])
+
+  const pov = await siapkanMediaBulk(
+    { character_image_url: 'https://x/karakter.jpg', style: 'Review POV' },
+    { image_url: 'https://x/1.jpg', image_urls: JSON.stringify(['https://x/1.jpg', 'https://x/2.jpg']) },
+    deps,
+  )
+  assert.deepEqual(pov.media, ['data:https://x/1.jpg', 'data:https://x/2.jpg'], 'POV: karakter tidak ikut, hanya foto produk')
+
+  const lama = await siapkanMediaBulk(
+    { character_image_url: 'https://x/karakter.jpg', style: 'Pamer Varian Pegang Hanger' },
+    { image_url: 'https://x/utama.jpg', image_urls: '' },
+    deps,
+  )
+  assert.deepEqual(lama.media, ['data:https://x/karakter.jpg', 'data:https://x/utama.jpg'], 'produk lama satu foto tetap jalan')
+})
 
 /** Seed baris job per varian (sumber kebenaran resume/stop paralel). */
 function seedJobBulk(runId: number, variantId: number, fields: { jobId?: string; accountId?: string; usageId?: number | null } = {}) {

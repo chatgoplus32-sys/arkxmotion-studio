@@ -1991,6 +1991,7 @@ db.exec(`
     description TEXT NOT NULL DEFAULT '',
     price TEXT NOT NULL DEFAULT '',
     image_url TEXT NOT NULL DEFAULT '',
+    image_urls TEXT NOT NULL DEFAULT '',
     category TEXT NOT NULL DEFAULT '',
     affiliate_url TEXT NOT NULL DEFAULT '',
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
@@ -2152,6 +2153,17 @@ if (!kolomCampaign.some((c) => c.name === 'video_duration')) {
 // Campaign lama yang terlanjur tersimpan 20/30 detik (ditolak Omni Flash)
 // dinormalisasi ke 15 sekali jalan; idempoten.
 db.exec('UPDATE affiliate_auto_campaign SET video_duration = 15 WHERE video_duration NOT IN (5, 10, 15)')
+
+// Foto produk jamak (maks 3, urut varian warna) per produk: DB lama hanya
+// punya image_url tunggal. image_url tetap foto pertama (kompatibilitas),
+// image_urls = array JSON semua foto; baris lama di-backfill dari image_url.
+const kolomProduk = db.prepare('PRAGMA table_info(affiliate_auto_product)').all() as { name: string }[]
+if (!kolomProduk.some((c) => c.name === 'image_urls')) {
+  db.exec("ALTER TABLE affiliate_auto_product ADD COLUMN image_urls TEXT NOT NULL DEFAULT ''")
+}
+for (const baris of db.prepare("SELECT id, image_url FROM affiliate_auto_product WHERE image_url <> '' AND image_urls = ''").all() as Array<{ id: number; image_url: string }>) {
+  db.prepare('UPDATE affiliate_auto_product SET image_urls = ? WHERE id = ?').run(JSON.stringify([baris.image_url]), baris.id)
+}
 
 // Outfit & nuansa per varian (fitur ganti kostum bulk, 22 Des 2026): DB lama
 // belum punya kolomnya — CREATE TABLE di blok affiliate sudah memuatnya

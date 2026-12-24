@@ -8,21 +8,24 @@ export { aturanAntiOverclaim, deteksiOverclaim, deteksiOverclaimDenganProduk, se
 export { DAFTAR_OUTFIT_PRESET_AFFILIATE, outfitUntukUrutan } from '../../shared/affiliateOutfit.js'
 import { gayaPovAffiliate, stagingPovAffiliate, gayaBerjalanAffiliate, gayaHangerAffiliate, stagingBerjalanAffiliate, stagingLipSyncAffiliate, blokUcapanAffiliate, parseVarianProdukAffiliate, stagingVarianProdukAffiliate, promptIntiVarianBerorangAffiliate, panduanVarianProdukAffiliate, susunPromptBerorangAffiliate } from '../../shared/affiliatePov.js'
 import { aturanAntiOverclaim } from '../../shared/affiliateOverclaim.js'
-export { gayaPovAffiliate, gayaBerjalanAffiliate, gayaHangerAffiliate, GAYA_UNBOXING_POV, GAYA_REVIEW_POV, GAYA_PAMER_VARIAN_BERJALAN, GAYA_PAMER_VARIAN_HANGER, parseVarianProdukAffiliate, MAKS_VARIAN_PRODUK_AFFILIATE } from '../../shared/affiliatePov.js'
+export { gayaPovAffiliate, gayaBerjalanAffiliate, gayaHangerAffiliate, GAYA_UNBOXING_POV, GAYA_REVIEW_POV, GAYA_PAMER_VARIAN_BERJALAN, GAYA_PAMER_VARIAN_HANGER, parseVarianProdukAffiliate, MAKS_VARIAN_PRODUK_AFFILIATE, parseFotoProdukAffiliate, MAKS_FOTO_PRODUK_AFFILIATE } from '../../shared/affiliatePov.js'
 
 export interface ReferensiAffiliate {
   /** Data URI foto karakter/model (subjek utama) bila berhasil diambil. */
   karakter?: string
-  /** Data URI foto produk bila berhasil diambil. */
-  produk?: string
+  /** Data URI foto produk bila berhasil diambil — satu foto, atau daftar
+   *  sampai MAKS_FOTO_PRODUK_AFFILIATE foto mengikuti urutan varian warna. */
+  produk?: string | string[]
 }
 
 /**
- * Urutan media i2v: karakter dulu (subjek utama), produk kedua.
- * Salah satu kosong -> hanya yang ada; keduanya kosong -> t2v (array kosong).
+ * Urutan media i2v: karakter dulu (subjek utama), lalu foto-foto produk
+ * urut varian. Salah satu kosong -> hanya yang ada; keduanya kosong ->
+ * t2v (array kosong).
  */
 export function urutanMediaAffiliate(ref: ReferensiAffiliate): string[] {
-  return [ref.karakter, ref.produk].filter((m): m is string => !!m)
+  const produk = Array.isArray(ref.produk) ? ref.produk : [ref.produk]
+  return [ref.karakter, ...produk].filter((m): m is string => !!m)
 }
 
 /**
@@ -45,6 +48,8 @@ export function promptKonsistensiAffiliate(opts: {
   outfit?: string
   adaKarakter: boolean
   adaProduk: boolean
+  /** Jumlah foto produk referensi yang dikirim (>1 = urut varian warna). */
+  jumlahFotoProduk?: number
   /** Gaya campaign; gaya POV = tangan saja tanpa orang (foto karakter diabaikan). */
   style?: string
   /** Daftar varian produk (warna/tipe) untuk pamer varian; <2 = perilaku lama. */
@@ -90,6 +95,7 @@ export function promptKonsistensiAffiliate(opts: {
       outfit,
       adaKarakter,
       adaProduk: opts.adaProduk,
+      jumlahFotoProduk: opts.jumlahFotoProduk,
       berjalan,
       hanger,
       varianProduk,
@@ -102,6 +108,11 @@ export function promptKonsistensiAffiliate(opts: {
   if (pov) baris.push(stagingPovAffiliate(opts.style))
   if (berjalan && !intiVarian) baris.push(stagingBerjalanAffiliate(pamerVarian))
   if (pamerVarian && pov) baris.push(stagingVarianProdukAffiliate(varianProduk, { pov, berjalan, durasiDetik: opts.durationSeconds }))
+  if (pov && (opts.jumlahFotoProduk || 0) > 1) {
+    baris.push(pamerVarian
+      ? `Product reference photos are sent in variant order: ${varianProduk.slice(0, opts.jumlahFotoProduk).map((v, i) => `${['1st', '2nd', '3rd'][i] || `${i + 1}th`} photo = ${v}`).join(', ')} — show each variant exactly as its own photo.`
+      : 'The following product reference photos show the other colors/types of the same product — show each variant exactly as its own photo.')
+  }
   if (intiVarian && (adaKarakter || opts.adaProduk)) {
     baris.push(
       'CONSISTENCY: ' + (adaKarakter ? 'same face, hairstyle, and skin tone as the reference photo of the person; her outfit is ONLY each segment variant listed above. ' : '')

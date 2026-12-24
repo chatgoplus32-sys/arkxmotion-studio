@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import db from '../server/db.ts'
 import { deteksiMarketplace, urlValid, countValid, characterImageValid, httpsUrlValid, resultUrlValid, varianScriptError, pulihkanVarianMacet, AFFILIATE_STYLES, normalisasiUrlProduk, produkDuplikat, batasProdukError, batasCampaignError, batasScriptError, batasVideoError, hitungScriptHariIni, catatScriptHariIni, hitungVideoHariIni, catatVideoHariIni, MAKS_PRODUK_PER_USER, MAKS_CAMPAIGN_PER_PRODUK, MAKS_SCRIPT_PER_HARI, MAKS_VIDEO_PER_HARI } from '../server/routes/affiliateAuto.ts'
-import { urutanMediaAffiliate, promptKonsistensiAffiliate, varianAntrean, sanitasiNamaFile, namaFileVideoAffiliate, validasiDaftarVarian, varianScriptTidakLengkap, durasiVideoAffiliate, maksKataScriptAffiliate, targetKataNarasiAffiliate, DURASI_VIDEO_AFFILIATE, panduanNarasiAffiliate, aturanAntiOverclaim, deteksiOverclaim, deteksiOverclaimDenganProduk, sertifikatTerdukungOlehProduk, narasiKepanjangan, rapikanNarasiAffiliate, sanitasiScriptVarianAffiliate, sanitasiCaptionVarianAffiliate, estimasiDetikBaca, DAFTAR_OUTFIT_PRESET_AFFILIATE, outfitUntukUrutan, gayaPovAffiliate, gayaHangerAffiliate, tampilanKuotaAffiliate } from '../src/lib/affiliateAuto.ts'
+import { urutanMediaAffiliate, promptKonsistensiAffiliate, varianAntrean, sanitasiNamaFile, namaFileVideoAffiliate, validasiDaftarVarian, varianScriptTidakLengkap, durasiVideoAffiliate, maksKataScriptAffiliate, targetKataNarasiAffiliate, DURASI_VIDEO_AFFILIATE, panduanNarasiAffiliate, aturanAntiOverclaim, deteksiOverclaim, deteksiOverclaimDenganProduk, sertifikatTerdukungOlehProduk, narasiKepanjangan, rapikanNarasiAffiliate, sanitasiScriptVarianAffiliate, sanitasiCaptionVarianAffiliate, estimasiDetikBaca, DAFTAR_OUTFIT_PRESET_AFFILIATE, outfitUntukUrutan, gayaPovAffiliate, gayaHangerAffiliate, tampilanKuotaAffiliate, parseFotoProdukAffiliate, MAKS_FOTO_PRODUK_AFFILIATE } from '../src/lib/affiliateAuto.ts'
 import { promptKonsistensiAffiliateServer } from '../server/lib/affiliateBulkWorker.ts'
 
 after(() => bersihkanTempDb())
@@ -129,6 +129,48 @@ test('urutan media i2v: karakter dulu, produk kedua', () => {
   assert.deepEqual(urutanMediaAffiliate({ produk: 'P' }), ['P'])
   assert.deepEqual(urutanMediaAffiliate({ karakter: 'K' }), ['K'])
   assert.deepEqual(urutanMediaAffiliate({}), [])
+  // Foto produk jamak (maks 3): karakter pertama, lalu semua foto produk
+  // urut varian — total 4 media, di bawah batas Ingredients (5 gambar).
+  assert.deepEqual(urutanMediaAffiliate({ karakter: 'K', produk: ['P1', 'P2', 'P3'] }), ['K', 'P1', 'P2', 'P3'])
+  assert.deepEqual(urutanMediaAffiliate({ produk: ['P1', 'P2'] }), ['P1', 'P2'])
+})
+
+test('parseFotoProdukAffiliate: array/JSON/single dinormalisasi, maks 3, dedupe', () => {
+  assert.equal(MAKS_FOTO_PRODUK_AFFILIATE, 3)
+  assert.deepEqual(parseFotoProdukAffiliate([' https://x/1.jpg ', '', 'https://x/2.jpg', 'https://x/1.jpg']), ['https://x/1.jpg', 'https://x/2.jpg'])
+  assert.deepEqual(parseFotoProdukAffiliate(JSON.stringify(['https://x/1.jpg', 'https://x/2.jpg'])), ['https://x/1.jpg', 'https://x/2.jpg'])
+  assert.deepEqual(parseFotoProdukAffiliate('https://x/utama.jpg'), ['https://x/utama.jpg'])
+  assert.deepEqual(parseFotoProdukAffiliate(['a', 'b', 'c', 'd']), ['a', 'b', 'c'], 'lebih dari 3 dipotong ke 3')
+  assert.deepEqual(parseFotoProdukAffiliate(''), [])
+  assert.deepEqual(parseFotoProdukAffiliate(undefined), [])
+  assert.deepEqual(parseFotoProdukAffiliate(null), [])
+  assert.deepEqual(parseFotoProdukAffiliate('[bukan json'), ['[bukan json'])
+})
+
+test('prompt multi-foto produk: pemetaan foto->varian disebut eksplisit (berjalan, hanger, POV; client = server)', () => {
+  const dasar = { videoPrompt: 'Show the product', script: 'Warnanya lengkap', cta: 'Cek keranjang kuning', namaProduk: 'Kaos Brand X', adaKarakter: true, adaProduk: true, jumlahFotoProduk: 3 }
+  const varian = ['Kaos Hitam', 'Kaos Putih', 'Kemeja Biru']
+  for (const style of ['Pamer Varian Model Berjalan', 'Pamer Varian Pegang Hanger']) {
+    const p = promptKonsistensiAffiliate({ ...dasar, style, productVariants: varian })
+    assert.ok(p.includes('Foto produk referensi dikirim berurutan sesuai varian: pertama Kaos Hitam, kedua Kaos Putih, ketiga Kemeja Biru'), `${style} harus memetakan foto ke varian`)
+    assert.equal(promptKonsistensiAffiliateServer({ ...dasar, style, productVariants: varian }), p, `${style} paritas server`)
+  }
+  const pov = promptKonsistensiAffiliate({ ...dasar, style: 'Review POV', adaKarakter: false, productVariants: ['Kaos Hitam', 'Kaos Putih'] })
+  assert.match(pov, /Product reference photos are sent in variant order: 1st photo = Kaos Hitam, 2nd photo = Kaos Putih/)
+  assert.equal(promptKonsistensiAffiliateServer({ ...dasar, style: 'Review POV', adaKarakter: false, productVariants: ['Kaos Hitam', 'Kaos Putih'] }), pov, 'POV paritas server')
+  // Satu foto: tidak ada kalimat pemetaan (perilaku lama utuh).
+  const satu = promptKonsistensiAffiliate({ ...dasar, style: 'Pamer Varian Model Berjalan', jumlahFotoProduk: 1, productVariants: varian })
+  assert.doesNotMatch(satu, /dikirim berurutan sesuai varian/)
+})
+
+test('segel sumber: posting terjadwal disembunyikan sementara, foto produk maks 3 di UI & route', () => {
+  const halaman = fs.readFileSync(new URL('../src/pages/AffiliateAutomation.tsx', import.meta.url), 'utf8')
+  assert.match(halaman, /\{false && \(\s*<Section title="4\. Posting Terjadwal"/, 'bagian posting terjadwal harus tersembunyi (false &&)')
+  assert.ok(halaman.includes('Foto produk campaign ini (maks {MAKS_FOTO_PRODUK_AFFILIATE})'))
+  assert.ok(halaman.includes("Tambah foto produk ({fotoProduk.length}/{MAKS_FOTO_PRODUK_AFFILIATE})"))
+  const routes = fs.readFileSync(new URL('../server/routes/affiliateAuto.ts', import.meta.url), 'utf8')
+  assert.ok(routes.includes('parseFotoProdukAffiliate'))
+  assert.ok(routes.includes('image_urls'))
 })
 
 test('prompt konsistensi: narasi yang diucapkan = script LALU CTA (sesuai lip-sync)', () => {

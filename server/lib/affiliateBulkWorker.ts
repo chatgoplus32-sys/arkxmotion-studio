@@ -92,7 +92,7 @@ import {
   STALE_GENERATING_MINUTES,
 } from '../routes/affiliateAuto.js'
 import { deteksiOverclaimDenganProduk } from '../../shared/affiliateOverclaim.js'
-import { gayaPovAffiliate, stagingPovAffiliate, gayaBerjalanAffiliate, gayaHangerAffiliate, stagingBerjalanAffiliate, stagingLipSyncAffiliate, blokUcapanAffiliate, parseVarianProdukAffiliate, stagingVarianProdukAffiliate, promptIntiVarianBerorangAffiliate, susunPromptBerorangAffiliate } from '../../shared/affiliatePov.js'
+import { gayaPovAffiliate, stagingPovAffiliate, gayaBerjalanAffiliate, gayaHangerAffiliate, stagingBerjalanAffiliate, stagingLipSyncAffiliate, blokUcapanAffiliate, parseVarianProdukAffiliate, stagingVarianProdukAffiliate, promptIntiVarianBerorangAffiliate, susunPromptBerorangAffiliate, parseFotoProdukAffiliate } from '../../shared/affiliatePov.js'
 import { outfitUntukUrutan } from '../../shared/affiliateOutfit.js'
 import { isAdminUser } from './nexabotChargeTicket.js'
 
@@ -482,6 +482,8 @@ export function promptKonsistensiAffiliateServer(opts: {
   outfit?: string
   adaKarakter: boolean
   adaProduk: boolean
+  /** Jumlah foto produk referensi yang dikirim (>1 = urut varian warna). */
+  jumlahFotoProduk?: number
   /** Gaya campaign; gaya POV = tangan saja tanpa orang (foto karakter diabaikan). */
   style?: string
   /** Daftar varian produk (warna/tipe) untuk pamer varian; <2 = perilaku lama. */
@@ -527,6 +529,7 @@ export function promptKonsistensiAffiliateServer(opts: {
       outfit,
       adaKarakter,
       adaProduk: opts.adaProduk,
+      jumlahFotoProduk: opts.jumlahFotoProduk,
       berjalan,
       hanger,
       varianProduk,
@@ -539,6 +542,11 @@ export function promptKonsistensiAffiliateServer(opts: {
   if (pov) baris.push(stagingPovAffiliate(opts.style))
   if (berjalan && !intiVarian) baris.push(stagingBerjalanAffiliate(pamerVarian))
   if (pamerVarian && pov) baris.push(stagingVarianProdukAffiliate(varianProduk, { pov, berjalan, durasiDetik: opts.durationSeconds }))
+  if (pov && (opts.jumlahFotoProduk || 0) > 1) {
+    baris.push(pamerVarian
+      ? `Product reference photos are sent in variant order: ${varianProduk.slice(0, opts.jumlahFotoProduk).map((v, i) => `${['1st', '2nd', '3rd'][i] || `${i + 1}th`} photo = ${v}`).join(', ')} — show each variant exactly as its own photo.`
+      : 'The following product reference photos show the other colors/types of the same product — show each variant exactly as its own photo.')
+  }
   if (intiVarian && (adaKarakter || opts.adaProduk)) {
     baris.push(
       'CONSISTENCY: ' + (adaKarakter ? 'same face, hairstyle, and skin tone as the reference photo of the person; her outfit is ONLY each segment variant listed above. ' : '')
@@ -798,24 +806,31 @@ async function bacaBufferTerbatas(res: Response, maksBytes = BULK_MAKS_HASIL_BYT
 
 export interface MediaBulk {
   karakter?: string
+  /** Foto produk pertama yang berhasil diambil (kompatibilitas lama). */
   produk?: string
-  /** [karakter, produk] yang berhasil diambil — urutan i2v. */
+  /** Semua foto produk yang berhasil diambil, urut varian warna (maks 3). */
+  produkList: string[]
+  /** [karakter, ...fotoProduk] yang berhasil diambil — urutan i2v. */
   media: string[]
 }
 
 /** Siapkan foto referensi sekali per run (bukan per varian). */
 export async function siapkanMediaBulk(
   campaign: { character_image_url: string; style?: string },
-  product: { image_url: string },
+  product: { image_url: string; image_urls?: string | null },
   deps: BulkDeps,
 ): Promise<MediaBulk & { gagal: string[] }> {
-  const [karakter, produkFoto] = await Promise.all([
+  const daftarProduk = parseFotoProdukAffiliate(product.image_urls || product.image_url || '')
+  const [karakter, ...produkSatu] = await Promise.all([
     gayaPovAffiliate(campaign.style) ? Promise.resolve<{ media?: string; gagal?: string }>({}) : deps.ambilMedia(campaign.character_image_url || '', 'Foto karakter'),
-    deps.ambilMedia(product.image_url || '', 'Foto produk'),
+    // Tanpa foto produk sama sekali, ambilMedia('') tetap dipanggil seperti
+    // jalur lama supaya pesan gagalnya tidak berubah.
+    ...(daftarProduk.length ? daftarProduk : ['']).map((url, i) => deps.ambilMedia(url, i === 0 ? 'Foto produk' : `Foto produk ${i + 1}`)),
   ])
-  const gagal = [karakter.gagal, produkFoto.gagal].filter((g): g is string => !!g)
-  const media = [karakter.media, produkFoto.media].filter((m): m is string => !!m)
-  return { karakter: karakter.media, produk: produkFoto.media, media, gagal }
+  const gagal = [karakter.gagal, ...produkSatu.map((p) => p.gagal)].filter((g): g is string => !!g)
+  const produkList = produkSatu.map((p) => p.media).filter((m): m is string => !!m)
+  const media = [karakter.media, ...produkList].filter((m): m is string => !!m)
+  return { karakter: karakter.media, produk: produkList[0], produkList, media, gagal }
 }
 
 /** Run diminta berhenti ATAU sudah berakhir (oleh pekerja lain — mis. stop
@@ -1015,7 +1030,8 @@ export async function prosesSatuVarianBulk(
       deskripsiProduk: product.description,
       catatanKarakter: campaign.character_note,
       adaKarakter: !!media.karakter,
-      adaProduk: !!media.produk,
+      adaProduk: media.produkList.length > 0,
+      jumlahFotoProduk: media.produkList.length,
       style: campaign.style,
       productVariants: campaign.product_variants,
     })
@@ -1271,11 +1287,11 @@ export async function prosesBulkRun(runId: number, deps: BulkDeps): Promise<void
   try {
     media = await siapkanMediaBulk(campaign, product, deps)
   } catch (e: any) {
-    media = { media: [], gagal: [`Foto referensi gagal disiapkan (${e?.message || e})`] }
+    media = { media: [], produkList: [], gagal: [`Foto referensi gagal disiapkan (${e?.message || e})`] }
   }
   run = ambilBulkRun(runId) ?? run
   if (media.gagal.length) tambahLogBulkRun(runId, `Foto referensi gagal: ${media.gagal.join('; ')} — generate lanjut tanpa referensi itu`)
-  else if (media.media.length) tambahLogBulkRun(runId, 'Foto referensi: ' + [media.karakter && 'karakter', media.produk && 'produk'].filter(Boolean).join(' + '))
+  else if (media.media.length) tambahLogBulkRun(runId, 'Foto referensi: ' + [media.karakter && 'karakter', media.produkList.length && `produk x${media.produkList.length}`].filter(Boolean).join(' + '))
   else tambahLogBulkRun(runId, 'Tanpa foto referensi (t2v) — upload foto produk/karakter agar lebih konsisten')
   if (run.status === 'stopping') {
     akhiriBulkRun(runId, 'stopped', 'Antrean dihentikan sebelum varian pertama.')

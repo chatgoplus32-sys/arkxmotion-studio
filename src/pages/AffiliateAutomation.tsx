@@ -10,7 +10,7 @@ import {
 import { refundNexabotWallet, fetchNexabotWallet, nexabotFreeForModel, NEXABOT_PRICE_FALLBACK } from '@/lib/nexabotWallet'
 import { rememberPendingCharge } from '@/lib/pendingCharges'
 import { uploadBlobToCdn } from '@/lib/cdn'
-import { promptKonsistensiAffiliate, urutanMediaAffiliate, varianAntrean, sanitasiNamaFile, namaFileVideoAffiliate, varianScriptTidakLengkap, DURASI_VIDEO_AFFILIATE, durasiVideoAffiliate, maksKataScriptAffiliate, targetKataNarasiAffiliate, panduanNarasiAffiliate, aturanAntiOverclaim, deteksiOverclaim, deteksiOverclaimDenganProduk, narasiKepanjangan, rapikanNarasiAffiliate, sanitasiCaptionVarianAffiliate, tampilanKuotaAffiliate, type KuotaAiStudioAffiliate, estimasiDetikBaca, outfitUntukUrutan, gayaPovAffiliate, gayaBerjalanAffiliate, gayaHangerAffiliate, parseVarianProdukAffiliate, MAKS_VARIAN_PRODUK_AFFILIATE } from '@/lib/affiliateAuto'
+import { promptKonsistensiAffiliate, urutanMediaAffiliate, varianAntrean, sanitasiNamaFile, namaFileVideoAffiliate, varianScriptTidakLengkap, DURASI_VIDEO_AFFILIATE, durasiVideoAffiliate, maksKataScriptAffiliate, targetKataNarasiAffiliate, panduanNarasiAffiliate, aturanAntiOverclaim, deteksiOverclaim, deteksiOverclaimDenganProduk, narasiKepanjangan, rapikanNarasiAffiliate, sanitasiCaptionVarianAffiliate, tampilanKuotaAffiliate, type KuotaAiStudioAffiliate, estimasiDetikBaca, outfitUntukUrutan, gayaPovAffiliate, gayaBerjalanAffiliate, gayaHangerAffiliate, parseVarianProdukAffiliate, MAKS_VARIAN_PRODUK_AFFILIATE, parseFotoProdukAffiliate, MAKS_FOTO_PRODUK_AFFILIATE } from '@/lib/affiliateAuto'
 import { startGenerationTask, removeActiveTask, throwIfGenerationStopped, GenerationStoppedError } from '@/lib/backgroundTasks'
 import { putarGemini, kunciGeminiPribadi } from '@/lib/geminiRotation'
 import { runNexabotJobWithSessionFallback } from '@/pages/image-to-video/nexabotSessionFallback'
@@ -21,7 +21,7 @@ import { Copy, Download, ImagePlus, ListVideo, Loader2, Megaphone, Plus, RotateC
 // varian lewat jalur ARKX Nxbot existing (charge/poll/save sama seperti
 // ARKX Animasi). Tanpa scraping marketplace; data produk diisi manual.
 
-interface Product { id: number; url: string; marketplace: string; name: string; description: string; price: string; image_url: string; category: string; affiliate_url: string }
+interface Product { id: number; url: string; marketplace: string; name: string; description: string; price: string; image_url: string; image_urls?: string; category: string; affiliate_url: string }
 interface Campaign { id: number; product_id: number; name: string; audience: string; language: string; style: string; character_note: string; character_image_url: string; product_variants?: string; video_duration?: number; product_name?: string; product_image_url?: string; variant_count?: number }
 interface Variant { id: number; campaign_id: number; hook: string; script: string; cta: string; outfit: string; caption: string; hashtags: string; video_prompt: string; status: string; result_url: string; error: string; updated_at?: string }
 interface SocialConnection { id: number; platform: string; label: string; external_id: string; created_at: string }
@@ -67,6 +67,8 @@ export default function AffiliateAutomationPage() {
   const [campaign, setCampaign] = useState({ product_id: '', name: '', audience: '', language: 'Indonesia', style: 'UGC Product', character_note: '', character_image_url: '', video_duration: 15 })
   // Menu pamer varian: baris warna/tipe produk (mis. Kaos Hitam, Kemeja Biru).
   const [varianProduk, setVarianProduk] = useState<string[]>([''])
+  // Foto produk form (maks 3, urut varian warna): slot 1 = foto utama.
+  const [fotoProduk, setFotoProduk] = useState<string[]>([''])
   const [antrean, setAntrean] = useState<{ selesai: number; total: number } | null>(null)
   const [logAntrean, setLogAntrean] = useState<string[]>([])
   const [bulkRun, setBulkRun] = useState<BulkRun | null>(null)
@@ -269,8 +271,9 @@ export default function AffiliateAutomationPage() {
     if (busyRef.current) return
     aturBusy('produk')
     try {
-      await api('/products', { method: 'POST', body: JSON.stringify(produk) })
+      await api('/products', { method: 'POST', body: JSON.stringify({ ...produk, image_url: '', image_urls: parseFotoProdukAffiliate(fotoProduk) }) })
       setProduk({ url: '', name: '', description: '', price: '', image_url: '', category: '', affiliate_url: '' })
+      setFotoProduk([''])
       toast('Produk tersimpan', 'success'); await muat()
     } catch (e: any) { toast(e.message, 'error') } finally { aturBusy('') }
   }
@@ -341,6 +344,19 @@ export default function AffiliateAutomationPage() {
       toast(jenis === 'produk' ? 'Foto produk campaign diperbarui' : 'Foto karakter campaign diperbarui', 'success')
       await muat()
     } catch (e: any) { toast(e.message || 'Gagal memperbarui foto', 'error') }
+  }
+
+  // Ganti daftar foto produk campaign terpilih sekaligus (maks 3, urut
+  // varian warna). Dipakai tombol tambah/hapus foto di panel campaign.
+  const gantiFotoProdukTerpilih = async (daftar: string[]) => {
+    const camp = campaigns.find((c) => c.id === campaignId)
+    if (!camp) return
+    try {
+      const bersih = parseFotoProdukAffiliate(daftar)
+      await api(`/products/${camp.product_id}`, { method: 'PATCH', body: JSON.stringify({ image_urls: bersih }) })
+      toast(bersih.length ? `${bersih.length} foto produk tersimpan — otomatis dipakai semua gaya` : 'Foto produk dihapus', 'success')
+      await muat()
+    } catch (e: any) { toast(e.message || 'Gagal memperbarui foto produk', 'error') }
   }
 
   // Durasi video campaign terpilih bisa diubah tanpa membuat ulang campaign
@@ -536,14 +552,18 @@ export default function AffiliateAutomationPage() {
     }
   }
 
-  // Siapkan media referensi sekali per antrean: [karakter, produk].
+  // Siapkan media referensi sekali per antrean: [karakter, ...fotoProduk]
+  // dengan foto produk sampai 3 mengikuti urutan varian warna. Gaya POV
+  // tetap tanpa foto karakter (tangan saja).
   const siapkanMedia = async (camp?: Campaign, prod?: Product) => {
-    const [karakter, produkFoto] = await Promise.all([
+    const daftarFoto = parseFotoProdukAffiliate(prod?.image_urls || prod?.image_url || '')
+    const [karakter, ...semuaProduk] = await Promise.all([
       gayaPovAffiliate(camp?.style) ? Promise.resolve<{ media?: string; gagal?: string }>({}) : mediaFoto(camp?.character_image_url || '', 'Foto karakter'),
-      mediaFoto(prod?.image_url || '', 'Foto produk'),
+      ...(daftarFoto.length ? daftarFoto : ['']).map((url, i) => mediaFoto(url, i === 0 ? 'Foto produk' : `Foto produk ${i + 1}`)),
     ])
-    const gagal = [karakter.gagal, produkFoto.gagal].filter(Boolean) as string[]
-    return { karakter: karakter.media, produk: produkFoto.media, gagal, media: urutanMediaAffiliate({ karakter: karakter.media, produk: produkFoto.media }) }
+    const gagal = [karakter.gagal, ...semuaProduk.map((p) => p.gagal)].filter(Boolean) as string[]
+    const produkList = semuaProduk.map((p) => p.media).filter((m): m is string => !!m)
+    return { karakter: karakter.media, produk: produkList[0], produkList, gagal, media: urutanMediaAffiliate({ karakter: karakter.media, produk: produkList }) }
   }
 
   // Inti generate satu varian: pola charge/submit/poll/save persis ARKX
@@ -560,7 +580,7 @@ export default function AffiliateAutomationPage() {
   // itu selesai dan saldo di-refund lewat catch di bawah.
   const generateSatuVarian = async (
     v: Variant,
-    ref: { karakter?: string; produk?: string; media: string[] },
+    ref: { karakter?: string; produk?: string; produkList?: string[]; media: string[] },
     taskId?: string,
   ): Promise<string> => {
     if (!token) throw new Error('Sesi berakhir — login ulang')
@@ -590,7 +610,8 @@ export default function AffiliateAutomationPage() {
         deskripsiProduk: prod?.description,
         catatanKarakter: camp?.character_note,
         adaKarakter: !!ref.karakter,
-        adaProduk: !!ref.produk,
+        adaProduk: (ref.produkList?.length || 0) > 0 || !!ref.produk,
+        jumlahFotoProduk: ref.produkList?.length || (ref.produk ? 1 : 0),
         style: camp?.style,
         productVariants: camp?.product_variants,
       })
@@ -899,15 +920,40 @@ export default function AffiliateAutomationPage() {
           <div className="sm:col-span-2"><Label>Deskripsi</Label><textarea className={inputCls} rows={2} value={produk.description} onChange={(e) => setProduk({ ...produk, description: e.target.value })} /></div>
           <div><Label>Harga</Label><Input value={produk.price} onChange={(e) => setProduk({ ...produk, price: e.target.value })} placeholder="Rp99.000" /></div>
           <div><Label>Kategori</Label><Input value={produk.category} onChange={(e) => setProduk({ ...produk, category: e.target.value })} /></div>
-          <div><Label>URL gambar produk</Label><Input value={produk.image_url} onChange={(e) => setProduk({ ...produk, image_url: e.target.value })} />
-            <label className="mt-2 inline-flex cursor-pointer items-center gap-2 text-xs text-primary">
-              <ImagePlus className="h-4 w-4" /> Upload foto produk (disarankan, lebih konsisten)
-              <input type="file" accept="image/*" className="hidden" disabled={!!busy}
-                onChange={(e) => { void uploadFoto(e.target.files?.[0], (url) => setProduk((prev) => ({ ...prev, image_url: url }))); e.target.value = '' }} />
-            </label></div>
+          <div className="sm:col-span-2"><Label>Foto produk (maks {MAKS_FOTO_PRODUK_AFFILIATE} — urutkan sesuai varian warna)</Label>
+            <p className="text-xs text-muted-foreground mt-1 mb-2">Untuk produk banyak warna/tipe, upload sampai {MAKS_FOTO_PRODUK_AFFILIATE} foto: foto ke-1 = varian pertama, ke-2 = varian kedua, dst. Semua foto otomatis dipakai sebagai referensi di gaya POV, Pamer Varian Berjalan, dan Pegang Hanger.</p>
+            <div className="space-y-2">
+              {fotoProduk.map((u, i) => (
+                <div key={i} className="flex gap-2">
+                  <Input value={u} placeholder={i === 0 ? 'URL foto produk utama…' : `URL foto produk ke-${i + 1} (varian ${i + 1})…`}
+                    onChange={(e) => setFotoProduk(fotoProduk.map((x, j) => (j === i ? e.target.value : x)))} />
+                  <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs text-primary shrink-0" aria-label={`Upload foto produk ke-${i + 1}`}>
+                    <ImagePlus className="h-4 w-4" /> Upload
+                    <input type="file" accept="image/*" className="hidden" disabled={!!busy}
+                      onChange={(e) => { void uploadFoto(e.target.files?.[0], (url) => setFotoProduk((prev) => prev.map((x, j) => (j === i ? url : x)))); e.target.value = '' }} />
+                  </label>
+                  <Button type="button" variant="ghost" size="sm" disabled={fotoProduk.length <= 1}
+                    onClick={() => setFotoProduk(fotoProduk.filter((_, j) => j !== i))} aria-label={`Hapus slot foto produk ke-${i + 1}`}>
+                    <Trash2 className="h-4 w-4" />
+                  </Button>
+                </div>
+              ))}
+            </div>
+            {fotoProduk.length < MAKS_FOTO_PRODUK_AFFILIATE && (
+              <Button type="button" variant="outline" size="sm" className="mt-2" onClick={() => setFotoProduk([...fotoProduk, ''])}>
+                <Plus className="h-4 w-4" /> Tambah foto produk ({fotoProduk.length}/{MAKS_FOTO_PRODUK_AFFILIATE})
+              </Button>
+            )}
+          </div>
           <div><Label>URL affiliate</Label><Input value={produk.affiliate_url} onChange={(e) => setProduk({ ...produk, affiliate_url: e.target.value })} /></div>
         </div>
-        {produk.image_url && <img src={produk.image_url} alt="Preview produk" className="mt-3 h-28 rounded-lg object-cover" />}
+        {parseFotoProdukAffiliate(fotoProduk).length > 0 && (
+          <div className="mt-3 flex flex-wrap gap-2">
+            {parseFotoProdukAffiliate(fotoProduk).map((u, i) => (
+              <img key={i} src={u} alt={`Preview foto produk ke-${i + 1}`} className="h-20 rounded-lg object-cover" />
+            ))}
+          </div>
+        )}
         <p className="text-xs text-muted-foreground mt-2">Data diisi manual — sistem tidak mengambil data dari marketplace. Marketplace terdeteksi dari domain URL.</p>
         <Button className="mt-3" onClick={simpanProduk} disabled={!!busy}><Plus className="h-4 w-4" /> Simpan produk</Button>
         <div className="mt-4 space-y-2">
@@ -1001,18 +1047,35 @@ export default function AffiliateAutomationPage() {
           const camp = campaigns.find((c) => c.id === campaignId)
           const prod = products.find((p) => p.id === camp?.product_id)
           if (!camp) return null
+          const daftarFotoTerpilih = parseFotoProdukAffiliate(prod?.image_urls || prod?.image_url || '')
           return (
             <div className="mb-4 grid gap-3 rounded-xl border border-border p-3 sm:grid-cols-2">
               <div>
-                <Label>Foto produk campaign ini</Label>
-                {prod?.image_url
-                  ? <img src={prod.image_url} alt="Foto produk terpilih" className="mt-2 h-28 rounded-lg object-cover" />
+                <Label>Foto produk campaign ini (maks {MAKS_FOTO_PRODUK_AFFILIATE})</Label>
+                {daftarFotoTerpilih.length
+                  ? (
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      {daftarFotoTerpilih.map((u, i) => (
+                        <div key={i} className="text-center">
+                          <img src={u} alt={`Foto produk ke-${i + 1} terpilih`} className="h-20 rounded-lg object-cover" />
+                          <button type="button" disabled={!!busy}
+                            onClick={() => void gantiFotoProdukTerpilih(daftarFotoTerpilih.filter((_, j) => j !== i))}
+                            className="mt-1 text-[11px] text-destructive" aria-label={`Hapus foto produk ke-${i + 1}`}>
+                            Hapus {i + 1}
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )
                   : <p className="mt-2 text-xs text-muted-foreground">Belum ada foto produk — hasil bisa kurang konsisten.</p>}
-                <label className="mt-2 inline-flex cursor-pointer items-center gap-2 text-xs text-primary">
-                  <ImagePlus className="h-4 w-4" /> {prod?.image_url ? 'Ganti foto produk' : 'Upload foto produk'}
-                  <input type="file" accept="image/*" className="hidden" disabled={!!busy}
-                    onChange={(e) => { void uploadFoto(e.target.files?.[0], (url) => { void gantiFotoTerpilih('produk', url) }); e.target.value = '' }} />
-                </label>
+                {daftarFotoTerpilih.length < MAKS_FOTO_PRODUK_AFFILIATE && (
+                  <label className="mt-2 inline-flex cursor-pointer items-center gap-2 text-xs text-primary">
+                    <ImagePlus className="h-4 w-4" /> {daftarFotoTerpilih.length ? `Tambah foto produk (${daftarFotoTerpilih.length}/${MAKS_FOTO_PRODUK_AFFILIATE})` : 'Upload foto produk'}
+                    <input type="file" accept="image/*" className="hidden" disabled={!!busy}
+                      onChange={(e) => { void uploadFoto(e.target.files?.[0], (url) => { void gantiFotoProdukTerpilih([...daftarFotoTerpilih, url]) }); e.target.value = '' }} />
+                  </label>
+                )}
+                <p className="mt-1 text-xs text-muted-foreground">Semua foto otomatis dipakai sebagai referensi produk pada semua gaya — urutannya mengikuti varian warna di bawah. Foto karakter di sampingnya menjaga wajah model tetap sama (gaya POV tetap tanpa orang).</p>
               </div>
               <div>
                 <Label>Foto karakter campaign ini</Label>
@@ -1218,7 +1281,11 @@ export default function AffiliateAutomationPage() {
         </div>
       </Section>
 
-      {/* ============ 4. POSTING TERJADWAL (eksperimen) ============ */}
+      {/* ============ 4. POSTING TERJADWAL (eksperimen) ============
+          Disembunyikan sementara atas permintaan pemilik (24 Des 2026).
+          Backend, koneksi, dan data jadwal tetap aman — hapus `false &&`
+          di bawah untuk menampilkan lagi tanpa perubahan lain. */}
+      {false && (
       <Section title="4. Posting Terjadwal" className="mb-4">
         <p className="mb-3 text-xs leading-relaxed text-muted-foreground">
           Pilih video yang sudah jadi di atas, lalu jadwalkan posting otomatis ke YouTube, Facebook, atau TikTok.
@@ -1363,6 +1430,7 @@ export default function AffiliateAutomationPage() {
           </div>
         )}
       </Section>
+      )}
 
     </PageContent>
   )

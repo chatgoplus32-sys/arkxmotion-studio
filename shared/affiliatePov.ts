@@ -145,6 +145,46 @@ export function parseVarianProdukAffiliate(input?: string | string[] | null): st
   return hasil
 }
 
+/** Maks foto produk referensi per produk (di luar foto karakter): foto
+ *  ke-1..3 mengikuti urutan varian warna/tipe untuk gaya pamer varian dan
+ *  POV. Karakter + 3 foto produk = 4 media, masih di bawah batas
+ *  Ingredients to Video (5 gambar). */
+export const MAKS_FOTO_PRODUK_AFFILIATE = 3
+
+/**
+ * Rapikan daftar URL foto produk dari input apa pun (array dari UI/API,
+ * string JSON array dari kolom DB, atau satu URL tunggal lama): trim,
+ * buang kosong, dedupe persis, total maks MAKS_FOTO_PRODUK_AFFILIATE.
+ * Validasi skema URL (https) adalah tugas route; helper ini hanya
+ * menormalisasi bentuknya supaya jalur klien & worker selalu membaca
+ * daftar yang sama.
+ */
+export function parseFotoProdukAffiliate(input?: string | string[] | null): string[] {
+  let mentah: unknown[] = []
+  if (Array.isArray(input)) {
+    mentah = input
+  } else if (typeof input === 'string' && input.trim()) {
+    const teks = input.trim()
+    if (teks.startsWith('[')) {
+      try {
+        const parsed: unknown = JSON.parse(teks)
+        if (Array.isArray(parsed)) mentah = parsed
+      } catch { /* bukan JSON valid — diperlakukan sebagai satu URL di bawah */ }
+    }
+    if (!mentah.length) mentah = [teks]
+  }
+  const hasil: string[] = []
+  const terlihat = new Set<string>()
+  for (const item of mentah) {
+    const url = String(item || '').trim()
+    if (!url || terlihat.has(url)) continue
+    terlihat.add(url)
+    hasil.push(url)
+    if (hasil.length >= MAKS_FOTO_PRODUK_AFFILIATE) break
+  }
+  return hasil
+}
+
 /**
  * Ciri bentuk wajib dari kata tipe di nama varian. Bukti live 24 Des 2026:
  * "Kemeja Biru" tampil tetap seperti kaos biru karena prompt lama hanya
@@ -572,6 +612,9 @@ export function susunPromptBerorangAffiliate(opts: {
   outfit?: string
   adaKarakter: boolean
   adaProduk: boolean
+  /** Jumlah foto produk referensi yang benar-benar dikirim (>1 = urut
+   *  varian warna/tipe; prompt menyebut pemetaannya secara eksplisit). */
+  jumlahFotoProduk?: number
   berjalan?: boolean
   /** Gaya pegang hanger: varian diangkat di hanger, outfit presenter tetap. */
   hanger?: boolean
@@ -671,6 +714,11 @@ export function susunPromptBerorangAffiliate(opts: {
       : '',
     opts.adaProduk
       ? `${hanger ? 'Pakaian di hanger' : 'Produknya'} sama persis seperti foto referensi ${opts.adaKarakter ? 'kedua' : 'produk itu'} — desain, label, dan bahannya sama${pamerVarian ? ', warna dan bentuknya berubah mengikuti tiap varian yang disebut' : ''}, terlihat jelas.`
+      : '',
+    (opts.jumlahFotoProduk || 0) > 1
+      ? pamerVarian
+        ? `Foto produk referensi dikirim berurutan sesuai varian: ${varian.slice(0, opts.jumlahFotoProduk).map((v, i) => `${['pertama', 'kedua', 'ketiga'][i] || `ke-${i + 1}`} ${v}`).join(', ')} — tampilkan tiap pakaian persis seperti foto variasinya masing-masing.`
+        : 'Foto produk referensi berikutnya menunjukkan warna/tipe lain dari produk yang sama — tampilkan tiap varian persis seperti foto masing-masing.'
       : '',
     !pamerVarian && !hanger && opts.videoPrompt.trim()
       ? `Adegannya: ${potongRingkas(opts.videoPrompt.replace(/"[^"]*"/g, ''), 280)}`
