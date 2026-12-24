@@ -171,7 +171,9 @@ test('pencairan: saldo dikunci, lunas/tolak konsisten, tidak bisa dobel proses',
   assert.equal(view.balance, 50000, 'saldo berkurang saat pengajuan')
   assert.equal(view.withdrawals[0].status, 'pending')
 
-  processWithdrawal(paidId, 'paid', 'transfer ok')
+  processWithdrawal(paidId, 'approved', 'disetujui')
+  processWithdrawal(paidId, 'processing', 'transfer diproses')
+  processWithdrawal(paidId, 'paid', 'transfer ok', 'https://cdn.example/bukti.png')
   view = getAffiliateOverview(user)
   assert.equal(view.withdrawals[0].status, 'paid')
   assert.equal(view.totalWithdrawn, 50000)
@@ -221,7 +223,7 @@ test('lisensi pertama member referral mengkredit 25% dari Rp75.000 sekali saja',
   assert.equal(getAffiliateOverview(referrer).balance, 18750)
 })
 
-test('perpanjangan lisensi (pembayaran approved ke-2) tidak menghasilkan komisi', () => {
+test('perpanjangan lisensi menghasilkan komisi berulang 25% (upgrade 24 Des 2026)', () => {
   const referrer = seedUser()
   const referred = seedUser({ referredBy: referrer })
 
@@ -230,7 +232,7 @@ test('perpanjangan lisensi (pembayaran approved ke-2) tidak menghasilkan komisi'
 
   assert.equal(approveLicensePaymentRow(seedLicensePayment(referred, 75000), 'manual').ok, true)
   const view = getAffiliateOverview(referrer)
-  assert.equal(view.balance, 18750, 'perpanjangan tidak boleh mengkredit komisi lagi')
+  assert.equal(view.balance, 37500, 'perpanjangan tetap menghasilkan komisi 25% dari nominal dibayar')
   assert.equal(view.totalReferrals, 1)
 })
 

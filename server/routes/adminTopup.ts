@@ -5,6 +5,7 @@ import { activateUnlimitedTopup } from '../lib/unlimitedActivation.js'
 import { getNexabotPricing } from './nexabotWallet.js'
 import { activateClipperUnlimited, ensureClipperTables } from '../lib/clipperDb.js'
 import { arkxApiTopupCredit } from '../lib/arkxApi.js'
+import { creditRecurringCommission } from '../lib/affiliate.js'
 
 ensureClipperTables()
 
@@ -143,6 +144,11 @@ router.patch('/approve', authenticateToken, requireAdmin, (req: AuthRequest, res
         const act = isClipper
           ? activateClipperUnlimited(topup, admin_note || '')
           : activateUnlimitedTopup(topup, admin_note || '')
+        creditRecurringCommission({
+          txKey: `${w.topup}:${id}`, refTable: w.topup, refId: id, userId: topup.user_id,
+          grossAmount: Number(topup.amount) || 0,
+          transactionType: `Paket Unlimited — ${act.name}`, source: 'admin_approve',
+        })
         const balance = db.prepare(`SELECT balance FROM ${w.balance} WHERE user_id = ?`).get(topup.user_id) as { balance: number } | undefined
         return { kind: 'unlimited', topup, isClipper, act, balance: balance?.balance || 0 }
       }
@@ -202,6 +208,13 @@ router.patch('/approve', authenticateToken, requireAdmin, (req: AuthRequest, res
           db.prepare(`UPDATE ${w.balance} SET balance = balance + ?, updated_at = CURRENT_TIMESTAMP WHERE user_id = ?`).run(credit, topup.user_id)
         }
         updated = db.prepare(`SELECT balance FROM ${w.balance} WHERE user_id = ?`).get(topup.user_id) as { balance: number }
+      }
+      if (w.topup !== 'arkx_api_topup') {
+        creditRecurringCommission({
+          txKey: `${w.topup}:${id}`, refTable: w.topup, refId: id, userId: topup.user_id,
+          grossAmount: Number(topup.amount) || 0,
+          transactionType: `Top-up ${w.topup}`, source: 'admin_approve',
+        })
       }
       return { kind: 'credit', topup, credit, balance: updated.balance }
     })()

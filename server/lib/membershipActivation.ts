@@ -9,7 +9,7 @@
 import db from '../db.js'
 import { sendEmail, appUrl } from '../mailer.js'
 import { logPaymentVerify } from './qrisPayment.js'
-import { creditCommissionForPayment } from './affiliate.js'
+import { creditCommissionForPayment, creditRecurringCommission } from './affiliate.js'
 
 export interface AddonAccount {
   email: string
@@ -61,7 +61,15 @@ export function approveMembershipPaymentRow(id: number | string, source = 'manua
     // Komisi afiliasi (25% dari fee join) — kalau member ini datang lewat link
     // member lain. Dijaga supaya kegagalan komisi TIDAK membatalkan aktivasi.
     try {
-      creditCommissionForPayment(pid, source)
+      const join = creditCommissionForPayment(pid, source)
+      if (!join) {
+        const nominal = (db.prepare('SELECT amount FROM membership_payments WHERE id = ?').get(pid) as { amount?: number } | undefined)?.amount || 0
+        creditRecurringCommission({
+          txKey: `membership_payments:${pid}`, refTable: 'membership_payments', refId: pid,
+          userId: payment.user_id, grossAmount: nominal,
+          transactionType: 'Pembayaran Member', source: source || 'manual',
+        })
+      }
     } catch (e) {
       console.warn('[affiliate] komisi gagal:', e)
     }
@@ -113,6 +121,16 @@ export function approveProPaymentRow(id: number | string, source = 'manual'): Ac
     db.prepare(
       "UPDATE users SET plan = 'pro', pro_since = COALESCE(pro_since, CURRENT_TIMESTAMP), updated_at = CURRENT_TIMESTAMP WHERE id = ?",
     ).run(payment.user_id)
+    try {
+      const nominal = (db.prepare('SELECT amount FROM pro_payments WHERE id = ?').get(pid) as { amount?: number } | undefined)?.amount || 0
+      creditRecurringCommission({
+        txKey: `pro_payments:${pid}`, refTable: 'pro_payments', refId: pid,
+        userId: payment.user_id, grossAmount: nominal,
+        transactionType: 'Upgrade Pro', source: source || 'manual',
+      })
+    } catch (e) {
+      console.warn('[affiliate] komisi pro gagal:', e)
+    }
   })()
 
   void sendEmail({
@@ -202,6 +220,16 @@ export function approveAddonPaymentRow(
       db.prepare(
         "UPDATE account_addon_payments SET status = 'approved', period_start = ?, period_end = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
       ).run(formatDbDate(periodStart), formatDbDate(periodEnd), pid)
+    }
+    try {
+      const nominal = (db.prepare('SELECT amount FROM account_addon_payments WHERE id = ?').get(pid) as { amount?: number } | undefined)?.amount || 0
+      creditRecurringCommission({
+        txKey: `account_addon_payments:${pid}`, refTable: 'account_addon_payments', refId: pid,
+        userId: payment.user_id, grossAmount: nominal,
+        transactionType: 'Add-on Akun', source: source || 'manual',
+      })
+    } catch (e) {
+      console.warn('[affiliate] komisi addon gagal:', e)
     }
   })()
 

@@ -12,6 +12,7 @@
 // dihidupkan kembali.
 import db from '../db.js'
 import { NEXAVIDS_PREMIUM_EXPIRY_HOURS } from '../../shared/pricing.js'
+import { creditRecurringCommission } from './affiliate.js'
 
 // Skala unit = SEPEREMPAT kredit (4 unit/credit): HappyWAN 15 dtk menagih
 // 0,75 kredit = 3 unit, tidak bisa direpresentasikan dengan setengah kredit.
@@ -105,6 +106,11 @@ export function kreditPremiumTopup(
       `INSERT INTO nexabot_premium_lot (user_id, units_remaining, expires_at, source_topup_id)
        VALUES (?, ?, datetime('now', ?), ?)`,
     ).run(walletUserId, units, `+${NEXAVIDS_PREMIUM_EXPIRY_HOURS} hours`, topup.id)
+    creditRecurringCommission({
+      txKey: `nexabot_topup:${topup.id}`, refTable: 'nexabot_topup', refId: topup.id,
+      userId: walletUserId, grossAmount: Number(topup.amount) || 0,
+      transactionType: 'Premium Credit', source: 'manual',
+    })
   })()
   return { credits, units, balanceUnits: premiumUnits(walletUserId) }
 }

@@ -17,10 +17,22 @@ export interface AffiliateWithdrawal {
   amount: number
   destination: string
   note: string
-  status: 'pending' | 'paid' | 'rejected'
+  status: 'pending' | 'approved' | 'processing' | 'paid' | 'rejected'
   adminNote: string
+  bankName?: string
+  accountNumber?: string
+  accountHolder?: string
+  proofUrl?: string
   createdAt: string
   processedAt: string | null
+  paidAt?: string | null
+}
+
+export interface AffiliateBalances {
+  available: number
+  reserved: number
+  paid: number
+  totalEarned: number
 }
 
 export interface AffiliateData {
@@ -33,7 +45,41 @@ export interface AffiliateData {
   withdrawals: AffiliateWithdrawal[]
   /** Komisi per join member baru, dari harga lisensi yang berlaku sekarang. */
   joinCommission?: { rate: number; baseAmount: number; amount: number }
+  /** Statistik komisi berulang 25% dari seluruh transaksi referral. */
+  stats?: AffiliateStats
+  balances?: AffiliateBalances
+  transactions?: AffiliateTransactionCommission[]
 }
+
+export interface AffiliateStats {
+  totalMembers: number
+  totalTransactions: number
+  totalOmzet: number
+  totalCommission: number
+  commissionToday: number
+  commissionThisMonth: number
+  rate: number
+}
+
+export interface AffiliateTransactionCommission {
+  id: number
+  txKey: string
+  affiliateUserId: number
+  affiliateName: string
+  referredUserId: number
+  referredName: string
+  refTable: string
+  refId: number
+  transactionType: string
+  grossAmount: number
+  commissionRate: number
+  amount: number
+  status: 'pending' | 'available' | 'withdrawn' | 'reversed'
+  note: string
+  createdAt: string
+  updatedAt: string
+}
+
 
 export interface AdminWithdrawal extends AffiliateWithdrawal {
   userId: number
@@ -65,10 +111,28 @@ export function requestWithdrawal(
   amount: number,
   destination: string,
   note: string,
+  bank?: { bankName: string; accountNumber: string; accountHolder: string },
 ): Promise<{ ok: boolean; id: number }> {
   return api(token, '/withdraw', {
     method: 'POST',
-    body: JSON.stringify({ amount, destination, note }),
+    body: JSON.stringify({
+      amount, destination, note,
+      bankName: bank?.bankName || '',
+      accountNumber: bank?.accountNumber || '',
+      accountHolder: bank?.accountHolder || '',
+    }),
+  })
+}
+
+export function fetchAdminOverview(token: string): Promise<any> {
+  return api(token, '/admin/overview')
+}
+
+export function uploadWithdrawalProof(token: string, id: number, file: File): Promise<{ ok: boolean; proofUrl: string }> {
+  return api(token, `/admin/withdrawals/${id}/proof`, {
+    method: 'POST',
+    headers: { 'Content-Type': file.type || 'application/octet-stream' },
+    body: file,
   })
 }
 
@@ -79,11 +143,30 @@ export function fetchAdminWithdrawals(token: string, status = ''): Promise<{ ite
 export function processWithdrawal(
   token: string,
   id: number,
-  action: 'paid' | 'rejected',
+  action: 'approved' | 'processing' | 'paid' | 'rejected',
   adminNote = '',
+  proofUrl = '',
 ): Promise<{ ok: boolean }> {
   return api(token, `/admin/withdrawals/${id}/${action}`, {
     method: 'POST',
-    body: JSON.stringify({ admin_note: adminNote }),
+    body: JSON.stringify({ admin_note: adminNote, proofUrl }),
+  })
+}
+
+export function adjustAffiliateCommission(token: string, userId: number, delta: number, reason: string): Promise<{ ok: boolean; balance: number }> {
+  return api(token, '/admin/commission/adjust', {
+    method: 'POST', body: JSON.stringify({ userId, delta, reason }),
+  })
+}
+
+export function setAffiliateStatus(token: string, userId: number, status: 'active' | 'disabled'): Promise<{ ok: boolean }> {
+  return api(token, `/admin/affiliates/${userId}/status`, {
+    method: 'PATCH', body: JSON.stringify({ status }),
+  })
+}
+
+export function reverseAffiliateCommission(token: string, txKey: string, reason: string): Promise<{ ok: boolean; reversed: number }> {
+  return api(token, '/admin/commission/reverse', {
+    method: 'POST', body: JSON.stringify({ txKey, reason }),
   })
 }

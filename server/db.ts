@@ -2420,3 +2420,124 @@ if (!paygatemeEnabledRow) {
 }
 
 export default db
+
+// ── Komisi Afiliasi Berulang 25% (upgrade 24 Des 2026) ─────────────────────
+// Melengkapi affiliate_commisions (join lama) & affiliate_commissions_license
+// (join lisensi pertama) TANPA mengubah keduanya. Satu baris per transaksi
+// sukses (tx_key unik), dipanggil dari dalam transaksi approval yang sama
+// supaya status pembayaran + komisi + saldo affiliate atomik.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS affiliate_transaction_commissions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    tx_key TEXT NOT NULL UNIQUE,
+    affiliate_user_id INTEGER NOT NULL,
+    referred_user_id INTEGER NOT NULL,
+    ref_table TEXT NOT NULL,
+    ref_id INTEGER NOT NULL,
+    transaction_type TEXT NOT NULL,
+    gross_amount INTEGER NOT NULL,
+    commission_rate INTEGER NOT NULL DEFAULT 25,
+    amount INTEGER NOT NULL,
+    status TEXT NOT NULL DEFAULT 'available' CHECK(status IN ('pending','available','reversed','withdrawn')),
+    note TEXT NOT NULL DEFAULT '',
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (affiliate_user_id) REFERENCES users(id),
+    FOREIGN KEY (referred_user_id) REFERENCES users(id)
+  )
+`)
+db.exec('CREATE INDEX IF NOT EXISTS idx_aff_tx_comm_affiliate ON affiliate_transaction_commissions(affiliate_user_id, created_at DESC)')
+db.exec('CREATE INDEX IF NOT EXISTS idx_aff_tx_comm_referred ON affiliate_transaction_commissions(referred_user_id)')
+db.exec('CREATE INDEX IF NOT EXISTS idx_aff_tx_comm_ref ON affiliate_transaction_commissions(ref_table, ref_id)')
+// Audit log setiap perubahan saldo/komisi affiliate (kredit, reversal, koreksi admin, withdrawal).
+db.exec(`
+  CREATE TABLE IF NOT EXISTS affiliate_audit_log (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    affiliate_user_id INTEGER NOT NULL,
+    action TEXT NOT NULL,
+    amount_delta INTEGER NOT NULL,
+    balance_after INTEGER NOT NULL,
+    ref_table TEXT NOT NULL DEFAULT '',
+    ref_id INTEGER NOT NULL DEFAULT 0,
+    actor TEXT NOT NULL DEFAULT 'system',
+    detail TEXT NOT NULL DEFAULT '',
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (affiliate_user_id) REFERENCES users(id)
+  )
+`)
+db.exec('CREATE INDEX IF NOT EXISTS idx_aff_audit_affiliate ON affiliate_audit_log(affiliate_user_id, created_at DESC)')
+// Status aktif/nonaktif affiliate (default aktif untuk semua akun lama).
+db.exec("ALTER TABLE affiliate_accounts ADD COLUMN status TEXT NOT NULL DEFAULT 'active' CHECK(status IN ('active','disabled'))")
+
+// Upgrade withdrawal 5 status + data bank + bukti transfer (kompatibel dengan
+// baris lama: status lama 'pending'/'paid'/'rejected' tetap valid).
+db.exec("ALTER TABLE affiliate_withdrawals ADD COLUMN bank_name TEXT NOT NULL DEFAULT ''")
+db.exec("ALTER TABLE affiliate_withdrawals ADD COLUMN account_number TEXT NOT NULL DEFAULT ''")
+db.exec("ALTER TABLE affiliate_withdrawals ADD COLUMN account_holder TEXT NOT NULL DEFAULT ''")
+db.exec("ALTER TABLE affiliate_withdrawals ADD COLUMN proof_url TEXT NOT NULL DEFAULT ''")
+db.exec("ALTER TABLE affiliate_withdrawals ADD COLUMN paid_at DATETIME")
+// Ledger AVAILABLE / RESERVED / PAID untuk seluruh perubahan saldo affiliate.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS affiliate_balance_ledger (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    affiliate_user_id INTEGER NOT NULL,
+    category TEXT NOT NULL CHECK(category IN ('available','reserved','paid')),
+    action TEXT NOT NULL,
+    delta INTEGER NOT NULL,
+    balance_after INTEGER NOT NULL,
+    ref_table TEXT NOT NULL DEFAULT '',
+    ref_id INTEGER NOT NULL DEFAULT 0,
+    actor TEXT NOT NULL DEFAULT 'system',
+    detail TEXT NOT NULL DEFAULT '',
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (affiliate_user_id) REFERENCES users(id)
+  )
+`)
+db.exec('CREATE INDEX IF NOT EXISTS idx_aff_balance_ledger_user ON affiliate_balance_ledger(affiliate_user_id, created_at DESC)')
+
+// Migrasi CHECK status affiliate_withdrawals lama (3 status) -> 5 status.
+// SQLite tidak bisa ALTER CHECK langsung: rebuild tabel dengan data lama.
+;(function migrasiStatusWithdrawal() {
+  const cols = db.prepare('PRAGMA table_info(affiliate_withdrawals)').all() as Array<{ name: string }>
+  const nama = new Set(cols.map((c) => c.name))
+  const perlu = ['bank_name', 'account_number', 'account_holder', 'proof_url', 'paid_at']
+  const sql = (db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='affiliate_withdrawals'").get() as { sql?: string } | undefined)?.sql || ''
+  if (sql.includes("'processing'") && perlu.every((c) => nama.has(c))) return
+  db.transaction(() => {
+    db.exec(`
+      CREATE TABLE affiliate_withdrawals_baru (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER NOT NULL,
+        amount INTEGER NOT NULL,
+        destination TEXT NOT NULL,
+        note TEXT NOT NULL DEFAULT '',
+        status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','approved','processing','paid','rejected')),
+        admin_note TEXT NOT NULL DEFAULT '',
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+        processed_at DATETIME,
+        bank_name TEXT NOT NULL DEFAULT '',
+        account_number TEXT NOT NULL DEFAULT '',
+        account_holder TEXT NOT NULL DEFAULT '',
+        proof_url TEXT NOT NULL DEFAULT '',
+        paid_at DATETIME,
+        FOREIGN KEY (user_id) REFERENCES users(id)
+      )
+    `)
+    db.exec(`
+      INSERT INTO affiliate_withdrawals_baru
+        (id, user_id, amount, destination, note, status, admin_note, created_at, processed_at,
+         bank_name, account_number, account_holder, proof_url, paid_at)
+      SELECT id, user_id, amount, destination, note, status, admin_note, created_at, processed_at,
+             ${nama.has('bank_name') ? 'bank_name' : "''"},
+             ${nama.has('account_number') ? 'account_number' : "''"},
+             ${nama.has('account_holder') ? 'account_holder' : "''"},
+             ${nama.has('proof_url') ? 'proof_url' : "''"},
+             ${nama.has('paid_at') ? 'paid_at' : 'NULL'}
+        FROM affiliate_withdrawals
+    `)
+    db.exec('DROP TABLE affiliate_withdrawals')
+    db.exec('ALTER TABLE affiliate_withdrawals_baru RENAME TO affiliate_withdrawals')
+    db.exec('CREATE INDEX IF NOT EXISTS idx_affiliate_withdrawals_user ON affiliate_withdrawals(user_id, created_at DESC)')
+    db.exec('CREATE INDEX IF NOT EXISTS idx_affiliate_withdrawals_status ON affiliate_withdrawals(status, created_at)')
+  })()
+})()

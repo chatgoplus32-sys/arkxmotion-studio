@@ -20,7 +20,7 @@
  */
 import db from '../db.js'
 import { sendEmail, appUrl } from '../mailer.js'
-import { creditCommissionForLicensePayment } from './affiliate.js'
+import { creditCommissionForLicensePayment, creditRecurringCommission } from './affiliate.js'
 
 export const LICENSE_PERIOD_DAYS = 30
 export const LICENSE_FEE_DEFAULT = 75000
@@ -252,7 +252,16 @@ export function approveLicensePaymentRow(id: number | string, source = 'manual',
     // berikutnya tidak menghasilkan komisi (dijaga di fungsi komisi).
     // Kegagalan komisi TIDAK boleh membatalkan aktivasi lisensi.
     try {
-      creditCommissionForLicensePayment(pid, source)
+      const komisiJoin = creditCommissionForLicensePayment(pid, source)
+      // Perpanjangan lisensi (bukan join pertama) tetap memberi komisi berulang
+      // 25% dari nominal yang dibayar.
+      if (!komisiJoin) {
+        creditRecurringCommission({
+          txKey: `license_payments:${pid}`, refTable: 'license_payments', refId: pid,
+          userId: payment.user_id, grossAmount: Number(payment.amount) || 0,
+          transactionType: 'Perpanjangan Lisensi Bulanan', source: source || 'manual',
+        })
+      }
     } catch (e) {
       console.warn('[affiliate] komisi lisensi gagal:', e)
     }

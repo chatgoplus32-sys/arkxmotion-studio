@@ -9,6 +9,7 @@ import {
   requestWithdrawal,
   type AffiliateData,
   type AffiliateWithdrawal,
+  type AffiliateTransactionCommission,
 } from '@/lib/affiliate'
 import { formatRp } from '@/lib/membership'
 import {
@@ -25,15 +26,18 @@ import {
 } from 'lucide-react'
 
 const STATUS_LABEL: Record<AffiliateWithdrawal['status'], string> = {
-  pending: 'Menunggu',
-  paid: 'Dibayar',
-  rejected: 'Ditolak',
+  pending: 'PENDING',
+  approved: 'APPROVED',
+  processing: 'PROCESSING',
+  paid: 'PAID',
+  rejected: 'REJECTED',
 }
 
-const STATUS_VARIANT: Record<AffiliateWithdrawal['status'], 'warning' | 'success' | 'destructive'> = {
-  pending: 'warning',
-  paid: 'success',
-  rejected: 'destructive',
+const TX_STATUS_LABEL: Record<AffiliateTransactionCommission['status'], string> = {
+  pending: 'Pending',
+  available: 'Tersedia',
+  withdrawn: 'Dicairkan',
+  reversed: 'Dibatalkan / Refund',
 }
 
 function formatDate(value: string | null): string {
@@ -66,7 +70,9 @@ export default function AffiliateToolsPage() {
   const [copied, setCopied] = useState(false)
 
   const [amount, setAmount] = useState('')
-  const [destination, setDestination] = useState('')
+  const [bankName, setBankName] = useState('')
+  const [accountNumber, setAccountNumber] = useState('')
+  const [accountHolder, setAccountHolder] = useState('')
   const [note, setNote] = useState('')
   const [submitting, setSubmitting] = useState(false)
   // Presentasi komisi join mengikuti lisensi yang berlaku (join member baru
@@ -126,10 +132,14 @@ export default function AffiliateToolsPage() {
     }
     setSubmitting(true)
     try {
-      await requestWithdrawal(token, nominal, destination, note)
-      addToast('Pengajuan pencairan terkirim — tunggu proses admin', 'success')
+      await requestWithdrawal(token, nominal, `${bankName} ${accountNumber} a.n. ${accountHolder}`, note, {
+        bankName, accountNumber, accountHolder,
+      })
+      addToast('Pengajuan pencairan terkirim — saldo direservasi, tunggu transfer manual admin', 'success')
       setAmount('')
-      setDestination('')
+      setBankName('')
+      setAccountNumber('')
+      setAccountHolder('')
       setNote('')
       await load()
     } catch (err) {
@@ -161,17 +171,24 @@ export default function AffiliateToolsPage() {
     return (
       <>
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-          <Stat icon={<Wallet className="h-3.5 w-3.5" />} label="Saldo afiliasi" value={formatRp(data.balance)} sub={`Minimal cair ${formatRp(MIN_WITHDRAWAL)}`} />
-          <Stat icon={<Banknote className="h-3.5 w-3.5" />} label="Total komisi" value={formatRp(data.totalEarned)} />
-          <Stat icon={<ArrowDownToLine className="h-3.5 w-3.5" />} label="Sudah dicairkan" value={formatRp(data.totalWithdrawn)} />
-          <Stat icon={<Users className="h-3.5 w-3.5" />} label="Join via link" value={String(data.totalReferrals)} sub="Sudah bayar & dapat komisi" />
+          <Stat icon={<Wallet className="h-3.5 w-3.5" />} label="Saldo komisi tersedia" value={formatRp(data.balance)} sub={`Minimal cair ${formatRp(MIN_WITHDRAWAL)}`} />
+          <Stat icon={<Banknote className="h-3.5 w-3.5" />} label="Total Earnings" value={formatRp(data.totalEarned)} sub={`Komisi ${joinRate}% dari semua transaksi`} />
+          <Stat icon={<ArrowDownToLine className="h-3.5 w-3.5" />} label="Dalam proses withdrawal" value={formatRp(data.balances?.reserved ?? 0)} />
+          <Stat icon={<Banknote className="h-3.5 w-3.5" />} label="Sudah dibayarkan" value={formatRp(data.balances?.paid ?? data.totalWithdrawn)} />
+          <Stat icon={<Users className="h-3.5 w-3.5" />} label="Total member referral" value={String(data.stats?.totalMembers ?? data.totalReferrals)} sub="Terikat permanen" />
+        </div>
+        <div className="mt-3 grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <Stat icon={<Banknote className="h-3.5 w-3.5" />} label="Total transaksi referral" value={String(data.stats?.totalTransactions ?? data.commissions.length)} />
+          <Stat icon={<Wallet className="h-3.5 w-3.5" />} label="Total omzet referral" value={formatRp(data.stats?.totalOmzet ?? 0)} />
+          <Stat icon={<Banknote className="h-3.5 w-3.5" />} label="Komisi hari ini" value={formatRp(data.stats?.commissionToday ?? 0)} />
+          <Stat icon={<Banknote className="h-3.5 w-3.5" />} label="Komisi bulan ini" value={formatRp(data.stats?.commissionThisMonth ?? 0)} />
         </div>
 
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
           <Section
             title="Link Afiliasi"
             icon={<Link2 className="h-4 w-4" />}
-            sub={`Bagikan ke teman. Komisi ${joinRate}% (${formatRp(joinAmount)}) masuk setelah pembayaran lisensi pertama mereka disetujui.`}
+            sub={`Bagikan ke teman. Komisi ${joinRate}% dari join (${formatRp(joinAmount)}) DAN dari SETIAP top up / paket berbayar mereka setelah pembayaran terverifikasi.`}
             right={<Badge variant="default">{data.referralCode}</Badge>}
           >
             <div className="space-y-3">
@@ -207,14 +224,16 @@ export default function AffiliateToolsPage() {
                 />
               </div>
               <div>
-                <Label htmlFor="affiliate-destination">Tujuan pencairan</Label>
-                <Input
-                  id="affiliate-destination"
-                  value={destination}
-                  onChange={(e) => setDestination(e.target.value)}
-                  placeholder="DANA / bank + nomor rekening + nama"
-                  maxLength={200}
-                />
+                <Label htmlFor="affiliate-bank">Nama Bank</Label>
+                <Input id="affiliate-bank" value={bankName} onChange={(e) => setBankName(e.target.value)} placeholder="BCA / Mandiri / BNI / DANA" maxLength={100} />
+              </div>
+              <div>
+                <Label htmlFor="affiliate-rek">Nomor Rekening</Label>
+                <Input id="affiliate-rek" inputMode="numeric" value={accountNumber} onChange={(e) => setAccountNumber(e.target.value.replace(/[^\d]/g, ''))} placeholder="Nomor rekening bank" maxLength={60} />
+              </div>
+              <div>
+                <Label htmlFor="affiliate-holder">Nama Pemilik Rekening</Label>
+                <Input id="affiliate-holder" value={accountHolder} onChange={(e) => setAccountHolder(e.target.value)} placeholder="Nama sesuai buku tabungan" maxLength={120} />
               </div>
               <div>
                 <Label htmlFor="affiliate-note">Catatan (opsional)</Label>
@@ -234,7 +253,46 @@ export default function AffiliateToolsPage() {
           </Section>
         </div>
 
-        <Section title="Riwayat Komisi" icon={<Banknote className="h-4 w-4" />} sub={`${joinRate}% dari lisensi pertama member yang kamu undang (${formatRp(joinBase)})`}>
+        <Section
+          title="Riwayat Transaksi & Komisi (25%)"
+          icon={<Banknote className="h-4 w-4" />}
+          sub="Setiap transaksi sukses member referral — tanggal, ID member, jenis, nominal, rate, komisi, status"
+        >
+          {(data.transactions || []).length === 0 ? (
+            <p className="py-6 text-center text-sm text-muted-foreground">Belum ada transaksi berkomisi. Bagikan link afiliasi kamu untuk mulai.</p>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="border-b border-border text-left text-xs text-muted-foreground">
+                    <th className="py-2 pr-3 font-medium">Tanggal</th>
+                    <th className="py-2 pr-3 font-medium">ID Member</th>
+                    <th className="py-2 pr-3 font-medium">Jenis Transaksi</th>
+                    <th className="py-2 pr-3 text-right font-medium">Nominal</th>
+                    <th className="py-2 pr-3 font-medium">Rate</th>
+                    <th className="py-2 pr-3 text-right font-medium">Komisi</th>
+                    <th className="py-2 font-medium">Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(data.transactions || []).map((t) => (
+                    <tr key={t.txKey} className="border-b border-border/60 last:border-0">
+                      <td className="py-2.5 pr-3 text-muted-foreground">{formatDate(t.createdAt)}</td>
+                      <td className="py-2.5 pr-3">#{t.referredUserId} {t.referredName}</td>
+                      <td className="py-2.5 pr-3">{t.transactionType}</td>
+                      <td className="py-2.5 pr-3 text-right tabular-nums">{formatRp(t.grossAmount)}</td>
+                      <td className="py-2.5 pr-3 text-muted-foreground">{t.commissionRate}%</td>
+                      <td className="py-2.5 pr-3 text-right font-medium tabular-nums">{formatRp(t.amount)}</td>
+                      <td className="py-2.5">{TX_STATUS_LABEL[t.status]}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </Section>
+
+        <Section title="Riwayat Komisi Join" icon={<Banknote className="h-4 w-4" />} sub={`${joinRate}% dari lisensi pertama member yang kamu undang (${formatRp(joinBase)})`}>
           {data.commissions.length === 0 ? (
             <p className="py-6 text-center text-sm text-muted-foreground">Belum ada komisi. Bagikan link afiliasi kamu untuk mulai.</p>
           ) : (

@@ -17,6 +17,7 @@
  *               kunci/akses provider.
  */
 import db from '../db.js'
+import { creditRecurringCommission } from './affiliate.js'
 import { alertInfo } from './alerts.js'
 import { activateUnlimitedTopup } from './unlimitedActivation.js'
 import { kreditPremiumTopup } from './nexabotPremium.js'
@@ -297,7 +298,23 @@ function handleRow(
   paid: number,
   ref: IncomingRef,
 ): { action: string; table?: string; id?: number; detail: string } {
-  const hasil = handleRowJenis(t, row, paid, ref)
+  const sudahDikredit = new Set<string>()
+  const catat = (key: string) => sudahDikredit.add(key)
+  const hasil = handleRowJenis(t, row, paid, ref, catat)
+  // Komisi berulang untuk cabang yang belum memanggil helper di dalam
+  // transaksinya. Helper sendiri idempoten via tx_key UNIQUE, jadi pemanggilan
+  // ganda pun tidak bisa mengkredit dua kali.
+  if ((hasil.action === 'auto_approved' || hasil.action === 'auto_activated') && !sudahDikredit.has(`${t.table}:${row.id}`)) {
+    // membership & lisensi pertama sudah punya komisi join di fungsi lama;
+    // perpanjangan lisensi & semua transaksi lain masuk komisi berulang.
+    if (t.table !== 'membership_payments' && t.table !== 'license_payments') {
+      db.transaction(() => creditRecurringCommission({
+        txKey: `${t.table}:${row.id}`,
+        refTable: t.table, refId: row.id, userId: row.user_id,
+        grossAmount: Number(row.amount) || paid, transactionType: t.label, source: ref.source || 'qris',
+      }))()
+    }
+  }
   // SATU notifikasi Telegram untuk SEMUA pembayaran lunas (topup wallet,
   // portal, unlimited, join/upgrade Pro, add-on, token bank, provider
   // manual) — terpusat di sini supaya tidak ada jalur yang lupa memberi
@@ -321,6 +338,7 @@ function handleRowJenis(
   row: PendingRow,
   paid: number,
   ref: IncomingRef,
+  catatKomisi?: (key: string) => void,
 ): { action: string; table?: string; id?: number; detail: string } {
   // Member → akun langsung Pro; Upgrade Pro → plan Pro. Keduanya kirim email
   // + notifikasi sendiri, jadi lewat wrapper di bawah (bukan approveManual).
@@ -370,6 +388,11 @@ function activateUnlimitedRef(
   ref: IncomingRef,
 ): { action: string; table: string; id: number; detail: string } {
   const act = activateUnlimitedTopup(row, `Aktif otomatis (${ref.source || 'email'}) — pembayaran Rp ${Math.round(paid).toLocaleString('id-ID')}`)
+  catatKomisi?.(`${t.table}:${row.id}`)
+  creditRecurringCommission({
+    txKey: `nexabot_topup:${row.id}`, refTable: 'nexabot_topup', refId: row.id,
+    userId: row.user_id, grossAmount: Number(row.amount) || paid, transactionType: `Paket Unlimited — ${act.name}`, source: ref.source || 'qris',
+  })
   insertNotification(
     'Paket Unlimited Aktif ✅',
     `Paket ${act.name} aktif sampai ${act.expires_at || '-'} (${act.days_left} hari). Selamat menikmati!`,
@@ -405,6 +428,10 @@ function activatePremiumCreditRef(
   ref: IncomingRef,
 ): { action: string; table: string; id: number; detail: string } {
   const r = kreditPremiumTopup(row, `Aktif otomatis (${ref.source || 'email'}) — pembayaran Rp ${Math.round(paid).toLocaleString('id-ID')}`)
+  creditRecurringCommission({
+    txKey: `nexabot_topup:${row.id}`, refTable: 'nexabot_topup', refId: row.id,
+    userId: row.user_id, grossAmount: Number(row.amount) || paid, transactionType: 'Premium Credit', source: ref.source || 'qris',
+  })
   insertNotification(
     'Premium Credit NexaVids Masuk ✅',
     `${r.credits.toLocaleString('id-ID')} Premium Credit (berlaku 48 jam) sudah masuk — siap dipakai untuk NexaVids 2.0 video & gambar (0,5 kredit per generate).`,
@@ -440,6 +467,11 @@ function activateClipperRef(
   ref: IncomingRef,
 ): { action: string; table: string; id: number; detail: string } {
   const act = activateClipperUnlimited(row, `Aktif otomatis (${ref.source || 'email'}) — pembayaran Rp ${Math.round(paid).toLocaleString('id-ID')}`)
+  catatKomisi?.(`${t.table}:${row.id}`)
+  creditRecurringCommission({
+    txKey: `clipper_topup:${row.id}`, refTable: 'clipper_topup', refId: row.id,
+    userId: row.user_id, grossAmount: Number(row.amount) || paid, transactionType: `Paket Unlimited Clipper — ${act.name}`, source: ref.source || 'qris',
+  })
   insertNotification(
     'Paket Unlimited Clipper Aktif ✅',
     `Paket ${act.name} aktif sampai ${act.expires_at || '-'} (${act.days_left} hari). Selamat menikmati!`,
@@ -541,6 +573,16 @@ function approveCredit(t: QrisTable, row: PendingRow, paid: number, ref: Incomin
         db.prepare(`INSERT INTO ${t.balanceTable} (user_id, balance) VALUES (?, ?)`).run(row.user_id, credit)
       } else {
         db.prepare(`UPDATE ${t.balanceTable} SET balance = balance + ?, updated_at = CURRENT_TIMESTAMP WHERE user_id = ?`).run(credit, row.user_id)
+      }
+      // Komisi 25% dari nominal yang benar-benar dibayar (paid), di dalam
+      // transaksi yang sama dengan klaim approved + kredit saldo.
+      if (t.table !== 'arkx_api_topup') {
+        catatKomisi?.(`${t.table}:${row.id}`)
+        creditRecurringCommission({
+          txKey: `${t.table}:${row.id}`,
+          refTable: t.table, refId: row.id, userId: row.user_id,
+          grossAmount: Number(row.amount) || paid, transactionType: t.label, source: ref.source || 'qris',
+        })
       }
     }
     return true
