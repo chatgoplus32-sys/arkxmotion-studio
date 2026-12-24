@@ -506,12 +506,12 @@ export function promptKonsistensiAffiliateServer(opts: {
   // membuat outfit segmen diabaikan model; video_prompt AI yang panjang
   // TIDAK disertakan untuk gaya ini (menenggelamkan segmen outfit).
   const intiVarian = pamerVarian && !pov
-  // Berorang: pola prompt scene Dracin yang terbukti live (SCENE STAGE ->
-  // HARD RULES -> CONTINUITY/WARDROBE LOCK -> SPOKEN LANGUAGE LOCK ->
-  // ACTION TIMELINE -> DIALOGUE ber-timestamp -> AUDIO -> NEGATIVE).
-  // Bukti live 24 Des 2026 16:02 WIB pola lama (meta LIP-SYNC FIRST +
-  // dialog blob) membuat model mengarang dialog Inggris + outfit lain.
-  // Satu builder shared = paritas client/server. POV tidak berubah.
+  // Berorang: prompt NATURAL ringkas seperti prompt manusia di UI Omni
+  // (satu adegan mengalir, transisi outfit di detiknya, dialog Indonesia
+  // persis dalam tanda kutip). Bukti live 24 Des 2026 16:57 WIB prompt
+  // meta terstruktur panjang membuat transisi outfit tidak terjadi dan
+  // narasi jadi karangan generik. Satu builder shared = paritas
+  // client/server. POV tidak berubah.
   if (!pov) {
     return susunPromptBerorangAffiliate({
       videoPrompt: opts.videoPrompt,
