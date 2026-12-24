@@ -727,13 +727,13 @@ test('pamer varian produk: ganti warna/tipe satu per satu, POV + berorang (clien
   assert.doesNotMatch(lama, /VARIANT SHOWCASE/)
 })
 
-test('pamer varian model berjalan: catwalk ganti outfit tiap varian, wajah sama (client = server)', () => {
+test('pamer varian model berjalan: medium shot berbicara ganti outfit tiap varian, wajah sama (client = server)', () => {
   const dasar = { videoPrompt: 'Show the outfit', script: 'Warnanya lengkap', cta: 'Cek keranjang kuning', namaProduk: 'Kaos Brand X', adaKarakter: true, adaProduk: true }
   const varian = ['Kaos Hitam', 'Kaos Putih', 'Kemeja Biru']
   const jalan = promptKonsistensiAffiliate({ ...dasar, style: 'Pamer Varian Model Berjalan', productVariants: varian })
   assert.match(jalan, /WALKING MODEL SHOWCASE/)
-  assert.match(jalan, /walks toward the camera in a relaxed, confident catwalk/)
-  assert.match(jalan, /model WALKS toward the camera wearing each variant one by one/)
+  assert.match(jalan, /walks SLOWLY toward the camera in a MEDIUM SHOT framed from the waist up/)
+  assert.match(jalan, /model WALKS SLOWLY toward the camera wearing each variant one by one in a waist-up MEDIUM SHOT/)
   assert.match(jalan, /Variant 3 "Kemeja Biru": show a collared button-up shirt/)
   assert.match(jalan, /SCENE MUST CHANGE WITH EVERY VARIANT/)
   assert.match(jalan, /face, hairstyle, and identity stay EXACTLY the same/)
@@ -749,6 +749,62 @@ test('pamer varian model berjalan: catwalk ganti outfit tiap varian, wajah sama 
   assert.ok(halaman.includes("'Pamer Varian Model Berjalan': 'Pamer Varian Model Berjalan (catwalk ganti outfit)'"))
   const routes = fs.readFileSync(new URL('../server/routes/affiliateAuto.ts', import.meta.url), 'utf8')
   assert.match(routes, /'Pamer Varian Model Berjalan'/)
+})
+
+test('lip-sync berorang: blok pembuka medium shot berbicara + pengulangan penutup, POV tidak berubah (client = server)', () => {
+  const dasar = { videoPrompt: 'Show the outfit variants', script: 'Warnanya lengkap banget', cta: 'Cek keranjang kuning sekarang', namaProduk: 'Kaos Brand X', adaKarakter: true, adaProduk: true }
+  const varian = ['Kaos Hitam', 'Kaos Putih', 'Kemeja Biru']
+  // Model berjalan: lip-sync paling awal prompt, medium shot pinggang ke
+  // atas, wajah besar, jalan pelan sambil berbicara; larangan full-body
+  // jauh / pose senyum diam / menoleh menjauh; diulang di aturan penutup.
+  const jalan = promptKonsistensiAffiliate({ ...dasar, style: 'Pamer Varian Model Berjalan', productVariants: varian })
+  assert.ok(jalan.startsWith('TALKING WALKING MODEL — LIP-SYNC FIRST'), 'blok lip-sync membuka prompt')
+  assert.match(jalan, /MEDIUM SHOT framed from the waist up, her face LARGE/)
+  assert.match(jalan, /walks SLOWLY toward the camera while talking/)
+  assert.match(jalan, /SPEAKS directly to the camera for the WHOLE video/)
+  assert.match(jalan, /articulating every syllable in natural lip-sync from the very first second until the final CTA word ends/)
+  assert.match(jalan, /NEVER a full-body head-to-toe shot/)
+  assert.match(jalan, /never a closed-mouth smile, never a still\/frozen mouth/)
+  assert.match(jalan, /never turning her back to the camera/)
+  assert.match(jalan, /overrides any conflicting staging/)
+  assert.doesNotMatch(jalan, /full body visible head to toe|friendly smile|full-body distance/)
+  // Pengulangan penutup sesudah SAY EXACTLY THIS.
+  const idxSay = jalan.indexOf('SAY EXACTLY THIS')
+  const idxTutup = jalan.indexOf('LIP-SYNC IS MANDATORY')
+  assert.ok(idxSay > 0 && idxTutup > idxSay, 'aturan lip-sync diulang di penutup')
+  assert.match(jalan.slice(idxTutup), /waist-up medium shot she keeps walking slowly toward the camera/)
+  assert.match(jalan.slice(idxTutup), /from the first second until the CTA finishes/)
+  assert.equal(promptKonsistensiAffiliateServer({ ...dasar, style: 'Pamer Varian Model Berjalan', productVariants: varian }), jalan)
+  // Berjalan tanpa foto karakter pun modelnya tetap berbicara lip-sync.
+  const jalanTanpaRef = promptKonsistensiAffiliate({ ...dasar, adaKarakter: false, style: 'Pamer Varian Model Berjalan', productVariants: varian })
+  assert.ok(jalanTanpaRef.startsWith('TALKING WALKING MODEL — LIP-SYNC FIRST'))
+  assert.equal(promptKonsistensiAffiliateServer({ ...dasar, adaKarakter: false, style: 'Pamer Varian Model Berjalan', productVariants: varian }), jalanTanpaRef)
+  // Gaya berorang lain: presenter medium shot wajah besar berbicara,
+  // produk tidak menutupi mulut, tanpa pose senyum/b-roll bisu.
+  for (const style of ['Product Review', 'Unboxing', 'UGC Product', 'Product Demo', 'Listicle', 'Comparison', 'Problem Solution', 'Storytelling']) {
+    const p = promptKonsistensiAffiliate({ ...dasar, style, productVariants: varian })
+    assert.ok(p.startsWith('TALKING PRESENTER — LIP-SYNC FIRST'), `${style}: blok lip-sync membuka prompt`)
+    assert.match(p, /MEDIUM SHOT framed from the waist up \(or closer\), her face LARGE/)
+    assert.match(p, /without ever covering her mouth/)
+    assert.match(p, /never silent b-roll/)
+    assert.match(p, /LIP-SYNC IS MANDATORY: in the waist-up medium shot she keeps facing the camera/)
+    assert.equal(promptKonsistensiAffiliateServer({ ...dasar, style, productVariants: varian }), p, `${style}: paritas server`)
+    const g = panduanNarasiAffiliate(style, 15, varian)
+    assert.match(g, /GAYA BERORANG WAJIB: presenter MEDIUM SHOT pinggang ke atas/)
+    assert.match(g, /DILARANG pose senyum mulut tertutup diam/)
+  }
+  // Panduan berjalan melarang video_prompt full-body/senyum diam.
+  const gj = panduanNarasiAffiliate('Pamer Varian Model Berjalan', 15, varian)
+  assert.match(gj, /MEDIUM SHOT pinggang ke atas, wajah besar/)
+  assert.match(gj, /DILARANG full-body jauh/)
+  assert.doesNotMatch(gj, /seluruh badan terlihat/)
+  // POV tangan TIDAK berubah: tanpa blok lip-sync, voiceover saja.
+  for (const style of ['Unboxing POV', 'Review POV']) {
+    const p = promptKonsistensiAffiliate({ ...dasar, style, productVariants: varian })
+    assert.doesNotMatch(p, /LIP-SYNC FIRST|LIP-SYNC IS MANDATORY|TALKING PRESENTER|TALKING WALKING/)
+    assert.match(p, /voiceover only/)
+    assert.equal(promptKonsistensiAffiliateServer({ ...dasar, style, productVariants: varian }), p)
+  }
 })
 
 test('panduan narasi pamer varian + menu UI/API varian terdaftar', () => {

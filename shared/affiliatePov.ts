@@ -20,19 +20,58 @@ export function gayaBerjalanAffiliate(style?: string | null): boolean {
 }
 
 /**
- * Blok staging model berjalan: catwalk santai ke arah kamera + berputar,
- * outfit berganti tiap varian, wajah sama konsisten, suasana berganti.
- * Narasi mengikuti pola berorang (script+CTA diucapkan, lip-sync).
+ * Blok lip-sync PEMBUKA prompt gaya berorang — ditaruh paling awal supaya
+ * mengalahkan staging apa pun sesudahnya (termasuk video_prompt dari AI
+ * penulis script). Bukti live 24 Des 2026: model berjalan full-body
+ * catwalk + pose senyum membuat mulut diam tertutup di semua frame,
+ * narasi terdengar voiceover. Wajah harus BESAR di frame dan model
+ * BERBICARA ke kamera, bukan berpose.
+ */
+export function stagingLipSyncAffiliate(opts?: { berjalan?: boolean }): string {
+  const inti = 'She SPEAKS directly to the camera for the WHOLE video: her mouth opens and closes clearly, articulating every syllable in natural lip-sync from the very first second until the final CTA word ends. '
+    + 'Her face stays turned toward the camera and her mouth stays clearly visible and uncovered the whole time. '
+    + 'STRICTLY NO silent posing: never a closed-mouth smile, never a still/frozen mouth, never looking away from the camera for more than a brief glance, never turning her back to the camera. '
+    + 'This talking-to-camera lip-sync framing overrides any conflicting staging described later in this prompt.'
+  return opts?.berjalan
+    ? 'TALKING WALKING MODEL — LIP-SYNC FIRST: MEDIUM SHOT framed from the waist up, her face LARGE and clearly visible in the upper half of the frame. '
+      + 'She walks SLOWLY toward the camera while talking, like a creator filming herself presenting outfits — NOT a distant fashion runway. '
+      + inti + ' '
+      + 'NEVER a full-body head-to-toe shot, never a far/wide shot where her face is small, never a runway pose or spin that hides her mouth. '
+      + 'The outfit from the waist up stays large, sharp, and clearly readable while she walks and talks.'
+    : 'TALKING PRESENTER — LIP-SYNC FIRST: MEDIUM SHOT framed from the waist up (or closer), her face LARGE and clearly visible in the frame. '
+      + 'She presents the product beside her face/body without ever covering her mouth, like a creator filming a talking review. '
+      + inti + ' '
+      + 'NEVER a far full-body shot where her face is small, never silent b-roll of the product while she is off-screen, never a beauty pose instead of talking.'
+}
+
+/**
+ * Aturan lip-sync PENUTUP prompt (pengulangan di akhir, paling diingat
+ * model bersama SAY EXACTLY THIS). Pasangan stagingLipSyncAffiliate.
+ */
+export function aturanLipSyncAffiliate(opts?: { berjalan?: boolean }): string {
+  return 'LIP-SYNC IS MANDATORY: '
+    + (opts?.berjalan
+      ? 'in the waist-up medium shot she keeps walking slowly toward the camera, face large and facing the camera, '
+      : 'in the waist-up medium shot she keeps facing the camera holding/showing the product, ')
+    + 'and her mouth opens and closes clearly articulating every syllable of these lines in natural lip-sync from the first second until the CTA finishes — never a closed-mouth smile, never a still mouth while the narration plays, never turning away from the camera. '
+}
+
+/**
+ * Blok staging model berjalan: jalan pelan ke arah kamera medium shot
+ * pinggang ke atas sambil BERBICARA (lip-sync), outfit berganti tiap
+ * varian, wajah sama konsisten, suasana berganti. Bukan catwalk
+ * full-body: bukti live 24 Des 2026 framing jauh + pose senyum membuat
+ * mulut diam, narasi terdengar voiceover.
  */
 export function stagingBerjalanAffiliate(adaVarian = true): string {
   return [
-    'WALKING MODEL SHOWCASE: the same model walks toward the camera in a relaxed, confident catwalk — full body visible head to toe, natural stride, gentle turn/spin to show the outfit from the side and back, then faces the camera again with a friendly smile. '
+    'WALKING MODEL SHOWCASE: the same model walks SLOWLY toward the camera in a MEDIUM SHOT framed from the waist up — her face large and clearly visible, facing the camera and TALKING to the camera the whole time, with at most a brief slight shoulder angle that still keeps her face and moving mouth fully visible. '
     + 'Her face, hairstyle, and identity stay EXACTLY the same in every segment'
     + (adaVarian
       ? '; only the outfit/product variant and the setting change. '
-        + 'Each variant gets its own walking segment with a clean hard cut to the next outfit in a clearly different setting/background and lighting that matches the variant. '
+        + 'Each variant gets its own walking-and-talking segment with a clean hard cut to the next outfit in a clearly different setting/background and lighting that matches the variant. '
       : '; she wears the same outfit for the whole walk in one consistent setting. ')
-    + 'The outfit/product stays large, sharp, and clearly readable while she walks; the camera stays steady at a flattering full-body distance and never crops the outfit out of frame.',
+    + 'The outfit/product stays large, sharp, and clearly readable while she walks; the camera tracks backward smoothly keeping the waist-up framing — never a distant full-body runway shot, never a spin/turn that hides her face or mouth, never a closed-mouth smile pose.',
   ].join('\n')
 }
 
@@ -141,8 +180,8 @@ export function stagingVarianProdukAffiliate(
   const aksi = opts?.pov
     ? 'The hands lift and show each variant one by one close to the camera — hold it up so its shape details are clearly visible, turn it slightly, then a clear hard cut to the next variant in its new setting. Still ONLY hands visible, no face or person.'
     : opts?.berjalan
-      ? 'The model WALKS toward the camera wearing each variant one by one — relaxed catwalk stride, a gentle turn so the outfit shape details are clearly visible, then a clear hard cut to the next variant outfit in its new setting (outfit and background change, same person, same face, same hairstyle).'
-      : 'The model shows each variant one by one — wearing/holding it facing the camera so its shape details are clearly visible, then a clear hard cut to the next variant in its new setting (outfit/product and background change, same person, same face).'
+      ? 'The model WALKS SLOWLY toward the camera wearing each variant one by one in a waist-up MEDIUM SHOT, face large, facing the camera and TALKING with clearly moving lips the whole time — at most a brief slight shoulder angle so the outfit shape details are visible while her face and mouth stay fully visible, then a clear hard cut to the next variant outfit in its new setting (outfit and background change, same person, same face, same hairstyle). Never a distant full-body shot, never turning her back, never a silent closed-mouth smile.'
+      : 'The model shows each variant one by one in a waist-up MEDIUM SHOT, face large — wearing/holding it facing the camera and TALKING with clearly moving lips so its shape details are clearly visible, then a clear hard cut to the next variant in its new setting (outfit/product and background change, same person, same face). Never a silent pose or closed-mouth smile.'
   return [
     `VARIANT SHOWCASE: this product comes in ${varian.length} variants and ALL of them must be shown one by one, in this order: ${daftar}. `
     + aksi + ' '

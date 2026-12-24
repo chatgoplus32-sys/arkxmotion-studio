@@ -92,7 +92,7 @@ import {
   STALE_GENERATING_MINUTES,
 } from '../routes/affiliateAuto.js'
 import { deteksiOverclaimDenganProduk } from '../../shared/affiliateOverclaim.js'
-import { gayaPovAffiliate, stagingPovAffiliate, gayaBerjalanAffiliate, stagingBerjalanAffiliate, parseVarianProdukAffiliate, stagingVarianProdukAffiliate } from '../../shared/affiliatePov.js'
+import { gayaPovAffiliate, stagingPovAffiliate, gayaBerjalanAffiliate, stagingBerjalanAffiliate, stagingLipSyncAffiliate, aturanLipSyncAffiliate, parseVarianProdukAffiliate, stagingVarianProdukAffiliate } from '../../shared/affiliatePov.js'
 import { outfitUntukUrutan } from '../../shared/affiliateOutfit.js'
 import { isAdminUser } from './nexabotChargeTicket.js'
 
@@ -495,7 +495,11 @@ export function promptKonsistensiAffiliateServer(opts: {
   // Pamer varian: outfit ditentukan daftar varian — preset outfit satuan
   // akan bertabrakan ("MUST be changed to this outfit" vs ganti tiap varian).
   const outfit = pov || pamerVarian ? '' : (opts.outfit || '').trim()
-  const baris: string[] = [opts.videoPrompt.trim()]
+  // Lip-sync berorang ditaruh PALING AWAL prompt (mengalahkan staging
+  // video_prompt AI) dan diulang di aturan penutup. POV tidak berubah.
+  const lipSyncBerorang = !pov && (berjalan || adaKarakter)
+  const baris: string[] = lipSyncBerorang ? [stagingLipSyncAffiliate({ berjalan })] : []
+  baris.push(opts.videoPrompt.trim())
   if (pov) baris.push(stagingPovAffiliate(opts.style))
   if (berjalan) baris.push(stagingBerjalanAffiliate(pamerVarian))
   if (pamerVarian) baris.push(stagingVarianProdukAffiliate(varianProduk, { pov, berjalan }))
@@ -534,10 +538,8 @@ export function promptKonsistensiAffiliateServer(opts: {
   baris.push(
     'Rules: do not improvise, do not paraphrase, do not add or remove words, no other dialogue, no extra sentences. '
     + infoDurasi
-    + (adaKarakter
-      ? (berjalan
-        ? 'LIP-SYNC IS MANDATORY: the model walks toward the camera and keeps her face visible to the camera while walking and turning, and her mouth opens and closes clearly articulating every syllable of these lines in natural lip-sync for the WHOLE video — never a closed-mouth smile, never a still mouth while the narration plays. '
-        : 'LIP-SYNC IS MANDATORY: the character faces the camera the whole time, holding/showing the product, and her mouth opens and closes clearly articulating every syllable of these lines in natural lip-sync for the WHOLE video — never a closed-mouth smile, never a still mouth while the narration plays. ')
+    + (lipSyncBerorang
+      ? aturanLipSyncAffiliate({ berjalan })
       : 'A clear Indonesian voiceover speaks these lines; the voice is the only speech track. ')
     + 'The voice must be LOUD, clear, and in the foreground — narration is the main audio track, never quiet or buried under music or ambience. '
     + 'Finish speaking completely BEFORE the final second — the last word must end before the video ends, never cut off mid-word or mid-sentence. Background music optional but must stay quiet under the voice.',
