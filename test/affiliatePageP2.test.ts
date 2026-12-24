@@ -110,3 +110,5 @@ test('konfirmasi generate modal dalam halaman, bukan dialog bawaan browser', () 
   assert.match(PAGE, /Mode admin: tanpa potong saldo\./)
   assert.match(PAGE, />\s*Batal\s*</)
 })
+
+// retrigger deploy modal konfirmasi affiliate
