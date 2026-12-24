@@ -25,6 +25,26 @@ const ALLOWED_METHODS = new Set([
   'countTokens',
 ])
 
+/**
+ * Hanya model Gemini yang benar-benar dipakai produk lewat relay ini;
+ * selain ini ditolak (relay bukan proxy bebas ke model mahal/asing).
+ * Sumber pemakaian: Studio memaku gemini-3-flash-preview; cadangan relay
+ * gemini-3.5-flash / gemini-3.1-flash-lite / gemini-3.5-flash-lite;
+ * relay klien (src/lib/geminiRelay.ts) memakai gemini-flash-lite-latest /
+ * gemini-flash-latest; gemini-2.5-flash-preview-tts dipakai jalur TTS lama.
+ * TTS server (gemini-3.8-flash-tts) memanggil Gemini langsung, bukan relay,
+ * jadi sengaja TIDAK masuk daftar ini.
+ */
+export const STUDIO_ALLOWED_MODELS = new Set([
+  'gemini-3-flash-preview',
+  'gemini-3.5-flash',
+  'gemini-3.1-flash-lite',
+  'gemini-3.5-flash-lite',
+  'gemini-flash-lite-latest',
+  'gemini-flash-latest',
+  'gemini-2.5-flash-preview-tts',
+])
+
 export interface StudioTarget {
   model: string
   method: string
@@ -36,7 +56,7 @@ export function parseStudioTarget(raw: string): StudioTarget | null {
   if (sep <= 0) return null
   const model = target.slice(0, sep)
   const method = target.slice(sep + 1)
-  if (!/^gemini-[a-z0-9.-]+$/i.test(model)) return null
+  if (!STUDIO_ALLOWED_MODELS.has(model)) return null
   if (!ALLOWED_METHODS.has(method)) return null
   return { model, method }
 }
@@ -77,12 +97,16 @@ const unavailableUntil = new Map<string, number>()
 const MODEL_COOLDOWN_MS = 10 * 60 * 1000
 
 export function studioModelOrder(requested: string): string[] {
+  if (!STUDIO_ALLOWED_MODELS.has(requested)) return []
   const now = Date.now()
+  // Cadangan pun hanya dari whitelist — model di luar daftar tidak pernah
+  // dihubungi walau somehow lolos parseStudioTarget.
   const ordered = [requested, ...STUDIO_FALLBACK_MODELS.filter((m) => m !== requested)]
+    .filter((m) => STUDIO_ALLOWED_MODELS.has(m))
   const fresh = ordered.filter((m) => (unavailableUntil.get(m) || 0) <= now)
   // Semua sedang cooldown: tetap coba model yang diminta, jangan menyerah tanpa
-  // satu panggilan pun.
-  return fresh.length > 0 ? fresh : [requested]
+  // satu panggilan pun (selama modelnya memang di whitelist).
+  return fresh.length > 0 ? fresh : ordered.slice(0, 1)
 }
 
 export function markStudioModelUnavailable(model: string): void {
@@ -148,6 +172,43 @@ export function studioQuotaStatus(userId: number): StudioQuotaStatus {
 /** Pesan batas tercapai yang sama di semua jalur (relay, narasi, UI). */
 export function pesanBatasStudioAi(terpakai: number, batas: number): string {
   return `Batas AI Studio hari ini tercapai (${terpakai}/${batas}). Coba lagi besok.`
+}
+
+export type ReservasiStudio =
+  | { ok: true; id: number; terpakai: number; batas: number }
+  | { ok: false; terpakai: number; batas: number }
+
+/**
+ * Reservasi satu slot kuota harian SEBELUM memanggil upstream, atomik:
+ * hitung pemakaian rolling 24 jam + insert baris reservasi dalam satu
+ * transaksi IMMEDIATE, jadi request paralel tidak bisa sama-sama lolos
+ * melewati cap (dulu: cek count → upstream → catat, celah balapan).
+ * Baris reservasi langsung terhitung kuota; status/ms/model final diisi
+ * finalizeStudioUsage sesudah upstream menjawab. Gagal upstream tetap
+ * tercatat (perilaku lama) dan proses yang mati di tengah tetap memakan
+ * slot — konservatif untuk kunci server operator.
+ */
+export function reserveStudioUsage(userId: number, model: string, method: string): ReservasiStudio {
+  const batas = studioDailyCap()
+  const reservasi = db.transaction((): ReservasiStudio => {
+    const terpakai = studioUsageToday(userId)
+    if (terpakai >= batas) return { ok: false, terpakai, batas }
+    const info = db.prepare(
+      'INSERT INTO studio_ai_usage (user_id, model, method, status, ms, created_at) VALUES (?, ?, ?, 0, 0, ?)',
+    ).run(userId, model, method, Date.now())
+    return { ok: true, id: Number(info.lastInsertRowid), terpakai: terpakai + 1, batas }
+  })
+  return reservasi.immediate()
+}
+
+/** Isi hasil akhir baris reservasi (model yang benar-benar menjawab, status, durasi). */
+export function finalizeStudioUsage(id: number, model: string, status: number, ms: number): void {
+  try {
+    db.prepare('UPDATE studio_ai_usage SET model = ?, status = ?, ms = ? WHERE id = ?')
+      .run(model, status, ms, id)
+  } catch (err) {
+    console.error('[studio-ai] gagal memfinalkan reservasi pemakaian:', (err as Error)?.message)
+  }
 }
 
 export function recordStudioUsage(

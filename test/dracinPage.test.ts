@@ -71,7 +71,11 @@ test('dracin: alur Gemini ide → tokoh → rencana → scene', () => {
 // 3. Batch Dracin: prompt final dipakai apa adanya — tanpa TTS, tanpa
 // tempel audio, tanpa subtitle, tanpa musik.
 test('dracin: batch tanpa TTS dan tanpa tempel audio', () => {
-  assert.ok(PAGE.includes('video_prompt: scene.video_prompt,') || PAGE.includes('video_prompt: scene.video_prompt }'), 'prompt Dracin harus dikirim apa adanya ke batch server')
+  // Prompt submit dibangun ulang tepat sebelum kirim supaya blok
+  // REFERENCE IMAGES hanya menyebut media yang benar-benar terkirim
+  // (argumen ke-5 referensiTerkirim), bukan prompt basi apa adanya.
+  assert.ok(PAGE.includes('video_prompt: ds'), 'prompt Dracin submit harus dibangun ulang dengan referensi terkirim')
+  assert.ok(PAGE.includes('referensiTerkirimDracin(ds.cast, mediaByScene[dsIdx])'), 'prompt submit harus menerima referensi terkirim urutan cast')
   assert.ok(!PAGE.includes("fetch('/api/tts'"), 'halaman Dracin tidak boleh memanggil endpoint TTS')
   assert.ok(!PAGE.includes('buatVoiceoverNarasi'), 'halaman Dracin tidak boleh memakai voiceover TTS')
   assert.ok(!PAGE.includes('replaceVideoAudioFFmpeg'), 'halaman Dracin tidak boleh menempel audio')
@@ -196,4 +200,97 @@ test('alur cerita dracin: bible + konteks antar-batch + lokasi lanjutan dikunci'
   assert.ok(PAGE.includes('lokasiSebelumnya: dracinLokasi'), 'episode lanjutan harus meneruskan lokasi terkunci')
   assert.ok(PAGE.includes('rencana.locations = dracinLokasi'), 'lokasi karangan Gemini di episode lanjutan harus diabaikan')
   assert.ok(PAGE.includes('bibleSebelumnya: bibleRencanaDracin(dracinRencana)'), 'bible episode lalu harus diteruskan')
+})
+
+// 12. P1 sheet terikat identitas tokoh: sidik id+nama+penampilan+outfit
+// disimpan bersama sheet persisten; pulih hanya bila sidik cocok; data
+// lama tanpa sidik dibuang; buat ulang/edit/hapus-tambah membersihkan.
+test('dracin P1: sheet terikat sidik identitas tokoh', () => {
+  assert.ok(PAGE.includes('sidikTokohDracin'), 'sidik tokoh tidak ditemukan')
+  assert.ok(PAGE.includes('JSON.stringify([t.id, t.nama, t.penampilanEn, t.outfitEn])'), 'sidik harus id+nama+penampilan+outfit')
+  assert.ok(PAGE.includes('parseSheetLokalDracin'), 'parser sheet lokal bersidik tidak ditemukan')
+  assert.ok(PAGE.includes('sidik === sidikTokohDracin(t)'), 'sheet pulih harus hanya bila sidik cocok')
+  assert.ok(PAGE.includes('Data lama tanpa sidik TIDAK'), 'data lama tanpa sidik harus dibuang, bukan dipasang membabi buta')
+  assert.ok(PAGE.includes('sidik: simpanSidik'), 'sidik harus disimpan bersama sheet persisten')
+  assert.ok(PAGE.includes('bersihkanSheetTokohDracin([id])'), 'hapus/tambah/edit tokoh harus membersihkan sheet tokoh itu')
+  assert.ok(PAGE.includes('identitasBerubah'), 'edit nama/penampilan/outfit harus terdeteksi sebagai identitas berubah')
+  assert.ok(PAGE.includes('patch.penampilanEn !== lama!.penampilanEn'), 'edit penampilan harus membersihkan sheet')
+  assert.ok(PAGE.includes('patch.outfitEn !== lama!.outfitEn'), 'edit outfit harus membersihkan sheet')
+  // Buat ulang karakter: sheet lama + nonaktif + simpanan lokal dibuang.
+  const buatTokohAt = PAGE.indexOf('const buatTokohDracin')
+  const buatTokohFn = PAGE.slice(buatTokohAt, PAGE.indexOf('const ubahTokohDracin', buatTokohAt))
+  assert.ok(buatTokohFn.includes('setDracinSheetImages({})'), 'buat ulang karakter tidak membersihkan sheet lama')
+  assert.ok(buatTokohFn.includes('setDracinReferensiNonaktif([])'), 'buat ulang karakter tidak membersihkan nonaktif lama')
+  assert.ok(buatTokohFn.includes('localStorage.removeItem(KUNCI_SHEET_DRACIN)'), 'buat ulang karakter tidak membersihkan simpanan sheet lokal')
+  // Sheet async selesai setelah tokoh berubah tidak boleh terpasang.
+  assert.ok(PAGE.includes('sidikTokohDracin(tokohKini) !== sidikAwal'), 'sheet selesai setelah tokoh berubah harus dibuang')
+})
+
+// 13. P1 foto "Semua scene": untuk semua cast tiap scene + terhitung di
+// peringatan; hanya URL https yang terpasang/dikirim.
+test('dracin P1: foto Semua scene untuk semua cast, hanya https terpasang', () => {
+  assert.ok(PAGE.includes('fotoManualPerTokohDracin'), 'pemetaan foto manual per tokoh tidak ditemukan')
+  assert.ok(PAGE.includes('...dracinScenes.flatMap((sc) => sc.cast || [])'), 'foto Semua scene harus mencakup semua cast tiap scene')
+  assert.ok(!PAGE.includes('setOmniKarakterFotoUntuk(dracinTokoh[0]!.id)'), 'upload foto tidak boleh memaksa pemilik tokoh pertama')
+  assert.ok(!PAGE.includes("const pemilik = omniKarakterFotoUntuk || dracinTokoh[0]?.id"), 'submit foto Semua scene tidak boleh jatuh ke tokoh pertama')
+  assert.ok(PAGE.includes('fotoPerTokoh = fotoManualPerTokohDracin(up.url)'), 'submit harus memakai pemetaan foto semua cast')
+  assert.ok(PAGE.includes('hitungMediaDracin'), 'hitung media https+sidik tidak ditemukan')
+  assert.ok(PAGE.includes("urlHttpsDracin"), 'saringan URL https tidak ditemukan')
+  assert.ok(PAGE.includes('img.sidik === sidikTokohDracin(t)'), 'sheet non-sidik tidak boleh terhitung terpasang')
+  assert.ok(PAGE.includes('FOTO_MANUAL_PLACEHOLDER_DRACIN'), 'peringatan sheet kurang harus menghitung foto Semua scene')
+  assert.ok(PAGE.includes('URL-nya bukan https, jadi tidak dikirim sebagai referensi'), 'foto unggahan non-https harus ditolak sebelum batch')
+  assert.ok(PAGE.includes('ditempel ke semua scene untuk semua tokoh cast'), 'label Semua scene harus jujur')
+})
+
+// 14. P1 prompt per scene: REFERENCE IMAGES hanya media terkirim, urutan
+// cast scene, lewat argumen ke-5 referensiTerkirim lib.
+test('dracin P1: prompt hanya menyebut referensi terkirim urutan cast', () => {
+  assert.ok(PAGE.includes('referensiTerkirimDracin'), 'helper referensi terkirim tidak ditemukan')
+  assert.ok(PAGE.includes('(cast || []).filter((id) => urlHttpsDracin(media?.[id]))'), 'referensi terkirim harus urutan cast dan hanya https')
+  const panggilan = PAGE.match(/susunPromptVideoDracinBaru\(/g) || []
+  const denganReferensi = PAGE.match(/susunPromptVideoDracinBaru\([^)]*referensiTerkirimDracin|sheetPulih\.images\[id\]/g) || []
+  assert.ok(panggilan.length >= 4, 'panggilan susun prompt tidak lengkap')
+  assert.ok(denganReferensi.length >= 3, 'susun prompt harus menerima referensi terkirim sebagai argumen ke-5')
+  assert.ok(PAGE.includes('Prompt dibangun ulang tepat sebelum submit'), 'prompt submit harus dibangun ulang dengan media terkirim aktual')
+})
+
+// 15. P1 Part 2: konteks wajib sampai ke prompt lanjutan, Lanjut pulih
+// setelah reload (batchId tidak dihapus saat merge), gabungan sebagian
+// tidak mengklaim episode selesai.
+test('dracin P1: Part 2 konteks lengkap, Lanjut pulih, gabungan sebagian jujur', () => {
+  for (const field of ['premisTrope', 'rahasia', 'penghinaan', 'taruhan', 'cliffhangerAkhir', 'narasi scene 6']) {
+    assert.ok(DRACIN_FN.includes(field), `konteks lanjutan ${field} tidak diteruskan`)
+  }
+  assert.ok(DRACIN_FN.includes('KONTEKS WAJIB EPISODE SEBELUMNYA'), 'konteks wajib harus masuk ringkasanSebelumnya terstruktur')
+  const pantauAt = PAGE.indexOf('const pantauBatchServerDracin')
+  const pantauFn = PAGE.slice(pantauAt, PAGE.indexOf('const hentikanBatchDracin', pantauAt))
+  assert.ok(!pantauFn.includes("localStorage.removeItem('arkx-dracin.batchId')"), 'batchId tidak boleh dihapus saat merge (Lanjut harus pulih setelah reload)')
+  assert.ok(pantauFn.includes('batchId SENGAJA tidak dihapus'), 'alasan batchId dipertahankan harus terdokumentasi')
+  assert.ok(PAGE.includes('lengkap: boolean'), 'status gabungan lengkap/sebagian tidak ditemukan')
+  assert.ok(PAGE.includes('Gabungan sebagian'), 'label gabungan sebagian tidak ditemukan')
+  assert.ok(PAGE.includes('omniMerged?.lengkap &&'), 'tombol Lanjut hanya boleh tampil saat gabungan lengkap')
+  assert.ok(PAGE.includes('episode belum selesai'), 'gabungan sebagian tidak boleh mengklaim episode selesai')
+  assert.ok(PAGE.includes('lupakanBatchDracin'), 'reset cerita/tokoh/lanjut harus melupakan batch episode lama')
+})
+
+// 16. P1 harga jujur: nominal sheet per tokoh, episode 6x di modal, saldo
+// member, gratis admin/Unlimited/Booster, blokir bila saldo kurang.
+// Sumber harga: wallet.price server (/api/nexabot/balance), fallback
+// cermin shared/pricing — bukan hardcode menyimpang.
+test('dracin P1: harga jujur sheet + episode + saldo + blokir kurang', () => {
+  assert.ok(PAGE.includes('fetchNexabotWallet'), 'saldo harus diambil dari endpoint wallet yang ada')
+  assert.ok(PAGE.includes('dracinWallet?.price ?? NEXABOT_PRICE_FALLBACK'), 'harga satuan harus dari wallet server dengan fallback cermin pricing')
+  assert.ok(PAGE.includes('Biaya generate sheet:'), 'nominal sheet harus tampil di area sheet')
+  assert.ok(PAGE.includes('per tokoh'), 'nominal sheet per tokoh tidak ditemukan')
+  assert.ok(PAGE.includes('Biaya episode'), 'biaya episode harus tampil di modal konfirmasi')
+  assert.ok(PAGE.includes('Saldo ARKX Nxbot Anda'), 'saldo member harus tampil')
+  assert.ok(PAGE.includes('totalEpisodeDracin'), 'total episode harus dihitung dari jumlah scene x harga satuan')
+  assert.ok(PAGE.includes('cekSaldoDracin(omniScenes.length'), 'saldo total episode harus dicek sebelum submit')
+  assert.ok(PAGE.includes("cekSaldoDracin(1, 'img'"), 'saldo sheet harus dicek sebelum potong')
+  assert.ok(PAGE.includes('Saldo ARKX Nxbot tidak cukup'), 'pesan blokir saldo kurang tidak ditemukan')
+  assert.ok(PAGE.includes('disabled={saldoKurangDracin > 0}'), 'tombol lanjut modal harus terkunci saat saldo kurang')
+  assert.ok(PAGE.includes('nexabotFreeForModel(dracinWallet'), 'gratis Unlimited/Booster harus dari data wallet')
+  assert.ok(PAGE.includes('Gratis · admin'), 'admin harus tampil gratis')
+  assert.ok(PAGE.includes('Gratis · Paket Unlimited aktif'), 'Unlimited harus tampil gratis')
+  assert.ok(PAGE.includes('Gratis · Premium Booster aktif'), 'Booster harus tampil gratis')
 })

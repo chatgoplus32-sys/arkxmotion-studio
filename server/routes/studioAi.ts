@@ -12,16 +12,16 @@ import { Readable } from 'node:stream'
 import { authenticateToken, AuthRequest } from '../middleware/auth.js'
 import {
   GEMINI_BASE,
+  finalizeStudioUsage,
   markStudioModelUnavailable,
   parseStudioTarget,
-  recordStudioUsage,
+  reserveStudioUsage,
   studioDailyCap,
   studioEntitlement,
   studioGeminiKey,
   pesanBatasStudioAi,
   studioModelOrder,
   studioQuotaStatus,
-  studioUsageToday,
 } from '../lib/studioAi.js'
 
 const router = Router()
@@ -93,14 +93,13 @@ router.post('/v1beta/models/:target', authenticateToken, async (req: AuthRequest
       .json(geminiError(503, 'Kunci Gemini server belum diisi admin. Tambahkan "studio_gemini_key" di System Settings.', 'UNAVAILABLE'))
   }
 
-  const cap = studioDailyCap()
-  if (userId) {
-    const used = studioUsageToday(userId)
-    if (used >= cap) {
-      return res
-        .status(429)
-        .json(geminiError(429, pesanBatasStudioAi(used, cap), 'RESOURCE_EXHAUSTED'))
-    }
+  // Reservasi slot kuota atomik SEBELUM upstream: request paralel tidak
+  // bisa sama-sama melewati cap. Entitlement ok ⇒ userId pasti ada.
+  const reservasi = reserveStudioUsage(userId!, target.model, target.method)
+  if (!reservasi.ok) {
+    return res
+      .status(429)
+      .json(geminiError(429, pesanBatasStudioAi(reservasi.terpakai, reservasi.batas), 'RESOURCE_EXHAUSTED'))
   }
 
   const queryIndex = req.originalUrl.indexOf('?')
@@ -136,13 +135,14 @@ router.post('/v1beta/models/:target', authenticateToken, async (req: AuthRequest
       console.warn(`[studio-ai] model ${model} ditolak (HTTP ${attempt.status}) — mencoba ${models[i + 1]}`)
     }
     if (!upstream) {
+      finalizeStudioUsage(reservasi.id, usedModel, 0, Date.now() - startedAt)
       return res
         .status(502)
         .json(geminiError(502, 'Semua model Gemini untuk AI Studio sedang menolak permintaan.', 'UNAVAILABLE'))
     }
 
     const ms = Date.now() - startedAt
-    if (userId) recordStudioUsage(userId, usedModel, target.method, upstream.status, ms)
+    finalizeStudioUsage(reservasi.id, usedModel, upstream.status, ms)
 
     const contentType = upstream.headers.get('content-type') || 'application/json'
     res.status(upstream.status)
@@ -158,7 +158,7 @@ router.post('/v1beta/models/:target', authenticateToken, async (req: AuthRequest
     res.send(text)
   } catch (err) {
     const ms = Date.now() - startedAt
-    if (userId) recordStudioUsage(userId, usedModel, target.method, 0, ms)
+    finalizeStudioUsage(reservasi.id, usedModel, 0, ms)
     console.error('[studio-ai] upstream error:', (err as Error)?.message)
     res
       .status(502)

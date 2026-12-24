@@ -25,6 +25,12 @@ import {
   gabungSheetTersimpanDracin,
   urlSheetPersistenDracin,
   mediaSheetPerSceneDracin,
+  sidikTokohDracin,
+  sidikSemuaTokohDracin,
+  saringSheetSesuaiTokohDracin,
+  teksPunyaKataDracin,
+  potongKataDracin,
+  aksiNgobrolSajaDracin,
   pesanTokenKedaluwarsaDracin,
   DRACIN_MODEL_SHEET,
   type DracinTokoh,
@@ -737,8 +743,8 @@ test('revisi2: sheet tersimpan persisten diparse aman (reload pulih)', () => {
   }))
   assert.deepEqual(pulih.images, { c1: 'https://cdn.example/rina.png', c2: 'https://cdn.example/bima.png' })
   assert.deepEqual(pulih.nonaktif, ['c2'], 'nonaktif hanya tokoh yang sheet-nya ada')
-  assert.deepEqual(parseSheetTersimpanDracin('rusak{'), { images: {}, nonaktif: [] })
-  assert.deepEqual(parseSheetTersimpanDracin(null), { images: {}, nonaktif: [] })
+  assert.deepEqual(parseSheetTersimpanDracin('rusak{'), { images: {}, nonaktif: [], sidik: {} })
+  assert.deepEqual(parseSheetTersimpanDracin(null), { images: {}, nonaktif: [], sidik: {} })
 })
 
 test('revisi3: urutan mount nyata — sheet jadi tersimpan, reload pulih, tidak tertimpa kosong/blob', () => {
@@ -762,10 +768,18 @@ test('revisi3: urutan mount nyata — sheet jadi tersimpan, reload pulih, tidak 
   })
   let pulih = parseSheetTersimpanDracin(simpanan)
   assert.deepEqual(Object.keys(pulih.images), ['c1'], 'blob tidak boleh tersimpan')
-  // Bima + Bu Ratna menyusul persisten (http disk + path relatif diterima).
+  // Kontrak server hanya https: http disk + path relatif TIDAK
+  // dianggap terpasang dan tidak ikut tersimpan.
   tulis({
     c2: { url: 'http://arkxmotion-studio.win/api/public/r2-file/videos/bima.png', loading: false },
     c3: { url: '/api/public/r2-object/videos/ratna.png', loading: false },
+  }, ['c3'])
+  pulih = parseSheetTersimpanDracin(simpanan)
+  assert.deepEqual(Object.keys(pulih.images), ['c1'], 'http/path tidak boleh tersimpan sebagai sheet terpasang')
+  // Bima + Bu Ratna menyusul dengan URL https persisten.
+  tulis({
+    c2: { url: 'https://arkxmotion-studio.win/api/public/r2-file/videos/bima.png', loading: false },
+    c3: { url: 'https://arkxmotion-studio.win/api/public/r2-object/videos/ratna.png', loading: false },
   }, ['c3'])
   // Reload: ketiga sheet pulih + status nonaktif Bu Ratna.
   pulih = parseSheetTersimpanDracin(simpanan)
@@ -776,6 +790,9 @@ test('revisi3: urutan mount nyata — sheet jadi tersimpan, reload pulih, tidak 
   tulis({ c1: { url: '', loading: true } })
   pulih = parseSheetTersimpanDracin(simpanan)
   assert.deepEqual(Object.keys(pulih.images).sort(), ['c1', 'c2', 'c3'], 'mount kosong tidak boleh menghapus sheet')
+  assert.equal(urlSheetPersistenDracin('https://cdn.example/x.png'), true)
+  assert.equal(urlSheetPersistenDracin('http://cdn.example/x.png'), false)
+  assert.equal(urlSheetPersistenDracin('/api/public/r2-object/videos/x.png'), false)
   assert.equal(urlSheetPersistenDracin('blob:x'), false)
   assert.equal(urlSheetPersistenDracin('data:image/png;base64,xx'), false)
   assert.equal(urlSheetPersistenDracin('javascript:alert(1)'), false)
@@ -846,16 +863,16 @@ test('revisi2: token kedaluwarsa diterjemahkan + batch tersambung lagi', () => {
 test('revisi2: persistensi sheet + peringatan sebelum generate di halaman', () => {
   const page = readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '../src/pages/DracinPage.tsx'), 'utf8')
   assert.ok(page.includes('arkxHealthDracinSheets'), 'sheet disimpan persisten')
-  assert.ok(page.includes('parseSheetTersimpanDracin(localStorage.getItem(KUNCI_SHEET_DRACIN))'), 'sheet dipulihkan setelah reload')
-  assert.ok(page.includes('simpanSheetDracin(berikut, dracinReferensiNonaktif)'), 'sheet baru langsung disimpan')
+  assert.ok(page.includes('parseSheetLokalDracin(localStorage.getItem(KUNCI_SHEET_DRACIN), tersimpan.tokoh)'), 'sheet dipulihkan setelah reload hanya bila sidik tokoh cocok')
+  assert.ok(page.includes('simpanSheetDracin(berikut, dracinReferensiNonaktif, dracinTokohRef.current)'), 'sheet baru langsung disimpan beserta sidik tokoh')
   assert.ok(page.includes('Character sheet belum terpasang untuk'), 'peringatan sheet kurang sebelum generate')
   assert.ok(page.includes('sheetKurangDracin'), 'daftar tokoh kurang dihitung dari helper payload yang sama')
   // Revisi3: sheet disimpan server-side (URL persisten), bukan blob
   // download yang mati setelah reload; effect menulis tanpa bergantung
   // side-effect updater setState.
   assert.ok(page.includes('saveNexabotResult(submitted.jobId, auth'), 'sheet disimpan server-side dulu')
-  assert.ok(page.includes('gabungSheetTersimpanDracin(localStorage.getItem(KUNCI_SHEET_DRACIN), images, nonaktif)'), 'penulisan menggabung, bukan menimpa')
-  assert.ok(page.includes('}, [dracinSheetImages, dracinReferensiNonaktif]);'), 'effect persistensi sheet')
+  assert.ok(page.includes('sidik: simpanSidik'), 'snapshot persisten menyimpan sidik tokoh, sheet basi tidak hidup lagi')
+  assert.ok(page.includes('simpanSheetDracin(dracinSheetImages, dracinReferensiNonaktif, dracinTokoh)'), 'effect persistensi sheet bersidik')
 })
 
 test('revisi4: safety filter — deteksi persis + prompt dilembutkan, cerita/dialog inti utuh', () => {
@@ -985,4 +1002,276 @@ test('revisi5: worker retry 5 level + refund per percobaan + status UI, tombol t
   const page = readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '../src/pages/DracinPage.tsx'), 'utf8')
   assert.ok(page.includes("b.error || 'Sedang dibuat ARKX Nxbot…'"), 'UI menampilkan catatan retry saat scene running')
   assert.ok(page.includes('disabled={mergingBatch}'), 'tombol Ulangi Scene Gagal tetap tidak terkunci loading batch')
+})
+
+test('P1: kontrak URL sheet = server, hanya https yang terkirim + kurang akurat + urutan cast', () => {
+  // http/path/blob/data tidak masuk payload dan tokohnya masuk kurang.
+  const hasil = mediaSheetPerSceneDracin(
+    [{ cast: ['c2', 'c1', 'c3'] }],
+    TOKOH,
+    {
+      c1: { url: 'https://cdn.example/sari.png', loading: false },
+      c2: { url: 'http://cdn.example/rizky.png', loading: false },
+      c3: { url: '/api/public/r2-object/videos/nadia.png', loading: false },
+    },
+    [],
+  )
+  assert.deepEqual(hasil.mediaByScene, [{ c1: 'https://cdn.example/sari.png' }])
+  assert.deepEqual(hasil.kurang, ['Rizky', 'Nadia'], 'tokoh http/path harus diperingatkan sebagai kurang')
+  for (const urlBuruk of ['blob:https://arkxmotion-studio.win/abc', 'data:image/png;base64,xx', '//cdn.example/x.png', 'foto-manual']) {
+    const buruk = mediaSheetPerSceneDracin([{ cast: ['c1'] }], TOKOH, { c1: urlBuruk }, [])
+    assert.deepEqual(buruk.mediaByScene, [{}], `${urlBuruk} tidak boleh terkirim`)
+    assert.deepEqual(buruk.kurang, ['Sari'])
+  }
+  // Urutan record = urutan cast; tokoh tanpa media tidak menggeser urutan lain.
+  const urut = mediaSheetPerSceneDracin(
+    [{ cast: ['c3', 'c1', 'c2'] }, { cast: ['c3', 'c2', 'c1'] }],
+    TOKOH,
+    { c1: 'https://cdn.example/sari.png', c2: 'https://cdn.example/rizky.png', c3: 'https://cdn.example/nadia.png' },
+    [],
+  )
+  assert.deepEqual(Object.keys(urut.mediaByScene[0]), ['c3', 'c1', 'c2'])
+  assert.deepEqual(Object.keys(urut.mediaByScene[1]), ['c3', 'c2', 'c1'])
+  const bolong = mediaSheetPerSceneDracin(
+    [{ cast: ['c3', 'c2', 'c1'] }],
+    TOKOH,
+    { c1: 'https://cdn.example/sari.png', c3: 'https://cdn.example/nadia.png' },
+    [],
+  )
+  assert.deepEqual(Object.keys(bolong.mediaByScene[0]), ['c3', 'c1'], 'tokoh tengah tanpa media tidak menyumbang entri')
+  assert.deepEqual(bolong.kurang, ['Rizky'])
+  // Foto manual sama: hanya https yang menimpa; manual tidak valid tanpa
+  // sheet = kurang, dengan sheet https = sheet yang terkirim.
+  const manualBuruk = mediaSheetPerSceneDracin([{ cast: ['c1'] }], TOKOH, {}, [], { c1: 'blob:foto' })
+  assert.deepEqual(manualBuruk.mediaByScene, [{}])
+  assert.deepEqual(manualBuruk.kurang, ['Sari'])
+  const manualJatuhKeSheet = mediaSheetPerSceneDracin(
+    [{ cast: ['c1'] }], TOKOH, { c1: 'https://cdn.example/sari.png' }, [], { c1: 'http://cdn.example/foto.jpg' },
+  )
+  assert.deepEqual(manualJatuhKeSheet.mediaByScene, [{ c1: 'https://cdn.example/sari.png' }])
+  assert.deepEqual(manualJatuhKeSheet.kurang, [])
+  const manualBagus = mediaSheetPerSceneDracin(
+    [{ cast: ['c1'] }], TOKOH, { c1: 'https://cdn.example/sari.png' }, [], { c1: 'https://cdn.example/foto.jpg' },
+  )
+  assert.deepEqual(manualBagus.mediaByScene, [{ c1: 'https://cdn.example/foto.jpg' }], 'foto manual https menimpa sheet')
+})
+
+test('P1: REFERENCE IMAGES hanya tokoh yang medianya benar-benar terkirim', () => {
+  const scene3: DracinScene = { ...SCENE, cast: ['c1', 'c2', 'c3'] }
+  const bagianRef = (prompt: string) => prompt.slice(prompt.indexOf('REFERENCE IMAGES'), prompt.indexOf('LOCATION (locked'))
+  // Sebagian terkirim: hanya Rizky yang didaftar, urutan sesuai daftar.
+  const sebagian = susunPromptVideoDracinBaru(scene3, LOKASI, TOKOH, '9:16', ['c2'])
+  const refSebagian = bagianRef(sebagian)
+  assert.ok(refSebagian.includes('Rizky'), 'tokoh terkirim harus didaftar')
+  assert.ok(!refSebagian.includes('Sari') && !refSebagian.includes('Nadia'), 'tokoh tak terkirim tidak boleh didaftar sebagai referensi')
+  assert.ok(!sebagian.includes('one character sheet per cast member'), 'klaim sheet per cast tidak boleh muncul bila sebagian')
+  assert.ok(refSebagian.includes('Exactly 1 reference image is uploaded'), 'jumlah referensi harus persis')
+  assert.ok(refSebagian.includes('NO reference image uploaded'), 'cast tanpa referensi harus dinyatakan')
+  // Urutan daftar dihormati (bukan urutan cast).
+  const urut = bagianRef(susunPromptVideoDracinBaru(scene3, LOKASI, TOKOH, '9:16', ['c3', 'c1']))
+  assert.ok(urut.indexOf('Nadia') < urut.indexOf('Sari'), 'urutan referensi mengikuti daftar terkirim')
+  assert.ok(!urut.includes('Rizky'))
+  // Kosong: nyatakan tidak ada referensi, tanpa nama tokoh di bagian itu.
+  const kosong = susunPromptVideoDracinBaru(scene3, LOKASI, TOKOH, '9:16', [])
+  const refKosong = bagianRef(kosong)
+  assert.ok(refKosong.includes('REFERENCE IMAGES: none'), 'referensi kosong harus dinyatakan')
+  assert.ok(refKosong.includes('NO reference image is uploaded'))
+  assert.ok(!/Sari|Rizky|Nadia/.test(refKosong), 'tidak ada tokoh didaftar sebagai referensi')
+  assert.ok(!kosong.includes('one character sheet per cast member'))
+  // Id bukan cast/tidak dikenal tidak didaftar.
+  const asing = bagianRef(susunPromptVideoDracinBaru(SCENE, LOKASI, TOKOH, '9:16', ['c3']))
+  assert.ok(asing.includes('REFERENCE IMAGES: none'), 'tokoh di luar cast bukan referensi scene ini')
+  // Default lama (tanpa parameter) dipertahankan untuk kompatibilitas.
+  const lama = susunPromptVideoDracinBaru(scene3, LOKASI, TOKOH, '9:16')
+  assert.ok(lama.includes('one character sheet per cast member'))
+  assert.ok(/Sari/.test(bagianRef(lama)) && /Rizky/.test(bagianRef(lama)) && /Nadia/.test(bagianRef(lama)))
+})
+
+test('P1: dialog/narasi hanya tanda baca ditolak, normalisasi tidak melahirkan "."', () => {
+  assert.equal(teksPunyaKataDracin('.'), false)
+  assert.equal(teksPunyaKataDracin('…!?'), false)
+  assert.equal(teksPunyaKataDracin('Pergi!'), true)
+  const dialogTitik: DracinScene = {
+    ...SCENE,
+    lines: [
+      { who: 'c1', start: 1, end: 3, text: '.', deliveryEn: '' },
+      { who: 'c2', start: 4, end: 7, text: 'Aku di sini, menunggu kamu pulang.', deliveryEn: '' },
+    ],
+  }
+  assert.ok(validasiSceneDracin(dialogTitik).some((m) => /baris 1: teks kosong\/tanpa kata/.test(m)), 'dialog "." harus ditolak')
+  const narasiTitik: DracinScene = { ...SCENE, narasi: [{ start: 10.5, end: 13, text: '…' }] }
+  assert.ok(validasiSceneDracin(narasiTitik).some((m) => /narasi 1: teks kosong\/tanpa kata/.test(m)), 'narasi "…" harus ditolak')
+  // Rencana: field teks "." dianggap kosong.
+  const rencanaTitik: DracinRencana = {
+    ...RENCANA,
+    scenes: RENCANA.scenes.map((s) => (s.no === 2 ? { ...s, aksi: '.', beat: '.' } : s)),
+  }
+  const masalahRencana = validasiRencanaDracin(rencanaTitik, TOKOH.slice(0, 2))
+  assert.ok(masalahRencana.some((m) => /scene 2: aksi fisik kosong/.test(m)), `aksi "." harus ditolak: ${masalahRencana.join('; ')}`)
+  assert.ok(masalahRencana.some((m) => /scene 2: beat kosong/.test(m)))
+  // potongKata maks 0/kecil dan teks tanda baca tidak menghasilkan ".".
+  assert.equal(potongKataDracin('Halo dunia sekarang.', 0), '')
+  assert.equal(potongKataDracin('Halo dunia sekarang.', -2), '')
+  assert.equal(potongKataDracin('.', 5), '')
+  assert.equal(potongKataDracin('…', 3), '')
+  assert.equal(potongKataDracin('— — —', 2), '')
+  assert.equal(potongKataDracin('Halo dunia sekarang.', 1), 'Halo.')
+  // Baris kosong terfilter normalisasi, lalu validasi menolak < 2 baris.
+  const ternormalisasi = normalisasiSceneDracin({
+    ...SCENE,
+    lines: [
+      { who: 'c1', start: 1, end: 3, text: '.', deliveryEn: '' },
+      { who: 'c2', start: 4, end: 7, text: 'Aku di sini, menunggu kamu pulang.', deliveryEn: '' },
+    ],
+    narasi: [{ start: 10.5, end: 13, text: '.' }],
+  })
+  assert.equal(ternormalisasi.lines.length, 1, 'baris "." harus terfilter')
+  assert.equal(ternormalisasi.narasi?.length, 0, 'narasi "." harus terfilter')
+  const masalah = validasiSceneDracin(ternormalisasi)
+  assert.ok(masalah.some((m) => /dialog minimal 2 baris/.test(m)), `sisa 1 baris harus ditolak: ${masalah.join('; ')}`)
+  assert.ok(masalah.some((m) => /narasi voice over kosong/.test(m)))
+})
+
+test('P1: anti-ngobrol-saja — duduk ngobrol santai di kafe ditolak, konfrontasi di kafe lolos', () => {
+  assert.equal(aksiNgobrolSajaDracin('duduk ngobrol santai di kafe'), true, 'kasus audit harus terdeteksi')
+  assert.equal(aksiNgobrolSajaDracin('mereka duduk berbincang santai sambil minum kopi'), true)
+  assert.equal(aksiNgobrolSajaDracin('they sit and chat casually at a cafe table'), true)
+  assert.equal(aksiNgobrolSajaDracin('duduk ngobrol santai di kafe sambil memegang cangkir kopi dan tersenyum'), true, 'memegang cangkir bukan aksi kuat')
+  // Kafe sebagai lokasi + aksi fisik kuat = sah.
+  for (const aksiKuat of [
+    'di kafe Sari berdiri dan menunjukkan dokumen warisan',
+    'di kafe Rizky menahan tangan Sari',
+    'di kafe Sari menyobek kontrak di depan Rizky',
+    'di kafe Sari menunjuk pintu dan pergi',
+    'di kafe Rizky berlutut sambil menangis',
+    'at the cafe she stands up and shows the letter to him',
+  ]) {
+    assert.equal(aksiNgobrolSajaDracin(`duduk ngobrol santai, lalu ${aksiKuat}`), false, `konfrontasi kafe harus lolos: ${aksiKuat}`)
+  }
+  // Validasi rencana menolak scene ngobrol-saja.
+  const rencanaNgobrol: DracinRencana = {
+    ...RENCANA,
+    scenes: RENCANA.scenes.map((s) => (s.no === 2
+      ? { ...s, aksi: 'duduk ngobrol santai di kafe', beat: 'Sari dan Rizky duduk ngobrol santai di kafe membicarakan surat itu.' }
+      : s)),
+  }
+  assert.ok(
+    validasiRencanaDracin(rencanaNgobrol, TOKOH.slice(0, 2)).some((m) => /scene 2: aksi\/beat cuma duduk ngobrol santai/.test(m)),
+    'rencana ngobrol-saja harus ditolak',
+  )
+  const rencanaKonfrontasiKafe: DracinRencana = {
+    ...RENCANA,
+    scenes: RENCANA.scenes.map((s) => (s.no === 2
+      ? { ...s, aksi: 'di kafe Sari berdiri menunjukkan dokumen warisan', beat: 'Di kafe Sari menyobek kontrak, Rizky menahan tangannya sambil menangis.' }
+      : s)),
+  }
+  assert.deepEqual(validasiRencanaDracin(rencanaKonfrontasiKafe, TOKOH.slice(0, 2)), [], 'konfrontasi di kafe harus lolos rencana')
+  // Validasi scene menolak aksi+beats ngobrol-saja, meloloskan konfrontasi kafe.
+  const sceneNgobrol: DracinScene = {
+    ...SCENE,
+    aksi: 'duduk ngobrol santai di kafe',
+    beats: [
+      { start: 0, end: 7, en: '{c1} and {c2} sit and chat casually at a cafe table over coffee.' },
+      { start: 7, end: 15, en: '{c1} smiles and keeps talking while {c2} listens and nods.' },
+    ],
+  }
+  assert.ok(validasiSceneDracin(sceneNgobrol).some((m) => /cuma duduk ngobrol santai/.test(m)), 'scene ngobrol-saja harus ditolak')
+  const sceneKonfrontasiKafe: DracinScene = {
+    ...SCENE,
+    aksi: 'di kafe Sari berdiri menunjukkan surat warisan lalu pergi',
+    beats: [
+      { start: 0, end: 7, en: 'At the cafe table {c1} stands up and shows the letter to {c2}, pointing at the signature.' },
+      { start: 7, end: 15, en: '{c2} grabs her hand, tears in his eyes, while {c1} pulls away and walks away.' },
+    ],
+  }
+  assert.deepEqual(validasiSceneDracin(sceneKonfrontasiKafe), [], 'konfrontasi di kafe harus lolos scene')
+})
+
+test('P1: sidik tokoh mengikat sheet ke identitas, sheet basi dibuang', () => {
+  const sari = TOKOH[0]
+  assert.equal(sidikTokohDracin(sari), sidikTokohDracin({ ...sari, nama: '  SARI ', penampilanEn: sari.penampilanEn.replace(/ /g, '  ') }), 'kapital/spasi tidak mengubah sidik')
+  assert.notEqual(sidikTokohDracin(sari), sidikTokohDracin({ ...sari, nama: 'Rina' }), 'ganti nama mengubah sidik')
+  assert.notEqual(sidikTokohDracin(sari), sidikTokohDracin({ ...sari, outfitEn: 'A red dress.' }), 'ganti outfit mengubah sidik')
+  assert.notEqual(sidikTokohDracin(sari), sidikTokohDracin({ ...sari, penampilanEn: 'Short curly hair.' }), 'ganti penampilan mengubah sidik')
+  const sidikTersimpan = sidikSemuaTokohDracin(TOKOH)
+  // Tokoh c2 diganti outfit setelah sheet dibuat -> sheet-nya basi.
+  const tokohBaru = TOKOH.map((t) => (t.id === 'c2' ? { ...t, outfitEn: 'A white casual shirt and jeans.' } : t))
+  const tersaring = saringSheetSesuaiTokohDracin(
+    {
+      c1: 'https://cdn.example/sari.png',
+      c2: 'https://cdn.example/rizky.png',
+      c3: 'https://cdn.example/nadia.png',
+    },
+    tokohBaru,
+    { c1: sidikTersimpan.c1, c2: sidikTersimpan.c2 },
+  )
+  assert.deepEqual(tersaring, { c1: 'https://cdn.example/sari.png' }, 'sheet basi (c2) dan tanpa sidik (c3) harus dibuang')
+  // URL non-https dibuang walau sidik cocok; loading sidik cocok dipertahankan.
+  const campuran = saringSheetSesuaiTokohDracin(
+    {
+      c1: { url: 'http://cdn.example/sari.png', loading: false },
+      c2: { url: '', loading: true },
+      c3: { url: 'https://cdn.example/nadia.png', loading: false },
+    },
+    TOKOH,
+    sidikTersimpan,
+  )
+  assert.deepEqual(Object.keys(campuran), ['c2', 'c3'])
+  // Sidik ikut tersimpan dan tidak terhapus penulisan ulang gabung.
+  const tersimpan = gabungSheetTersimpanDracin(null, { c1: 'https://cdn.example/sari.png' }, [], { c1: sidikTersimpan.c1, c2: sidikTersimpan.c2 })
+  assert.deepEqual(tersimpan.sidik, { c1: sidikTersimpan.c1 }, 'sidik tanpa sheet tidak disimpan')
+  const pulih = parseSheetTersimpanDracin(JSON.stringify(tersimpan))
+  assert.deepEqual(pulih.sidik, { c1: sidikTersimpan.c1 }, 'sidik pulih setelah reload')
+  const ditulisUlang = gabungSheetTersimpanDracin(JSON.stringify(pulih), {}, [])
+  assert.deepEqual(ditulisUlang.sidik, { c1: sidikTersimpan.c1 }, 'penulisan ulang tidak menghapus sidik')
+})
+
+test('P1: integrasi prompt realistis 4000-10000 karakter, dialog/narasi/audio/negative utuh di akhir', () => {
+  const tokohRealistis: DracinTokoh[] = [
+    { ...TOKOH[0], nama: 'Rina', penampilanEn: 'A 26-year-old Indonesian woman with an oval face, large dark brown eyes, straight black shoulder-length hair with a side part, warm brown skin, a small mole on her left cheek and a slim build.', outfitEn: 'A plain cream blouse with long sleeves, a dark brown ankle-length skirt, flat black shoes and a worn canvas tote bag on her shoulder.' },
+    { ...TOKOH[1], nama: 'Bima', penampilanEn: 'A 30-year-old Indonesian man with a square jaw, sharp dark eyes, short neat black hair, light brown skin, a tall broad-shouldered build and a gold wedding ring on his left hand.', outfitEn: 'An expensive dark navy tailored suit, a crisp white shirt with the top button open, a silver wristwatch and polished black leather shoes.' },
+    { ...TOKOH[2], nama: 'Bu Ratna', penampilanEn: 'A 58-year-old Indonesian woman with a stern round face, grey-streaked black hair in a tight bun, heavy gold earrings, sharp eyes behind thin glasses and a heavyset build.', outfitEn: 'An elegant maroon kebaya with gold embroidery, a batik sarong skirt, a large gold necklace and a structured handbag held in both hands.' },
+  ]
+  const ballroom: DracinLokasi = {
+    id: 'L1',
+    nama: 'Ballroom Hotel Mewah Jakarta',
+    descriptionEn: 'A grand luxury hotel ballroom in Jakarta at night with tall crystal chandeliers, round reception tables covered in white linen, gold chiavari chairs, a raised stage with a microphone stand at the far end, floor-to-ceiling windows showing city lights, marble pillars, warm golden lighting and a deep red carpet running down the center aisle toward the stage.',
+  }
+  const sceneRealistis: DracinScene = {
+    no: 5,
+    locationId: 'L1',
+    cast: ['c1', 'c2', 'c3'],
+    beat: 'Rina naik panggung menunjukkan akta perusahaan di depan tamu.',
+    purpose: 'konfrontasi puncak',
+    emosi: 'malu berubah menjadi marah dan berani, Bu Ratna kaget, Bima panik',
+    aksi: 'Rina berdiri di panggung menunjukkan akta perusahaan, Bu Ratna menunjuk marah, Bima berlutut menangis memegang kaki Rina',
+    turn: 'akta membuktikan Rina pewaris tunggal perusahaan keluarga',
+    narasi: [{ start: 0, end: 2.4, text: 'Malam ini, yang dihina berdiri paling tinggi.' }],
+    shotEn: 'Medium close-up at eye level with vertical composition, slow push-in from the red carpet toward the stage, faces large in frame and the chandeliers visible above.',
+    blockingEn: '{c1} stands center stage holding the deed with both hands facing the room; {c3} stands screen-left below the stage pointing up at {c1}; {c2} kneels screen-right at the stage steps looking up at {c1}, both listeners keeping their mouths closed.',
+    beats: [
+      { start: 0, end: 3, en: '{c1} climbs the stage steps holding the company deed high, chin raised, while {c3} points at her in disbelief and {c2} freezes beside the red carpet.' },
+      { start: 3, end: 7, en: '{c1} shows the deed toward {c3} and {c2}, her hand trembling but her stare cold and steady, chandeliers glittering above the silent ballroom.' },
+      { start: 7, end: 11, en: '{c3} steps closer to the stage, mouth open in shock, clutching her handbag, while {c2} drops to his knees at the steps with tears in his eyes.' },
+      { start: 11, end: 15, en: '{c2} kneels holding the hem of {c1} skirt begging, {c3} backs away pale and silent, and {c1} holds the deed and her cold stare in a held cliffhanger pose.' },
+    ],
+    lines: [
+      { who: 'c1', start: 2.8, end: 6, text: 'Mulai malam ini, perusahaan ini milik saya!', deliveryEn: 'firm and ringing across the ballroom' },
+      { who: 'c3', start: 6.4, end: 9.6, text: 'Tidak mungkin! Kamu cuma menantu miskin!', deliveryEn: 'shrill and panicking' },
+      { who: 'c2', start: 10, end: 13.2, text: 'Rina, tolong maafkan aku, jangan usir kami!', deliveryEn: 'begging through tears' },
+    ],
+    endStateEn: '{c1} stands center stage holding the deed with both hands, cold stare into camera; {c2} kneels at the steps gripping her skirt hem; {c3} stands pale below the stage, handbag clutched to her chest.',
+  }
+  assert.deepEqual(validasiSceneDracin(sceneRealistis), [], 'scene realistis harus valid')
+  const prompt = susunPromptVideoDracinBaru(sceneRealistis, ballroom, tokohRealistis, '9:16', ['c1', 'c2', 'c3'])
+  assert.ok(prompt.length > 4000, `prompt realistis harus > 4000 karakter, dapat ${prompt.length}`)
+  assert.ok(prompt.length <= 10000, `prompt realistis harus <= 10000 karakter, dapat ${prompt.length}`)
+  const urutan = ['DIALOGUE', 'NARRATOR VOICEOVER', 'AUDIO:', 'NEGATIVE PROMPT'].map((penanda) => prompt.lastIndexOf(penanda))
+  assert.ok(urutan.every((posisi) => posisi >= 0), 'DIALOGUE/NARRATOR/AUDIO/NEGATIVE harus ada')
+  assert.ok(urutan[0] < urutan[1] && urutan[1] < urutan[2] && urutan[2] < urutan[3], 'urutan akhir prompt: dialog, narator, audio, negative')
+  for (const baris of sceneRealistis.lines) assert.ok(prompt.includes(`"${baris.text}"`), `dialog utuh: ${baris.text}`)
+  assert.ok(prompt.includes('"Malam ini, yang dihina berdiri paling tinggi."'), 'narasi utuh')
+  assert.ok(prompt.includes('soft dramatic Indonesian short-drama background score'), 'audio utuh')
+  assert.ok(prompt.trimEnd().endsWith('friendly chat.') || prompt.includes('NO cafe, NO coffee shop'), 'negative prompt anti-kafe utuh di akhir')
+  assert.ok(prompt.slice(urutan[3]).includes('subtitles'), 'negative prompt tidak terpotong')
 })

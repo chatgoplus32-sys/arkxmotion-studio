@@ -663,6 +663,54 @@ export function potongSaldoNexabotServer(
   return { ok: true, hasil: potong() }
 }
 
+export interface CekSaldoGenerate {
+  ok: boolean
+  /** Saldo Rupiah wallet efektif saat ini. */
+  balance: number
+  /** Tarif otoritatif satu generate model ini (0 bila gratis paket/admin). */
+  perGenerate: number
+  /** Total yang harus tersedia untuk `jumlahGenerate` generate. */
+  required: number
+  /** Gratis karena admin atau paket Unlimited/Booster yang membebaskan model ini. */
+  gratis: boolean
+  error?: string
+}
+
+/**
+ * Cek saldo di muka untuk beberapa generate sekaligus (mis. batch Drama
+ * Cina 6 scene) TANPA memotong apa pun. Aturan gratis/harga PERSIS sama
+ * dengan potongSaldoNexabotServer: paket yang membebaskan model ini
+ * (Unlimited semua-mode, atau Premium Booster untuk model visual) →
+ * gratis; selain itu tarif nexabotPriceForModel dari pricing otoritatif.
+ * Admin tidak pernah dipotong worker, jadi ikut gratis di sini.
+ * Pemotongan sesungguhnya tetap per scene oleh worker seperti sebelumnya.
+ */
+export function cekSaldoUntukGenerate(
+  userId: number,
+  model: string,
+  jumlahGenerate: number,
+  opsi: { admin?: boolean; label?: string } = {},
+): CekSaldoGenerate {
+  const walletUserId = walletUserIdFor(userId)
+  const balance = ensureBalanceRow(walletUserId)
+  const jumlah = Math.max(1, Math.floor(jumlahGenerate) || 1)
+  if (opsi.admin) return { ok: true, balance, perGenerate: 0, required: 0, gratis: true }
+  const pkg = getActivePackageForModel(walletUserId, model)
+  if (pkg) return { ok: true, balance, perGenerate: 0, required: 0, gratis: true }
+  const perGenerate = nexabotPriceForModel(model, getNexabotPricing().price)
+  const required = perGenerate * jumlah
+  if (balance >= required) return { ok: true, balance, perGenerate, required, gratis: false }
+  const label = opsi.label || `${jumlah} generate`
+  return {
+    ok: false,
+    balance,
+    perGenerate,
+    required,
+    gratis: false,
+    error: `Saldo ARKX Nxbot tidak cukup untuk ${label}. Butuh Rp${required.toLocaleString('id-ID')} (${jumlah} × Rp${perGenerate.toLocaleString('id-ID')}), saldo kamu Rp${balance.toLocaleString('id-ID')} — top up dulu atau ambil Paket Unlimited/Booster di halaman Top Up ARKX Nxbot.`,
+  }
+}
+
 /**
  * Kembalikan saldo untuk satu usage milik orchestrator.
  *

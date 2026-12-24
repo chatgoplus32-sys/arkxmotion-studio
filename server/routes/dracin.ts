@@ -12,17 +12,100 @@ import { Router, Response } from 'express'
 import db from '../db.js'
 import { authenticateToken, AuthRequest } from '../middleware/auth.js'
 import { getLicenseState } from '../lib/license.js'
-import { gabungBatchSelesai, kickAnimasiBatch, type AnimasiInput } from '../lib/animasiWorker.js'
+import { gabungBatchSelesai, kickAnimasiBatch, type AnimasiInput, type MediaTokoh } from '../lib/animasiWorker.js'
 import { SHORTS_SUB_COLORS } from '../lib/shortsWorker.js'
+import { cekSaldoUntukGenerate } from './nexabotWallet.js'
 import { bolehRetrySceneDracin, batchMasihMemprosesDracin } from '../../shared/dracinSafety.js'
 
 const router = Router()
-const MAKS_SCENE = 12
+/** Kontrak episode Drama Cina: tepat 6 scene × tepat 15 detik. */
+const JUMLAH_SCENE = 6
+const DURASI_SCENE = 15
+/** Prompt video per scene maks 10.000 karakter; lebih = ditolak, bukan dipotong diam-diam. */
+const MAKS_PROMPT = 10_000
+/** Referensi sheet per scene maks 5 (batas ingredients i2v). */
+const MAKS_MEDIA_PER_SCENE = 5
 
 const teks = (v: unknown, max: number): string => (typeof v === 'string' ? v.trim().slice(0, max) : '')
-const urlHttps = (v: unknown): string => {
-  const u = teks(v, 2000)
-  return /^https:\/\//i.test(u) ? u : ''
+
+/** URL sheet valid: https, ada host, tanpa kredensial, maks 2000 karakter. */
+function urlSheetValid(v: unknown): string | null {
+  if (typeof v !== 'string') return null
+  const u = v.trim()
+  if (!u || u.length > 2000) return null
+  try {
+    const parsed = new URL(u)
+    if (parsed.protocol !== 'https:' || !parsed.hostname || parsed.username || parsed.password) return null
+    return u
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Normalisasi mediaByScene ke daftar pasangan TERURUT per scene.
+ * Kontrak yang diterima (keduanya):
+ *   baru: mediaByScene[idx] = [{tokohId: 'c2', url: 'https://...'}, ...]
+ *         urutan array = urutan cast di prompt (cast bisa c2,c1);
+ *   lama: mediaByScene[idx] = {c2: 'https://...', c1: 'https://...'}
+ *         urutan kunci JSON dipertahankan apa adanya.
+ * URL tidak valid / bukan https / tokohId rusak / duplikat TIDAK dibuang
+ * diam-diam: seluruh request ditolak 400 menyebut scene + tokohnya,
+ * supaya sheet yang gagal terkirim tidak berubah jadi wajah tak konsisten.
+ */
+function normalisasiMediaByScene(
+  mentah: unknown,
+): { ok: true; mediaByScene: MediaTokoh[][] } | { ok: false; error: string } {
+  if (mentah === undefined || mentah === null) {
+    return { ok: true, mediaByScene: Array.from({ length: JUMLAH_SCENE }, () => []) }
+  }
+  if (!Array.isArray(mentah)) {
+    return { ok: false, error: 'mediaByScene harus berupa array per scene.' }
+  }
+  if (mentah.length > JUMLAH_SCENE) {
+    return { ok: false, error: `mediaByScene melebihi ${JUMLAH_SCENE} scene.` }
+  }
+  const mediaByScene: MediaTokoh[][] = []
+  for (let i = 0; i < JUMLAH_SCENE; i++) {
+    const perScene = mentah[i]
+    const pasangan: Array<[string, unknown]> = []
+    if (perScene === undefined || perScene === null) {
+      mediaByScene.push([])
+      continue
+    } else if (Array.isArray(perScene)) {
+      for (const item of perScene) {
+        if (!item || typeof item !== 'object') {
+          return { ok: false, error: `Media scene ${i + 1} tidak valid: tiap entri harus {tokohId, url}.` }
+        }
+        pasangan.push([String((item as any).tokohId ?? ''), (item as any).url])
+      }
+    } else if (typeof perScene === 'object') {
+      pasangan.push(...Object.entries(perScene as Record<string, unknown>))
+    } else {
+      return { ok: false, error: `Media scene ${i + 1} tidak valid: harus array pasangan {tokohId, url} atau objek per tokoh.` }
+    }
+    if (pasangan.length > MAKS_MEDIA_PER_SCENE) {
+      return { ok: false, error: `Media scene ${i + 1} melebihi ${MAKS_MEDIA_PER_SCENE} referensi tokoh.` }
+    }
+    const terlihat = new Set<string>()
+    const daftar: MediaTokoh[] = []
+    for (const [tokohId, url] of pasangan) {
+      if (!/^[A-Za-z0-9_-]{1,20}$/.test(tokohId)) {
+        return { ok: false, error: `Media scene ${i + 1} tokoh "${tokohId}" tidak valid: tokohId tidak dikenali.` }
+      }
+      if (terlihat.has(tokohId)) {
+        return { ok: false, error: `Media scene ${i + 1} tokoh ${tokohId} dikirim lebih dari sekali.` }
+      }
+      terlihat.add(tokohId)
+      const u = urlSheetValid(url)
+      if (!u) {
+        return { ok: false, error: `Media scene ${i + 1} tokoh ${tokohId} tidak valid: URL sheet harus https yang benar.` }
+      }
+      daftar.push({ tokohId, url: u })
+    }
+    mediaByScene.push(daftar)
+  }
+  return { ok: true, mediaByScene }
 }
 
 function requireProDracin(req: AuthRequest, res: Response, next: any) {
@@ -71,35 +154,54 @@ router.post('/batches', authenticateToken, requireProDracin, (req: AuthRequest, 
     if (aktif) return res.status(429).json({ error: 'Masih ada batch yang sedang diproses — tunggu selesai atau hentikan dulu.' })
 
     const scenesRaw = Array.isArray(req.body?.scenes) ? req.body.scenes : []
-    if (!scenesRaw.length || scenesRaw.length > MAKS_SCENE) {
-      return res.status(400).json({ error: `Jumlah scene harus 1–${MAKS_SCENE}` })
+    if (scenesRaw.length !== JUMLAH_SCENE) {
+      return res.status(400).json({ error: `Drama Cina harus tepat ${JUMLAH_SCENE} scene per episode (diterima ${scenesRaw.length}).` })
     }
-    const scenes = scenesRaw.map((x: any, i: number) => ({
-      scene: Number(x?.scene) || i + 1,
-      role: teks(x?.role, 40) || (i === 0 ? 'Hook' : 'Scene'),
-      voiceover: teks(x?.voiceover, 2500),
-      video_prompt: teks(x?.video_prompt, 4000),
-    }))
-    if (scenes.some((x) => !x.video_prompt)) {
-      return res.status(400).json({ error: 'Prompt video tiap scene wajib diisi' })
+    if (Number(req.body?.duration) !== DURASI_SCENE) {
+      return res.status(400).json({ error: `Durasi tiap scene Drama Cina harus tepat ${DURASI_SCENE} detik.` })
+    }
+    const scenes: AnimasiInput['scenes'] = []
+    for (let i = 0; i < scenesRaw.length; i++) {
+      const x = scenesRaw[i]
+      // Prompt disimpan UTUH (tanpa slice): yang melebihi batas ditolak
+      // eksplisit supaya dialog/beat di ekor prompt tidak hilang diam-diam.
+      const prompt = typeof x?.video_prompt === 'string' ? x.video_prompt : ''
+      if (!prompt.trim()) {
+        return res.status(400).json({ error: `Prompt video scene ${i + 1} wajib diisi.` })
+      }
+      if (prompt.length > MAKS_PROMPT) {
+        return res.status(400).json({ error: `Prompt video scene ${i + 1} terlalu panjang (${prompt.length} karakter, maks ${MAKS_PROMPT.toLocaleString('id-ID')}). Persingkat prompt scene itu lalu coba lagi.` })
+      }
+      scenes.push({
+        scene: Number(x?.scene) || i + 1,
+        role: teks(x?.role, 40) || (i === 0 ? 'Hook' : 'Scene'),
+        voiceover: teks(x?.voiceover, 2500),
+        video_prompt: prompt,
+      })
     }
 
-    const mediaByScene: Array<Record<string, string>> = []
-    const mediaRaw = Array.isArray(req.body?.mediaByScene) ? req.body.mediaByScene : []
-    for (let i = 0; i < scenes.length; i++) {
-      const perTokoh: Record<string, string> = {}
-      const mentah = mediaRaw[i] && typeof mediaRaw[i] === 'object' ? mediaRaw[i] : {}
-      for (const [tokohId, url] of Object.entries(mentah)) {
-        const u = urlHttps(url)
-        if (u && /^[A-Za-z0-9_-]{1,20}$/.test(tokohId)) perTokoh[tokohId] = u
-      }
-      mediaByScene.push(perTokoh)
+    const media = normalisasiMediaByScene(req.body?.mediaByScene)
+    if (media.ok === false) return res.status(400).json({ error: media.error })
+    const mediaByScene = media.mediaByScene
+
+    // Cek saldo total di muka (6 scene × tarif otoritatif; admin/Unlimited/
+    // Booster gratis sesuai logika potong per scene worker) supaya batch
+    // tidak dibuat lalu mati di tengah karena saldo habis.
+    const barisUser = db.prepare('SELECT role FROM users WHERE id = ?').get(userId) as { role: string } | undefined
+    const cekSaldo = cekSaldoUntukGenerate(userId, 'i2v', JUMLAH_SCENE, {
+      admin: barisUser?.role === 'admin',
+      label: `${JUMLAH_SCENE} scene Drama Cina`,
+    })
+    if (!cekSaldo.ok) {
+      return res.status(402).json({ error: cekSaldo.error, balance: cekSaldo.balance, required: cekSaldo.required })
     }
 
     const input: AnimasiInput = {
       scenes,
       aspectRatio: req.body?.aspectRatio === '16:9' ? '16:9' : '9:16',
-      model: req.body?.model === 'omni_lama' ? 'omni_lama' : 'omni_flash',
+      // Dikunci Omni Flash 1.2 — omni_lama lewat API tidak diterima untuk
+      // Drama Cina, apa pun yang dikirim client.
+      model: 'omni_flash',
       useFixedVoice: false,
       voice: '',
       delivery: 'natural',
@@ -110,7 +212,7 @@ router.post('/batches', authenticateToken, requireProDracin, (req: AuthRequest, 
       musicUrl: '',
       musicVolume: 0.16,
       karakterUrl: '',
-      duration: Math.min(60, Math.max(5, Math.floor(Number(req.body?.duration) || 15))),
+      duration: DURASI_SCENE,
       mode: 'dracin',
       mediaByScene,
     }

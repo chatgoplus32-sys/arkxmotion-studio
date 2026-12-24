@@ -50,29 +50,89 @@ export const DRACIN_TOLERANSI_BEAT = 0.11
  */
 export const DRACIN_MODEL_SHEET = 'gpt_image_2'
 
-/** Sheet cast yang sudah jadi + tokoh yang referensinya dilepas manual.
+/** Sheet cast yang sudah jadi + tokoh yang referensinya dilepas manual
+ *  + sidik identitas tokoh pemilik tiap sheet (lihat sidikTokohDracin).
  *  Disimpan persisten (localStorage) supaya reload tidak menghilangkan
  *  thumbnail/status terpasang — live 2026-12-24 generate ulang berjalan
  *  tanpa referensi sheet dan visualnya datar (kafe ngobrol, cast berubah). */
 export interface DracinSheetTersimpan {
   images: Record<string, string>
   nonaktif: string[]
+  /** Sidik identitas tokoh saat sheet dibuat, per id tokoh. Sheet yang
+   *  sidiknya tidak cocok lagi dengan tokoh sekarang adalah sheet basi
+   *  (tokoh diganti nama/penampilan/outfit) dan wajib dibuang. */
+  sidik: Record<string, string>
 }
 
-/** URL sheet yang benar-benar bisa dipulihkan setelah reload: http(s)
- *  atau path same-origin. `blob:`/`data:` TIDAK persisten — hasil
- *  downloadNexabotResult memang blob:, dan bila upload CDN gagal
- *  diam-diam URL blob itulah yang dulu tersimpan lalu ditolak parser
- *  saat reload (live 2026-12-24: 3 sheet hilang setelah muat ulang).
- *  http diterima karena diskPublicUrl bisa berproto http di belakang
- *  proxy tanpa x-forwarded-proto. */
+/** URL sheet yang benar-benar dianggap terpasang/terkirim: HANYA
+ *  `https://`, persis kontrak server (server/routes/dracin.ts membuang
+ *  media non-https diam-diam). `http://`, path same-origin, `blob:`,
+ *  dan `data:` TIDAK dihitung terpasang — dulu ketiganya lolos di
+ *  klien lalu dibuang server, sehingga peringatan "sheet kurang"
+ *  tidak muncul padahal scene terkirim tanpa referensi. */
 export function urlSheetPersistenDracin(url: unknown): url is string {
-  return typeof url === 'string'
-    && (/^https?:\/\//i.test(url) || /^\/(?!\/)/.test(url))
+  return typeof url === 'string' && /^https:\/\//i.test(url)
+}
+
+/** Bagian identitas tokoh yang menentukan sheet-nya masih berlaku. */
+export type DracinIdentitasTokoh = Pick<DracinTokoh, 'id' | 'nama' | 'penampilanEn' | 'outfitEn'>
+
+const normalisasiSidikDracin = (teks: unknown): string =>
+  String(teks || '').toLowerCase().replace(/\s+/g, ' ').trim()
+
+/**
+ * Sidik identitas tokoh: id + nama + penampilan + outfit ternormalisasi
+ * (huruf kecil, spasi dirapikan). Page menyimpan sidik ini bersama sheet
+ * (DracinSheetTersimpan.sidik); bila tokoh diganti nama/penampilan/
+ * outfit, sidik berubah dan sheet lama terdeteksi basi. Perubahan
+ * kapitalisasi/spasi saja TIDAK mengubah sidik.
+ */
+export function sidikTokohDracin(tokoh: DracinIdentitasTokoh): string {
+  return [
+    'v1',
+    normalisasiSidikDracin(tokoh?.id),
+    normalisasiSidikDracin(tokoh?.nama),
+    normalisasiSidikDracin(tokoh?.penampilanEn),
+    normalisasiSidikDracin(tokoh?.outfitEn),
+  ].join('|')
+}
+
+/** Peta sidik semua tokoh, siap disimpan bersama sheet. */
+export function sidikSemuaTokohDracin(tokoh: DracinIdentitasTokoh[]): Record<string, string> {
+  const peta: Record<string, string> = {}
+  for (const t of tokoh || []) {
+    if (t?.id) peta[t.id] = sidikTokohDracin(t)
+  }
+  return peta
+}
+
+/**
+ * Saring sheet yang masih milik tokoh sekarang: hanya entri yang
+ * tokohnya ada, sidik tersimpannya persis sama dengan sidik tokoh
+ * sekarang, dan URL-nya https (kontrak server) yang dipertahankan.
+ * Sheet tanpa sidik tersimpan (simpanan lama sebelum sidik ada) tidak
+ * bisa dibuktikan milik tokoh sekarang, jadi dibuang. Entri yang masih
+ * `loading` dengan sidik cocok dipertahankan (sheet sedang dibuat,
+ * belum jadi). Urutan entri masukan dipertahankan.
+ */
+export function saringSheetSesuaiTokohDracin<T extends Record<string, { url?: string; loading?: boolean } | string>>(
+  images: T,
+  tokoh: DracinIdentitasTokoh[],
+  sidikTersimpan: Record<string, string> | null | undefined,
+): T {
+  const sidikSekarang = sidikSemuaTokohDracin(tokoh || [])
+  const hasil: Record<string, { url?: string; loading?: boolean } | string> = {}
+  for (const [id, img] of Object.entries(images || {})) {
+    if (!sidikSekarang[id] || sidikTersimpan?.[id] !== sidikSekarang[id]) continue
+    const url = typeof img === 'string' ? img : img?.url
+    const loading = typeof img === 'string' ? false : Boolean(img?.loading)
+    if (loading || urlSheetPersistenDracin(url)) hasil[id] = img
+  }
+  return hasil as T
 }
 
 export function parseSheetTersimpanDracin(raw: unknown): DracinSheetTersimpan {
-  const kosong: DracinSheetTersimpan = { images: {}, nonaktif: [] }
+  const kosong: DracinSheetTersimpan = { images: {}, nonaktif: [], sidik: {} }
   try {
     const data = typeof raw === 'string' ? JSON.parse(raw) : raw
     if (!data || typeof data !== 'object') return kosong
@@ -82,7 +142,11 @@ export function parseSheetTersimpanDracin(raw: unknown): DracinSheetTersimpan {
     }
     const nonaktif = (Array.isArray((data as any).nonaktif) ? (data as any).nonaktif : [])
       .filter((id: unknown): id is string => typeof id === 'string' && /^c[123]$/.test(id) && Boolean(images[id]))
-    return { images, nonaktif: [...new Set<string>(nonaktif)] }
+    const sidik: Record<string, string> = {}
+    for (const [id, nilai] of Object.entries((data as any).sidik || {})) {
+      if (/^c[123]$/.test(id) && images[id] && typeof nilai === 'string' && nilai.trim()) sidik[id] = nilai
+    }
+    return { images, nonaktif: [...new Set<string>(nonaktif)], sidik }
   } catch {
     return kosong
   }
@@ -90,15 +154,19 @@ export function parseSheetTersimpanDracin(raw: unknown): DracinSheetTersimpan {
 
 /** Gabung sheet yang baru jadi ke simpanan lama untuk ditulis ke
  *  localStorage. Aturan anti-hilang:
- *  - hanya URL persisten yang ditulis (blob/data dibuang, bukan
+ *  - hanya URL https yang ditulis (http/path/blob/data dibuang, bukan
  *    menimpa URL bagus yang sudah tersimpan);
  *  - state kosong sesaat (mount sebelum pulih / lagi loading) tidak
  *    menghapus simpanan lama;
- *  - sheet tokoh lain yang sudah tersimpan tetap dipertahankan. */
+ *  - sheet tokoh lain yang sudah tersimpan tetap dipertahankan;
+ *  - sidik identitas ikut dipertahankan/digabung (sidikBaru menimpa
+ *    sidik lama per tokoh) supaya penulisan ulang tidak menghapus
+ *    ikatan sheet↔tokoh. */
 export function gabungSheetTersimpanDracin(
   tersimpanRaw: unknown,
   images: Record<string, { url?: string; loading?: boolean } | string>,
   nonaktif: string[],
+  sidikBaru: Record<string, string> = {},
 ): DracinSheetTersimpan {
   const lama = parseSheetTersimpanDracin(tersimpanRaw)
   const gabung: Record<string, string> = { ...lama.images }
@@ -109,12 +177,22 @@ export function gabungSheetTersimpanDracin(
   }
   const nonaktifBersih = [...new Set((nonaktif || [])
     .filter((id) => /^c[123]$/.test(id) && Boolean(gabung[id])))]
-  return { images: gabung, nonaktif: nonaktifBersih }
+  const sidik: Record<string, string> = {}
+  for (const [id, nilai] of Object.entries({ ...lama.sidik, ...(sidikBaru || {}) })) {
+    if (/^c[123]$/.test(id) && gabung[id] && typeof nilai === 'string' && nilai.trim()) sidik[id] = nilai
+  }
+  return { images: gabung, nonaktif: nonaktifBersih, sidik }
 }
 
 /** Payload media per scene: SEMUA sheet cast scene itu (urutan cast),
  *  kecuali yang dilepas manual; foto manual tokoh menimpa sheet tokohnya.
- *  `kurang` = nama tokoh cast yang belum punya referensi terpasang. */
+ *  Kontrak server: HANYA URL https yang benar-benar terkirim — sheet
+ *  maupun foto manual ber-URL http/path/blob/data tidak masuk payload
+ *  (foto manual tidak valid jatuh kembali ke sheet https tokohnya bila
+ *  ada dan tidak dilepas). Urutan entri record mengikuti urutan cast;
+ *  tokoh tanpa media tidak menyumbang entri, jadi urutan tokoh lain
+ *  tidak bergeser. `kurang` = nama tokoh cast yang referensinya tidak
+ *  akan terkirim, supaya peringatan ke member akurat. */
 export function mediaSheetPerSceneDracin(
   scenes: Array<{ cast?: string[] }>,
   tokoh: Array<{ id: string; nama: string }>,
@@ -125,14 +203,17 @@ export function mediaSheetPerSceneDracin(
   const urlSheet = (id: string): string => {
     const img = images[id]
     if (!img) return ''
-    if (typeof img === 'string') return img
-    return img.url && !img.loading ? img.url : ''
+    const url = typeof img === 'string' ? img : (img.loading ? '' : img.url || '')
+    return urlSheetPersistenDracin(url) ? url : ''
   }
   const kurang = new Set<string>()
   const mediaByScene = scenes.map((scene) => {
     const perTokoh: Record<string, string> = {}
     for (const tokohId of scene.cast ?? []) {
-      const url = fotoManual[tokohId] || (!nonaktif.includes(tokohId) ? urlSheet(tokohId) : '')
+      const manual = fotoManual[tokohId]
+      const url = urlSheetPersistenDracin(manual)
+        ? manual
+        : (!nonaktif.includes(tokohId) ? urlSheet(tokohId) : '')
       if (url) perTokoh[tokohId] = url
       else kurang.add(tokoh.find((t) => t.id === tokohId)?.nama || tokohId)
     }
@@ -281,8 +362,37 @@ export const DRACIN_TROPE_KATALOG = [
   { id:'ditinggal', label:'Ditinggal 6 tahun, kembali sukses', kataKunci:'ditinggal pasangan enam tahun kembali jadi orang sukses' },
 ] as const
 
+/** Teks punya kata sungguhan (huruf/angka), bukan cuma tanda baca
+ *  seperti "." atau "…" yang tidak bisa diucapkan tokoh/narator. */
+export function teksPunyaKataDracin(teks: unknown): boolean {
+  return /[\p{L}\p{N}]/u.test(String(teks || ''))
+}
+
 export function hitungKataDracin(teks: string): number {
-  return String(teks || '').trim().split(/\s+/).filter(Boolean).length
+  return String(teks || '').trim().split(/\s+/).filter((kata) => teksPunyaKataDracin(kata)).length
+}
+
+/** Sinyal scene cuma duduk ngobrol santai / kafe / chat. */
+const POLA_NGOBROL_SANTAI_DRACIN = /ngobrol|mengobrol|berbincang|bercakap|membicarakan|berbicara santai|bicara santai|percakapan santai|percakapan ringan|diskusi santai|berdiskusi santai|ngopi santai|chat santai|chatting|small talk|casual conversation|relaxed conversation|sitting and talking|sit(?:s|ting)? and chat|chat(?:ting)? over coffee|talking over coffee|sitting at (?:a|the) (?:cafe|coffee)|seated at (?:a|the) (?:cafe|coffee)|duduk[^.]{0,40}\b(?:santai|kafe|cafe|warung kopi|kedai kopi|coffee shop)\b|duduk berhadapan|berhadapan di meja|minum kopi[^.]{0,30}\b(?:santai|ngobrol|berbincang|tertawa)\b/i
+
+/** Aksi fisik / konfrontasi kuat yang menyelamatkan scene berlatar kafe
+ *  dari cap ngobrol-saja (menunjukkan dokumen, berdiri, pergi, menahan,
+ *  menyobek, menunjuk, berlutut, menangis, dst). Kata lemah seperti
+ *  duduk/tersenyum/menatap/memegang cangkir TIDAK termasuk. */
+const POLA_AKSI_KUAT_DRACIN = /menunjukkan|menunjuk|berdiri|bangkit|pergi|menahan|menyobek|berlutut|menangis|tersedu|berlinang|menampar|menggebrak|memukul meja|merebut|mencengkeram|menarik tangan|mendorong|mengusir|menuntut|menuduh|mengancam|menghina|berteriak|membentak|menolak|gemetar|bergetar|terjatuh|tersungkur|pingsan|melangkah|mendekat|menerobos|memeluk|berlari|mengejar|kabur|keluar dari|membuka (?:surat|dokumen|amplop|berkas|map|pintu|kontrak|akta)|memegang (?:tangan|surat|dokumen|amplop|kaki|mikrofon|ponsel|kontrak|akta)|menggenggam (?:surat|tangan|dokumen|kontrak|akta|amplop)|mengambil (?:surat|dokumen|ponsel|mikrofon|kontrak|akta|amplop)|menyerahkan (?:surat|dokumen|kontrak|amplop|akta)|meletakkan (?:surat|dokumen|kontrak|amplop|akta)|mengangkat (?:surat|dokumen|kontrak|akta|amplop|ponsel)|\b(?:stands? up|standing up|stands?|leaves|leaving|walks away|points?|pointing|kneels?|kneeling|cries|crying|grabs?|grabbing|slams?|throws?|throwing|pushes|pushing|pulls|pulling|confronts?|confronting|shouts?|shouting|yells?|yelling|accuses?|accusing|demands?|demanding|trembling|snatches?|backs away|backing away|steps closer|approaches?|approaching|clutches|holds? back|runs away|chases?)\b|tears up|falls to (?:his|her|their) knees|shows? (?:the |a |her |his )?(?:letter|document|phone|photo|contract|deed|ring|card)|opens? (?:the |a )?(?:letter|document|envelope|door|contract|deed)|places? (?:the |a )?(?:letter|document|contract|envelope)|holds? (?:the |a )?(?:letter|document|contract|envelope|deed|phone|microphone)|tears in (?:his|her|their) eyes/i
+
+/**
+ * True bila aksi/beat intinya cuma duduk ngobrol santai / kafe / chat
+ * TANPA aksi fisik atau konfrontasi. Menyebut kafe sebagai lokasi saja
+ * tidak cukup untuk ditolak: scene konfrontasi di kafe (menunjukkan
+ * dokumen, berdiri, pergi, menahan, menyobek, menunjuk, berlutut,
+ * menangis, dst) lolos. Beri semua teks aksi+beat scene sekaligus
+ * supaya aksi kuat di salah satunya ikut dihitung.
+ */
+export function aksiNgobrolSajaDracin(...teks: Array<string | null | undefined>): boolean {
+  const gabung = teks.filter(Boolean).join(' ')
+  if (!gabung.trim()) return false
+  return POLA_NGOBROL_SANTAI_DRACIN.test(gabung) && !POLA_AKSI_KUAT_DRACIN.test(gabung)
 }
 
 const formatDetik = (n: number): string => {
@@ -352,14 +462,38 @@ export function susunPromptVideoDracinBaru(
   lokasi: DracinLokasi | undefined,
   tokoh: DracinTokoh[],
   rasio: '9:16' | '16:9' = '9:16',
+  /**
+   * Id tokoh cast yang media referensinya BENAR-BENAR terkirim untuk
+   * scene ini (mis. Object.keys(mediaByScene[i])), urutan = urutan
+   * upload. Bila diberikan, bagian REFERENCE IMAGES hanya mendaftar
+   * tokoh itu — prompt tidak boleh mengklaim sheet yang tidak terkirim.
+   * Bila tidak diberikan, perilaku lama dipertahankan (semua cast
+   * didaftar) untuk kompatibilitas pemanggil/test lama.
+   */
+  referensiTerkirim?: string[],
 ): string {
   const durasi = DRACIN_DURASI_SCENE
   const castTokoh = scene.cast
     .map((id) => tokoh.find((t) => t.id === id))
     .filter((t): t is DracinTokoh => Boolean(t))
-  const refs = castTokoh
+  const refsTokoh = referensiTerkirim === undefined
+    ? castTokoh
+    : [...new Set(referensiTerkirim)]
+      .map((id) => castTokoh.find((t) => t.id === id))
+      .filter((t): t is DracinTokoh => Boolean(t))
+  const refs = refsTokoh
     .map((t) => `${t.id} = ${t.nama}, ${t.umur} years old, Indonesian. Appearance: ${t.penampilanEn} Outfit: ${t.outfitEn}`)
     .join('\n')
+  const bagianReferensi = referensiTerkirim === undefined
+    ? `REFERENCE IMAGES (upload in this order):\n${refs}\nThe reference images are uploaded in the order listed above, one character sheet per cast member. Keep each character's face, hairstyle, body and outfit identical to THEIR OWN reference image in every frame and every scene — never swap faces, outfits or hairstyles between characters. All characters are Indonesian.`
+    : refsTokoh.length
+      ? `REFERENCE IMAGES (upload in this order):\n${refs}\nExactly ${refsTokoh.length} reference image${refsTokoh.length === 1 ? ' is' : 's are'} uploaded for this scene, in the order listed above, one character sheet for each character listed above and nobody else. Any cast member not listed above has NO reference image uploaded for this scene. Keep each listed character's face, hairstyle, body and outfit identical to THEIR OWN reference image in every frame and every scene — never swap faces, outfits or hairstyles between characters. All characters are Indonesian.`
+      : `REFERENCE IMAGES: none. NO reference image is uploaded for this scene and no character sheet is attached. Keep every character's face, hairstyle, body and outfit consistent across the whole shot and identical from scene to scene. All characters are Indonesian.`
+  const kunciSheet = referensiTerkirim === undefined
+    ? 'as their character-sheet reference image'
+    : refsTokoh.length
+      ? 'as their character-sheet reference image where one is listed in the reference section below (cast members without a listed reference keep the exact same face, hairstyle, body and outfit in every scene)'
+      : 'in every scene (no character-sheet reference image is uploaded for this scene)'
   const namaCast = castTokoh.map((t) => t.nama)
   const ganti = (teks: string) => gantiPlaceholderTokoh(teks, tokoh)
   const dialog = scene.lines.length
@@ -394,10 +528,10 @@ export function susunPromptVideoDracinBaru(
     // lokasi diulang — model membaca awal prompt paling kuat.
     `SCENE STAGE (first frame, non-negotiable): inside ${namaLokasi} — ${deskripsiLokasi} ${namaCast.join(' and ') || 'The cast'} are ALL on screen together in ${namaLokasi} from the very first frame, mid-action: ${aksiFisik}. Raw emotion on every face: ${emosiScene}. This is a staged short-drama confrontation in ${namaLokasi}, NOT a calm conversation${rencanaDiKafe ? '' : ' and NOT a cafe or coffee-shop chat'}. Within the first 3 seconds the planned physical action is already visible and the camera pushes into expressive close-up reaction faces. Nobody sits smiling and chatting; every character is standing, moving, reacting or confronting as planned.`,
     `HARD RULES: ONE continuous ${durasi}-second shot, aspect ratio ${rasio}. NO text or subtitles on screen — absolutely NO burned-in text, timecode, timestamp, name labels, lower thirds, HUD, fps counter, camera overlay or watermark in any frame. NO repeated or looping action. The location never changes. Only the current speaker's lips move; during narrator voiceover all mouths stay closed.`,
-    `CONTINUITY LOCK (same in EVERY scene of this episode): each character keeps the EXACT same face, hairstyle, hair color, body and outfit as their character-sheet reference image — no costume change, no hairstyle change, no face change between scenes, unless the story plan explicitly says the character changes clothes and the action shows it. The location stays exactly the locked location of this scene; do not move to a different place, room or background without a story reason written in the action timeline.`,
+    `CONTINUITY LOCK (same in EVERY scene of this episode): each character keeps the EXACT same face, hairstyle, hair color, body and outfit ${kunciSheet} — no costume change, no hairstyle change, no face change between scenes, unless the story plan explicitly says the character changes clothes and the action shows it. The location stays exactly the locked location of this scene; do not move to a different place, room or background without a story reason written in the action timeline.`,
     `SPOKEN LANGUAGE LOCK: every spoken word — dialogue AND narrator voiceover — must be Bahasa Indonesia with a natural Indonesian accent. All characters are Indonesian people in Indonesia.`,
     `STYLE: photorealistic live-action Indonesian vertical short drama (drama pendek Indonesia ala TikTok/Reels), big readable emotions, expressive close-ups, cinematic natural lighting, stable camera, 24 fps. SHORT-DRAMA PACING: crisis hook in the first 3 seconds, one plot turn in this scene, end on a held cliffhanger reaction. Scene emotion: ${scene.emosi || 'intense'}. Visible physical action (not just talking): ${scene.aksi || 'characters act, react and move with purpose'}. Plot turn: ${scene.turn || scene.purpose}.`,
-    `REFERENCE IMAGES (upload in this order):\n${refs}\nThe reference images are uploaded in the order listed above, one character sheet per cast member. Keep each character's face, hairstyle, body and outfit identical to THEIR OWN reference image in every frame and every scene — never swap faces, outfits or hairstyles between characters. All characters are Indonesian.`,
+    bagianReferensi,
     `LOCATION (locked, identical in every scene at this location; do not change its layout, objects, colors or lighting): ${namaLokasi} — ${deskripsiLokasi} Keep ${namaLokasi} unmistakably visible in the background of every shot; never replace it with a cafe, living room or generic interior.`,
     `ON SCREEN: only ${namaCast.join(' and ') || 'the cast'} — and ALL of them must appear in this scene from the first 3 seconds; no cast member may be missing, hidden or replaced. No other people anywhere in frame.`,
     `SHOT: ${ganti(scene.shotEn)} Single take, no cuts, no transitions, no fade in or fade out.`,
@@ -422,12 +556,12 @@ export function validasiRencanaDracin(
   const scenes = Array.isArray(rencana.scenes) ? rencana.scenes : []
   if (!lokasi.length) masalah.push('locations kosong')
   if (lokasi.length > 3) masalah.push('locations maksimal 3 (alur 90 detik tidak kuat pindah-pindah tempat)')
-  if (!String(rencana.logline || '').trim()) masalah.push('logline kosong')
+  if (!teksPunyaKataDracin(rencana.logline)) masalah.push('logline kosong')
   for (const [field, label] of [['premisTrope', 'premis_trope'], ['rahasia', 'rahasia'], ['penghinaan', 'penghinaan'], ['taruhan', 'taruhan'], ['cliffhangerAkhir', 'cliffhanger_akhir'], ['pertanyaanInti', 'pertanyaan_inti'], ['kebenaranTersembunyi', 'kebenaran_tersembunyi'], ['janjiHook', 'janji_hook'], ['setupPayoff', 'setup_payoff'], ['payoff', 'payoff']] as const) {
-    if (!String((rencana as any)[field] || '').trim()) masalah.push(`bible cerita: ${label} kosong`)
+    if (!teksPunyaKataDracin((rencana as any)[field])) masalah.push(`bible cerita: ${label} kosong`)
   }
   lokasi.forEach((l) => {
-    if (!l || !l.id || !String(l.descriptionEn || '').trim()) masalah.push('lokasi tanpa id atau description_en')
+    if (!l || !l.id || !teksPunyaKataDracin(l.descriptionEn)) masalah.push('lokasi tanpa id atau description_en')
   })
   if (scenes.length !== DRACIN_JUMLAH_SCENE) {
     masalah.push(`scenes harus tepat ${DRACIN_JUMLAH_SCENE} item, ada ${scenes.length}`)
@@ -448,7 +582,7 @@ export function validasiRencanaDracin(
     } else if (new Set(s.cast).size !== s.cast.length) {
       masalah.push(`scene ${i + 1}: cast tidak boleh duplikat`)
     }
-    if (!s || !String(s.beat || '').trim()) masalah.push(`scene ${i + 1}: beat kosong`)
+    if (!s || !teksPunyaKataDracin(s.beat)) masalah.push(`scene ${i + 1}: beat kosong`)
     if (s && Array.isArray(s.cast) && s.cast.length < 2) {
       masalah.push(`scene ${i + 1}: cast minimal 2 tokoh (scene satu orang berubah jadi monolog/narasi)`)
     }
@@ -457,10 +591,13 @@ export function validasiRencanaDracin(
       masalah.push(`scene ${s?.no}: purpose harus "${purposeWajib}", ada "${s?.purpose || ''}"`)
     }
     for (const [field, label] of [['masuk', 'masuk'], ['infoBaru', 'info_baru'], ['keluar', 'keluar']] as const) {
-      if (!String((s as any)?.[field] || '').trim()) masalah.push(`scene ${i + 1}: ${label} kosong (rantai sebab-akibat putus)`)
+      if (!teksPunyaKataDracin((s as any)?.[field])) masalah.push(`scene ${i + 1}: ${label} kosong (rantai sebab-akibat putus)`)
     }
     for (const [field, label] of [['emosi', 'emosi'], ['aksi', 'aksi fisik'], ['turn', 'turn']] as const) {
-      if (!String((s as any)?.[field] || '').trim()) masalah.push(`scene ${i + 1}: ${label} kosong (scene cuma ngomong tanpa alur/emosi)`)
+      if (!teksPunyaKataDracin((s as any)?.[field])) masalah.push(`scene ${i + 1}: ${label} kosong (scene cuma ngomong tanpa alur/emosi)`)
+    }
+    if (s && aksiNgobrolSajaDracin(s.aksi, s.beat)) {
+      masalah.push(`scene ${i + 1}: aksi/beat cuma duduk ngobrol santai (kafe/chat) tanpa aksi fisik/konfrontasi — tambahkan aksi fisik terlihat (menunjukkan dokumen, berdiri, pergi, menahan, menyobek, menunjuk, berlutut, menangis)`)
     }
     ;(Array.isArray(s?.cast) ? s.cast : []).forEach((x) => dipakai.add(x))
   })
@@ -506,6 +643,7 @@ export const DRACIN_NARASI_CLIFFHANGER_AMAN = 'Malam itu juga, satu rahasia tera
  */
 export function bersihkanNarasiMetaDracin(teks: string): string {
   const bersih = rapikanTandaBacaDracin(teks)
+  if (!teksPunyaKataDracin(bersih)) return ''
   if (!DRACIN_POLA_META.test(bersih)) return bersih
   const kalimat = bersih.split(/(?<=[.!?…])\s+/).filter((k) => k.trim() && !DRACIN_POLA_META.test(k))
   return kalimat.length ? kalimat.join(' ') : DRACIN_NARASI_CLIFFHANGER_AMAN
@@ -526,7 +664,7 @@ const KATA_MENGGANTUNG_DRACIN = new Set([
  */
 export function teksMenggantungDracin(teks: string): boolean {
   const t = rapikanTandaBacaDracin(teks)
-  if (!t) return true
+  if (!teksPunyaKataDracin(t)) return true
   if (!/[.!?…]["'”’)]?$/.test(t)) return true
   const kata = t.replace(/[.!?…"'”’)]+$/g, '').split(/\s+/).filter(Boolean)
   const terakhir = (kata[kata.length - 1] || '').toLowerCase()
@@ -541,22 +679,22 @@ export function validasiSceneDracin(
   const masalah: string[] = []
   if (!scene || typeof scene !== 'object') return ['scene bukan objek']
   const cast = Array.isArray(scene.cast) ? scene.cast : []
-  if (!String(scene.shotEn || '').trim()) masalah.push('shot_en kosong')
-  if (!String(scene.blockingEn || '').trim()) masalah.push('blocking_en kosong')
-  if (!String(scene.endStateEn || '').trim()) masalah.push('end_state_en kosong')
-  if (!String(scene.emosi || '').trim()) masalah.push('emosi kosong (scene harus punya tujuan emosi)')
-  if (!String(scene.aksi || '').trim()) masalah.push('aksi fisik kosong (scene tidak boleh cuma ngomong)')
-  if (!String(scene.turn || '').trim()) masalah.push('turn kosong (tiap scene wajib satu pembalikan/info flip)')
+  if (!teksPunyaKataDracin(scene.shotEn)) masalah.push('shot_en kosong')
+  if (!teksPunyaKataDracin(scene.blockingEn)) masalah.push('blocking_en kosong')
+  if (!teksPunyaKataDracin(scene.endStateEn)) masalah.push('end_state_en kosong')
+  if (!teksPunyaKataDracin(scene.emosi)) masalah.push('emosi kosong (scene harus punya tujuan emosi)')
+  if (!teksPunyaKataDracin(scene.aksi)) masalah.push('aksi fisik kosong (scene tidak boleh cuma ngomong)')
+  if (!teksPunyaKataDracin(scene.turn)) masalah.push('turn kosong (tiap scene wajib satu pembalikan/info flip)')
   const narasi = Array.isArray(scene.narasi) ? scene.narasi : []
   if (!narasi.length) masalah.push('narasi voice over kosong (wajib ada narator Bahasa Indonesia)')
   if (narasi.length > 2) masalah.push('narasi maksimal 2 baris per scene')
   const kataNarasi = narasi.reduce((n, x) => n + hitungKataDracin(x.text || ''), 0)
   if (kataNarasi > 20) masalah.push(`narasi ${kataNarasi} kata, maksimal 20 kata per scene`)
   narasi.forEach((n, i) => {
-    if (!String(n.text || '').trim()) masalah.push(`narasi ${i + 1}: teks kosong`)
+    if (!teksPunyaKataDracin(n.text)) masalah.push(`narasi ${i + 1}: teks kosong/tanpa kata (hanya tanda baca tidak bisa dinarasikan)`)
     if (!(Number(n.start) >= 0 && Number(n.end) > Number(n.start) && Number(n.end) <= durasi)) masalah.push(`narasi ${i + 1}: waktu harus di dalam 0-${durasi} detik`)
     if (DRACIN_POLA_META.test(String(n.text || ''))) masalah.push(`narasi ${i + 1}: narator dilarang menyebut Part 2/episode berikutnya atau mengajak menyaksikan — cliffhanger harus di dalam cerita`)
-    if (String(n.text || '').trim() && teksMenggantungDracin(n.text)) masalah.push(`narasi ${i + 1}: kalimat terpotong/menggantung, lengkapi sampai tanda akhir kalimat`)
+    if (teksPunyaKataDracin(n.text) && teksMenggantungDracin(n.text)) masalah.push(`narasi ${i + 1}: kalimat terpotong/menggantung, lengkapi sampai tanda akhir kalimat`)
   })
   const beats = Array.isArray(scene.beats) ? scene.beats : []
   if (beats.length < 2 || beats.length > 6) masalah.push(`beats harus 2 sampai 6 item, ada ${beats.length}`)
@@ -564,11 +702,14 @@ export function validasiSceneDracin(
   beats.forEach((b, i) => {
     if (Math.abs(Number(b.start) - t) > DRACIN_TOLERANSI_BEAT) masalah.push(`beat ${i + 1} harus mulai di ${t}`)
     if (!(Number(b.end) > Number(b.start))) masalah.push(`beat ${i + 1} harus berakhir setelah mulai`)
-    if (!String(b.en || '').trim()) masalah.push(`beat ${i + 1} teks kosong`)
+    if (!teksPunyaKataDracin(b.en)) masalah.push(`beat ${i + 1} teks kosong`)
     t = Number(b.end)
   })
   if (beats.length && Math.abs(t - durasi) > DRACIN_TOLERANSI_BEAT) {
     masalah.push(`beats harus berakhir tepat di ${durasi}`)
+  }
+  if (aksiNgobrolSajaDracin(scene.aksi, ...beats.map((b) => b.en))) {
+    masalah.push('aksi/beat cuma duduk ngobrol santai (kafe/chat) tanpa aksi fisik/konfrontasi — tambahkan aksi fisik terlihat (menunjukkan dokumen, berdiri, pergi, menahan, menyobek, menunjuk, berlutut, menangis)')
   }
   const lines = Array.isArray(scene.lines) ? scene.lines : []
   if (lines.length > DRACIN_MAKS_BARIS_DIALOG) masalah.push(`maksimal ${DRACIN_MAKS_BARIS_DIALOG} baris dialog`)
@@ -584,8 +725,8 @@ export function validasiSceneDracin(
     const kata = hitungKataDracin(l.text || '')
     const butuh = kata / 2.5
     if (!cast.includes(l.who)) masalah.push(`baris ${i + 1}: pembicara ${l.who} bukan anggota cast adegan ini`)
-    if (!String(l.text || '').trim()) masalah.push(`baris ${i + 1}: teks kosong`)
-    if (String(l.text || '').trim() && teksMenggantungDracin(l.text)) masalah.push(`baris ${i + 1}: dialog terpotong/menggantung ("${String(l.text).trim()}") — lengkapi jadi kalimat utuh bertanda akhir`)
+    if (!teksPunyaKataDracin(l.text)) masalah.push(`baris ${i + 1}: teks kosong/tanpa kata (hanya tanda baca tidak bisa diucapkan)`)
+    if (teksPunyaKataDracin(l.text) && teksMenggantungDracin(l.text)) masalah.push(`baris ${i + 1}: dialog terpotong/menggantung ("${String(l.text).trim()}") — lengkapi jadi kalimat utuh bertanda akhir`)
     if (DRACIN_POLA_META.test(String(l.text || ''))) masalah.push(`baris ${i + 1}: tokoh dilarang menyebut Part 2/episode berikutnya — tetap di dalam cerita`)
     if (/[\u4e00-\u9fff]/.test(String(l.text || ''))) masalah.push(`baris ${i + 1}: dialog wajib Bahasa Indonesia (ada aksara Cina)`)
     if (!(mulai >= 0 && selesai > mulai && selesai <= durasi - 0.5)) {
@@ -623,10 +764,20 @@ export function validasiSceneDracin(
   return masalah
 }
 
-const potongKataDracin = (teks: string, maks: number): string => {
-  const kata = rapikanTandaBacaDracin(teks).split(/\s+/).filter(Boolean)
+/**
+ * Potong teks ke maksimal `maks` kata. Tidak pernah menghasilkan teks
+ * tanpa kata: maks <= 0, teks hanya tanda baca (".", "…"), atau potongan
+ * yang isinya hanya tanda baca semuanya menjadi '' — baris kosong itu
+ * terfilter normalisasi lalu validasi menolak dialog/narasi < 2 baris,
+ * bukan meloloskan "." sebagai dialog.
+ */
+export function potongKataDracin(teks: string, maks: number): string {
+  if (!Number.isFinite(maks) || maks <= 0) return ''
+  const kata = rapikanTandaBacaDracin(teks).split(/\s+/).filter((k) => teksPunyaKataDracin(k))
+  if (!kata.length) return ''
   if (kata.length <= maks) return kata.join(' ')
-  const potong = kata.slice(0, Math.max(0, maks))
+  const potong = kata.slice(0, Math.floor(maks))
+  if (!potong.length) return ''
   // Potong di batas kalimat terakhir supaya tidak lahir dialog terpotong
   // ("Kalian yakin" tanpa kelanjutan). Bila tidak ada batas kalimat,
   // kembalikan potongan apa adanya — validasi menggantung yang menolaknya
@@ -658,7 +809,7 @@ const potongKataDracin = (teks: string, maks: number): string => {
  */
 export function normalisasiSceneDracin(scene: DracinScene, durasi: number = DRACIN_DURASI_SCENE): DracinScene {
   const mentahBeats = (Array.isArray(scene.beats) ? scene.beats : [])
-    .filter((b) => b && String(b.en || '').trim())
+    .filter((b) => b && teksPunyaKataDracin(b.en))
     .slice(0, 6)
   const bobot = mentahBeats.map((b) => Math.max(0.5, (Number(b.end) || 0) - (Number(b.start) || 0)))
   const totalBobot = bobot.reduce((n, x) => n + x, 0) || 1
@@ -680,7 +831,7 @@ export function normalisasiSceneDracin(scene: DracinScene, durasi: number = DRAC
     Math.floor((11.8 - kataNarasiAwal / 2.5) * 2.5),
   ))
   const lines = (Array.isArray(scene.lines) ? scene.lines : [])
-    .filter((l) => l && String(l.text || '').trim())
+    .filter((l) => l && teksPunyaKataDracin(l.text))
     .sort((a, b) => Number(a.start) - Number(b.start))
     .slice(0, DRACIN_MAKS_BARIS_DIALOG)
     .map((l) => {
@@ -691,7 +842,7 @@ export function normalisasiSceneDracin(scene: DracinScene, durasi: number = DRAC
     .filter((l) => l.text)
   let sisaKataNarasi = 10
   const narasi = (Array.isArray(scene.narasi) ? scene.narasi : [])
-    .filter((n) => n && String(n.text || '').trim())
+    .filter((n) => n && teksPunyaKataDracin(n.text))
     .sort((a, b) => Number(a.start) - Number(b.start))
     .slice(0, 2)
     .map((n) => {

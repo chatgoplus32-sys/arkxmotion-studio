@@ -45,6 +45,7 @@ import { buatAss } from './shortsWorker.js'
 import { cleanVideoWatermark } from './watermarkCleaner.js'
 import { isAdminUser } from './nexabotChargeTicket.js'
 import { amankanPromptAwalDracin, catatanRetrySafetyDracin, ditolakSafetyFilterDracin, lembutkanPromptSafetyDracin, MAKS_RETRY_SAFETY_DRACIN, PESAN_SAFETY_FINAL_DRACIN } from '../../shared/dracinSafety.js'
+import { fetchAman } from './unduhAman.js'
 
 const APP_URL = (process.env.APP_URL || 'https://arkxmotion-studio.win').replace(/\/+$/, '')
 const TICK_MS = 5_000
@@ -78,6 +79,8 @@ export async function cobaUlang<T>(
       return await fn()
     } catch (e: any) {
       terakhir = e
+      // Penolakan permanen (mis. SSRF guard) tidak akan berubah diulang.
+      if (e?.nonRetryable) break
       if (percobaan >= percobaanMaks - 1) break
       await tidur(jedaMs(percobaan))
     }
@@ -85,9 +88,20 @@ export async function cobaUlang<T>(
   throw terakhir
 }
 
+/** Satu referensi sheet tokoh; urutan array = urutan cast di prompt. */
+export interface MediaTokoh {
+  tokohId: string
+  url: string
+}
+
 export interface AnimasiInput {
-  /** Per scene per karakter: mediaByScene[idx] = {c1: url, ...}. */
-  mediaByScene?: Array<Record<string, string>>
+  /**
+   * Per scene daftar sheet tokoh TERURUT sesuai cast:
+   * mediaByScene[idx] = [{tokohId: 'c2', url}, {tokohId: 'c1', url}].
+   * Bentuk record lama {c1: url} dari batch tersimpan tetap dibaca
+   * (diurutkan c1,c2,c3 oleh urlMediaTerurut).
+   */
+  mediaByScene?: Array<MediaTokoh[] | Record<string, string>>
   scenes: Array<{ scene: number; role: string; voiceover: string; video_prompt: string }>
   aspectRatio: '9:16' | '16:9'
   model: 'omni_flash' | 'omni_lama'
@@ -131,12 +145,39 @@ interface SceneRow {
 const runsAktif = new Set<number>()
 let schedulerStarted = false
 
+/**
+ * URL media satu scene dalam urutan deterministik yang sama dengan urutan
+ * cast di prompt REFERENCE IMAGES. Bentuk array pasangan dipakai apa
+ * adanya (cast bisa c2,c1); record lama diurutkan kunci c1,c2,c3 lalu
+ * kunci lain alfabetis — bukan urutan Object.values yang tak terjamin
+ * untuk batch tersimpan lama.
+ */
+export function urlMediaTerurut(
+  entry: MediaTokoh[] | Record<string, string> | undefined | null,
+): string[] {
+  if (!entry) return []
+  if (Array.isArray(entry)) {
+    return entry.map((x) => String(x?.url || '')).filter(Boolean)
+  }
+  const peringkat = (k: string) => {
+    const m = /^c(\d+)$/.exec(k)
+    return m ? Number(m[1]) : 1000
+  }
+  return Object.entries(entry)
+    .sort(([a], [b]) => peringkat(a) - peringkat(b) || a.localeCompare(b))
+    .map(([, url]) => String(url || ''))
+    .filter(Boolean)
+}
+
 function bacaInput(batch: BatchRow): AnimasiInput {
   const raw = JSON.parse(batch.input_json || '{}') as Partial<AnimasiInput>
+  const mode = raw.mode === 'dracin' ? 'dracin' : 'animasi'
   return {
     scenes: Array.isArray(raw.scenes) ? raw.scenes : [],
     aspectRatio: raw.aspectRatio === '16:9' ? '16:9' : '9:16',
-    model: raw.model === 'omni_lama' ? 'omni_lama' : 'omni_flash',
+    // Drama Cina dikunci Omni Flash 1.2: omni_lama via API tidak boleh
+    // menyelundup lewat batch tersimpan/client lama.
+    model: mode === 'dracin' ? 'omni_flash' : raw.model === 'omni_lama' ? 'omni_lama' : 'omni_flash',
     useFixedVoice: raw.useFixedVoice === true,
     voice: String(raw.voice || ''),
     delivery: String(raw.delivery || 'natural'),
@@ -188,26 +229,71 @@ function refund(usageId: number | null | undefined): void {
   if (usageId) autoRefundUsage('nexabot_usage', 'nexabot_balance', usageId)
 }
 
-/** URL https → data URI base64 untuk media ARKX Nxbot (maks 8MB). */
+/**
+ * Klaim satu scene antre untuk diproses: queued → generating lewat UPDATE
+ * bersyarat. Hanya pemenang klaim (changes = 1) yang boleh memproses;
+ * worker/proses lain yang memindai antrean yang sama kalah dan melewati
+ * scene ini, jadi tidak ada proses dobel (dobel potong/dobel submit).
+ * Scene 'generating' berjob adalah resume restart dan tidak diklaim di
+ * sini — ia dilanjutkan poll-nya oleh pemindai antrean.
+ */
+export function klaimSceneUntukProses(sceneId: number): boolean {
+  const hasil = db.prepare(
+    "UPDATE animasi_batch_scene SET status = 'generating', updated_at = CURRENT_TIMESTAMP WHERE id = ? AND status = 'queued'",
+  ).run(sceneId)
+  return hasil.changes === 1
+}
+
+/**
+ * Finalisasi STOP: hanya scene yang masih antre (queued) yang ditandai
+ * stopped. Scene in-flight (generating, apalagi sudah berbayar/berjob)
+ * TIDAK ditimpa stopped di sini — nasibnya diputuskan jalur prosesnya
+ * sendiri (error belum-jelas tanpa refund, atau selesai), supaya status
+ * dan uangnya tidak berbohong.
+ */
+export function tandaiSceneAntreStopped(batchId: number): void {
+  db.prepare("UPDATE animasi_batch_scene SET status = 'stopped', error = CASE WHEN error = '' THEN 'Dihentikan operator.' ELSE error END, updated_at = CURRENT_TIMESTAMP WHERE batch_id = ? AND status = 'queued'").run(batchId)
+}
+
+/** Batas unduhan media karakter (sheet/foto) — streaming berhenti di sini. */
+export const MAKS_MEDIA_KARAKTER_BYTES = 8 * 1024 * 1024
+/** Batas unduhan buffer hasil video/musik — longgar untuk video 15–60 dtk. */
+export const MAKS_BUFFER_VIDEO_BYTES = 200 * 1024 * 1024
+
+/**
+ * URL https → data URI base64 untuk media ARKX Nxbot (maks 8MB).
+ * Lewat fetchAman: SSRF guard (https saja, IP privat/metadata diblokir,
+ * DNS dicek semua alamat, redirect manual maks 3 divalidasi tiap hop)
+ * dan batas ukuran streaming.
+ */
 async function ambilMedia(url: string, label: string): Promise<{ media?: string; gagal?: string }> {
   if (!url) return {}
   try {
-    const res = await cobaUlang(2, () => fetch(url, { signal: AbortSignal.timeout(20_000) }))
-    if (!res.ok) return { gagal: `${label} gagal diambil (HTTP ${res.status})` }
-    const tipe = (res.headers.get('content-type') || '').split(';')[0].trim()
-    const buf = Buffer.from(await res.arrayBuffer())
-    if (buf.length > 8 * 1024 * 1024) return { gagal: `${label} terlalu besar (${(buf.length / 1024 / 1024).toFixed(1)}MB, maks 8MB)` }
-    const mime = tipe || (label.toLowerCase().includes('musik') ? 'audio/mpeg' : 'image/jpeg')
-    return { media: `data:${mime};base64,${buf.toString('base64')}` }
+    const hasil = await cobaUlang(2, () => fetchAman(url, {
+      maksBytes: MAKS_MEDIA_KARAKTER_BYTES,
+      timeoutMs: 20_000,
+      appUrl: APP_URL,
+    }))
+    const mime = hasil.contentType || (label.toLowerCase().includes('musik') ? 'audio/mpeg' : 'image/jpeg')
+    return { media: `data:${mime};base64,${hasil.buffer.toString('base64')}` }
   } catch (e: any) {
+    if (e?.status) return { gagal: `${label} gagal diambil (HTTP ${e.status})` }
     return { gagal: `${label} gagal diambil (${e?.message || 'tidak bisa diakses'})` }
   }
 }
 
+/**
+ * Unduh buffer (hasil upstream, final_url internal, musik) dengan SSRF
+ * guard yang sama; same-origin APP_URL (disk internal) boleh, CDN publik
+ * https tetap jalan, batas streaming 200MB.
+ */
 async function ambilBuffer(url: string): Promise<Buffer> {
-  const res = await fetch(url, { signal: AbortSignal.timeout(60_000) })
-  if (!res.ok) throw new Error(`Gagal mengunduh media (HTTP ${res.status})`)
-  return Buffer.from(await res.arrayBuffer())
+  const hasil = await fetchAman(url, {
+    maksBytes: MAKS_BUFFER_VIDEO_BYTES,
+    timeoutMs: 60_000,
+    appUrl: APP_URL,
+  })
+  return hasil.buffer
 }
 
 /** Voice-over Gemini untuk satu scene (mode narasi). */
@@ -266,7 +352,7 @@ async function prosesScene(
     const mediaKarakter: string[] = []
     if (!sudahPunyaJob) {
       const kandidatUrl = input.mode === 'dracin'
-        ? Object.values(input.mediaByScene?.[scene.idx] || {}).filter(Boolean)
+        ? urlMediaTerurut(input.mediaByScene?.[scene.idx])
         : (input.karakterUrl ? [input.karakterUrl] : [])
       for (const url of kandidatUrl.slice(0, 5)) {
         const ambil = await ambilMedia(url, 'Foto karakter')
@@ -467,6 +553,10 @@ async function prosesBatch(batch: BatchRow): Promise<void> {
   const konkurensi = Math.max(1, Math.min(3, input.scenes.length || 1))
   const jalankanScene = async (scene: SceneRow) => {
     if (batchBerhenti(batch.id)) return
+    // Klaim sungguhan sebelum proses: scene antre hanya dimenangkan satu
+    // pemroses. Scene generating (resume berjob/berusage) lanjut seperti
+    // sebelumnya tanpa klaim ulang.
+    if (scene.status === 'queued' && !klaimSceneUntukProses(scene.id)) return
     if (scene.status === 'generating' && !scene.upstream_job_id && !scene.usage_id) {
       // Sisa restart tanpa jejak job: tidak bisa dilacak → gagal (tanpa refund,
       // karena tidak ada usage yang tercatat untuk direfund di sini).
@@ -493,7 +583,7 @@ async function prosesBatch(batch: BatchRow): Promise<void> {
   }
 
   if (batchBerhenti(batch.id)) {
-    db.prepare("UPDATE animasi_batch_scene SET status = 'stopped', error = CASE WHEN error = '' THEN 'Dihentikan operator.' ELSE error END, updated_at = CURRENT_TIMESTAMP WHERE batch_id = ? AND status = 'queued'").run(batch.id)
+    tandaiSceneAntreStopped(batch.id)
     simpanBatch(batch.id, { status: 'stopped' })
     return
   }
