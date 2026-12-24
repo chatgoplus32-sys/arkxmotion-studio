@@ -2467,15 +2467,20 @@ db.exec(`
 `)
 db.exec('CREATE INDEX IF NOT EXISTS idx_aff_audit_affiliate ON affiliate_audit_log(affiliate_user_id, created_at DESC)')
 // Status aktif/nonaktif affiliate (default aktif untuk semua akun lama).
-db.exec("ALTER TABLE affiliate_accounts ADD COLUMN status TEXT NOT NULL DEFAULT 'active' CHECK(status IN ('active','disabled'))")
+/** ALTER ADD COLUMN yang aman dijalankan ulang (idempoten). */
+function tambahKolomJikaBelum(tabel: string, kolom: string, definisi: string) {
+  const ada = (db.prepare(`PRAGMA table_info(${tabel})`).all() as Array<{ name: string }>).some((c) => c.name === kolom)
+  if (!ada) db.exec(`ALTER TABLE ${tabel} ADD COLUMN ${kolom} ${definisi}`)
+}
+tambahKolomJikaBelum('affiliate_accounts', 'status', "TEXT NOT NULL DEFAULT 'active' CHECK(status IN ('active','disabled'))")
 
 // Upgrade withdrawal 5 status + data bank + bukti transfer (kompatibel dengan
 // baris lama: status lama 'pending'/'paid'/'rejected' tetap valid).
-db.exec("ALTER TABLE affiliate_withdrawals ADD COLUMN bank_name TEXT NOT NULL DEFAULT ''")
-db.exec("ALTER TABLE affiliate_withdrawals ADD COLUMN account_number TEXT NOT NULL DEFAULT ''")
-db.exec("ALTER TABLE affiliate_withdrawals ADD COLUMN account_holder TEXT NOT NULL DEFAULT ''")
-db.exec("ALTER TABLE affiliate_withdrawals ADD COLUMN proof_url TEXT NOT NULL DEFAULT ''")
-db.exec("ALTER TABLE affiliate_withdrawals ADD COLUMN paid_at DATETIME")
+tambahKolomJikaBelum('affiliate_withdrawals', 'bank_name', "TEXT NOT NULL DEFAULT ''")
+tambahKolomJikaBelum('affiliate_withdrawals', 'account_number', "TEXT NOT NULL DEFAULT ''")
+tambahKolomJikaBelum('affiliate_withdrawals', 'account_holder', "TEXT NOT NULL DEFAULT ''")
+tambahKolomJikaBelum('affiliate_withdrawals', 'proof_url', "TEXT NOT NULL DEFAULT ''")
+tambahKolomJikaBelum('affiliate_withdrawals', 'paid_at', 'DATETIME')
 // Ledger AVAILABLE / RESERVED / PAID untuk seluruh perubahan saldo affiliate.
 db.exec(`
   CREATE TABLE IF NOT EXISTS affiliate_balance_ledger (
