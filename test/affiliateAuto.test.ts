@@ -915,7 +915,7 @@ test('pamer varian pegang hanger: angkat hanger per varian, dua hanger pembandin
   // >2 varian: tiap varian diangkat satu per satu, fase terakhir dua
   // varian terakhir dibandingkan kiri-kanan sambil CTA.
   const tiga = promptKonsistensiAffiliate({ ...dasar, style: 'Pamer Varian Pegang Hanger', productVariants: ['Kaos Hitam', 'Kaos Putih', 'Kemeja Biru'] })
-  assert.match(tiga, /mengangkat Kaos Hitam \(kaos polos kerah bulat lengan pendek tanpa kancing\) di hanger kayu/)
+  assert.match(tiga, /memegang Kaos Hitam \(kaos polos kerah bulat lengan pendek tanpa kancing\) di hanger kayu/)
   assert.match(tiga, /menukar dengan Kaos Putih \(kaos polos kerah bulat lengan pendek tanpa kancing\) di hanger kayu/)
   assert.match(tiga, /menukar dengan Kemeja Biru \(kemeja berkerah berkancing di depan, bukan kaos\) di hanger kayu/)
   assert.match(tiga, /memegang TEPAT dua hanger kayu sekaligus.*di kiri Kaos Putih .* di kanan Kemeja Biru/)
