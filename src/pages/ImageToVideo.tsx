@@ -4659,12 +4659,12 @@ export default function ImageToVideoPage() {
                   // Veo bisa antre jauh lebih lama dari estimasi 75 detik docs;
                   // 120 poll (~9 menit) terbukti timeout saat job masih jalan.
                   // NexaVids extend/r2v juga bisa 2–5 menit + antre lane.
-                  // stuckMs 12 menit jalur premium: job 30 detik bisa antre
+                  // stuckMs 20 menit jalur premium: job 30 detik bisa antre
                   // di tahap Submitting lebih dari 5 menit dan masih jalan
                   // di web Nexabot (kasus nyata 25 Des 2026 dinyatakan
                   // error di 304s padahal upstream masih memproses).
                   ...(isVeo || isNexavidsModel || isHappywanModel || isSeedance25FlashModel || isPremiumWebModel
-                    ? { maxAttempts: 600, maxTotalMs: 45 * 60 * 1000, stuckMs: 12 * 60 * 1000 }
+                    ? { maxAttempts: 900, maxTotalMs: 60 * 60 * 1000, stuckMs: 20 * 60 * 1000 }
                     : {}),
                   // Docs Premium Generator: poll tiap 5-10 detik (batas baca
                   // 240/menit per kunci). Poll 3 detik dari banyak job
