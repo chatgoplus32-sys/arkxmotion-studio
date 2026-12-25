@@ -900,7 +900,7 @@ test('pamer varian pegang hanger: angkat hanger per varian, dua hanger pembandin
   // Beat satuan berbagi 70% pertama, pembanding 30% terakhir
   // (detik 10,5–15): bukti live 25 Des 2026 varian terakhir tidak
   // tampil tunggal jelas dengan satuan 60%.
-  assert.match(dua, /Dari detik 0 sampai 5,3, sambil berjalan santai ia mengangkat Kemeja Marun \(kemeja berkerah berkancing di depan, bukan kaos\) di hanger kayu dengan KEDUA tangan di foreground dekat kamera, satu tangan di kait hanger dan satu tangan di ujung bawah pakaian — satu-satunya hanger di frame, kait hanger terlihat di tangannya, pakaian tergantung longgar dengan lengan kosong menjuntai/)
+  assert.match(dua, /Dari detik 0 sampai 5,3, sambil berjalan santai ia memegang Kemeja Marun \(kemeja berkerah berkancing di depan, bukan kaos\) di hanger kayu dengan KEDUA tangan di foreground dekat kamera, satu tangan di kait hanger dan satu tangan di ujung bawah pakaian — satu-satunya hanger di frame, kait hanger terlihat di tangannya, pakaian tergantung longgar dengan lengan kosong menjuntai/)
   assert.match(dua, /Tepat di detik ke-5,3, tanpa berhenti berjalan dan berbicara, ia menurunkan hanger sebelumnya dan menukar dengan Kemeja Hijau Sage \(kemeja berkerah berkancing di depan, bukan kaos\) di hanger kayu yang ia pegang TUNGGAL dengan kedua tangan/)
   assert.match(dua, /Tepat di detik ke-10,5, sambil berjalan pelan lalu berhenti di spot terakhir, tanpa berhenti berbicara, ia memegang TEPAT dua hanger kayu sekaligus, satu di tangan kiri dan satu di tangan kanan, setinggi dada untuk membandingkan: di kiri Kemeja Marun .* di kanan Kemeja Hijau Sage/)
   assert.match(dua, /presenter berkata: "Cari kemeja yang rapi buat harian\?"/, 'fase pertama = hook + nama varian pertama')
@@ -924,7 +924,7 @@ test('pamer varian pegang hanger: angkat hanger per varian, dua hanger pembandin
   // Tanpa varian / satu varian: satu produk di hanger, dialog persis.
   for (const productVariants of [[], ['Kaos Hitam']]) {
     const satu = promptKonsistensiAffiliate({ ...dasar, style: 'Pamer Varian Pegang Hanger', productVariants })
-    assert.match(satu, /Sepanjang video ia berjalan santai sambil mengangkat .* di hanger kayu dengan KEDUA tangan di foreground dekat kamera, satu tangan di kait hanger dan satu tangan di ujung bawah pakaian/)
+    assert.match(satu, /Sepanjang video ia berjalan santai sambil memegang .* di hanger kayu dengan KEDUA tangan di foreground dekat kamera, satu tangan di kait hanger dan satu tangan di ujung bawah pakaian/)
     assert.match(satu, /presenter berkata: "Cari kemeja yang rapi buat harian\?/)
     assert.doesNotMatch(satu, /dua hanger kayu sekaligus/)
     assert.equal(promptKonsistensiAffiliateServer({ ...dasar, style: 'Pamer Varian Pegang Hanger', productVariants }), satu)
