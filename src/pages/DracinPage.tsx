@@ -1358,8 +1358,8 @@ export default function DracinPage() {
 
   const buatSceneDracin = async () => {
     if (!dracinCerita || !dracinTokoh.length || loadingDracin) {
-      if (!dracinCerita) setAppError('Pilih cerita Dracin dulu (langkah 1).');
-      else if (!dracinTokoh.length) setAppError('Buat karakter Dracin dulu (langkah 2).');
+      if (!dracinCerita) setAppError('Pilih cerita Dracin dulu (langkah 2).');
+      else if (!dracinTokoh.length) setAppError('Buat karakter Dracin dulu (langkah 3).');
       return;
     }
     setAppError('');
@@ -1368,7 +1368,7 @@ export default function DracinPage() {
     setLoadingDracin(true);
     const mulai = Date.now();
     setDracinStatus('Menyusun rencana 6 scene…');
-    const detak = setInterval(() => setDracinStatus(`${Math.round((Date.now() - mulai) / 1000)} detik`), 1000);
+    const detak = setInterval(() => setDracinStatus((s) => `${String(s || 'Menyusun…').replace(/ \(\d+ detik\)$/, '')} (${Math.round((Date.now() - mulai) / 1000)} detik)`), 1000);
     try {
       let rencana = dracinRencana;
       if (!rencana) {
@@ -1855,7 +1855,7 @@ export default function DracinPage() {
               <label className="block mb-2"><span className="text-[11px] font-bold text-muted-foreground">Ketik contoh kata kunci (atau ketuk trope di bawah)</span><input type="text" value={kataKunciDracin} onChange={e => setKataKunciDracin(e.target.value)} disabled={loadingDracin || loadingOmniBatch} placeholder="mis. istri dihina mertua ternyata pewaris" className="mt-1 w-full bg-card border border-border rounded-lg px-3 py-2.5 text-sm font-bold text-foreground" /></label>
               <div className="flex flex-wrap gap-1.5 mb-3">
                 {DRACIN_TROPE_KATALOG.map((t) => (
-                  <button key={t.id} type="button" disabled={loadingDracin} onClick={() => setKataKunciDracin(t.kataKunci)} className={`touch-manipulation rounded-full border px-3 py-1.5 text-xs font-bold transition disabled:opacity-50 ${kataKunciDracin === t.kataKunci ? 'border-indigo-600 bg-indigo-600 text-white' : 'border-border bg-surface text-foreground hover:bg-secondary'}`}>{t.label}</button>
+                  <button key={t.id} type="button" disabled={loadingDracin || loadingOmniBatch || mergingBatch} onClick={() => setKataKunciDracin(t.kataKunci)} className={`touch-manipulation rounded-full border px-3 py-1.5 text-xs font-bold transition disabled:opacity-50 ${kataKunciDracin === t.kataKunci ? 'border-indigo-600 bg-indigo-600 text-white' : 'border-border bg-surface text-foreground hover:bg-secondary'}`}>{t.label}</button>
                 ))}
               </div>
               <span className="block text-xs font-bold text-muted-foreground mb-2 uppercase tracking-wider">Langkah 2 · Pilih Judul (10 teratas)</span>
@@ -1894,12 +1894,12 @@ export default function DracinPage() {
                       <div
                         key={`${cerita.judul}-${idx}`}
                         role="button"
-                        tabIndex={loadingDracin ? -1 : 0}
+                        tabIndex={loadingDracin || loadingOmniBatch || mergingBatch ? -1 : 0}
                         aria-pressed={terpilih}
                         aria-label={`${terpilih ? 'Cerita terpilih' : 'Pilih cerita ini'}: ${cerita.judul}`}
-                        onClick={() => { if (!loadingDracin) pilihCeritaDracin(cerita); }}
-                        onKeyDown={(e) => { if (!loadingDracin && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); pilihCeritaDracin(cerita); } }}
-                        className={`cursor-pointer touch-manipulation rounded-xl border p-3 transition ${terpilih ? 'border-primary/60 bg-primary/10 ring-2 ring-primary/30' : 'border-border bg-surface hover:border-primary/50 hover:bg-primary/10'} ${loadingDracin ? 'pointer-events-none opacity-60' : ''}`}
+                        onClick={() => { if (!loadingDracin && !loadingOmniBatch && !mergingBatch) pilihCeritaDracin(cerita); }}
+                        onKeyDown={(e) => { if (!loadingDracin && !loadingOmniBatch && !mergingBatch && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); pilihCeritaDracin(cerita); } }}
+                        className={`cursor-pointer touch-manipulation rounded-xl border p-3 transition ${terpilih ? 'border-primary/60 bg-primary/10 ring-2 ring-primary/30' : 'border-border bg-surface hover:border-primary/50 hover:bg-primary/10'} ${loadingDracin || loadingOmniBatch || mergingBatch ? 'pointer-events-none opacity-60' : ''}`}
                       >
                         <p className="text-sm font-extrabold text-foreground">{idx + 1}. {cerita.judul}</p>
                         <p className="text-[11px] font-bold text-indigo-600 mt-0.5">{cerita.trope || cerita.genre}</p>
@@ -1925,10 +1925,10 @@ export default function DracinPage() {
                 <div className="mt-3 rounded-xl border border-dashed border-primary/50 bg-primary/10 p-3 space-y-2">
                   <p className="text-xs font-bold text-indigo-800">Atau tambah tokoh dengan nama Anda sendiri</p>
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                    <label className="block"><span className="text-[11px] font-bold text-muted-foreground">Nama tokoh</span><input type="text" value={namaTokohManual} onChange={e => setNamaTokohManual(e.target.value)} disabled={loadingDracin || dracinTokoh.length >= 3} placeholder="mis. Sari" className="mt-1 w-full bg-card border border-border rounded-lg px-3 py-2 text-sm font-bold text-foreground" /></label>
-                    <label className="block"><span className="text-[11px] font-bold text-muted-foreground">Perannya</span><input type="text" value={peranTokohManual} onChange={e => setPeranTokohManual(e.target.value)} disabled={loadingDracin || dracinTokoh.length >= 3} placeholder="mis. Gadis desa yang berani" className="mt-1 w-full bg-card border border-border rounded-lg px-3 py-2 text-sm text-foreground" /></label>
+                    <label className="block"><span className="text-[11px] font-bold text-muted-foreground">Nama tokoh</span><input type="text" value={namaTokohManual} onChange={e => setNamaTokohManual(e.target.value)} disabled={loadingDracin || loadingOmniBatch || mergingBatch || dracinTokoh.length >= 3} placeholder="mis. Sari" className="mt-1 w-full bg-card border border-border rounded-lg px-3 py-2 text-sm font-bold text-foreground" /></label>
+                    <label className="block"><span className="text-[11px] font-bold text-muted-foreground">Perannya</span><input type="text" value={peranTokohManual} onChange={e => setPeranTokohManual(e.target.value)} disabled={loadingDracin || loadingOmniBatch || mergingBatch || dracinTokoh.length >= 3} placeholder="mis. Gadis desa yang berani" className="mt-1 w-full bg-card border border-border rounded-lg px-3 py-2 text-sm text-foreground" /></label>
                   </div>
-                  <button type="button" onClick={tambahTokohManualDracin} disabled={!namaTokohManual.trim() || dracinTokoh.length >= 3 || loadingDracin} className="inline-flex touch-manipulation items-center gap-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:bg-secondary disabled:text-muted-foreground text-white text-sm font-bold px-4 py-2.5">Tambah tokoh sendiri{dracinTokoh.length >= 3 ? ' (maks 3)' : ''}</button>
+                  <button type="button" onClick={tambahTokohManualDracin} disabled={!namaTokohManual.trim() || dracinTokoh.length >= 3 || loadingDracin || loadingOmniBatch || mergingBatch} className="inline-flex touch-manipulation items-center gap-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:bg-secondary disabled:text-muted-foreground text-white text-sm font-bold px-4 py-2.5">Tambah tokoh sendiri{dracinTokoh.length >= 3 ? ' (maks 3)' : ''}</button>
                   <p className="text-[11px] text-muted-foreground">Penampilan dan outfit awalnya generik — lengkapi di kartu tokoh di bawah.</p>
                 </div>
               )}
@@ -1938,18 +1938,18 @@ export default function DracinPage() {
                     <div key={tokoh.id} className="rounded-xl border border-border bg-surface p-3 grid gap-2">
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Tokoh {tokoh.id}</span>
-                        <button type="button" onClick={() => hapusTokohDracin(tokoh.id)} disabled={loadingDracin} className="touch-manipulation shrink-0 rounded-lg border border-rose-200 bg-card px-2.5 py-1.5 text-[11px] font-bold text-rose-600 hover:bg-rose-50 disabled:opacity-50">Hapus tokoh</button>
+                        <button type="button" onClick={() => hapusTokohDracin(tokoh.id)} disabled={loadingDracin || loadingOmniBatch || mergingBatch} className="touch-manipulation shrink-0 rounded-lg border border-rose-200 bg-card px-2.5 py-1.5 text-[11px] font-bold text-rose-600 hover:bg-rose-50 disabled:opacity-50">Hapus tokoh</button>
+                      </div>
+                      <div className="grid grid-cols-1 gap-2">
+                        <label className="block"><span className="text-[11px] font-bold text-muted-foreground">Nama</span><input type="text" value={tokoh.nama} onChange={e => ubahTokohDracin(tokoh.id, { nama: e.target.value })} disabled={loadingDracin || loadingOmniBatch || mergingBatch} className="mt-1 w-full bg-card border border-border rounded-lg px-3 py-2 text-sm font-bold text-foreground" /></label>
                       </div>
                       <div className="grid grid-cols-2 gap-2">
-                        <label className="block"><span className="text-[11px] font-bold text-muted-foreground">Nama</span><input type="text" value={tokoh.nama} onChange={e => ubahTokohDracin(tokoh.id, { nama: e.target.value })} disabled={loadingDracin} className="mt-1 w-full bg-card border border-border rounded-lg px-3 py-2 text-sm font-bold text-foreground" /></label>
+                        <label className="block"><span className="text-[11px] font-bold text-muted-foreground">Peran</span><input type="text" value={tokoh.peran} onChange={e => ubahTokohDracin(tokoh.id, { peran: e.target.value })} disabled={loadingDracin || loadingOmniBatch || mergingBatch} className="mt-1 w-full bg-card border border-border rounded-lg px-3 py-2 text-sm text-foreground" /></label>
+                        <label className="block"><span className="text-[11px] font-bold text-muted-foreground">Umur</span><input type="number" min={1} max={99} value={tokoh.umur || ''} onChange={e => ubahTokohDracin(tokoh.id, { umur: Number(e.target.value) || 0 })} disabled={loadingDracin || loadingOmniBatch || mergingBatch} className="mt-1 w-full bg-card border border-border rounded-lg px-3 py-2 text-sm text-foreground" /></label>
                       </div>
-                      <div className="grid grid-cols-2 gap-2">
-                        <label className="block"><span className="text-[11px] font-bold text-muted-foreground">Peran</span><input type="text" value={tokoh.peran} onChange={e => ubahTokohDracin(tokoh.id, { peran: e.target.value })} disabled={loadingDracin} className="mt-1 w-full bg-card border border-border rounded-lg px-3 py-2 text-sm text-foreground" /></label>
-                        <label className="block"><span className="text-[11px] font-bold text-muted-foreground">Umur</span><input type="number" min={1} max={99} value={tokoh.umur || ''} onChange={e => ubahTokohDracin(tokoh.id, { umur: Number(e.target.value) || 0 })} disabled={loadingDracin} className="mt-1 w-full bg-card border border-border rounded-lg px-3 py-2 text-sm text-foreground" /></label>
-                      </div>
-                      <label className="block"><span className="text-[11px] font-bold text-muted-foreground">Sifat (pisah dengan koma)</span><input type="text" value={tokoh.sifat.join(', ')} onChange={e => ubahTokohDracin(tokoh.id, { sifat: e.target.value.split(',').map(s => s.trim()).filter(Boolean) })} disabled={loadingDracin} className="mt-1 w-full bg-card border border-border rounded-lg px-3 py-2 text-sm text-foreground" /></label>
-                      <label className="block"><span className="text-[11px] font-bold text-muted-foreground">Penampilan (EN, untuk image generator)</span><textarea value={tokoh.penampilanEn} onChange={e => ubahTokohDracin(tokoh.id, { penampilanEn: e.target.value })} disabled={loadingDracin} className="mt-1 w-full bg-card border border-border rounded-lg px-3 py-2 text-xs text-foreground resize-y min-h-[64px]" /></label>
-                      <label className="block"><span className="text-[11px] font-bold text-muted-foreground">Outfit (EN, untuk image generator)</span><textarea value={tokoh.outfitEn} onChange={e => ubahTokohDracin(tokoh.id, { outfitEn: e.target.value })} disabled={loadingDracin} className="mt-1 w-full bg-card border border-border rounded-lg px-3 py-2 text-xs text-foreground resize-y min-h-[64px]" /></label>
+                      <label className="block"><span className="text-[11px] font-bold text-muted-foreground">Sifat (pisah dengan koma)</span><input type="text" value={tokoh.sifat.join(', ')} onChange={e => ubahTokohDracin(tokoh.id, { sifat: e.target.value.split(',').map(s => s.trim()).filter(Boolean) })} disabled={loadingDracin || loadingOmniBatch || mergingBatch} className="mt-1 w-full bg-card border border-border rounded-lg px-3 py-2 text-sm text-foreground" /></label>
+                      <label className="block"><span className="text-[11px] font-bold text-muted-foreground">Penampilan (EN, untuk image generator)</span><textarea value={tokoh.penampilanEn} onChange={e => ubahTokohDracin(tokoh.id, { penampilanEn: e.target.value })} disabled={loadingDracin || loadingOmniBatch || mergingBatch} className="mt-1 w-full bg-card border border-border rounded-lg px-3 py-2 text-xs text-foreground resize-y min-h-[64px]" /></label>
+                      <label className="block"><span className="text-[11px] font-bold text-muted-foreground">Outfit (EN, untuk image generator)</span><textarea value={tokoh.outfitEn} onChange={e => ubahTokohDracin(tokoh.id, { outfitEn: e.target.value })} disabled={loadingDracin || loadingOmniBatch || mergingBatch} className="mt-1 w-full bg-card border border-border rounded-lg px-3 py-2 text-xs text-foreground resize-y min-h-[64px]" /></label>
                     </div>
                   ))}
                 </div>

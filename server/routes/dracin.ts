@@ -22,7 +22,7 @@ const router = Router()
 const JUMLAH_SCENE = 6
 const DURASI_SCENE = 15
 /** Prompt video per scene maks 10.000 karakter; lebih = ditolak, bukan dipotong diam-diam. */
-const MAKS_PROMPT = 10_000
+const MAKS_PROMPT = 9_000 // + staging/continuity worker, batas payload 10.000
 /** Referensi sheet per scene maks 5 (batas ingredients i2v). */
 const MAKS_MEDIA_PER_SCENE = 5
 

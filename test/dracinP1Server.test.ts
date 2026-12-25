@@ -1,5 +1,5 @@
 // ─── P1 server Drama Cina ────────────────────────────────────────────────────
-// Kontrak batch 6 scene × 15 detik, prompt utuh maks 10.000 (tolak eksplisit,
+// Kontrak batch 6 scene × 15 detik, prompt utuh maks 9.000 (tolak eksplisit,
 // bukan potong diam-diam), media sheet terurut + invalid ditolak menyebut
 // scene/tokoh, model dikunci omni_flash, cek saldo total di muka, klaim
 // scene queued→generating, finalisasi stop tidak menimpa in-flight, SSRF
@@ -117,7 +117,7 @@ test('prompt 7.329 karakter tersimpan utuh, model dikunci omni_flash walau clien
   assert.equal(input.duration, 15)
 })
 
-test('prompt >10.000 ditolak eksplisit menyebut scene, batch tidak dibuat', async () => {
+test('prompt >9.000 ditolak eksplisit menyebut scene, batch tidak dibuat', async () => {
   const body = bodyValid()
   body.scenes[4].video_prompt = 'B'.repeat(10_001)
   const { status, json } = await postBatch(body)
@@ -127,12 +127,12 @@ test('prompt >10.000 ditolak eksplisit menyebut scene, batch tidak dibuat', asyn
   assert.equal(inputTersimpan(), null)
 })
 
-test('prompt tepat 10.000 diterima', async () => {
+test('prompt tepat 9.000 diterima', async () => {
   const body = bodyValid()
-  body.scenes[0].video_prompt = 'C'.repeat(10_000)
+  body.scenes[0].video_prompt = 'C'.repeat(9_000)
   const { status } = await postBatch(body)
   assert.equal(status, 201)
-  assert.equal(inputTersimpan().scenes[0].video_prompt.length, 10_000)
+  assert.equal(inputTersimpan().scenes[0].video_prompt.length, 9_000)
 })
 
 test('5 dan 7 scene ditolak; durasi selain 15 ditolak', async () => {

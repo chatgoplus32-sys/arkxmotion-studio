@@ -362,9 +362,14 @@ async function prosesScene(
     }
     const adaMediaKarakter = mediaKarakter.length > 0
 
+    if (!sudahPunyaJob && batchBerhenti(batch.id)) {
+      refund(usageId)
+      simpanScene(scene.id, { status: 'stopped', error: 'Dihentikan operator sebelum submit; saldo direfund.' })
+      return
+    }
     if (!sudahPunyaJob) {
       if (!usageId && !admin) {
-        const potong = potongSaldoNexabotServer(batch.user_id, adaMediaKarakter ? 'i2v' : 't2v', 'animasi')
+        const potong = potongSaldoNexabotServer(batch.user_id, adaMediaKarakter ? 'i2v' : 't2v', input.mode === 'dracin' ? 'dracin' : 'animasi')
         if (potong.ok === false) throw new Error(potong.error)
         usageId = potong.hasil.usageId
         simpanScene(scene.id, { usage_id: usageId })
