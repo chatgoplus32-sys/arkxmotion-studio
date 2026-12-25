@@ -1063,6 +1063,7 @@ export function blokUcapanAffiliate(opts: {
   pov: boolean
   berjalan?: boolean
   pamerVarian?: boolean
+  hanger?: boolean
 }): string {
   const teks = [String(opts.script || '').trim(), String(opts.cta || '').trim()].filter(Boolean).join(' ')
   const durasi = Number(opts.durasiDetik)
