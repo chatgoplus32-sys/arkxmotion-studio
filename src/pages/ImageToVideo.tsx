@@ -4651,9 +4651,18 @@ export default function ImageToVideoPage() {
                 setStatus((s) => ({ ...s, text: 'Memproses di ARKX Nxbot...', pct: 30 }))
 
                 const hasilName = isNexavidsModel && nvMode === 'img' ? `nexabot-${jobId}.jpg` : `nexabot-${jobId}.mp4`
+                let antreDiberitahu = false
+                const pollMulai = Date.now()
                 await pollNexabotJob(jobId, auth, (msg) => {
                   addLog(msg, 'debug', 'nexabot')
                   setStatus((s) => ({ ...s, text: msg, pct: Math.min((s.pct || 0) + 5, 85) }))
+                  // Antrean upstream bisa belasan menit untuk video panjang:
+                  // beri tahu sekali supaya member tidak mengira macet /
+                  // generate ulang. Hasil tetap masuk Hasil Saya.
+                  if (!antreDiberitahu && Date.now() - pollMulai > 3 * 60 * 1000) {
+                    antreDiberitahu = true
+                    addLog('⏳ Masih antre di server provider (video panjang bisa 5–20 menit saat ramai) — job sehat, jangan generate ulang. Boleh ditinggal: hasil masuk Hasil Saya dan ada notifikasi saat selesai.', 'warn', 'nexabot')
+                  }
                 }, {
                   path: isVeo ? `/veo/job/${jobId}` : isPremiumWebModel ? `/premium-web/job/${jobId}` : isHappywanModel ? `/happywan/job/${jobId}` : isSeedance25FlashModel ? `/seedance25flash/job/${jobId}` : isNexavidsModel ? `/nexavids/job/${jobId}` : undefined,
                   // Veo bisa antre jauh lebih lama dari estimasi 75 detik docs;
