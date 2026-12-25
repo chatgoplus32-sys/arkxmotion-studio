@@ -1218,13 +1218,13 @@ export function susunPromptBerorangAffiliate(opts: {
 
   const pembuka = `Video vertikal 9:16 selama ${formatDetikId(durasi)} detik, satu klip utuh. `
     + (hanger
-      ? `${subjekHanger} berbicara langsung ke kamera memperkenalkan produk ini, wajahnya besar dan jelas. Pakaian presenter sendiri tetap sama persis sepanjang video; yang berganti hanya pakaian di hanger kayu. Latar ${LATAR_NATURAL_VARIAN[latarSeedIdx]} yang sama sepanjang video, cahaya berubah ringan saja. `
+      ? `${subjekHanger} berbicara langsung ke kamera, wajahnya besar dan jelas. Pakaian presenter sendiri tetap sama persis sepanjang video; yang berganti hanya pakaian di hanger kayu. Latar ${LATAR_NATURAL_VARIAN[latarSeedIdx]} yang sama sepanjang video, cahaya berubah ringan saja. `
       : berjalan
       // Bukti live 17:27 WIB: framing pinggang ke atas diam di tengah,
       // jalan tidak terlihat. Lutut ke atas: langkah kaki terlihat
       // bergantian, tubuh bergerak maju, wajah tetap besar di atas.
-      ? `${subjek} berjalan pelan ke arah kamera sambil berbicara langsung ke kamera memperkenalkan produk ini. Kamera memperlihatkan seluruh badannya dari kepala sampai kaki utuh di dalam frame (kaki dan langkahnya tidak terpotong tepi bawah frame), wajahnya tetap besar dan jelas di bagian atas frame, kedua kakinya terlihat melangkah bergantian dan tubuhnya bergerak maju mendekat, latar bergerak melewatinya, dan kamera mundur halus mengikuti langkahnya — ia benar-benar berjalan, bukan berdiri diam. `
-      : `${subjek} berbicara langsung ke kamera memperkenalkan produk ini, wajahnya besar dan jelas, produk ditunjukkan di samping wajahnya tanpa menutupi mulut. `)
+      ? `${subjek} berjalan pelan ke arah kamera sambil berbicara langsung ke kamera. Kamera memperlihatkan seluruh badannya dari kepala sampai kaki utuh di dalam frame (kaki dan langkahnya tidak terpotong tepi bawah frame), wajahnya tetap besar dan jelas di bagian atas frame, kedua kakinya terlihat melangkah bergantian dan tubuhnya bergerak maju mendekat, latar bergerak melewatinya, dan kamera mundur halus mengikuti langkahnya — ia benar-benar berjalan, bukan berdiri diam. `
+      : `${subjek} berbicara langsung ke kamera, wajahnya besar dan jelas, produk ditunjukkan di samping wajahnya tanpa menutupi mulut. `)
 
   let adegan: string
   // Baris dialog ber-timestamp pola Dracin (terbukti persis): satu-satunya
@@ -1265,7 +1265,7 @@ export function susunPromptBerorangAffiliate(opts: {
         }
         const kiri = varian[varian.length - 2]
         const kanan = varian[varian.length - 1]
-        return `Tepat di detik ke-${formatDetikId(sg.mulai)}, tanpa berhenti berbicara, ia memegang TEPAT dua hanger kayu sekaligus, satu di tangan kiri dan satu di tangan kanan, setinggi dada untuk membandingkan: di kiri ${kiri} (${ciriSingkatVarianId(kiri)}), di kanan ${kanan} (${ciriSingkatVarianId(kanan)}); hanya dua pakaian itu yang ada di frame — tidak ada hanger ketiga, tidak ada pakaian/varian lain yang muncul; kedua pakaian besar terbaca warna/tipenya, wajahnya terlihat di tengah.`
+        return `Tepat di detik ke-${formatDetikId(sg.mulai)}, tanpa berhenti berbicara, ia memegang TEPAT dua hanger kayu sekaligus, satu di tangan kiri dan satu di tangan kanan, setinggi dada untuk membandingkan: di kiri ${kiri} (${ciriSingkatVarianId(kiri)}), di kanan ${kanan} (${ciriSingkatVarianId(kanan)}); hanya dua pakaian itu yang ada di frame — tidak ada hanger ketiga, tidak ada pakaian/varian lain yang muncul; kedua pakaian besar terbaca warna/tipenya, wajahnya terlihat di tengah; kedua hanger tetap terangkat kiri-kanan sampai frame terakhir, tidak diturunkan dan tidak kembali ke satu hanger.`
       }).join(' ')
       adegan = outfitPresenter + fase
         + ' Wajah, rambut, tubuh, dan pakaian presenter sendiri tetap sama persis; hanya pakaian di hanger yang berganti. Sepanjang video hanya pakaian varian yang disebut itu yang boleh ada di hanger/frame — pakaian lain apa pun tidak boleh muncul sama sekali. Fase terakhir WAJIB tepat dua hanger kiri-kanan — jangan akhiri dengan satu hanger.'
@@ -1291,7 +1291,7 @@ export function susunPromptBerorangAffiliate(opts: {
       if (i === 0) {
         return `Dari detik 0 sampai ${formatDetikId(sg.selesai)}, ${pakaian} dengan latar ${latar}.`
       }
-      return `Tepat di detik ke-${formatDetikId(sg.mulai)}, tanpa berhenti ${berjalan ? 'berjalan dan ' : ''}berbicara, ${pakaian.replace(/^pakaiannya/, 'pakaiannya berubah mulus menjadi')} dan latarnya berubah total menjadi ${latar} (latar sebelumnya hilang sepenuhnya, bukan studio yang sama).`
+      return `Tepat di detik ke-${formatDetikId(sg.mulai)}, tanpa berhenti ${berjalan ? 'berjalan dan ' : ''}berbicara, ${pakaian.replace(/^pakaiannya/, 'pakaiannya berubah mulus menjadi')} dan latarnya berubah total menjadi ${latar} (lokasi benar-benar berbeda, latar sebelumnya hilang sepenuhnya, bukan studio/ruangan yang sama, tanpa papan tulisan, logo, atau teks apa pun di latar).`
     }).join(' ')
     adegan = fase
       + ' Wajah, rambut, dan tubuhnya tetap sama persis sebelum dan sesudah setiap perubahan; hanya pakaian/latar berubah, tidak ada pakaian lain di luar yang disebut itu.'
@@ -1310,16 +1310,16 @@ export function susunPromptBerorangAffiliate(opts: {
       ? `Catatan karakter: ${potongRingkas(catatanKarakterAmanAffiliate(opts.catatanKarakter, opts.adaKarakter), 200)}${opts.adaKarakter ? ' (gender mengikuti foto)' : ''}.`
       : '',
     opts.adaProduk
-      ? `${hanger ? 'Pakaian di hanger' : 'Produknya'} sama persis seperti foto referensi ${opts.adaKarakter ? 'kedua' : 'produk itu'} — desain, label, dan bahannya sama${pamerVarian ? ', warna dan bentuknya berubah mengikuti tiap varian yang disebut' : ''}, terlihat jelas.`
+      ? `${hanger ? 'Pakaian di hanger' : 'Produknya'} sama persis seperti foto referensi ${opts.adaKarakter ? 'kedua' : 'produk itu'} — bentuk dan warnanya sama, polos tanpa tulisan/logo merek${pamerVarian ? ', warna dan bentuknya berubah mengikuti tiap varian yang disebut' : ''}, terlihat jelas.`
       : '',
     (opts.jumlahFotoProduk || 0) > 1
       ? opts.fotoStoryboard
         ? pamerVarian
-          ? `Foto storyboard produk adalah satu gambar berisi panel-panel varian berjajar kiri ke kanan: ${varian.slice(0, opts.jumlahFotoProduk).map((v, i) => `${['pertama', 'kedua', 'ketiga'][i] || `ke-${i + 1}`} ${v}`).join(', ')} — tampilkan tiap pakaian persis seperti panelnya masing-masing; panel/grid hanya acuan, jangan tampil di video.`
+          ? `Foto storyboard produk adalah satu gambar berisi panel-panel varian berjajar kiri ke kanan: ${varian.slice(0, opts.jumlahFotoProduk).map((v, i) => `${['pertama', 'kedua', 'ketiga'][i] || `ke-${i + 1}`} ${v}`).join(', ')} — tampilkan tiap pakaian persis seperti panelnya masing-masing; panel/grid hanya acuan visual diam; abaikan semua teks, logo, label, merek, huruf, dan angka di gambar itu — jangan dibaca, diucapkan, atau ditampilkan di video.`
           : 'Foto storyboard produk berisi panel-panel warna/tipe produk berjajar kiri ke kanan — tampilkan semua varian persis seperti gambarnya di tiap panel.'
         : opts.fotoProdukDigabung
         ? pamerVarian
-          ? `Foto-foto produk referensi digabung berdampingan dalam satu gambar grid (kiri ke kanan sesuai urutan varian: ${varian.slice(0, opts.jumlahFotoProduk).map((v, i) => `${['pertama', 'kedua', 'ketiga'][i] || `ke-${i + 1}`} ${v}`).join(', ')}) — tampilkan tiap pakaian persis seperti gambarnya di posisi grid tersebut; grid hanya acuan, jangan tampil di video.`
+          ? `Foto-foto produk referensi digabung berdampingan dalam satu gambar grid (kiri ke kanan sesuai urutan varian: ${varian.slice(0, opts.jumlahFotoProduk).map((v, i) => `${['pertama', 'kedua', 'ketiga'][i] || `ke-${i + 1}`} ${v}`).join(', ')}) — tampilkan tiap pakaian persis seperti gambarnya di posisi grid tersebut; grid hanya acuan visual diam; abaikan semua teks, logo, label, merek, huruf, dan angka di gambar itu — jangan dibaca, diucapkan, atau ditampilkan di video.`
           : 'Foto-foto produk referensi digabung berdampingan dalam satu gambar grid (kiri ke kanan) — tampilkan semua warna/tipe produk persis seperti gambarnya di grid itu.'
         : pamerVarian
           ? `Foto produk referensi dikirim berurutan sesuai varian: ${varian.slice(0, opts.jumlahFotoProduk).map((v, i) => `${['pertama', 'kedua', 'ketiga'][i] || `ke-${i + 1}`} ${v}`).join(', ')} — tampilkan tiap pakaian persis seperti foto variasinya masing-masing.`
@@ -1335,6 +1335,14 @@ export function susunPromptBerorangAffiliate(opts: {
 
   if (dialog && !barisDialog.length) {
     barisDialog.push(`0–${formatDetikId(durasi)} dtk: presenter berkata: "${dialog}"`)
+  }
+  // Timestamp rapat: baris dialog terakhir selesai di deadline ucapan
+  // (durasi-1), bukan mepet frame terakhir — CTA utuh sebelum akhir.
+  if (barisDialog.length) {
+    const dl = deadlineUcapanAffiliate(durasi)
+    barisDialog[barisDialog.length - 1] = barisDialog[barisDialog.length - 1]
+      .replace(/^(\d+(?:,\d+)?)–(\d+(?:,\d+)?) dtk:/, (_m, a, b) =>
+        `${a}–${formatDetikId(Math.min(parseFloat(String(b).replace(',', '.')), dl))} dtk:`)
   }
   // Pola Dracin yang dialognya lebih patuh: blok DIALOGUE berlabel
   // Inggris + SPEAKER RULE + AUDIO + NEGATIVE PROMPT. Satu-satunya teks
@@ -1354,7 +1362,12 @@ export function susunPromptBerorangAffiliate(opts: {
 
   const kunciBahasa = 'SPOKEN LANGUAGE LOCK: every spoken word must be Bahasa Indonesia with a natural Indonesian accent. The presenter is Indonesian'
     + (opts.adaKarakter ? ' and is the exact same person (same gender, face, hairstyle) as the first reference photo' : '')
-    + '. The only spoken text in this prompt is the DIALOGUE block below; product names, variant names, and reference labels outside that block are visual labels, never to be read aloud.'
-  return [kunciBahasa, pembuka + adegan, referensi, ucapan + ' ' + penutup]
+    + '. The only spoken text in this prompt is the DIALOGUE below; product names, variant names, and reference labels outside that block are visual labels, never to be read aloud. '
+    + 'SILENT VISUAL REFERENCES ONLY: every reference image (character photo, product photo, storyboard/grid) is a silent visual reference for face, garment shape, and color only. Ignore ALL text, logos, labels, brand names, letters, and numbers inside any reference image — never read, say, copy, or show them; never mention any brand name or product description; clothing in the video is plain with no brand text, and no text overlay appears anywhere.'
+    + (dialog ? `\nDIALOGUE LOCK (the ONLY words spoken in the whole video, word for word):\n${barisDialog.join('\n')}` : '')
+  const kunciAkhir = dialog
+    ? `FINAL DIALOGUE LOCK: repeat-check — the presenter speaks ONLY these exact lines, in this exact order and timing, and nothing else:\n${barisDialog.join('\n')}\nNo greeting before the first word, no brand name, no product description, no extra or repeated word.`
+    : ''
+  return [kunciBahasa, pembuka + adegan, referensi, ucapan + ' ' + penutup, kunciAkhir]
     .filter(Boolean).join('\n\n')
 }
