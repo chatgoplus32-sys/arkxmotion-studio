@@ -2694,7 +2694,7 @@ async function simpanHasilJob(
     if (teksNarasi && String(req.body?.filename || '').startsWith('affiliate-auto-') && String(mimeHasil).startsWith('video/')) {
       const hasilNarasi = await jaminNarasiAffiliate(bufferHasil, { userId, script: teksNarasi, style: gayaNarasi, audioMode: typeof req.body?.narasiAudioMode === 'string' ? req.body.narasiAudioMode : undefined })
       narasi = { applied: hasilNarasi.applied, sumber: hasilNarasi.sumber, ...(hasilNarasi.reason ? { reason: hasilNarasi.reason } : {}) }
-      if (hasilNarasi.applied && hasilNarasi.sumber !== 'omni') {
+      if (hasilNarasi.applied) { // buffer finishing dipakai apa pun sumbernya (potong frame hanger)
         bufferHasil = hasilNarasi.buffer
         extHasil = 'mp4'
         mimeHasil = 'video/mp4'
