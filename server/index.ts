@@ -119,6 +119,7 @@ import { startPaymentEmailWatcher } from './lib/paymentEmailWatcher.js'
 import paymentIngestRoutes from './routes/paymentIngest.js'
 import velianpayWebhookRoutes from './routes/velianpayWebhook.js'
 import qrisgateWebhookRoutes from './routes/qrisgateWebhook.js'
+import deployWebhookRoutes from './routes/deployWebhook.js'
 import { startVelianpayPoller } from './lib/velianpay.js'
 import { startPaygatemeLicensePoller } from './lib/paygateme.js'
 import affiliateRoutes from './routes/affiliate.js'
@@ -206,6 +207,9 @@ app.use('/api/public/velianpay/webhook', express.raw({ type: '*/*', limit: '256k
 // Webhook QRISGate — sama seperti di atas: WAJIB sebelum express.json()
 // karena verifikasi HMAC memakai body mentah.
 app.use('/api/public/qrisgate/webhook', express.raw({ type: '*/*', limit: '256kb' }), qrisgateWebhookRoutes)
+
+// Webhook deploy GitHub (push main -> pull/build/restart), HMAC secret env.
+app.use('/api/public/deploy-webhook', express.raw({ type: '*/*', limit: '256kb' }), deployWebhookRoutes)
 
 app.use(monitorMiddleware)
 // Parser JSON besar hanya untuk mount yang terbukti mengirim base64 besar
