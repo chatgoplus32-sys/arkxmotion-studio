@@ -171,7 +171,7 @@ test('prompt multi-foto produk: pemetaan foto->varian disebut eksplisit (berjala
   assert.ok(boardJalan.includes('Foto storyboard produk adalah satu gambar berisi panel-panel varian berjajar kiri ke kanan: pertama Kaos Hitam, kedua Kaos Putih, ketiga Kemeja Biru'))
   assert.equal(promptKonsistensiAffiliateServer({ ...dasar, style: 'Pamer Varian Model Berjalan', productVariants: varian, fotoStoryboard: true }), boardJalan, 'storyboard paritas server')
   const boardPov = promptKonsistensiAffiliate({ ...dasar, style: 'Review POV', adaKarakter: false, productVariants: ['Kaos Hitam', 'Kaos Putih'], fotoStoryboard: true })
-  assert.match(boardPov, /product reference is ONE storyboard image exactly as uploaded/)
+  assert.match(boardPov, /product reference is ONE storyboard\/poster image — use it ONLY for the product shape and color\. NEVER show that image/)
   assert.match(boardPov, /NO grid, panel, storyboard, collage, or split-screen/)
   assert.doesNotMatch(boardPov, /Show the product|Kaos Brand X/, 'video_prompt/nama produk tidak bocor ke POV')
   assert.equal(promptKonsistensiAffiliateServer({ ...dasar, style: 'Review POV', adaKarakter: false, productVariants: ['Kaos Hitam', 'Kaos Putih'], fotoStoryboard: true }), boardPov, 'storyboard POV paritas server')
@@ -778,7 +778,10 @@ test('gaya POV: prompt tangan saja tanpa wajah/orang, produk fokus (client = ser
     assert.equal(promptKonsistensiAffiliateServer({ ...dasar, style }), p)
   }
   assert.match(promptKonsistensiAffiliate({ ...dasar, style: 'Unboxing POV' }), /open the package step by step/)
-  assert.match(promptKonsistensiAffiliate({ ...dasar, style: 'Review POV' }), /slowly rotate it/)
+  assert.match(promptKonsistensiAffiliate({ ...dasar, style: 'Review POV' }), /FIRST FRAME RULE: the video opens directly on the real scene/)
+  assert.match(promptKonsistensiAffiliate({ ...dasar, style: 'Review POV' }), /SHOT SEQUENCE \(cut every 2-3 seconds/)
+  assert.match(promptKonsistensiAffiliate({ ...dasar, style: 'Review POV' }), /NEVER one static top-down shot/)
+  assert.match(promptKonsistensiAffiliate({ ...dasar, style: 'Review POV' }), /rotates the product showing its side profile/)
   // Gaya lama tidak berubah: tanpa staging POV, wajah tetap dikunci.
   for (const style of ['Unboxing', 'Product Review', 'UGC Product', undefined]) {
     const p = promptKonsistensiAffiliate({ ...dasar, style })
@@ -1590,8 +1593,8 @@ test('audit ketat 8: 5 video tidak kembar — parafrase, pengisi bervariasi, lat
   const pov0 = promptKonsistensiAffiliate({ ...dasarPov, latarSeed: 0 })
   const pov1 = promptKonsistensiAffiliate({ ...dasarPov, latarSeed: 1 })
   assert.notEqual(pov0, pov1)
-  assert.match(pov0, /looking down at a clean bright tabletop/)
-  assert.match(pov1, /looking down at a warm wooden tabletop/)
+  assert.match(pov0, /looking at a clean bright tabletop/)
+  assert.match(pov1, /looking at a warm wooden tabletop/)
   assert.match(pov0, /never show a variant while another variant is being named/)
 })
 

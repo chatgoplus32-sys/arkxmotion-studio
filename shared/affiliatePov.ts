@@ -116,18 +116,39 @@ const LATAR_POV_AFFILIATE = [
 
 export function stagingPovAffiliate(style?: string | null, latarSeed?: number): string {
   const latarPov = LATAR_POV_AFFILIATE[Math.abs(Math.floor(latarSeed || 0)) % LATAR_POV_AFFILIATE.length]
-  const aksi = String(style || '').trim() === GAYA_REVIEW_POV
-    ? 'The hands pick up the product, hold it close to the camera, slowly rotate it to show every side and detail, point at its key features, and demonstrate how it is used.'
-    : 'The hands open the package step by step — peel the seal, lift the lid, take the product out of its packaging, and hold it up close to the camera for the first reveal.'
+  const review = String(style || '').trim() === GAYA_REVIEW_POV
+  // Revisi 25 Des 2026 (hasil POV user): frame pertama menampilkan
+  // grid/poster referensi dan kamera statis top-down monoton. Pola
+  // baru: frame pertama langsung adegan nyata tangan+produk, kamera
+  // dinamis multi-angle dengan potongan shot tiap 2-3 detik.
+  const urutan = review
+    ? 'SHOT SEQUENCE (cut every 2-3 seconds, new angle and distance each shot): '
+      + '(1) 45-degree side angle, camera dollies in as both hands slide the product into frame and lift it toward the lens; '
+      + '(2) top-down flat lay, hands unfold/open the product fully and smooth it out; '
+      + '(3) low side close-up, camera arcs slowly left-to-right while one hand rotates the product showing its side profile and thickness; '
+      + '(4) macro push-in on the key detail (texture, stitching, buttons, pocket, cuff or label area) as a fingertip traces and taps it, then pinches and gently stretches the material; '
+      + '(5) three-quarter angle from the opposite side, hands flip the product over and demonstrate its use; '
+      + '(6) final hero shot, camera pulls back and tilts slightly as both hands present the product centered and give it a light tap. '
+    : 'SHOT SEQUENCE (cut every 2-3 seconds, new angle and distance each shot): '
+      + '(1) 45-degree side angle, camera dollies in as both hands place the sealed package into frame and tap it; '
+      + '(2) top-down flat lay, hands peel the seal and open the package step by step; '
+      + '(3) low side close-up, camera arcs slowly while the hands lift the product out for the first reveal toward the lens; '
+      + '(4) macro push-in on the key detail (texture, stitching, buttons, pocket, cuff or label area) as a fingertip traces it and pinches the material; '
+      + '(5) three-quarter angle from the opposite side, hands rotate and flip the product showing every side; '
+      + '(6) final hero shot, camera pulls back as both hands present the product centered beside its opened packaging. '
   return [
-    `POV SHOT (first-person view): the camera is the creator's own eyes looking down at ${latarPov} where the product sits. `
-    + 'ONLY the creator\'s two hands (and forearms if needed) enter the frame from the bottom edge, with natural relaxed hand movements. '
-    + aksi + ' '
+    'FIRST FRAME RULE: the video opens directly on the real scene — hands and the real product on the surface, already moving. '
+    + 'STRICTLY NEVER show the reference image itself: no grid, panel, storyboard, poster, banner, collage, split-screen, infographic, icons, or headline text at the start or anywhere in the video. '
+    + 'Reference images are ONLY for the product shape and color; never reproduce their layout, background, text, or graphics.\n'
+    + `POV SHOT (first-person view): the camera is the creator's own eyes looking at ${latarPov} where the product sits. `
+    + 'ONLY the creator\'s two hands (and forearms if needed) enter the frame, with natural relaxed hand movements. '
+    + urutan
+    + 'Camera work is dynamic and alive the whole time: smooth handheld micro-movement, dolly-in, arc/orbit, pan, tilt, macro push-in and pull-back — NEVER one static top-down shot for the whole video, never a frozen product on a table. '
     + 'The product is the main focus and stays large, sharp, and clearly readable in the center of the frame the whole time. '
     + 'Bright clean lighting typical of affiliate product videos, tidy uncluttered background.',
     'STRICTLY NO person visible: no face, no head, no body, no torso, no legs, no other people, and no mirror or reflective surface showing a face. '
     + 'Nobody looks at or talks to the camera — the hands and the product are the only subjects. The narration is voiceover only. '
-    + 'The video itself is ONE full-screen scene from the first frame: strictly NO grid, panel, storyboard, collage, or split-screen layout visible in the video (any reference grid/panels are only a reference, never shown).',
+    + 'The video itself is ONE full-screen scene at a time from the first frame: strictly NO grid, panel, storyboard, collage, or split-screen layout visible in the video (any reference grid/panels are only a reference, never shown).',
   ].join('\n')
 }
 
@@ -949,7 +970,7 @@ export function stagingVarianProdukAffiliate(
     ).join(' ')
     return [
       `VARIANT SHOWCASE: this product comes in ${varian.length} variants and ALL of them must be shown one by one, in this order: ${daftar}. `
-      + 'The hands lift and show each variant one by one close to the camera — hold it up so its shape details are clearly visible, turn it slightly, then a clear hard cut to the next variant in its new setting. Still ONLY hands visible, no face or person. '
+      + 'The hands lift and show each variant one by one close to the camera — hold it up so its shape details are clearly visible, rotate and flip it, pinch the material, then a clear hard cut to the next variant in its new setting. Camera angle and distance CHANGE with every variant (45-degree side dolly-in, top-down flat lay, low side arc, macro detail push-in, three-quarter opposite side) — never the same static top-down framing twice. Still ONLY hands visible, no face or person. '
       + rincian + ' '
       + 'SHAPE MUST CHANGE WITH THE TYPE: each variant is a DIFFERENT garment/product cut exactly as its type says — when the type differs, the shape differs too; never show the same garment in a different color and call it another type. '
       + 'SCENE MUST CHANGE WITH EVERY VARIANT: the background, surface, and lighting are clearly different for each variant as described above, with a clean hard cut between variants — never keep the same table/background for the whole video. '

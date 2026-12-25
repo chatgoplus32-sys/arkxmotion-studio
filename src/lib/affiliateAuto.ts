@@ -163,7 +163,7 @@ export function promptKonsistensiAffiliate(opts: {
   if (pov && opts.fotoStoryboard) {
     // Jumlah panel storyboard tidak diketahui — jangan dikarang dari
     // daftar varian; sebut gambarnya apa adanya (paritas server).
-    baris.push('The product reference is ONE storyboard image exactly as uploaded — show the product exactly as it appears in that image; do not invent extra panels or product variants beyond those named above.')
+    baris.push('The product reference is ONE storyboard/poster image — use it ONLY for the product shape and color. NEVER show that image, its grid/panels, headline text, icons, or layout in the video, not even in the first frame; the video opens on the real hands-and-product scene. Do not invent extra product variants beyond those named above.')
   } else if (pov && (opts.jumlahFotoProduk || 0) > 1) {
     baris.push(opts.fotoProdukDigabung
       ? (pamerVarian
