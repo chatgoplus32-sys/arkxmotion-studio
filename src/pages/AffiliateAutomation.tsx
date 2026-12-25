@@ -1427,6 +1427,19 @@ export default function AffiliateAutomationPage() {
             ))}
           </div>
           <div><Label>Bahasa</Label><Input value={campaign.language} onChange={(e) => setCampaign({ ...campaign, language: e.target.value })} /></div>
+          {gayaHangerAffiliate(campaign.style) && (
+            <div><Label>Suasana latar hanger</Label>
+              <select className={inputCls} value={/rooftop/i.test(campaign.character_note) ? 'rooftop kota' : /kafe/i.test(campaign.character_note) ? 'kafe' : /jalan kota/i.test(campaign.character_note) ? 'jalan kota' : /studio foto/i.test(campaign.character_note) ? 'studio foto' : /taman/i.test(campaign.character_note) ? 'taman' : 'ruangan polos'}
+                onChange={(e) => setCampaign({ ...campaign, character_note: `${campaign.character_note.replace(/\s*suasana:[^,]*/i, '').trim()}${campaign.character_note.replace(/\s*suasana:[^,]*/i, '').trim() ? ', ' : ''}suasana: ${e.target.value}` })}>
+                <option value="ruangan polos">Ruangan polos</option>
+                <option value="rooftop kota">Rooftop kota</option>
+                <option value="kafe">Kafe</option>
+                <option value="jalan kota">Jalan kota</option>
+                <option value="studio foto">Studio foto</option>
+                <option value="taman">Taman</option>
+              </select>
+              <p className="text-xs text-muted-foreground mt-1">Latar presenter pegang hanger bisa gonta-ganti; tersimpan di catatan campaign.</p></div>
+          )}
           <div><Label>Catatan karakter</Label><Input value={campaign.character_note} onChange={(e) => setCampaign({ ...campaign, character_note: e.target.value })} placeholder="mis. model Yogi, pria 30an" />
             <p className="text-xs text-muted-foreground mt-1">Sebutkan jenis kelamin di sini bila tidak memakai foto karakter (mis. “pria 30an” / “wanita 25an”) — model akan mengikutinya. Bila memakai foto, jenis kelamin orang di foto yang dipertahankan.</p></div>
           <div><Label>Foto karakter (model)</Label>

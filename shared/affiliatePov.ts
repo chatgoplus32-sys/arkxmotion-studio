@@ -1443,6 +1443,22 @@ export function susunPromptPovAffiliate(opts: {
   ].join('\n')
 }
 
+
+/** Suasana/latar hanger dari catatan karakter: bisa gonta-ganti
+ *  (rooftop/kafe/jalan kota/studio/pantai/mall/taman/ruangan);
+ *  tanpa sebutan suasana tetap ruangan terang polos. */
+export function latarHangerAffiliate(catatan?: string | null): string {
+  const c = String(catatan || '').toLowerCase()
+  if (/rooftop|teras atas/.test(c)) return 'teras rooftop kota berlatar skyline'
+  if (/kafe|cafe|kedai kopi/.test(c)) return 'kafe terang yang hangat'
+  if (/jalan kota|trotoar|jalanan/.test(c)) return 'trotoar jalan kota yang terang'
+  if (/studio foto|studio/.test(c)) return 'studio foto terang berlatar polos'
+  if (/pantai/.test(c)) return 'pantai berpasir terang'
+  if (/mall|mal\b/.test(c)) return 'dalam mall terang'
+  if (/taman/.test(c)) return 'taman hijau terang'
+  return 'ruangan terang polos'
+}
+
 export function susunPromptBerorangAffiliate(opts: {
   videoPrompt: string
   script: string
@@ -1522,7 +1538,7 @@ export function susunPromptBerorangAffiliate(opts: {
       return `detik ${formatDetikId(mulai)}-${formatDetikId(selesai)} hanya ${v} (${ciriSingkatVarianId(v)})`
     }).join(', ')
     const urutan = varian.length >= 2
-      ? `Frame pertama sudah adegan ruangan ini (bukan foto referensi, bukan luar ruangan), tangannya memegang kait hanger kayu di samping badannya, bergantian satu per satu tepat jadwal: ${jadwal}. Hanya satu hanger terlihat sebelum penutup. Detik ${formatDetikId(tutupMulai)}-${formatDetikId(durasi)} penutup: tepat dua hanger sekaligus, satu di tangan kiri dan satu di tangan kanan: di kiri ${varian[varian.length - 2]}, di kanan ${varian[varian.length - 1]}, keduanya tetap terangkat kiri-kanan sampai frame terakhir, tidak diturunkan, tidak ada hanger ketiga.`
+      ? `Frame pertama sudah adegan ini (bukan foto referensi), tangannya memegang kait hanger kayu di samping badannya, bergantian satu per satu tepat jadwal: ${jadwal}. Hanya satu hanger terlihat sebelum penutup. Detik ${formatDetikId(tutupMulai)}-${formatDetikId(durasi)} penutup: tepat dua hanger sekaligus, satu di tangan kiri dan satu di tangan kanan: di kiri ${varian[varian.length - 2]}, di kanan ${varian[varian.length - 1]}, keduanya tetap terangkat kiri-kanan sampai frame terakhir, tidak diturunkan, tidak ada hanger ketiga.`
       : `Dari frame pertama sampai frame terakhir ia memegang hanger kayu berisi ${daftar} di samping badannya.`
     const catatan = catatanKarakterAmanAffiliate(opts.catatanKarakter, opts.adaKarakter)
     const pemetaan = (opts.jumlahFotoProduk || 0) > 1 && pamerVarian
@@ -1535,7 +1551,7 @@ export function susunPromptBerorangAffiliate(opts: {
       ? `Presenter berbicara ke kamera, bibir bergerak sinkron persis dengan suaranya, berkata persis dalam Bahasa Indonesia hanya kata-kata ini tanpa sapaan/kata tambahan/bunyi karangan: "${dialog}" Selesai berbicara mulut tertutup, hening sampai akhir.`
       : 'Presenter tidak berbicara, mulut tertutup sepanjang video.'
     return [
-      `Video vertikal 9:16 selama ${formatDetikId(durasi)} detik, satu klip utuh. ${orang} berjalan santai ke arah kamera di ruangan terang polos, full body kepala sampai sepatu utuh di dalam frame, langkah kaki terlihat, memakai sepatu, wajah/mulut jelas, ${pakaianPresenter}.`,
+      `Video vertikal 9:16 selama ${formatDetikId(durasi)} detik, satu klip utuh. ${orang} berjalan santai ke arah kamera di ${latarHangerAffiliate(opts.catatanKarakter)}, full body kepala sampai sepatu utuh di dalam frame, langkah kaki terlihat, memakai sepatu, wajah/mulut jelas, ${pakaianPresenter}.`,
       `${urutan} Pakaian tergantung longgar proporsional sebatas pinggul, lengan kosong, kait hanger menyambung jelas digenggam tangan, tidak dipakai presenter, tidak disampirkan di lengan, tanpa rak/stand pakaian.`,
       catatan ? `Catatan karakter: ${potongRingkas(catatan, 160)}${opts.adaKarakter ? ' (gender mengikuti foto)' : ''}.` : '',
       ucapanHanger + referensiHanger,
