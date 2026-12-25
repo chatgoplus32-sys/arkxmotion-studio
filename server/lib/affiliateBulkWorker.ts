@@ -559,7 +559,7 @@ export function promptKonsistensiAffiliateServer(opts: {
     : lipSyncBerorang ? [stagingLipSyncAffiliate({ berjalan, pamerVarian })]
     // POV: VOICEOVER LOCK paling depan — bukti live 25 Des 2026 voiceover
     // hilang (audio musik saja) saat blok ucapan hanya di akhir prompt.
-    : [blokUcapanAffiliate({ script: opts.script, cta: opts.cta, durasiDetik: opts.durationSeconds, pov, berjalan, pamerVarian: intiVarian })]
+    : [blokUcapanAffiliate({ script: opts.script, cta: opts.cta, durasiDetik: opts.durationSeconds, pov, berjalan, pamerVarian: intiVarian, hanger })]
   // POV: video_prompt AI TIDAK disertakan — isinya sering menyebut nama
   // produk/brand asing dari hasil generate script dan menenggelamkan
   // staging tangan-saja; adegan POV cukup dari staging + foto referensi.
@@ -622,6 +622,7 @@ export function promptKonsistensiAffiliateServer(opts: {
     pov,
     berjalan,
     pamerVarian: intiVarian,
+    hanger,
   }))
   return baris.filter(Boolean).join('\n')
 }

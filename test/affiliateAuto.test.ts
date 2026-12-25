@@ -906,6 +906,8 @@ test('pamer varian pegang hanger: angkat hanger per varian, dua hanger pembandin
   assert.match(dua, /presenter berkata: "Cari kemeja yang rapi buat harian\?"/, 'fase pertama = hook + nama varian pertama')
   assert.match(dua, /presenter berkata: "[^"]*Cek keranjang kuning sekarang\."/)
   assert.match(dua, /Do not improvise, paraphrase, add, remove, or repeat any word/)
+  assert.match(dua, /HANGER SILENCE RULE: never narrate\/explain the hanger/, 'hanger: lipsync tidak boleh menarasikan hanger/aksi, hening setelah CTA')
+  assert.match(dua, /TIDAK PERNAH menjelaskan dengan tangan kosong/, 'hanger: presenter selalu memegang hanger di foreground, bukan menjelaskan kosong')
   assert.match(dua, /lips move in lip-sync with the presenter\'s own voice/)
   assert.match(dua, /pakaian presenter sendiri tetap sama seperti di foto itu dan pakaian di hanger mengikuti varian/)
   assert.match(dua, /Pakaian di hanger sama persis seperti foto referensi kedua/)
@@ -1893,6 +1895,20 @@ test('template terkunci deterministik: AI bebas dibuang, validator menolak sebel
     const t = templateDialogAffiliate({ gaya, varian, durasiDetik: 15, seed: 2 })
     assert.deepEqual(validasiTemplateDialogAffiliate({ ...t, gaya, varian, durasiDetik: 15 }), [], gaya)
   }
+  // Gaya hanger: ucapan yang menjelaskan hanger ditolak (live 25 Des 2026:
+  // lipsync menjelaskan pakai hanger di akhir). Gaya lain tidak kena aturan ini.
+  const hangerNgeles = validasiTemplateDialogAffiliate({
+    script: 'Lihat kemeja ini saya pegang di hanger kayu. Warnanya lengkap dan rapi.',
+    cta: 'Klik keranjang kuning sekarang juga.',
+    gaya: 'Pamer Varian Pegang Hanger', varian, durasiDetik: 15,
+  })
+  assert.ok(hangerNgeles.some((x) => /menyebut hanger/.test(x)), 'script hanger yang menjelaskan hanger harus ditolak')
+  const nonHanger = validasiTemplateDialogAffiliate({
+    script: 'Lihat kemeja ini saya pegang di hanger kayu. Warnanya lengkap dan rapi.',
+    cta: 'Klik keranjang kuning sekarang juga.',
+    gaya: 'Pamer Varian Model Berjalan', varian, durasiDetik: 15,
+  })
+  assert.ok(!nonHanger.some((x) => /menyebut hanger/.test(x)), 'gaya non-hanger tidak kena aturan hanger')
   const halaman = fs.readFileSync(new URL('../src/pages/AffiliateAutomation.tsx', import.meta.url), 'utf8')
   assert.match(halaman, /validasiTemplateDialogAffiliate/)
   const worker = fs.readFileSync(new URL('../server/lib/affiliateBulkWorker.ts', import.meta.url), 'utf8')
