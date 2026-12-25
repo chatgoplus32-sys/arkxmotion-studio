@@ -585,7 +585,7 @@ export interface DepsNarasiAffiliate {
 }
 
 /** Detik awal hanger yang dibuang: frame foto referensi bocor ~0,3 dtk. */
-export const POTONG_AWAL_HANGER_DETIK = 0.4
+export const POTONG_AWAL_HANGER_DETIK = 1.0
 
 /**
  * Potong 0,4 detik pertama video hanger (frame foto referensi/close-up
