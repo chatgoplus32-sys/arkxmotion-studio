@@ -405,16 +405,17 @@ router.post('/campaigns', authenticateToken, (req: AuthRequest, res: Response) =
   // dan tidak pernah bisa diubah lewat PATCH. Kolom DB dibiarkan (default '')
   // supaya migrasi tidak diperlukan.
   const videoDuration = durasiVideoAffiliate(req.body?.video_duration)
+  const audioMode = req.body?.audio_mode === 'sinematik' ? 'sinematik' : 'voiceover'
   // Menu pamer varian: daftar warna/tipe (array baris UI atau teks per
   // baris), dirapikan + dibatasi server; kosong = perilaku lama.
   const productVariants = parseVarianProdukAffiliate(
     Array.isArray(req.body?.product_variants) ? req.body.product_variants : teks(req.body?.product_variants, 2000),
   ).join('\n')
   const info = db.prepare(
-    `INSERT INTO affiliate_auto_campaign (user_id, product_id, name, audience, language, style, character_note, character_image_url, product_variants, video_duration)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO affiliate_auto_campaign (user_id, product_id, name, audience, language, style, character_note, character_image_url, product_variants, video_duration, audio_mode)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(req.user!.id, productId, name, teks(req.body?.audience, 500), teks(req.body?.language, 50) || 'Indonesia',
-    style, teks(req.body?.character_note, 500), characterImageUrl, productVariants, videoDuration)
+    style, teks(req.body?.character_note, 500), characterImageUrl, productVariants, videoDuration, audioMode)
   res.status(201).json({ campaign: campaignMilik(req.user!.id, Number(info.lastInsertRowid)) })
 })
 
@@ -429,16 +430,17 @@ router.patch('/campaigns/:id', authenticateToken, (req: AuthRequest, res: Respon
   // yang sudah digenerate tidak berubah, yang berikutnya memakai durasi baru.
   const videoDuration = req.body?.video_duration === undefined
     ? durasiVideoAffiliate(milik.video_duration) : durasiVideoAffiliate(req.body.video_duration)
+  const audioMode = req.body?.audio_mode === undefined ? (milik.audio_mode || 'voiceover') : (req.body.audio_mode === 'sinematik' ? 'sinematik' : 'voiceover')
   const productVariants = req.body?.product_variants === undefined
     ? (milik.product_variants || '')
     : parseVarianProdukAffiliate(
       Array.isArray(req.body.product_variants) ? req.body.product_variants : teks(req.body.product_variants, 2000),
     ).join('\n')
   db.prepare(
-    `UPDATE affiliate_auto_campaign SET character_note = ?, character_image_url = ?, product_variants = ?, video_duration = ?, updated_at = CURRENT_TIMESTAMP
+    `UPDATE affiliate_auto_campaign SET character_note = ?, character_image_url = ?, product_variants = ?, video_duration = ?, audio_mode = ?, updated_at = CURRENT_TIMESTAMP
      WHERE id = ? AND user_id = ?`,
   ).run(req.body?.character_note === undefined ? milik.character_note : teks(req.body.character_note, 500),
-    characterImageUrl, productVariants, videoDuration, id, req.user!.id)
+    characterImageUrl, productVariants, videoDuration, audioMode, id, req.user!.id)
   res.json({ campaign: campaignMilik(req.user!.id, id) })
 })
 

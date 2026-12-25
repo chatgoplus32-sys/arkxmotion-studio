@@ -22,7 +22,7 @@ import { Copy, Download, ImagePlus, ListVideo, Loader2, Megaphone, Plus, RotateC
 // ARKX Animasi). Tanpa scraping marketplace; data produk diisi manual.
 
 interface Product { id: number; url: string; marketplace: string; name: string; description: string; price: string; image_url: string; image_urls?: string; storyboard_url?: string; category: string; affiliate_url: string }
-interface Campaign { id: number; product_id: number; name: string; audience: string; language: string; style: string; character_note: string; character_image_url: string; product_variants?: string; video_duration?: number; product_name?: string; product_image_url?: string; variant_count?: number }
+interface Campaign { id: number; product_id: number; name: string; audience: string; language: string; style: string; character_note: string; character_image_url: string; product_variants?: string; video_duration?: number; audio_mode?: string; product_name?: string; product_image_url?: string; variant_count?: number }
 interface Variant { id: number; campaign_id: number; hook: string; script: string; cta: string; outfit: string; caption: string; hashtags: string; video_prompt: string; status: string; result_url: string; error: string; updated_at?: string }
 interface SocialConnection { id: number; platform: string; label: string; external_id: string; created_at: string }
 interface ScheduledPost { id: number; variant_id: number; platform: string; caption: string; scheduled_at: string; status: string; posted_url: string; error: string; attempts: number }
@@ -115,7 +115,7 @@ export default function AffiliateAutomationPage() {
   // yang mengandung klaim berlebihan ditandai peringatan (bisa diedit).
   const [antiOverclaim, setAntiOverclaim] = useState(true)
   const [produk, setProduk] = useState({ url: '', name: '', description: '', price: '', image_url: '', category: '', affiliate_url: '' })
-  const [campaign, setCampaign] = useState({ product_id: '', name: '', audience: '', language: 'Indonesia', style: 'UGC Product', character_note: '', character_image_url: '', video_duration: 15 })
+  const [campaign, setCampaign] = useState({ product_id: '', name: '', audience: '', language: 'Indonesia', style: 'UGC Product', character_note: '', character_image_url: '', video_duration: 15, audio_mode: 'voiceover' })
   // Menu pamer varian: baris warna/tipe produk (mis. Kaos Hitam, Kemeja Biru).
   const [varianProduk, setVarianProduk] = useState<string[]>([''])
   // Foto produk form (maks 3, urut varian warna): slot 1 = foto utama.
@@ -491,6 +491,15 @@ export default function AffiliateAutomationPage() {
       }
       await muat()
     } catch (e: any) { toast(e.message || 'Gagal mengubah durasi video', 'error') }
+  }
+  const gantiAudioPovTerpilih = async (mode: string) => {
+    const camp = campaigns.find((c) => c.id === campaignId)
+    if (!camp || (camp.audio_mode || 'voiceover') === mode) return
+    try {
+      await api(`/campaigns/${camp.id}`, { method: 'PATCH', body: JSON.stringify({ audio_mode: mode }) })
+      setCampaigns((rows) => rows.map((c) => (c.id === camp.id ? { ...c, audio_mode: mode } : c)))
+      toast(mode === 'sinematik' ? 'Audio POV: sinematik (musik saja, tanpa voiceover)' : 'Audio POV: voiceover Omni 1.2 tanpa musik')
+    } catch (e: any) { toast(e?.message || 'Gagal mengganti audio POV', 'error') }
   }
 
   // Daftar varian produk campaign terpilih bisa diubah tanpa membuat ulang
@@ -894,6 +903,7 @@ export default function AffiliateAutomationPage() {
         latarSeed: v.id,
         style: camp?.style,
         productVariants: camp?.product_variants,
+        audioMode: camp?.audio_mode,
       })
       const url = await runNexabotJobWithSessionFallback<string>(
         async (auth, via) => {
@@ -918,6 +928,7 @@ export default function AffiliateAutomationPage() {
           const saved = await saveNexabotResult(submit.jobId, auth, `affiliate-auto-${submit.jobId}.mp4`, undefined, {
             narasi: [v.script.trim(), (v.cta || '').trim()].filter(Boolean).join(' '),
             narasiStyle: camp?.style,
+            narasiAudioMode: camp?.audio_mode,
           })
           if (saved.ok && saved.url) {
             if (saved.narasi && !saved.narasi.applied) {
@@ -1364,6 +1375,14 @@ export default function AffiliateAutomationPage() {
               {DURASI_VIDEO_AFFILIATE.map((d) => <option key={d} value={d}>{d} detik</option>)}
             </select>
             <p className="text-xs text-muted-foreground mt-1">Biaya generate {labelHargaVideo} berapa pun durasinya (harga dari wallet server, Rp0 bila paket Unlimited aktif). Maks 15 detik — batas Omni Flash (20/30 detik ditolak). Script voiceover dibuat menyesuaikan durasi.</p></div>
+          {(campaign.style === 'Unboxing POV' || campaign.style === 'Review POV') && (
+            <div><Label>Audio POV</Label>
+              <select className={inputCls} value={campaign.audio_mode} onChange={(e) => setCampaign({ ...campaign, audio_mode: e.target.value })}>
+                <option value="voiceover">Voiceover Omni 1.2 (tanpa musik)</option>
+                <option value="sinematik">Sinematik (musik saja, tanpa voiceover)</option>
+              </select>
+              <p className="text-xs text-muted-foreground mt-1">Voiceover tanpa musik supaya suara tidak tabrakan; sinematik hanya musik latar elegan + suara tangan menyentuh produk.</p></div>
+          )}
           <div className="sm:col-span-2">
             <Label>🎨 Pamer varian produk (warna &amp; tipe) — opsional</Label>
             <p className="text-xs text-muted-foreground mt-1 mb-2">Produkmu punya banyak warna/tipe? Isi daftarnya, mis. Kaos Hitam, Kaos Putih, Kemeja Biru. Video akan menampilkan varian berganti satu per satu — bisa digabung gaya POV (tangan mengangkat tiap varian), gaya ada orangnya (model berganti outfit), atau gaya pegang hanger (presenter mengangkat tiap varian di hanger lalu membandingkan dua hanger). Isi minimal 2 varian, maks {MAKS_VARIAN_PRODUK_AFFILIATE}. Kosongkan bila tidak perlu.</p>
@@ -1590,11 +1609,21 @@ export default function AffiliateAutomationPage() {
             const camp = campaigns.find((c) => c.id === campaignId)
             if (!camp) return null
             return (
+              <>
               <div><Label>Durasi video</Label>
                 <select className={inputCls} value={durasiVideoAffiliate(camp.video_duration)} disabled={!!busy}
                   onChange={(e) => { void gantiDurasiTerpilih(Number(e.target.value)) }}>
                   {DURASI_VIDEO_AFFILIATE.map((d) => <option key={d} value={d}>{d} detik</option>)}
                 </select></div>
+              {(camp.style === 'Unboxing POV' || camp.style === 'Review POV') && (
+                <div><Label>Audio POV</Label>
+                  <select className={inputCls} value={camp.audio_mode === 'sinematik' ? 'sinematik' : 'voiceover'} disabled={!!busy}
+                    onChange={(e) => { void gantiAudioPovTerpilih(e.target.value) }}>
+                    <option value="voiceover">Voiceover Omni 1.2 (tanpa musik)</option>
+                    <option value="sinematik">Sinematik (musik saja)</option>
+                  </select></div>
+              )}
+              </>
             )
           })()}
           {campaignId && (() => {

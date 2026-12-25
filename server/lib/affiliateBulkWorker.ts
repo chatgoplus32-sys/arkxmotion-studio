@@ -492,6 +492,7 @@ export function promptKonsistensiAffiliateServer(opts: {
   fotoStoryboard?: boolean
   /** Geser rotasi latar per varian (ID varian) agar 5 video tidak berlatar sama. */
   latarSeed?: number
+  audioMode?: string | null
   /** Gaya campaign; gaya POV = tangan saja tanpa orang (foto karakter diabaikan). */
   style?: string
   /** Daftar varian produk (warna/tipe) untuk pamer varian; <2 = perilaku lama. */
@@ -550,7 +551,7 @@ export function promptKonsistensiAffiliateServer(opts: {
     return susunPromptPovAffiliate({
       script: opts.script, cta: opts.cta, durationSeconds: opts.durationSeconds,
       style: opts.style, varianProduk, latarSeed: opts.latarSeed,
-      adaProduk: opts.adaProduk,
+      adaProduk: opts.adaProduk, audioMode: opts.audioMode,
     })
   }
   const baris: string[] = intiVarian
@@ -678,7 +679,7 @@ export interface BulkDeps {
    *  dipertahankan (fallback TTS hanya bila nyaris bisu), POV = voiceover native Omni 1.2
    *  (TTS hanya fallback bila nyaris bisu). Opsional di deps supaya stub test lama tetap jalan;
    *  default produksi memakai jaminNarasiAffiliate. */
-  narasi?: (buf: Buffer, userId: number, script: string, cta: string, style?: string, durasiDetik?: number) => Promise<HasilNarasiAffiliate>
+  narasi?: (buf: Buffer, userId: number, script: string, cta: string, style?: string, durasiDetik?: number, audioMode?: string) => Promise<HasilNarasiAffiliate>
   /** Simpan buffer video ke R2/disk; kembalikan URL publik permanen. */
   simpan: (buf: Buffer, nama: string) => Promise<string>
   ambilMedia: (url: string, label: string) => Promise<{ media?: string; gagal?: string }>
@@ -719,7 +720,7 @@ export function buatDepsDefault(): BulkDeps {
     pollStatus: (taskId, accountId) => fetchNexabotOmniStatusSession(taskId, accountId),
     unduh: (taskId, accountId) => fetchNexabotOmniDownloadSession(taskId, accountId),
     bersihkan: (buf) => cleanVideoWatermark(buf, { normalisasiAudio: true }),
-    narasi: (buf, userId, script, cta, style, durasiDetik) => jaminNarasiAffiliate(buf, { userId, script, cta, style, durationSeconds: durasiDetik }),
+    narasi: (buf, userId, script, cta, style, durasiDetik, audioMode) => jaminNarasiAffiliate(buf, { userId, script, cta, style, durationSeconds: durasiDetik, audioMode }),
     simpan: simpanHasilDefault,
     ambilMedia: (url, label) => ambilMediaReferensi(url, label),
     cekKelayakanKunci: (userId) => bulkCookieEligible(userId),
@@ -1057,7 +1058,7 @@ async function prosesSatuVarianBulkDalam(
   runId: number,
   variant: VarianBulk,
   media: MediaBulk,
-  campaign: { name: string; character_note: string; video_duration?: number; style?: string; product_variants?: string },
+  campaign: { name: string; character_note: string; video_duration?: number; style?: string; product_variants?: string; audio_mode?: string },
   product: { name: string; description: string; price?: string },
   deps: BulkDeps,
 ): Promise<'selesai' | 'gagal' | 'dilewati'> {
@@ -1242,6 +1243,7 @@ async function prosesSatuVarianBulkDalam(
       latarSeed: variant.id,
       style: campaign.style,
       productVariants: campaign.product_variants,
+      audioMode: campaign.audio_mode,
     })
     const validasi = validateOmniFlashPayload({
       mode: media.media.length ? 'i2v' : 't2v',
@@ -1356,8 +1358,8 @@ async function prosesSatuVarianBulkDalam(
         let buf = bufMentah
         try {
           const hasilNarasi = await (deps.narasi
-            || ((b: Buffer, u: number, sc: string, c: string, st?: string, d?: number) => jaminNarasiAffiliate(b, { userId: u, script: sc, cta: c, style: st, durationSeconds: d })))(
-            buf, userId, variant.script, variant.cta, campaign.style, durasiVarian,
+            || ((b: Buffer, u: number, sc: string, c: string, st?: string, d?: number, am?: string) => jaminNarasiAffiliate(b, { userId: u, script: sc, cta: c, style: st, durationSeconds: d, audioMode: am })))(
+            buf, userId, variant.script, variant.cta, campaign.style, durasiVarian, campaign.audio_mode,
           )
           buf = hasilNarasi.buffer
           tambahLogBulkRun(

@@ -2061,7 +2061,7 @@ export async function saveNexabotResult(
   path?: string,
   /** Narasi affiliate: teks script+CTA + gaya campaign. Berorang =
    *  dialog asli Omni dipertahankan server; POV = voiceover native Omni dipertahankan. */
-  opts?: { narasi?: string; narasiStyle?: string; aspectRatio?: string }
+  opts?: { narasi?: string; narasiStyle?: string; narasiAudioMode?: string; aspectRatio?: string }
 ): Promise<{ ok: boolean; url?: string; error?: string; watermark?: { applied: boolean; via: string }; narasi?: { applied: boolean; sumber?: string; reason?: string } }> {
   const auth = fillAuthFromStorage(normalizeAuth(authOverride))
   const { apiKey, cookies } = normalizeValues(auth)
@@ -2078,7 +2078,7 @@ export async function saveNexabotResult(
         Authorization: `Bearer ${appToken}`,
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify({ filename: filename || undefined, narasi: opts?.narasi || undefined, narasiStyle: opts?.narasiStyle || undefined, aspect_ratio: opts?.aspectRatio || undefined }),
+      body: JSON.stringify({ filename: filename || undefined, narasi: opts?.narasi || undefined, narasiStyle: opts?.narasiStyle || undefined, narasiAudioMode: opts?.narasiAudioMode || undefined, aspect_ratio: opts?.aspectRatio || undefined }),
     })
 
     const data = await res.json().catch(() => null)

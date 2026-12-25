@@ -2692,7 +2692,7 @@ async function simpanHasilJob(
     const teksNarasi = typeof req.body?.narasi === 'string' ? req.body.narasi.trim().slice(0, 600) : ''
     const gayaNarasi = typeof req.body?.narasiStyle === 'string' ? req.body.narasiStyle.trim().slice(0, 80) : ''
     if (teksNarasi && String(req.body?.filename || '').startsWith('affiliate-auto-') && String(mimeHasil).startsWith('video/')) {
-      const hasilNarasi = await jaminNarasiAffiliate(bufferHasil, { userId, script: teksNarasi, style: gayaNarasi })
+      const hasilNarasi = await jaminNarasiAffiliate(bufferHasil, { userId, script: teksNarasi, style: gayaNarasi, audioMode: typeof req.body?.narasiAudioMode === 'string' ? req.body.narasiAudioMode : undefined })
       narasi = { applied: hasilNarasi.applied, sumber: hasilNarasi.sumber, ...(hasilNarasi.reason ? { reason: hasilNarasi.reason } : {}) }
       if (hasilNarasi.applied && hasilNarasi.sumber !== 'omni') {
         bufferHasil = hasilNarasi.buffer

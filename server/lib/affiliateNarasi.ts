@@ -597,9 +597,10 @@ export interface DepsNarasiAffiliate {
  */
 export async function jaminNarasiAffiliate(
   video: Buffer,
-  opts: { userId: number; script?: string | null; cta?: string | null; style?: string | null; mode?: ModeNarasiAffiliate; durationSeconds?: number | null },
+  opts: { userId: number; script?: string | null; cta?: string | null; style?: string | null; mode?: ModeNarasiAffiliate; durationSeconds?: number | null; audioMode?: string | null },
   deps: DepsNarasiAffiliate = {},
 ): Promise<HasilNarasiAffiliate> {
+  if (String(opts.audioMode || '').trim() === 'sinematik') return { buffer: video, applied: true, sumber: 'omni', reason: 'mode sinematik: musik latar saja, tanpa voiceover/TTS' }
   const teks = teksNarasiAffiliate(opts.script, opts.cta)
   if (!teks) return { buffer: video, applied: false, sumber: 'asli', reason: 'script+CTA kosong — tidak ada narasi untuk diucapkan' }
   // Kepanjangan untuk durasinya: pangkas script saja, CTA utuh; CTA

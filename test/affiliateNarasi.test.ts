@@ -210,7 +210,7 @@ test('seal jalur satuan: halaman mengirim narasi+gaya, relay menangani per gaya 
   assert.match(halaman, /narasiStyle: camp\?\.style/)
   assert.match(halaman, /narasi gagal ditangani/)
   const relay = fs.readFileSync(new URL('../server/routes/nexabot.ts', import.meta.url), 'utf8')
-  assert.match(relay, /jaminNarasiAffiliate\(bufferHasil, \{ userId, script: teksNarasi, style: gayaNarasi \}\)/)
+  assert.match(relay, /jaminNarasiAffiliate\(bufferHasil, \{ userId, script: teksNarasi, style: gayaNarasi, audioMode:/)
   assert.match(relay, /dialog asli Omni dipertahankan/)
   assert.match(relay, /startsWith\('affiliate-auto-'\)/)
   const klien = fs.readFileSync(new URL('../src/lib/nexabot.ts', import.meta.url), 'utf8')

@@ -2010,6 +2010,7 @@ db.exec(`
     character_image_url TEXT NOT NULL DEFAULT '',
     product_variants TEXT NOT NULL DEFAULT '',
     video_duration INTEGER NOT NULL DEFAULT 15,
+    audio_mode TEXT NOT NULL DEFAULT 'voiceover',
     voice TEXT NOT NULL DEFAULT '',
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
@@ -2154,6 +2155,9 @@ if (!kolomCampaign.some((c) => c.name === 'video_duration')) {
 // Campaign lama yang terlanjur tersimpan 20/30 detik (ditolak Omni Flash)
 // dinormalisasi ke 15 sekali jalan; idempoten.
 db.exec('UPDATE affiliate_auto_campaign SET video_duration = 15 WHERE video_duration NOT IN (5, 10, 15)')
+if (!kolomCampaign.some((c) => c.name === 'audio_mode')) {
+  db.exec("ALTER TABLE affiliate_auto_campaign ADD COLUMN audio_mode TEXT NOT NULL DEFAULT 'voiceover'")
+}
 
 // Foto produk jamak (maks 3, urut varian warna) per produk: DB lama hanya
 // punya image_url tunggal. image_url tetap foto pertama (kompatibilitas),

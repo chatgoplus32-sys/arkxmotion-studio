@@ -1900,3 +1900,15 @@ test('template terkunci deterministik: AI bebas dibuang, validator menolak sebel
   const rute = fs.readFileSync(new URL('../server/routes/affiliateAuto.ts', import.meta.url), 'utf8')
   assert.match(rute, /validasiTemplateDialogAffiliate/)
 })
+
+test('audio POV: voiceover tanpa musik vs sinematik musik saja (client = server)', () => {
+  const dasar = { videoPrompt: 'x', script: 'Bahannya adem', cta: 'Klik keranjang!', namaProduk: 'Kemeja', adaKarakter: false, adaProduk: true, style: 'Review POV', productVariants: ['Kemeja Navy', 'Kemeja Mint'] }
+  const vo = promptKonsistensiAffiliate({ ...dasar, audioMode: 'voiceover' })
+  assert.match(vo, /VOICEOVER LOCK/)
+  assert.match(vo, /TANPA MUSIK: tidak ada musik latar sama sekali/)
+  assert.equal(promptKonsistensiAffiliateServer({ ...dasar, audioMode: 'voiceover' }), vo)
+  const sin = promptKonsistensiAffiliate({ ...dasar, audioMode: 'sinematik' })
+  assert.match(sin, /AUDIO SINEMATIK: tidak ada ucapan, voiceover, dialog/)
+  assert.doesNotMatch(sin, /VOICEOVER LOCK|Bahannya adem/)
+  assert.equal(promptKonsistensiAffiliateServer({ ...dasar, audioMode: 'sinematik' }), sin)
+})

@@ -1386,6 +1386,7 @@ export function susunPromptPovAffiliate(opts: {
   varianProduk?: string[]
   latarSeed?: number
   adaProduk?: boolean
+  audioMode?: string | null
 }): string {
   const d = Number(opts.durationSeconds)
   const durasi = Number.isFinite(d) && d > 0 ? d : 15
@@ -1422,9 +1423,13 @@ export function susunPromptPovAffiliate(opts: {
   const referensi = opts.adaProduk
     ? 'Produknya sama persis seperti foto referensi produk (bentuk dan warna, polos tanpa tulisan/logo), berubah mengikuti varian.'
     : ''
+  const sinematik = String(opts.audioMode || '').trim() === 'sinematik'
   return [
     pembuka + adegan + ' ' + larangan + (referensi ? ' ' + referensi : ''),
-    blokUcapanAffiliate({ script: opts.script, cta: opts.cta, durasiDetik: durasi, pov: true }),
+    sinematik
+      ? 'AUDIO SINEMATIK: tidak ada ucapan, voiceover, dialog, atau kata apa pun di seluruh video. Hanya musik latar sinematik instrumental yang elegan dan suara alami tangan menyentuh produk/bahan, mengalir dari awal sampai akhir.'
+      : blokUcapanAffiliate({ script: opts.script, cta: opts.cta, durasiDetik: durasi, pov: true })
+        + ' TANPA MUSIK: tidak ada musik latar sama sekali, hanya voiceover dan suara alami tangan menyentuh produk yang sangat pelan, supaya voiceover tidak tabrakan dengan musik.',
   ].join('\n')
 }
 

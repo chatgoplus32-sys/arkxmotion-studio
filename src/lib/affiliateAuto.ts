@@ -97,6 +97,7 @@ export function promptKonsistensiAffiliate(opts: {
   fotoStoryboard?: boolean
   /** Geser rotasi latar per varian (ID varian) agar 5 video tidak berlatar sama. */
   latarSeed?: number
+  audioMode?: string | null
   /** Gaya campaign; gaya POV = tangan saja tanpa orang (foto karakter diabaikan). */
   style?: string
   /** Daftar varian produk (warna/tipe) untuk pamer varian; <2 = perilaku lama. */
@@ -155,7 +156,7 @@ export function promptKonsistensiAffiliate(opts: {
     return susunPromptPovAffiliate({
       script: opts.script, cta: opts.cta, durationSeconds: opts.durationSeconds,
       style: opts.style, varianProduk, latarSeed: opts.latarSeed,
-      adaProduk: opts.adaProduk,
+      adaProduk: opts.adaProduk, audioMode: opts.audioMode,
     })
   }
   const baris: string[] = intiVarian
