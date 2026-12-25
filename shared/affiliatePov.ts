@@ -1512,7 +1512,7 @@ export function susunPromptBerorangAffiliate(opts: {
       ? varian.map((v) => `${v} (${ciriSingkatVarianId(v)})`).join(', lalu ')
       : 'produk ini'
     const urutan = varian.length >= 2
-      ? `Frame pertama sudah adegan ruangan ini (bukan foto referensi, bukan luar ruangan), tangannya memegang kait hanger kayu berisi ${daftar}, bergantian satu per satu di samping badannya, tiap varian tampil sama lama bergantian tepat waktu. Di akhir ia memegang tepat dua hanger sekaligus, satu di tangan kiri dan satu di tangan kanan: di kiri ${varian[varian.length - 2]}, di kanan ${varian[varian.length - 1]}, keduanya tetap terangkat kiri-kanan sampai frame terakhir, tidak diturunkan, tidak ada hanger ketiga.`
+      ? `Frame pertama sudah adegan ruangan ini (bukan foto referensi, bukan luar ruangan), tangannya memegang kait hanger kayu berisi ${daftar}, bergantian satu per satu di samping badannya, hanya satu hanger terlihat pada satu waktu sebelum penutup, tiap varian tampil sama lama. Di akhir ia memegang tepat dua hanger sekaligus, satu di tangan kiri dan satu di tangan kanan: di kiri ${varian[varian.length - 2]}, di kanan ${varian[varian.length - 1]}, keduanya tetap terangkat kiri-kanan sampai frame terakhir, tidak diturunkan, tidak ada hanger ketiga.`
       : `Dari frame pertama sampai frame terakhir ia memegang hanger kayu berisi ${daftar} di samping badannya.`
     const catatan = catatanKarakterAmanAffiliate(opts.catatanKarakter, opts.adaKarakter)
     const pemetaan = (opts.jumlahFotoProduk || 0) > 1 && pamerVarian
