@@ -587,9 +587,11 @@ function requestFor(candidate: Candidate, validated: ValidatedNexabot): Upstream
       return {
         url: `${base}/api/v1/voice`,
         body: JSON.stringify({
+          mode: 'natural',
           text: p.text,
           voice_id: p.speaker_id,
-          language_code: String(p.language_code).replace(/-([a-z]{2})$/i, (_m, r: string) => `-${r.toUpperCase()}`),
+          language: String(p.language_code).split('-')[0].toLowerCase() || 'id',
+          model: 'eleven_multilingual_v2',
           speed: p.speed,
         }),
         contentType: 'application/json',

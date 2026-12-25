@@ -527,32 +527,51 @@ async function proses(id: number, opts?: { rescue?: boolean }): Promise<void> {
     }
     if (!mentah) throw unduhErr || new Error('Hasil YT Short tidak bisa diunduh dari ARKX Nxbot')
     let bufferHasil = mentah
+    // Watermark gambar scene ikut bergerak kena Ken Burns/parallax, jadi
+    // pembersih mode bergerak (deteksi berkala + interpolasi) — bukan satu
+    // plan tetap. Hasil bersih inilah yang disimpan sebagai download utama;
+    // remover gagal total -> video asli tetap disimpan dan ditandai.
+    let watermark = { applied: false, via: 'none', reason: '' }
     try {
-      const bersih = await cleanVideoIfVideo(mentah, 'video/mp4', 'mp4')
+      const bersih = await cleanVideoIfVideo(mentah, 'video/mp4', 'mp4', { bergerak: true })
       bufferHasil = bersih.buffer
+      watermark = {
+        applied: bersih.applied,
+        via: bersih.via,
+        reason: String(bersih.reason || '').slice(0, 200),
+      }
       console.log(
         `[shorts] job ${id} watermark: ${bersih.via}` +
         (bersih.applied ? '' : ` (tidak dibersihkan${bersih.reason ? `: ${String(bersih.reason).slice(0, 120)}` : ''})`),
       )
     } catch (e: any) {
+      watermark = { applied: false, via: 'none', reason: String(e?.message || e).slice(0, 200) }
       console.warn(`[shorts] job ${id} pembersih watermark gagal — video asli disimpan:`, e?.message || e)
     }
     const stored = await storeMedia(bufferHasil, { ext: 'mp4', mimeType: 'video/mp4', prefix: 'shorts' })
     const url = stored.cdnUrl || `${APP_URL}${DISK_FILE_BASE}/${stored.key}`
     try { markNexabotJobFinished(upstreamJobId) } catch { /* lane best-effort */ }
-    const script: Script = {
+    const script: Script & { watermark: typeof watermark } = {
       title: String(job?.title || input.topic || 'Shorts').slice(0, 120),
       hook: '',
       scenes: [],
       caption: '',
       hashtags: '',
       renderedSeconds: Number(job?.duration) || input.seconds,
+      watermark,
     }
     setJob(id, {
-      status: 'done', stage: 'Selesai', progress: 100, result_url: url,
+      status: 'done',
+      stage: watermark.applied ? 'Selesai · tanpa watermark' : 'Selesai · watermark belum bersih',
+      progress: 100, result_url: url,
       script_json: JSON.stringify(script),
     })
-    notifikasi(row.user_id, true, `${script.title} — short kamu sudah jadi dan bisa diunduh.`, '/generate/shorts')
+    notifikasi(
+      row.user_id, true,
+      `${script.title} — short kamu sudah jadi dan bisa diunduh.` +
+        (watermark.applied ? ' Watermark sudah dibersihkan.' : ' Catatan: watermark belum berhasil dibersihkan, video asli tetap disimpan.'),
+      '/generate/shorts',
+    )
     try {
       const u = row.usage_id ? db.prepare('SELECT id, cost FROM nexabot_usage WHERE id = ?').get(row.usage_id) as { id: number; cost: number } | undefined : undefined
       alertGenerateBerhasil({

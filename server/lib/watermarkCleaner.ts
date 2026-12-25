@@ -138,6 +138,8 @@ function getEngine(): Promise<WatermarkEngine> {
   return enginePromise
 }
 
+const alphaMapCache = new Map<string, Promise<Float32Array>>()
+
 /** Cermin resolveAlphaMap di src/lib/gemini-watermark.ts. */
 async function resolveAlphaMap(
   size: number | null,
@@ -145,15 +147,28 @@ async function resolveAlphaMap(
 ): Promise<Float32Array | null> {
   if (!size) return null
   if (variant === 'v2') return null
-  const getMap = (key: number | string) =>
-    (getEngine() as Promise<{ getAlphaMap(k: number | string): Promise<Float32Array> }>)
-      .then((e) => e.getAlphaMap(key))
+  const getMap = (key: number | string) => {
+    const k = String(key)
+    let p = alphaMapCache.get(k)
+    if (!p) {
+      p = (getEngine() as Promise<{ getAlphaMap(k: number | string): Promise<Float32Array> }>)
+        .then((e) => e.getAlphaMap(key))
+      alphaMapCache.set(k, p)
+    }
+    return p
+  }
   if (variant === '20260520' && size === 96) return getMap('96-20260520')
   if (variant === 'outline-light') return getMap('96-outline-light')
   if (variant === 'outline-dark') return getMap('96-outline-dark')
-  if (variant && size !== 48 && size !== 96) return null
-  if (size !== 48 && size !== 96) return null
-  return getMap(size)
+  if (size === 48 || size === 96) return getMap(size)
+  // Watermark yang ikut ter-zoom/pan (mis. gambar scene Shorts Studio kena
+  // Ken Burns/parallax) terdeteksi pada ukuran non-katalog (40, 53, 106…).
+  // Dulu plan seperti ini dibuang dan watermark lolos; sekarang alpha map
+  // katalog terdekat di-resample ke ukuran terdeteksi.
+  if (size < 24 || size > 192) return null
+  const dasar = size < 72 ? 48 : 96
+  const map = await getMap(dasar)
+  return resampleAlphaBilinear(map, dasar, dasar, size, size)
 }
 
 /** Turunkan frame ke lebar target (nearest-neighbour) untuk deteksi skala lain. */
@@ -330,7 +345,7 @@ async function prosesExact(
   inFile: string,
   outFile: string,
   info: ProbeInfo,
-  plan: FramePlan,
+  plan: FramePlan | ((frameIndex: number, detik: number) => FramePlan | null),
   normalisasiAudio = false,
 ): Promise<void> {
   const frameBytes = info.width * info.height * 4
@@ -377,13 +392,18 @@ async function prosesExact(
     // yang bisa tumpang tindih memotong buffer yang sama.
     let potongan: Buffer[] = []
     let totalPotongan = 0
+    let frameIndex = 0
     for await (const chunk of decode.stdout as AsyncIterable<Buffer>) {
       potongan.push(chunk)
       totalPotongan += chunk.length
       while (totalPotongan >= frameBytes) {
         const gabung = potongan.length === 1 ? potongan[0] : Buffer.concat(potongan, totalPotongan)
         const frame = gabung.subarray(0, frameBytes)
-        applyReverseAlphaToFrame(frame, info.width, plan)
+        const planFrame = typeof plan === 'function'
+          ? plan(frameIndex, info.fps > 0 ? frameIndex / info.fps : 0)
+          : plan
+        if (planFrame) applyReverseAlphaToFrame(frame, info.width, planFrame)
+        frameIndex++
         const sisa = gabung.subarray(frameBytes)
         potongan = sisa.length ? [Buffer.from(sisa)] : []
         totalPotongan = sisa.length
@@ -401,15 +421,109 @@ async function prosesExact(
   }
 }
 
+export interface SampelPlanWatermark {
+  detik: number
+  plan: FramePlan
+}
+
+const alphaSkalaCache = new Map<string, Float32Array>()
+
+function planSkala(plan: FramePlan, x: number, y: number, size: number): FramePlan {
+  if (size === plan.width) return { ...plan, x, y }
+  const kunci = `${plan.width}->${size}`
+  let alphaMap = alphaSkalaCache.get(kunci)
+  if (!alphaMap) {
+    alphaMap = resampleAlphaBilinear(plan.alphaMap, plan.width, plan.height, size, size)
+    alphaSkalaCache.set(kunci, alphaMap)
+  }
+  return { x, y, width: size, height: size, alphaMap, alphaGain: plan.alphaGain, blurResidual: plan.blurResidual }
+}
+
+/**
+ * Plan watermark pada waktu `detik` dari sampel-sampel deteksi berkala.
+ * Gerakan Ken Burns/parallax halus -> posisi+ukuran diinterpolasi linear
+ * antar sampel. Lompatan besar = potongan scene: jangan interpolasi
+ * melintasi potongan, pakai sampel terdekat.
+ */
+export function planWatermarkPadaWaktu(
+  sampel: SampelPlanWatermark[],
+  detik: number,
+): FramePlan | null {
+  if (!sampel.length) return null
+  if (detik <= sampel[0].detik) return sampel[0].plan
+  const akhir = sampel[sampel.length - 1]
+  if (detik >= akhir.detik) return akhir.plan
+  let i = 0
+  while (i < sampel.length - 1 && sampel[i + 1].detik < detik) i++
+  const a = sampel[i]
+  const b = sampel[i + 1]
+  const lompatan = Math.abs(b.plan.x - a.plan.x) + Math.abs(b.plan.y - a.plan.y)
+    + Math.abs(b.plan.width - a.plan.width) * 2
+  if (lompatan > 48) return detik - a.detik <= b.detik - detik ? a.plan : b.plan
+  const f = b.detik > a.detik ? (detik - a.detik) / (b.detik - a.detik) : 0
+  const size = Math.max(8, Math.round(a.plan.width + (b.plan.width - a.plan.width) * f))
+  return planSkala(
+    a.plan,
+    Math.round(a.plan.x + (b.plan.x - a.plan.x) * f),
+    Math.round(a.plan.y + (b.plan.y - a.plan.y) * f),
+    size,
+  )
+}
+
+/**
+ * Deteksi plan berkala (~1 detik sekali, maks 60 sampel, paralel 4) untuk
+ * watermark yang bergerak mengikuti gambar scene (Shorts Studio: gambar
+ * Gemini per scene di-zoom/pan/parallax, jadi sparkle kanan-bawah ikut
+ * bergerak+berubah ukuran — satu plan tetap tidak pernah menutupinya).
+ */
+async function sampelPlanBergerak(
+  inFile: string,
+  info: ProbeInfo,
+): Promise<SampelPlanWatermark[]> {
+  const durasi = Math.max(0, info.duration)
+  const jumlah = Math.max(3, Math.min(60, Math.ceil(durasi) + 1))
+  const waktu: number[] = []
+  for (let i = 0; i < jumlah; i++) {
+    const t = durasi > 0 ? (durasi * i) / Math.max(1, jumlah - 1) : 0
+    waktu.push(Math.min(Math.max(0, t), Math.max(0, durasi - 0.1)))
+  }
+  const hasil: (SampelPlanWatermark | null)[] = new Array(waktu.length).fill(null)
+  let berikut = 0
+  const pekerja = async () => {
+    for (;;) {
+      const i = berikut++
+      if (i >= waktu.length) return
+      const frame = await ambilFrameRgba(inFile, waktu[i], info)
+      if (!frame) continue
+      const plan = await buatPlanDariFrame(info.width, info.height, frame).catch(() => null)
+      if (plan) hasil[i] = { detik: waktu[i], plan }
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(4, waktu.length) }, pekerja))
+  return hasil.filter((s): s is SampelPlanWatermark => !!s)
+}
+
 /** Fallback seam-area: timpa region katalog kanan-bawah dengan blur. */
 async function prosesBlurRegion(
   inFile: string,
   outFile: string,
   info: ProbeInfo,
   normalisasiAudio = false,
+  lebar = false,
 ): Promise<void> {
   const cfg = detectWatermarkConfig(info.width, info.height)
-  const pos = calculateWatermarkPosition(info.width, info.height, cfg)
+  const katalog = calculateWatermarkPosition(info.width, info.height, cfg)
+  // Mode bergerak: watermark bisa berada jauh dari posisi katalog karena
+  // zoom/pan gambar scene, jadi pojok kanan-bawah ditutup lebih lebar
+  // sampai tepi frame — watermark tertutup walau exact gagal total.
+  const pos = lebar
+    ? {
+        x: Math.max(0, katalog.x - katalog.width),
+        y: Math.max(0, katalog.y - katalog.height),
+        width: info.width - Math.max(0, katalog.x - katalog.width),
+        height: info.height - Math.max(0, katalog.y - katalog.height),
+      }
+    : katalog
   // boxblur=radius:power:chromaRadius:chromaPower — radius harus lebih kecil
   // dari setengah ukuran plane-nya, kalau tidak FFmpeg menolak encode
   // (Invalid argument). Region kecil (mis. 48x48 untuk video 320x568):
@@ -441,11 +555,18 @@ async function prosesBlurRegion(
  * hasil relay NexaBot (`/save`, `/veo/save`) supaya semua hasil video
  * Animasi otomatis bersih, sementara hasil non-video tidak berubah.
  */
+export interface OpsiBersihWatermark {
+  normalisasiAudio?: boolean
+  /** Watermark bergerak mengikuti gambar (Shorts Studio): deteksi plan
+   *  berkala + interpolasi, bukan satu plan tetap untuk semua frame. */
+  bergerak?: boolean
+}
+
 export async function cleanVideoIfVideo(
   input: Buffer,
   mimeType: string,
   ext: string,
-  opts?: { normalisasiAudio?: boolean },
+  opts?: OpsiBersihWatermark,
 ): Promise<CleanVideoResult> {
   const mime = (mimeType || '').split(';')[0].trim().toLowerCase()
   const e = (ext || '').toLowerCase().replace(/^\./, '')
@@ -464,7 +585,7 @@ export async function cleanVideoIfVideo(
  */
 export async function cleanVideoWatermark(
   input: Buffer,
-  opts?: { normalisasiAudio?: boolean },
+  opts?: OpsiBersihWatermark,
 ): Promise<CleanVideoResult> {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'arkx-wm-'))
   const inFile = path.join(dir, 'in.mp4')
@@ -472,6 +593,37 @@ export async function cleanVideoWatermark(
   try {
     fs.writeFileSync(inFile, input)
     const info = await probeVideo(inFile)
+
+    if (opts?.bergerak) {
+      let sampel = await sampelPlanBergerak(inFile, info)
+      if (sampel.length) {
+        // Maks 2 lintasan: deteksi jauh dari posisi katalog (watermark
+        // ter-pan jauh) kadang meleset sebagian; sisa yang masih
+        // terdeteksi pada hasil lintasan pertama dibersihkan lagi.
+        // Frame bersih tidak menghasilkan plan, jadi lintasan kedua
+        // hanya jalan bila watermark memang masih ada.
+        let sumber = inFile
+        let totalSampel = 0
+        for (let lintasan = 1; lintasan <= 2 && sampel.length; lintasan++) {
+          totalSampel += sampel.length
+          const tujuan = lintasan === 1 ? outFile : path.join(dir, 'out2.mp4')
+          await prosesExact(
+            sumber, tujuan, info,
+            (_i, detik) => planWatermarkPadaWaktu(sampel, detik),
+            !!opts?.normalisasiAudio,
+          )
+          sumber = tujuan
+          if (lintasan === 1) sampel = await sampelPlanBergerak(sumber, info)
+        }
+        const buffer = fs.readFileSync(sumber)
+        if (!buffer.length) throw new Error('Hasil pembersihan exact bergerak kosong')
+        return { buffer, applied: true, via: 'gemini-exact', reason: `${totalSampel} sampel plan` }
+      }
+      await prosesBlurRegion(inFile, outFile, info, !!opts?.normalisasiAudio, true)
+      const buffer = fs.readFileSync(outFile)
+      if (!buffer.length) throw new Error('Hasil pembersihan blur kosong')
+      return { buffer, applied: true, via: 'seam-area', reason: 'exact bergerak tidak terdeteksi, pojok ditutup blur lebar' }
+    }
 
     // Sampling: awal, tengah, dan dekat akhir — watermark Gemini selalu ada
     // sepanjang video, jadi salah satu titik pasti kena.

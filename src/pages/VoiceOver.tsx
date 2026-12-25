@@ -10,6 +10,7 @@ import { useToastStore } from '@/stores/toastStore'
 import { useAuthStore } from '@/stores/authStore'
 import {
   submitNexabotElevenLabsResult,
+  submitNexabotNaturalTtsResult,
   submitNexabotVoiceClone,
   deleteNexabotVoice,
   fetchNexabotVoiceLibrary,
@@ -33,6 +34,7 @@ import {
   DEFAULT_VOICE_PROVIDER,
   NATURAL_DEFAULT_VOICE_ID,
   gabungSuaraNatural,
+  isNaturalDefaultVoice,
   naturalDefaultVoices,
   perluFallbackNatural,
   statusElevenLabs,
@@ -643,17 +645,15 @@ export default function VoiceOverPage() {
       addLog(`[2/3] 🚀 Generate suara...`, 'info')
       const auth = await buildAuth()
       if (auth.master) addLog('🏦 Memakai kunci ARKX Nxbot milik server', 'info')
-      const paramsNaturalDefault = {
-        provider: 'natural' as const,
-        text,
-        speakerId: NATURAL_DEFAULT_VOICE_ID,
-        languageCode: 'id-id',
-        language: 'indonesian',
-        speed: 1,
-      }
+      // Voice bawaan (Achernar/Achird/dkk) = job mode tts resmi Nexabot
+      // {mode, prompt, voice}; BUKAN voice_id ke /api/v1/voice (502).
+      const generateNaturalBawaan = (voice: string) =>
+        submitNexabotNaturalTtsResult({ text, voice }, auth, (msg) => addLog(`   ${msg}`))
       let hasil
       if (fallbackNatural) {
-        hasil = await submitNexabotElevenLabsResult(paramsNaturalDefault, auth)
+        hasil = await generateNaturalBawaan(NATURAL_DEFAULT_VOICE_ID)
+      } else if (!isEleven && isNaturalDefaultVoice(voiceId)) {
+        hasil = await generateNaturalBawaan(voiceId)
       } else try {
         hasil = await submitNexabotElevenLabsResult(isEleven ? {
           provider: 'elevenlabs',
@@ -663,6 +663,7 @@ export default function VoiceOverPage() {
           model: elevenModel,
         } : {
           provider: 'natural',
+          voiceMode: selectedVoice.isCloned || selectedVoice.kind === 'clone' ? 'clone' : 'natural',
           text,
           speakerId: voiceId,
           languageCode: LANGUAGE_CODES[language] || 'id-id',
@@ -683,7 +684,7 @@ export default function VoiceOverPage() {
         addLog(`⚠️ ElevenLabs gagal (${errEleven?.message || errEleven}) — fallback otomatis ke Natural TTS ${NATURAL_DEFAULT_VOICE_ID}, tanpa potong saldo lagi`, 'warn')
         setElevenDimuat(true)
         setElevenError(errEleven?.message || 'ElevenLabs gagal generate')
-        hasil = await submitNexabotElevenLabsResult(paramsNaturalDefault, auth)
+        hasil = await generateNaturalBawaan(NATURAL_DEFAULT_VOICE_ID)
       }
       addLog(`✅ Audio diterima dari upstream${hasil.duration ? ` (${hasil.duration.toFixed(2)} detik)` : ''}`, 'success')
       if (hasil.creditCost != null) {

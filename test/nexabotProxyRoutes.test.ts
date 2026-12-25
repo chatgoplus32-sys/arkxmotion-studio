@@ -756,10 +756,11 @@ test('/elevenlabs: API key memakai POST /api/v1/voice dan timestamps diteruskan'
   assert.equal(res.body.timestamps.length, 2)
   assert.match(calls[0], /\/api\/v1\/voice$/)
   assert.deepEqual(bodies[0], {
+    mode: 'natural',
     text: 'Halo dunia',
     voice_id: 'voice-1',
-    language: 'indonesian',
-    language_code: 'id-ID',
+    language: 'id',
+    model: 'eleven_multilingual_v2',
     speed: 1.1,
     instruct: 'female, cheerful',
     effect_preset: 'podcast',

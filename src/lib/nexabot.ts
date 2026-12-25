@@ -1922,12 +1922,7 @@ export async function pollNexabotJob(
         }
       }
       pollSebelumnyaSubmitLoop = true
-      // Kategori dari teks PROGRES, bukan stage: payload nyata membawa
-      // stage 'submitting' untuk kedua teks ("Trying to submit..." dan
-      // "Submitting to NexaVids...") — memakai stage membuat transisi
-      // maju tak terdeteksi dan timer macet tidak pernah reset.
-      const progText = lastProgress.toLowerCase()
-      const kategori = /submitting to|processing|rendering|generating/.test(progText) ? 'terkirim' : 'pra-submit'
+      const kategori = /submitting/.test(loopText) ? 'terkirim' : 'pra-submit'
       if (kategori !== kategoriSubmit) {
         if (kategoriSubmit) gantiKategoriSubmit++
         const maju = kategoriSubmit === 'pra-submit' && kategori === 'terkirim' && gantiKategoriSubmit <= 1
@@ -3100,6 +3095,8 @@ export function nexabotTimestampsToSrt(timestamps: NexabotVoiceTimestamp[]): str
 export interface NexabotElevenLabsParams {
   /** Layanan: elevenlabs = jalur web ElevenLabs, natural = NexaVoice 2.0 API. */
   provider?: 'elevenlabs' | 'natural'
+  /** Mode resmi /api/v1/voice untuk voice demo/clone: natural | clone. */
+  voiceMode?: 'natural' | 'clone'
   text: string
   /** Id voice upstream (hasil clone atau dari daftar /voices). */
   speakerId: string
@@ -3164,6 +3161,7 @@ export async function submitNexabotElevenLabsResult(
         },
       })
       if (params.provider) payload.provider = params.provider
+      if (params.voiceMode) payload.voiceMode = params.voiceMode
       // Parameter NexaVoice 2.0 — hanya jalur API key di relay yang memakainya.
       if (params.language) payload.language = params.language
       if (params.instruct) payload.instruct = params.instruct
@@ -3212,6 +3210,62 @@ export async function submitNexabotElevenLabsResult(
         || /fetch failed|Failed to fetch|network|timed out|timeout|gangguan/i.test(String(e?.message || ''))
       if (!transient || attempt === 2) throw e
       await new Promise((r) => setTimeout(r, 2000 * (attempt + 1)))
+    }
+  }
+  throw errorTerakhir
+}
+
+/**
+ * Natural TTS bawaan Nexabot (Achernar/Achird/dkk): jalur resminya BUKAN
+ * POST /api/v1/voice (itu voice_id demo/clone/desain NexaVoice), melainkan
+ * job mode `tts` dengan payload persis {mode, prompt, voice} — sama seperti
+ * nexabot_tts di katalog API. Mengirim nama bawaan sebagai voice_id +
+ * language "indonesian" ke /api/v1/voice membuat upstream menjawab 502
+ * (kasus Alexander 26 Des 2026, voice Achird 658 karakter), padahal di
+ * Nexabot sendiri generate-nya normal. Bahasa mengikuti teks prompt;
+ * endpoint ini tidak menerima language/speed/effect.
+ * Submit 502/503/504 sesaat diulang maks 3x dengan tiket charge yang sama
+ * (auth diteruskan apa adanya) — saldo member tidak dipotong ulang, dan
+ * relay juga failover ke akun server lain sebelum menjawab 5xx.
+ */
+export async function submitNexabotNaturalTtsResult(
+  params: { text: string; voice: string },
+  authOverride?: NexabotAuth | string,
+  onProgress?: (msg: string) => void,
+): Promise<NexabotElevenLabsResult> {
+  let errorTerakhir: any = null
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const submitted = await submitNexabot(
+        { mode: 'tts', prompt: params.text, voice: params.voice || 'Achernar' },
+        authOverride,
+      )
+      if (!submitted.ok || !submitted.jobId) {
+        if (submitted.downloadUrl) {
+          return { url: submitted.downloadUrl, timestamps: [], voiceId: params.voice, creditCost: submitted.creditCost, creditBalance: submitted.creditBalance }
+        }
+        throw new Error('Natural TTS: submit job gagal tanpa job id')
+      }
+      const job: any = await pollNexabotJob(submitted.jobId, authOverride, onProgress, {
+        maxAttempts: 120, baseMs: 2000, maxMs: 8000, maxTotalMs: 10 * 60 * 1000,
+      })
+      const urlLangsung = String(job?.download_url || job?.downloadUrl || job?.url || job?.result_url || '')
+      if (/^https?:\/\//i.test(urlLangsung)) {
+        return { url: urlLangsung, timestamps: [], voiceId: params.voice, creditCost: submitted.creditCost, creditBalance: submitted.creditBalance }
+      }
+      const dl = await downloadNexabotResult(submitted.jobId, authOverride)
+      if (!dl.ok || !dl.url) throw new Error(dl.error || 'Natural TTS: gagal mengunduh hasil job')
+      return { url: dl.url, timestamps: [], voiceId: params.voice, creditCost: submitted.creditCost, creditBalance: submitted.creditBalance }
+    } catch (e: any) {
+      errorTerakhir = e
+      // Job yang sudah lahir (gagal terminal/macet/poll timeout) tidak boleh
+      // di-submit ulang — hanya penolakan submit 5xx sesaat yang diulang.
+      const pesan = String(e?.message || '')
+      const transientSubmit = /HTTP (502|503|504)|gangguan|bad gateway|gateway timeout/i.test(pesan)
+        && !/job gagal|job berputar|masih memproses|polling timeout/i.test(pesan)
+      if (!transientSubmit || attempt === 2) throw e
+      onProgress?.(`Natural TTS kena 5xx sesaat — coba lagi otomatis (${attempt + 2}/3), tanpa potong saldo lagi...`)
+      await sleep(2000 * (attempt + 1))
     }
   }
   throw errorTerakhir

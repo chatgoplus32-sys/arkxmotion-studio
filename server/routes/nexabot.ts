@@ -1480,18 +1480,29 @@ router.post('/elevenlabs', async (req: Request, res: Response) => {
   const angka = (v: any, fallback: number): number =>
     typeof v === 'number' && Number.isFinite(v) ? v : fallback
   const bahasaWeb = String(body.languageCode || 'id-id')
-  const bahasaApi = bahasaWeb.replace(/-([a-z]{2})$/i, (_m, wilayah: string) => `-${wilayah.toUpperCase()}`)
   // NexaVoice 2.0 (POST /api/v1/voice): parameter tuning diteruskan apa adanya
   // bila klien mengirimnya — language berupa nama/kode (default indonesian),
   // sisanya divalidasi ke rentang dokumentasi upstream.
-  const namaBahasa = String(body.language || '').trim().slice(0, 40)
-    || ({ id: 'indonesian', en: 'english', ja: 'japanese', ko: 'korean', zh: 'chinese', ar: 'arabic', ms: 'malay', es: 'spanish', fr: 'french', de: 'german' } as Record<string, string>)[bahasaWeb.split('-')[0].toLowerCase()]
-    || 'indonesian'
+  // Kontrak resmi POST /api/v1/voice: {mode, text, voice_id, language, model}
+  // dengan language berupa KODE (id/en/ja...), bukan nama "indonesian", dan
+  // tanpa language_code ganda. Payload lama (language:"indonesian" +
+  // language_code:"id-ID" tanpa mode/model) dijawab upstream 502.
+  const kodeBahasa = (() => {
+    const mentah = String(body.language || '').trim().toLowerCase().slice(0, 40)
+    const dariNama = ({ indonesian: 'id', english: 'en', japanese: 'ja', korean: 'ko', chinese: 'zh', arabic: 'ar', malay: 'ms', spanish: 'es', french: 'fr', german: 'de', hindi: 'hi', portuguese: 'pt' } as Record<string, string>)[mentah]
+    if (dariNama) return dariNama
+    if (/^[a-z]{2,3}$/.test(mentah)) return mentah
+    return bahasaWeb.split('-')[0].toLowerCase() || 'id'
+  })()
+  const modeVoice = ['natural', 'clone'].includes(String(body.voiceMode || body.mode || ''))
+    ? String(body.voiceMode || body.mode)
+    : 'natural'
   const bodyNexaVoice: Record<string, unknown> = {
+    mode: modeVoice,
     text: teks,
     voice_id: speakerId,
-    language: namaBahasa,
-    language_code: bahasaApi,
+    language: kodeBahasa,
+    model: 'eleven_multilingual_v2',
     speed: Math.min(4, Math.max(0.25, angka(body.speed, 1))),
   }
   const instruct = String(body.instruct || '').trim()
@@ -1593,6 +1604,10 @@ router.post('/elevenlabs', async (req: Request, res: Response) => {
         },
     cobaCadanganSaatBelumDikonfigurasi: adaParamNexaVoice || paksaJalur,
     ringkasPercobaanGagal: adaParamNexaVoice || paksaJalur,
+    // 502/503/504 dari satu akun server bukan berarti upstream mati (di
+    // Nexabot sendiri bisa): pindah akun pool berikutnya dengan tiket
+    // charge yang sama, jadi saldo member tidak dipotong ulang.
+    cobaCadanganSaatStatus: paksaJalur ? [502, 503, 504] : undefined,
   })
   lepasReservasi(auth.accountId)
   if (hasil) {
@@ -1856,6 +1871,9 @@ router.post('/submit', async (req: Request, res: Response) => {
         body: JSON.stringify(bodyCadangan),
       }
     })(),
+    // Natural TTS (mode tts): 502 sesaat di akun pertama -> akun cadangan,
+    // tiket sama. Mode video tetap tanpa failover 5xx (job bisa sudah lahir).
+    cobaCadanganSaatStatus: body.mode === 'tts' ? [502, 503, 504] : undefined,
   })
   // Lane sudah dikunci job (kalau job terbentuk) atau upstream menolak — dua-duanya
   // berarti reservasi pemilihan akun sudah tidak diperlukan.

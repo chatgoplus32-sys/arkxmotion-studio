@@ -243,3 +243,21 @@ test('gangguan ElevenLabs hanya status + fallback natural, bukan blokir', () => 
   assert.equal(perluFallbackNatural('elevenlabs', 'voice1'), false)
   assert.equal(perluFallbackNatural('natural', ''), false)
 })
+
+test('natural bawaan Achird/Achernar lewat job mode tts resmi, bukan voice_id /api/v1/voice', () => {
+  const page = readFileSync(new URL('../src/pages/VoiceOver.tsx', import.meta.url), 'utf8')
+  const client = readFileSync(new URL('../src/lib/nexabot.ts', import.meta.url), 'utf8')
+  const relay = readFileSync(new URL('../server/routes/nexabot.ts', import.meta.url), 'utf8')
+  assert.match(page, /isNaturalDefaultVoice\(voiceId\)/)
+  assert.match(page, /submitNexabotNaturalTtsResult/)
+  assert.match(client, /mode: 'tts', prompt: params\.text, voice: params\.voice/)
+  assert.match(client, /pollNexabotJob\(submitted\.jobId/)
+  // Payload clone/demo resmi: mode + language kode + model, tanpa language_code.
+  assert.match(relay, /mode: modeVoice/)
+  assert.match(relay, /language: kodeBahasa/)
+  assert.match(relay, /eleven_multilingual_v2/)
+  assert.doesNotMatch(relay, /language_code: bahasaApi/)
+  // Failover akun server saat 502 sesaat, tiket charge sama.
+  assert.match(relay, /cobaCadanganSaatStatus: paksaJalur \? \[502, 503, 504\]/)
+  assert.match(relay, /body\.mode === 'tts' \? \[502, 503, 504\]/)
+})
