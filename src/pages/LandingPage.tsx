@@ -8,7 +8,7 @@ import MotionControlDemo from '@/components/landing/MotionControlDemo'
 import { DEFAULT_MEMBERSHIP_FEE, DEFAULT_MEMBERSHIP_FEE_ORIGINAL, WA_NUMBER } from '@/lib/membership'
 import { DEFAULT_PRO_FEE } from '@/lib/pro'
 import { DEFAULT_LICENSE_FEE } from '@/lib/license'
-import { isBoosterPackage, NEXABOT_BOOSTER_COMING_SOON } from '@/lib/nexabotWallet'
+import { isBoosterPackage, isNexavidsPackage, NEXABOT_BOOSTER_COMING_SOON } from '@/lib/nexabotWallet'
 import { PROVIDER_CONFIGS, HIDDEN_PROVIDERS } from '@/stores/providerManager'
 import { formatPublicCount, usePublicStats } from '@/lib/publicStats'
 
@@ -882,14 +882,17 @@ export default function LandingPage() {
                     : []
                 ).map((pkg) => {
                   const hanyaBooster = isBoosterPackage(pkg.slug)
+                  const hanyaNexavids = isNexavidsPackage(pkg.slug)
                   return (
                   <div key={pkg.slug} className={`rounded-xl border p-4 ${hanyaBooster ? 'border-fuchsia-400/30 bg-fuchsia-500/[0.08]' : 'border-cyan-400/25 bg-[#0066FF]/[0.08]'}`}>
                     <div className={`text-[13px] font-semibold ${hanyaBooster ? 'text-fuchsia-200' : 'text-cyan-200'}`}>Paket {pkg.label}</div>
                     <div className="mt-1 text-[18px] font-black tracking-tight">{rp(pkg.price)}</div>
                     <div className="text-[11px] text-white/65">
-                      {hanyaBooster
-                        ? `${NEXABOT_BOOSTER_COMING_SOON ? 'Coming soon · ' : ''}Omni Flash 1.2 & GPT Image tanpa batas · mode lain tetap per generate`
-                        : `Generate semua mode tanpa batas selama ${pkg.days} hari`}
+                      {hanyaNexavids
+                        ? `ARKXVIDS 2.0 semua mode tanpa batas selama ${pkg.days} hari · tanpa Premium Credit`
+                        : hanyaBooster
+                          ? `${NEXABOT_BOOSTER_COMING_SOON ? 'Coming soon · ' : ''}Omni Flash 1.2 & GPT Image tanpa batas · mode lain tetap per generate`
+                          : `Generate semua mode tanpa batas selama ${pkg.days} hari`}
                     </div>
                   </div>
                   )

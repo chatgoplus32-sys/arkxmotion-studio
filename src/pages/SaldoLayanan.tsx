@@ -327,6 +327,7 @@ export default function SaldoLayananPage() {
 
     const unlimited = nexabot?.unlimited
     const boosterPass = nexabot?.booster_unlimited
+    const nexavidsPass = nexabot?.nexavids_unlimited
     const sisa = (u: NexabotUnlimited) => {
       const label = nexabotRemainingLabel(u)
       return label ? ` · ${label}` : ''
@@ -348,9 +349,11 @@ export default function SaldoLayananPage() {
         // adanya — jangan tampil sebagai "Unlimited" untuk saldo yang tetap terpotong.
         note: unlimited?.active
           ? `Paket Unlimited aktif${sisa(unlimited)}`
-          : boosterPass?.active
-            ? `Premium Booster aktif${sisa(boosterPass)} · music/tts per generate`
-            : null,
+          : nexavidsPass?.active
+            ? `Unlimited Premium NexaVids 2.0 aktif${sisa(nexavidsPass)} · ARKXVIDS gratis`
+            : boosterPass?.active
+              ? `Premium Booster aktif${sisa(boosterPass)} · music/tts per generate`
+              : null,
       },
       seavi: {
         amount: seavi?.tokens ?? null,

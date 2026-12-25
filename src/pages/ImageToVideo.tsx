@@ -770,7 +770,8 @@ export default function ImageToVideoPage() {
   // (logika billing yang ada) — bukan gratis oleh Paket Unlimited/Booster.
   const nvSaldoPremium = nbWallet?.premium_credits ?? 0
   const nvSaldoRupiah = nbWallet?.balance ?? 0
-  const nvSaldoCukup = user?.role === 'admin' || nvSaldoPremium >= 0.5 || nvSaldoRupiah >= 500
+  const nvPaketAktif = !!nbWallet?.nexavids_unlimited?.active
+  const nvSaldoCukup = user?.role === 'admin' || nvPaketAktif || nvSaldoPremium >= 0.5 || nvSaldoRupiah >= 500
   // ── Omni Flash khusus ARKX Nxbot (jalur Biasa) ─────────────────────
   // Ritme: pilih model AI → mode → ukuran/kualitas → lampirkan →
   // prompt → periksa & buat. Hanya hidup di jalur Biasa + provider
@@ -1422,7 +1423,7 @@ export default function ImageToVideoPage() {
         setQuality(String(nvDuration))
         pangkasLampiranUntukMode(nvMode)
       }
-      addToast('Jalur Paket Premium — berbayar Premium Credit per generate, bukan Paket Unlimited. Ikuti langkah 1–6 berurutan.', 'info')
+      addToast('Jalur Paket Premium — berbayar Premium Credit per generate, kecuali Paket Unlimited Premium NexaVids 2.0 aktif. Ikuti langkah 1–6 berurutan.', 'info')
     } else {
       nvRatioTerakhirRef.current = ratio
       const biasa = biasaTerakhirRef.current
@@ -4217,7 +4218,7 @@ export default function ImageToVideoPage() {
           addLog(charge.premiumDeducted > 0
             ? `[1/3] 💎 Premium Credit terpotong ${charge.premiumDeducted.toLocaleString('id-ID')} ✓ sisa ${charge.premiumCredits} kredit`
             : charge.unlimited
-              ? `[1/3] 🎟️ ${nbWallet?.unlimited?.active ? 'Paket Unlimited' : 'Premium Booster'} aktif — generate ini gratis`
+              ? `[1/3] 🎟️ ${isNbNexavids && nbWallet?.nexavids_unlimited?.active ? 'Unlimited Premium NexaVids 2.0' : nbWallet?.unlimited?.active ? 'Paket Unlimited' : 'Premium Booster'} aktif — generate ini gratis`
               : `[1/3] 💰 Saldo terpotong ${formatRp(charge.deducted)} ✓ sisa ${formatRp(charge.balance)}`, 'success', 'nexabot')
         } else if (currentUser?.role === 'admin') {
           addLog(`[1/3] ⚡ Admin mode — skip saldo`, 'info', 'nexabot')
@@ -5922,7 +5923,7 @@ export default function ImageToVideoPage() {
         <div className="-mt-2 mb-4 flex flex-wrap items-center gap-2">
           <span className="rounded-full border border-amber-400/50 bg-amber-400/15 px-2 py-0.5 text-[11px] font-bold tracking-wide text-amber-600 dark:text-amber-300">PAKET PREMIUM</span>
           <span className="rounded-full border border-border bg-background/60 px-2 py-0.5 text-[11px] text-muted-foreground">
-            💎 Saldo Premium: <b className="text-foreground">{nvSaldoPremium.toLocaleString('id-ID')} kredit</b> · saldo Rupiah {formatRp(nvSaldoRupiah)} · bukan Paket Unlimited
+            💎 Saldo Premium: <b className="text-foreground">{nvSaldoPremium.toLocaleString('id-ID')} kredit</b> · saldo Rupiah {formatRp(nvSaldoRupiah)}{nvPaketAktif ? ' · ♾️ Unlimited Premium NexaVids 2.0 aktif' : ' · Paket Unlimited Premium NexaVids 2.0 Rp15.000/hari'}
           </span>
           <button
             type="button"
@@ -6198,10 +6199,9 @@ export default function ImageToVideoPage() {
           </div>
 
           <div className="mt-3 rounded-xl border border-amber-400/30 bg-amber-400/10 px-3.5 py-2.5 text-xs leading-relaxed text-muted-foreground" role="note">
-            <b className="text-foreground">Soal biaya, biar tidak salah paham:</b> setiap Generate di jalur ini
-            memotong <b className="text-foreground">0,5 Premium Credit</b> dari saldo Premium kamu — kalau saldo
-            Premium tidak cukup, dipotong dari <b className="text-foreground">saldo Rupiah Rp500</b>.
-            Jalur ini <b className="text-foreground">tidak gratis oleh Paket Unlimited / Premium Booster</b>.
+            <b className="text-foreground">Soal biaya, biar tidak salah paham:</b> {nvPaketAktif
+              ? <>paket <b className="text-foreground">Unlimited Premium NexaVids 2.0</b> kamu aktif — Generate di jalur ini <b className="text-foreground">gratis tanpa potongan</b> selama masa berlaku.</>
+              : <>setiap Generate di jalur ini memotong <b className="text-foreground">0,5 Premium Credit</b> dari saldo Premium kamu — kalau saldo Premium tidak cukup, dipotong dari <b className="text-foreground">saldo Rupiah Rp500</b>. Gratis hanya oleh <b className="text-foreground">Paket Unlimited Premium NexaVids 2.0 (Rp15.000/hari)</b>, bukan Paket Unlimited/Booster biasa.</>}
             Biaya tetap sama berapa pun durasinya (4–30 detik), dan kalau generate gagal, potongannya
             <b className="text-foreground"> kembali otomatis</b>.
             {!nvSaldoCukup && (

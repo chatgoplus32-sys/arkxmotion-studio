@@ -58,13 +58,15 @@ export interface NexabotPackagePlan {
    *  - 'all'     : semua mode ARKX Nxbot (Mingguan/Bulanan/Tahunan);
    *  - 'booster' : Omni Flash 1.2 + Omni Lama 10s + GPT Image — lihat
    *                `isBoosterModelName()`. Mode lain (music, tts) tetap
-   *                Rp/generate.
+   *                Rp/generate;
+   *  - 'nexavids': ARKXVIDS 2.0 semua mode (t2v/i2v/r2v/extend/img)
+   *                tanpa potongan Premium Credit/saldo per generate.
    *
    * Sengaja tidak ikut dikirim di objek `packages` respons: bentuk payload
    * itu diuji kontraknya (slug/label/price/days) dan dipakai klien lama.
    * Kelas paket dibaca lewat slug dengan `isBoosterPackage()`.
    */
-  scope?: 'all' | 'booster'
+  scope?: 'all' | 'booster' | 'nexavids'
 }
 
 /**
@@ -135,11 +137,29 @@ export const NEXABOT_PACKAGES: NexabotPackagePlan[] = [
     priceKey: 'nexabot_unlimited_daily_price',
     daysKey: 'nexabot_unlimited_daily_days',
   },
+  {
+    // Unlimited Premium NexaVids 2.0 (keputusan operator 25 Des 2026):
+    // Rp15.000/hari, ARKXVIDS 2.0 semua mode tanpa potongan Premium
+    // Credit/saldo per generate selama paket aktif. Model premium lain
+    // (HappyWAN/Seedance/Kling) dan model reguler tetap berbayar biasa.
+    slug: 'unlimited_nexavids_daily',
+    label: 'Premium NexaVids 2.0',
+    days: 1,
+    defaultPrice: 15000,
+    priceKey: 'nexabot_unlimited_nexavids_daily_price',
+    daysKey: 'nexabot_unlimited_nexavids_daily_days',
+    scope: 'nexavids',
+  },
 ]
 
 /** Slug paket Booster (Omni + GPT Image), bukan Unlimited semua mode. */
 export const NEXABOT_BOOSTER_SLUGS: string[] = NEXABOT_PACKAGES
   .filter((plan) => plan.scope === 'booster')
+  .map((plan) => plan.slug)
+
+/** Slug paket Unlimited Premium NexaVids 2.0 (ARKXVIDS 2.0 saja). */
+export const NEXABOT_NEXAVIDS_SLUGS: string[] = NEXABOT_PACKAGES
+  .filter((plan) => plan.scope === 'nexavids')
   .map((plan) => plan.slug)
 
 /**
@@ -173,6 +193,11 @@ export const NEXABOT_SCOPED_SLUGS: string[] = NEXABOT_PACKAGES
 /** Apakah slug ini paket Booster? Slug lama/kosong → tidak. */
 export function isBoosterPackage(slug: string | null | undefined): boolean {
   return NEXABOT_BOOSTER_SLUGS.includes(String(slug || ''))
+}
+
+/** Apakah slug ini paket Unlimited Premium NexaVids 2.0? */
+export function isNexavidsPackage(slug: string | null | undefined): boolean {
+  return NEXABOT_NEXAVIDS_SLUGS.includes(String(slug || ''))
 }
 
 /**
@@ -254,8 +279,8 @@ export const NEXABOT_MODEL_PRICES: Record<string, number> = {
   veo_i2v: 100,
   // ARKXVids 2.0 (POST /api/v1/premium, model nexavids): 0,5 Premium Credit per
   // generate (video maupun gambar) = Rp500 (1 Premium Credit = Rp1.000).
-  // Pass-through tanpa markup; TIDAK termasuk paket Unlimited/Booster
-  // (billing upstream khusus Premium Credit — ditegakkan di deduct).
+  // Pass-through tanpa markup; hanya gratis oleh paket Unlimited Premium
+  // NexaVids 2.0 (scope 'nexavids'), bukan Unlimited/Booster biasa.
   nexavids_t2v: 500,
   nexavids_i2v: 500,
   nexavids_r2v: 500,

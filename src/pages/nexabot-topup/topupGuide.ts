@@ -38,6 +38,7 @@ export interface TopupSummaryInput {
   credits?: number
   packageLabel?: string
   booster?: boolean
+  nexavids?: boolean
   /** Harga per generate reguler (Rp) untuk perkiraan saldo. */
   pricePerGenerate?: number
 }
@@ -68,15 +69,21 @@ export function buildTopupSummary(input: TopupSummaryInput): TopupSummary {
   if (input.kind === 'package') {
     const days = input.days ?? 0
     return {
-      kindLabel: input.booster ? 'Premium Booster' : 'Paket Unlimited',
-      title: `${input.booster ? 'Premium Booster' : 'Paket Unlimited'} ${input.packageLabel ?? ''} · ${days} hari`.trim(),
-      gets: input.booster
-        ? 'Omni Flash 1.2 & GPT Image tanpa potong saldo selama masa aktif. Music/TTS tetap memotong saldo.'
-        : 'Generate model reguler ARKX Nxbot tanpa potong saldo selama masa aktif.',
+      kindLabel: input.nexavids ? 'Unlimited Premium NexaVids 2.0' : input.booster ? 'Premium Booster' : 'Paket Unlimited',
+      title: input.nexavids
+        ? `Unlimited Premium NexaVids 2.0 · ${days} hari`
+        : `${input.booster ? 'Premium Booster' : 'Paket Unlimited'} ${input.packageLabel ?? ''} · ${days} hari`.trim(),
+      gets: input.nexavids
+        ? 'ARKXVIDS 2.0 semua mode tanpa batas dan tanpa potongan Premium Credit/saldo selama masa aktif.'
+        : input.booster
+          ? 'Omni Flash 1.2 & GPT Image tanpa potong saldo selama masa aktif. Music/TTS tetap memotong saldo.'
+          : 'Generate model reguler ARKX Nxbot tanpa potong saldo selama masa aktif.',
       expiry: `Masa aktif ${days} hari sejak pembayaran lunas${days > 1 ? '; beli lagi saat masih aktif, masa berlakunya ditumpuk' : ''}.`,
       warnings: [
         'Paket ini TIDAK menambah saldo Rupiah dan TIDAK menambah Premium Credit.',
-        'Model premium (ARKXVids 2.0, HappyWAN, HappyWan 45 detik, Seedance 2.5 Flash, Kling Motion Control 3.0) tetap berbayar Premium Credit/saldo — tidak gratis dari paket ini.',
+        input.nexavids
+          ? 'Hanya ARKXVIDS 2.0 yang gratis dari paket ini; model premium lain dan model reguler tetap berbayar.'
+          : 'Model premium (ARKXVids 2.0, HappyWAN, HappyWan 45 detik, Seedance 2.5 Flash, Kling Motion Control 3.0) tetap berbayar Premium Credit/saldo — tidak gratis dari paket ini.',
       ],
     }
   }
@@ -105,8 +112,10 @@ export function historyKindLabel(t: {
 }): string {
   const slug = String(t.package_slug || '')
   if (slug.startsWith('nexavids_')) return `Premium Credit ${t.credits || 0} kredit`
-  if (t.kind === 'unlimited') return slug.includes('booster') || slug.includes('seedance_daily')
-    ? `Premium Booster ${t.days || 1} hari`
-    : `Paket Unlimited ${t.days || 0} hari`
+  if (t.kind === 'unlimited') return slug === 'unlimited_nexavids_daily'
+    ? `Unlimited Premium NexaVids 2.0 ${t.days || 1} hari`
+    : slug.includes('booster') || slug.includes('seedance_daily')
+      ? `Premium Booster ${t.days || 1} hari`
+      : `Paket Unlimited ${t.days || 0} hari`
   return 'Top up Saldo Rupiah'
 }

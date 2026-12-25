@@ -13,6 +13,7 @@ import {
   NEXABOT_PRICING_SETTING_KEYS,
   NEXABOT_SCOPED_SLUGS,
   NEXABOT_BOOSTER_SLUGS,
+  NEXABOT_NEXAVIDS_SLUGS,
   NEXABOT_UNLIMITED_SLUG,
   NEXABOT_OMNI_MODELS,
   NEXABOT_IMAGE_MODELS,
@@ -25,6 +26,7 @@ import {
   getSeaviCharge,
   isRemovedNexabotModelName,
   isBoosterPackage,
+  isNexavidsPackage,
   isBoosterModelName,
   nexabotPackageName,
   parseNexabotPricing,
@@ -96,6 +98,7 @@ test('harga tiap varian dibaca terpisah (tidak saling bocor)', () => {
       // mengubahnya lewat kunci nexabot_unlimited_seedance_daily_*.
       ['unlimited_seedance_daily', 15000, 1],
       ['unlimited_daily', 7000, 1],
+      ['unlimited_nexavids_daily', 15000, 1],
     ],
   )
 })
@@ -112,7 +115,7 @@ test('katalog: Premium Booster = Rp 15.000 / 1 hari, scope booster', () => {
   assert.ok(NEXABOT_PACKAGES.indexOf(booster) > 0, 'varian baru harus di akhir katalog')
 
   assert.deepEqual(NEXABOT_BOOSTER_SLUGS, ['unlimited_seedance_daily'])
-  assert.deepEqual(NEXABOT_SCOPED_SLUGS, ['unlimited_seedance_daily'])
+  assert.deepEqual(NEXABOT_SCOPED_SLUGS, ['unlimited_seedance_daily', 'unlimited_nexavids_daily'])
   assert.equal(isBoosterPackage('unlimited_seedance_daily'), true)
   // Baris legacy (kolom baru, default '') tetap berarti Unlimited semua mode.
   assert.equal(isBoosterPackage(''), false)
@@ -364,4 +367,18 @@ test('katalog: Unlimited Harian = Rp 7.000 / 1 hari, semua mode (bukan Booster)'
   const tier = pricing.packages.find((p) => p.slug === 'unlimited_daily')
   assert.deepEqual([tier?.price, tier?.days], [9000, 2], 'harga/durasi dibaca dari kunci sendiri')
   assert.equal(pricing.packages[0].price, NEXABOT_PACKAGES[0].defaultPrice, 'tidak menular ke varian lain')
+})
+
+
+test('katalog: Unlimited Premium NexaVids 2.0 = Rp15.000 / 1 hari, scope nexavids', () => {
+  const paket = NEXABOT_PACKAGES.find((p) => p.slug === 'unlimited_nexavids_daily')
+  assert.ok(paket, 'varian Premium NexaVids harus ada di katalog')
+  assert.equal(paket.label, 'Premium NexaVids 2.0')
+  assert.equal(paket.defaultPrice, 15000)
+  assert.equal(paket.days, 1)
+  assert.equal(paket.scope, 'nexavids')
+  assert.deepEqual(NEXABOT_NEXAVIDS_SLUGS, ['unlimited_nexavids_daily'])
+  assert.equal(isNexavidsPackage('unlimited_nexavids_daily'), true)
+  assert.equal(isNexavidsPackage('unlimited_monthly'), false)
+  assert.equal(nexabotPackageName('unlimited_nexavids_daily', 1), 'Premium NexaVids 2.0 1 hari')
 })

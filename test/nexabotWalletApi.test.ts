@@ -640,3 +640,43 @@ test('chargeNexabotWallet: 401 sesi basi disegarkan lalu deduct diulang; sesi ma
     else (globalThis as any).localStorage = originalLocalStorage
   }
 })
+
+
+test('paket Unlimited Premium NexaVids 2.0: beli Rp15.000/hari, ARKXVIDS gratis, model lain tetap bayar', async () => {
+  setBalance(0)
+  const beli = await api('POST', '/api/nexabot/package', {
+    token: userToken,
+    body: { slug: 'unlimited_nexavids_daily', proof_note: 'an. Sari' },
+  })
+  assert.equal(beli.status, 201)
+  assert.equal(beli.body.package.amount, 15000)
+  assert.equal(beli.body.package.days, 1)
+  assert.equal(beli.body.package.package_slug, 'unlimited_nexavids_daily')
+
+  const approve = await api('PATCH', '/api/admin/topup/approve', {
+    token: adminToken,
+    body: { provider: 'nexabot', id: beli.body.package.id },
+  })
+  assert.equal(approve.status, 200)
+
+  const { body } = await api('GET', '/api/nexabot/balance', { token: userToken })
+  assert.equal(body.unlimited.active, false, 'paket NexaVids tidak mengaku Unlimited global')
+  assert.equal(body.nexavids_unlimited.active, true)
+  assert.equal(body.nexavids_unlimited.package_slug, 'unlimited_nexavids_daily')
+  assert.ok(body.packages.some((p: any) => p.slug === 'unlimited_nexavids_daily' && p.price === 15000 && p.days === 1))
+
+  for (const model of ['nexavids_t2v', 'nexavids_i2v', 'nexavids_r2v', 'nexavids_extend', 'nexavids_img']) {
+    const tagih = await api('POST', '/api/nexabot/deduct', { token: userToken, body: { model } })
+    assert.equal(tagih.status, 200, `${model} harus dilayani`)
+    assert.equal(tagih.body.deducted, 0, `${model} gratis oleh paket Premium NexaVids`)
+    assert.equal(tagih.body.premium_deducted, 0, `${model} tidak memotong Premium Credit`)
+    assert.equal(tagih.body.unlimited, true)
+  }
+  assert.equal(getBalance(), 0)
+
+  // Model premium lain dan model reguler tidak ikut gratis.
+  for (const model of ['happywan', 't2v']) {
+    const ditagih = await api('POST', '/api/nexabot/deduct', { token: userToken, body: { model } })
+    assert.equal(ditagih.status, 400, `${model} tetap berbayar`)
+  }
+})

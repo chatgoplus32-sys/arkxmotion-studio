@@ -45,6 +45,7 @@ export const NEXABOT_PACKAGE_FALLBACKS: NexabotPackage[] = [
   { slug: 'unlimited_yearly', label: 'Tahunan', price: 899000, days: 365 },
   { slug: 'unlimited_seedance_daily', label: 'Booster', price: 15000, days: 1 },
   { slug: 'unlimited_daily', label: 'Harian', price: 7000, days: 1 },
+  { slug: 'unlimited_nexavids_daily', label: 'Premium NexaVids 2.0', price: 15000, days: 1 },
 ]
 
 /**
@@ -63,6 +64,13 @@ export function isBoosterPackage(slug: string | null | undefined): boolean {
   return NEXABOT_BOOSTER_SLUGS.includes(String(slug || ''))
 }
 
+/** Slug paket Unlimited Premium NexaVids 2.0 — ARKXVIDS 2.0 saja, Rp15.000/hari. */
+export const NEXABOT_NEXAVIDS_SLUGS = ['unlimited_nexavids_daily']
+
+export function isNexavidsPackage(slug: string | null | undefined): boolean {
+  return NEXABOT_NEXAVIDS_SLUGS.includes(String(slug || ''))
+}
+
 /** Label durasi paket untuk pesan sukses (7 hari → "1 Minggu", dst). */
 export function nexabotUnlimitedDurationLabel(days: number): string {
   switch (days) {
@@ -79,13 +87,13 @@ export function nexabotUnlimitedDurationLabel(days: number): string {
  * langkah konfirmasi begitu pembayaran terverifikasi berhasil. Teksnya
  * format pesan chat (garis pembatas ━), dirender per baris di UI.
  */
-export function nexabotUnlimitedSuccessRemark(days: number, booster = false): string[] {
+export function nexabotUnlimitedSuccessRemark(days: number, booster = false, nexavids = false): string[] {
   return [
     '━━━━━━━━━━━━━━━━━━━━',
     '✅ PEMBAYARAN BERHASIL',
     '━━━━━━━━━━━━━━━━━━━━',
     '',
-    `♾️ ${booster ? 'Premium Booster' : 'Unlimited'} ${nexabotUnlimitedDurationLabel(days)} aktif`,
+    `♾️ ${nexavids ? 'Unlimited Premium NexaVids 2.0' : booster ? 'Premium Booster' : 'Unlimited'} ${nexabotUnlimitedDurationLabel(days)} aktif`,
     '',
     '⚠️ NO GARANSI — layanan/trik bisa mati kapan saja. Kami tidak bertanggung jawab. Harga murah ini hasil oprekan di belakang.',
     '',
@@ -108,7 +116,7 @@ export function isBoosterModelName(model: string | null | undefined): boolean {
   return NEXABOT_BOOSTER_OMNI_MODELS.includes(inti) || NEXABOT_BOOSTER_IMAGE_MODELS.includes(inti)
 }
 
-/** Cermin shared/pricing.ts: NexaVids 2.0 ditagih Premium Credit upstream — tidak pernah gratis oleh paket. */
+/** Cermin shared/pricing.ts: NexaVids 2.0 ditagih Premium Credit, kecuali paket Premium NexaVids aktif. */
 export function isNexavidsModelName(model: string | null | undefined): boolean {
   return String(model || '').toLowerCase().startsWith('nexavids')
 }
@@ -168,8 +176,9 @@ export const NEXABOT_BOOSTER_COMING_SOON_NOTE =
  * memutuskan lewat /deduct; ini hanya untuk tampilan (badge & copy).
  */
 export function nexabotFreeForModel(wallet: NexabotWallet | null | undefined, model: string): boolean {
-  // Model Premium Credit (NexaVids/HappyWAN/jalur web) tidak pernah gratis
-  // oleh paket Unlimited/Booster — server menegakkan hal yang sama di /deduct.
+  // ARKXVIDS 2.0 gratis hanya oleh paket Unlimited Premium NexaVids 2.0.
+  if (isNexavidsModelName(model)) return !!wallet?.nexavids_unlimited?.active
+  // Model Premium Credit lain tidak pernah gratis oleh paket.
   if (isPremiumCreditModelName(model)) return false
   return !!wallet?.unlimited?.active || (isBoosterModelName(model) && !!wallet?.booster_unlimited?.active)
 }
@@ -231,6 +240,8 @@ export interface NexabotWallet {
    * Booster karena Booster tidak menggratiskan music/tts.
    */
   booster_unlimited?: NexabotUnlimited
+  /** Status Unlimited Premium NexaVids 2.0 (ARKXVIDS 2.0 saja). */
+  nexavids_unlimited?: NexabotUnlimited
   /** Saldo Premium Credit model premium (satuan kredit; 0,5–1,5 per generate). */
   premium_credits?: number
   /** Katalog paket Premium Credit versi server. */
@@ -347,6 +358,7 @@ export async function fetchNexabotWallet(token: string): Promise<NexabotWallet |
       // Build server lama belum mengirim status Booster; tanpa field ini UI
       // tetap memakai status unlimited biasa.
       booster_unlimited: data.booster_unlimited || undefined,
+      nexavids_unlimited: data.nexavids_unlimited || undefined,
       premium_credits: typeof data.premium_credits === 'number' ? data.premium_credits : 0,
       premium_packs: Array.isArray(data.premium_packs) && data.premium_packs.length > 0
         ? data.premium_packs

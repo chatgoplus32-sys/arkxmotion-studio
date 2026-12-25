@@ -12,6 +12,10 @@
 //    `tts`) dan mode lain tetap dipotong per generate, dan status `unlimited`
 //    di /balance sengaja TIDAK ikut menyala supaya UI tidak menjanjikan gratis
 //    yang tidak ada; status Booster sendiri ada di `booster_unlimited`.
+//  - varian `unlimited_nexavids_daily` ber-scope 'nexavids' (Unlimited
+//    Premium NexaVids 2.0, Rp15.000/hari): membebaskan ARKXVIDS 2.0 semua
+//    mode dari potongan Premium Credit/saldo; statusnya di
+//    `nexavids_unlimited`, tidak menyalakan `unlimited` global.
 //  - /deduct mengembalikan `usage_id` sehingga refund saat generate gagal
 //    menunjuk catatan pemotongan yang tepat (CreatePulse hanya bisa "model
 //    terakhir" yang bisa salah kalau ada dua job jalan bersamaan).
@@ -32,6 +36,8 @@ import {
   NEXABOT_BOOSTER_COMING_SOON_NOTE,
   NEXABOT_PACKAGES,
   NEXABOT_SCOPED_SLUGS,
+  NEXABOT_BOOSTER_SLUGS,
+  NEXABOT_NEXAVIDS_SLUGS,
   NEXABOT_PRICING_DEFAULTS,
   nexabotPriceForModel,
   NEXABOT_PRICING_KEYS,
@@ -195,7 +201,33 @@ function getActivePackage(userId: number, hanyaSemuaMode = true): PackageRow | u
  * Omni Lama 10s, dan GPT Image; mode lain (music, tts) tetap butuh paket semua-mode.
  */
 function getActivePackageForModel(userId: number, model?: string): PackageRow | undefined {
-  return getActivePackage(userId, !isBoosterModelName(model))
+  if (isNexavidsModelName(model)) return getActiveNexavidsPackage(userId)
+  if (isBoosterModelName(model)) return getActiveBoosterPackage(userId)
+  return getActivePackage(userId, true)
+}
+
+/** Paket aktif dengan slug tertentu saja (kelas ber-scope). */
+function getActivePackageBySlugs(userId: number, slugs: string[]): PackageRow | undefined {
+  if (!slugs.length) return undefined
+  return db.prepare(`
+    SELECT id, amount, days, started_at, expires_at, package_slug
+    FROM nexabot_topup
+    WHERE user_id = ? AND kind = 'unlimited' AND status = 'approved'
+      AND expires_at IS NOT NULL AND datetime(expires_at) > datetime('now')
+      AND package_slug IN (${slugs.map(() => '?').join(', ')})
+    ORDER BY datetime(expires_at) DESC
+    LIMIT 1
+  `).get(userId, ...slugs) as PackageRow | undefined
+}
+
+/** Premium Booster aktif, atau Unlimited semua mode (membebaskan lebih banyak). */
+function getActiveBoosterPackage(userId: number): PackageRow | undefined {
+  return getActivePackageBySlugs(userId, NEXABOT_BOOSTER_SLUGS) || getActivePackage(userId, true)
+}
+
+/** Unlimited Premium NexaVids 2.0 aktif (hanya paket itu yang membebaskan ARKXVIDS). */
+function getActiveNexavidsPackage(userId: number): PackageRow | undefined {
+  return getActivePackageBySlugs(userId, NEXABOT_NEXAVIDS_SLUGS)
 }
 
 function daysLeft(expiresAt: string | null): number {
@@ -345,7 +377,8 @@ router.get('/balance', authenticateToken, async (req: AuthRequest, res: Response
       // Status Premium Booster. Paket ini TIDAK menggratiskan music/tts, jadi ia
       // sengaja tidak digabung ke `unlimited` — UI menampilkannya sebagai
       // "Booster" terpisah dengan daftar yang dibebaskannya.
-      booster_unlimited: unlimitedPayload(getActivePackage(walletUserId, false)),
+      booster_unlimited: unlimitedPayload(getActiveBoosterPackage(walletUserId)),
+      nexavids_unlimited: unlimitedPayload(getActiveNexavidsPackage(walletUserId)),
       // Saldo Premium Credit khusus NexaVids 2.0 (dalam satuan kredit;
       // 1 generate = 0,5 kredit) + katalog paket topup-nya.
       premium_credits: premiumCredits(walletUserId),
@@ -444,14 +477,16 @@ router.post('/package', authenticateToken, async (req: AuthRequest, res: Respons
     // sama seperti yang dipakai getActivePackage.
     const kelasBerScope = (plan.scope || 'all') !== 'all'
     const tandaSlug = NEXABOT_SCOPED_SLUGS.map(() => '?').join(', ')
-    const kondisiSlug = NEXABOT_SCOPED_SLUGS.length
-      ? kelasBerScope
-        ? `AND package_slug IN (${tandaSlug})`
-        : 'AND (package_slug IS NULL OR package_slug NOT IN (' + tandaSlug + '))'
-      : ''
+    // Per kelas scope persis: pending Booster tidak memblokir Premium
+    // NexaVids dan sebaliknya; pending paket semua-mode tetap satu kelas.
+    const kondisiSlug = kelasBerScope
+      ? 'AND package_slug = ?'
+      : NEXABOT_SCOPED_SLUGS.length
+        ? 'AND (package_slug IS NULL OR package_slug NOT IN (' + tandaSlug + '))'
+        : ''
     const pending = db.prepare(
       `SELECT id FROM nexabot_topup WHERE user_id = ? AND kind = 'unlimited' AND status = 'pending' ${kondisiSlug}`
-    ).get(userId, ...(NEXABOT_SCOPED_SLUGS.length ? NEXABOT_SCOPED_SLUGS : [])) as { id: number } | undefined
+    ).get(userId, ...(kelasBerScope ? [plan.slug] : NEXABOT_SCOPED_SLUGS)) as { id: number } | undefined
     if (pending) {
       return res.status(400).json({
         error: `Masih ada pembelian paket ${plan.label} yang menunggu approval admin`,
@@ -548,7 +583,8 @@ router.get('/topups/mine', authenticateToken, (req: AuthRequest, res: Response) 
     res.json({
       topups,
       unlimited: unlimitedPayload(getActivePackage(walletUserId)),
-      booster_unlimited: unlimitedPayload(getActivePackage(walletUserId, false)),
+      booster_unlimited: unlimitedPayload(getActiveBoosterPackage(walletUserId)),
+      nexavids_unlimited: unlimitedPayload(getActiveNexavidsPackage(walletUserId)),
     })
   } catch (error) {
     console.error('ARKX Nxbot list topups error:', error)
@@ -603,20 +639,23 @@ export function potongSaldoNexabotServer(
   // supaya jumlah generate per user tetap terlihat di riwayat/statistik.
   // Untuk Omni/GPT Image, Premium Booster juga dihitung; untuk music/tts
   // paket itu sengaja diabaikan server, bukan klien.
-  // NexaVids 2.0 dikecualikan total dari paket: billing upstream-nya
-  // Premium Credit khusus (0,5/generate), bukan kredit reguler/API
-  // Unlimited — paket member mana pun tidak menggratiskan model ini.
-  // Model premium (NexaVids/HappyWAN) dibayar dari saldo Premium Credit bila
-  // ada, selain itu dari saldo Rupiah sebesar tarif modelnya.
+  // Model premium dibayar dari saldo Premium Credit bila ada, selain itu
+  // saldo Rupiah — kecuali ARKXVIDS 2.0 bila paket Unlimited Premium
+  // NexaVids 2.0 aktif: generate gratis tanpa menyentuh Premium Credit.
+  // Paket Unlimited/Booster biasa tetap tidak menggratiskan model premium.
   const premiumModel = isPremiumCreditModelName(model)
   const unitButuh = premiumUnitsForModel(model)
-  const pkg = premiumModel ? undefined : getActivePackageForModel(walletUserId, model)
+  const pkg = isNexavidsModelName(model)
+    ? getActiveNexavidsPackage(walletUserId)
+    : premiumModel
+      ? undefined
+      : getActivePackageForModel(walletUserId, model)
 
   const gratisBooster = isBoosterModelName(model)
   const pricing = getNexabotPricing()
   // Model berharga khusus (mis. ElevenLabs 0,02 kredit) memakai tarifnya sendiri.
   const cost = pkg ? 0 : nexabotPriceForModel(model, pricing.price)
-  const punyaPremium = premiumModel && premiumUnits(walletUserId) >= unitButuh
+  const punyaPremium = !pkg && premiumModel && premiumUnits(walletUserId) >= unitButuh
 
   if (!punyaPremium && balance < cost) {
     // Varian termurah yang MEMBEBASKAN MODE INI disebut supaya user punya
@@ -628,7 +667,7 @@ export function potongSaldoNexabotServer(
     return {
       ok: false,
       error: premiumModel
-        ? `Saldo ARKX Nxbot tidak cukup (Rp ${balance.toLocaleString('id-ID')}) dan tidak ada Premium Credit aktif. Butuh Rp ${cost.toLocaleString('id-ID')} atau ${(unitButuh / 4).toLocaleString('id-ID')} Premium Credit — top up saldo atau Premium Credit di halaman Top Up ARKX Nxbot.`
+        ? `Saldo ARKX Nxbot tidak cukup (Rp ${balance.toLocaleString('id-ID')}) dan tidak ada Premium Credit aktif. Butuh Rp ${cost.toLocaleString('id-ID')} atau ${(unitButuh / 4).toLocaleString('id-ID')} Premium Credit${isNexavidsModelName(model) ? ', atau ambil Paket Unlimited Premium NexaVids 2.0 Rp15.000/hari' : ''} — top up di halaman Top Up ARKX Nxbot.`
         : `Saldo ARKX Nxbot tidak cukup (Rp ${balance.toLocaleString('id-ID')}). Butuh Rp ${cost.toLocaleString('id-ID')} — top up dulu atau ambil Paket ${entry.label} Rp ${entry.price.toLocaleString('id-ID')} / ${entry.days} hari.`,
       balance,
       required: cost,

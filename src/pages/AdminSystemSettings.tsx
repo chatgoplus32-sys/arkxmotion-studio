@@ -3,7 +3,7 @@ import { PageHeader, PageContent } from '@/components/layout'
 import { Section, Button } from '@/components/ui'
 import { useAuthStore } from '@/stores/authStore'
 import { useToastStore } from '@/stores/toastStore'
-import { isBoosterPackage } from '@/lib/nexabotWallet'
+import { isBoosterPackage, isNexavidsPackage } from '@/lib/nexabotWallet'
 import type { RhClaimProgress } from '@/lib/runninghubDailyClaim'
 import {
   Save,
@@ -49,6 +49,8 @@ const NB_PACKAGE_FALLBACKS: NexabotPackage[] = [
   // Ber-scope: Booster membebaskan Omni + GPT Image (server yang menegakkan).
   { slug: 'unlimited_seedance_daily', label: 'Booster', price: 15000, days: 1 },
   { slug: 'unlimited_daily', label: 'Harian', price: 7000, days: 1 },
+  // Ber-scope: Unlimited Premium NexaVids 2.0 membebaskan ARKXVIDS 2.0 saja.
+  { slug: 'unlimited_nexavids_daily', label: 'Premium NexaVids 2.0', price: 15000, days: 1 },
 ]
 
 /** Paket dari server, atau katalog fallback kalau server belum mengirim. */
@@ -2882,6 +2884,11 @@ export default function AdminSystemSettings() {
                     {isBoosterPackage(p.slug) && (
                       <div className="mb-3 text-[11px] text-amber-500">
                         Premium Booster — membebaskan Omni Flash 1.2 (t2v/sfv/i2v/r2v/extend), Omni Lama 10s &amp; GPT Image. Music dan TTS tetap dipotong harga per generate.
+                      </div>
+                    )}
+                    {isNexavidsPackage(p.slug) && (
+                      <div className="mb-3 text-[11px] text-amber-500">
+                        Unlimited Premium NexaVids 2.0 — membebaskan ARKXVIDS 2.0 semua mode dari Premium Credit/saldo. Model lain tetap berbayar.
                       </div>
                     )}
                     <div className="grid grid-cols-2 gap-3">

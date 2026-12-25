@@ -38,12 +38,14 @@ export function activateUnlimitedTopup(topup: any, adminNote: string): UnifiedAc
   const kelasBerScope = isScopedPackage(topup.package_slug)
   const tanda = NEXABOT_SCOPED_SLUGS.map(() => '?').join(', ')
   const pakaiPemisah = punyaSlug && NEXABOT_SCOPED_SLUGS.length > 0
+  // Kelas ber-scope dipisah per slug persis: Booster dan Premium NexaVids
+  // tidak saling menumpuk masa berlaku.
   const syaratKelas = pakaiPemisah
     ? kelasBerScope
-      ? `AND package_slug IN (${tanda})`
+      ? 'AND package_slug = ?'
       : `AND (package_slug IS NULL OR package_slug NOT IN (${tanda}))`
     : ''
-  const paramKelas = pakaiPemisah ? NEXABOT_SCOPED_SLUGS : []
+  const paramKelas = pakaiPemisah ? (kelasBerScope ? [topup.package_slug] : NEXABOT_SCOPED_SLUGS) : []
   const priorExpiry =
     (db.prepare(`
         SELECT MAX(expires_at) AS expires_at FROM nexabot_topup

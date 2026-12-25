@@ -568,7 +568,7 @@ export default function EditImagePage() {
           addLog(charge.premiumDeducted > 0
             ? `💎 Premium Credit ARKXVids terpotong 0,5 ✓ sisa ${charge.premiumCredits} kredit`
             : charge.unlimited
-              ? `🎟️ ${nbWallet?.unlimited?.active ? 'Paket Unlimited' : 'Premium Booster'} aktif — gambar ini gratis`
+              ? `🎟️ ${isArkxvidsImg && nbWallet?.nexavids_unlimited?.active ? 'Unlimited Premium NexaVids 2.0' : nbWallet?.unlimited?.active ? 'Paket Unlimited' : 'Premium Booster'} aktif — gambar ini gratis`
               : `💰 Saldo ARKX Nxbot terpotong ${formatRp(charge.deducted)} ✓ sisa ${formatRp(charge.balance)}`, 'success')
         } else if (user?.role === 'admin') {
           addLog('⚡ Admin mode — skip saldo', 'info')
@@ -1925,8 +1925,9 @@ export default function EditImagePage() {
                     <>
                       <div>• 💰 {formatRp(nbWallet?.price ?? NEXABOT_PRICE_FALLBACK)}/gambar dari saldo ARKX Nxbot</div>
                       <div>• 💎 Premium Credit ARKXVids: <b>{(nbWallet?.premium_credits ?? 0).toLocaleString('id-ID')} kredit</b> (khusus ARKXVids 2.0, 0,5/generate — top up di halaman Top Up ARKX Nxbot)</div>
+                      {nbWallet?.nexavids_unlimited?.active && <div>• ♾️ Unlimited Premium NexaVids 2.0 aktif — ARKXVids 2.0 gratis ({nexabotRemainingLabel(nbWallet.nexavids_unlimited)})</div>}
                       {nbWallet?.unlimited?.active ? (
-                        <div>• ♾️ Unlimited aktif — gratis model reguler ({nexabotRemainingLabel(nbWallet.unlimited)}); ARKXVids 2.0 tetap 0,5 Premium Credit/generate</div>
+                        <div>• ♾️ Unlimited aktif — gratis model reguler ({nexabotRemainingLabel(nbWallet.unlimited)}); ARKXVids 2.0 gratis hanya dengan Paket Unlimited Premium NexaVids 2.0 Rp15.000/hari</div>
                       ) : nbFreeForCurrentModel ? (
                         <div>• 🚀 Premium Booster aktif — GPT Image unlimited ({nexabotRemainingLabel(nbWallet?.booster_unlimited)})</div>
                       ) : (

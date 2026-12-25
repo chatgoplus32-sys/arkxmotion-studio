@@ -20,6 +20,7 @@ import {
   nexabotRemainingLabel,
   nexabotUnlimitedSuccessRemark,
   isBoosterPackage,
+  isNexavidsPackage,
   NEXABOT_BOOSTER_COMING_SOON,
   NEXABOT_BOOSTER_COMING_SOON_NOTE,
   NEXABOT_PACKAGE_FALLBACKS,
@@ -80,8 +81,14 @@ export default function NexaBotTopupPage() {
   // server yang memutus tagihan, halaman ini hanya memisahkan label & antrian
   // per kelas.
   const boosterPass = wallet?.booster_unlimited
+  const nexavidsPass = wallet?.nexavids_unlimited
   const sedangBooster = isBoosterPackage(pkg.slug)
-  const namaPaketIni = sedangBooster ? `Premium Booster · ${pkg.days} hari` : `Unlimited ${pkg.label} · ${pkg.days} Hari`
+  const sedangNexavids = isNexavidsPackage(pkg.slug)
+  const namaPaketIni = sedangNexavids
+    ? `Unlimited Premium NexaVids 2.0 · ${pkg.days} hari`
+    : sedangBooster
+      ? `Premium Booster · ${pkg.days} hari`
+      : `Unlimited ${pkg.label} · ${pkg.days} Hari`
   const premiumPacks = wallet?.premium_packs?.length ? wallet.premium_packs : NEXAVIDS_PREMIUM_PACK_FALLBACKS
   const premiumPack = premiumPacks.find((p) => p.slug === selectedPremiumSlug) || premiumPacks[0]
   const premiumCredits = wallet?.premium_credits ?? 0
@@ -97,11 +104,16 @@ export default function NexaBotTopupPage() {
     credits: premiumPack.credits,
     packageLabel: pkg.label,
     booster: sedangBooster,
+    nexavids: sedangNexavids,
     pricePerGenerate: wallet?.price ?? NEXABOT_PRICE_FALLBACK,
   })
   const pendingPackage = topups.some(
     (t) => t.kind === 'unlimited' && t.status === 'pending'
-      && isBoosterPackage(t.package_slug) === sedangBooster,
+      && (sedangNexavids
+        ? isNexavidsPackage(t.package_slug)
+        : sedangBooster
+          ? isBoosterPackage(t.package_slug)
+          : !isBoosterPackage(t.package_slug) && !isNexavidsPackage(t.package_slug)),
   )
 
   const fetchBalance = useCallback(async () => {
@@ -276,12 +288,14 @@ export default function NexaBotTopupPage() {
       icon: <InfinityIcon className="h-6 w-6" />,
       judul: 'Paket Unlimited',
       untuk: 'Generate model reguler tanpa potong saldo selama masa aktif. Cocok kalau generate tiap hari.',
-      contoh: 'Model premium tetap berbayar Premium Credit/saldo — tidak termasuk paket ini.',
+      contoh: 'Termasuk Unlimited Premium NexaVids 2.0 Rp15.000/hari untuk ARKXVIDS 2.0. Model premium lain tetap berbayar.',
       status: unlimited?.active
         ? `Aktif sampai ${formatDate(unlimited.expires_at)} (sisa ${nexabotRemainingLabel(unlimited)})`
-        : boosterPass?.active
-          ? `Premium Booster aktif sampai ${formatDate(boosterPass.expires_at)}`
-          : 'Belum ada paket aktif',
+        : nexavidsPass?.active
+          ? `Unlimited Premium NexaVids 2.0 aktif sampai ${formatDate(nexavidsPass.expires_at)}`
+          : boosterPass?.active
+            ? `Premium Booster aktif sampai ${formatDate(boosterPass.expires_at)}`
+            : 'Belum ada paket aktif',
     },
     {
       kind: 'premium',
@@ -315,13 +329,15 @@ export default function NexaBotTopupPage() {
         </div>
         <div className="rounded-2xl border border-border bg-card/40 p-3 sm:p-4">
           <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground"><InfinityIcon className="h-3.5 w-3.5" /> Unlimited</div>
-          <div className="mt-1 text-lg sm:text-2xl font-bold">{unlimited?.active ? 'Aktif' : boosterPass?.active ? 'Booster' : 'Tidak aktif'}</div>
+          <div className="mt-1 text-lg sm:text-2xl font-bold">{unlimited?.active ? 'Aktif' : nexavidsPass?.active ? 'NexaVids' : boosterPass?.active ? 'Booster' : 'Tidak aktif'}</div>
           <div className="text-[11px] text-muted-foreground">
             {unlimited?.active
               ? `s/d ${formatDate(unlimited.expires_at)}`
-              : boosterPass?.active
-                ? `Booster s/d ${formatDate(boosterPass.expires_at)}`
-                : 'Model reguler memotong saldo'}
+              : nexavidsPass?.active
+                ? `Premium NexaVids s/d ${formatDate(nexavidsPass.expires_at)}`
+                : boosterPass?.active
+                  ? `Booster s/d ${formatDate(boosterPass.expires_at)}`
+                  : 'Model reguler memotong saldo'}
           </div>
         </div>
         <div className="rounded-2xl border border-primary/30 bg-primary/5 p-3 sm:p-4">
@@ -376,11 +392,12 @@ export default function NexaBotTopupPage() {
           </Section>
 
           {mode === 'package' && (
-            <Section title="2. Pilih masa Paket Unlimited" sub="Paket reguler membebaskan model reguler. Premium Booster hanya Omni + GPT Image. Model premium tidak termasuk.">
+            <Section title="2. Pilih masa Paket Unlimited" sub="Paket reguler membebaskan model reguler. Premium Booster hanya Omni + GPT Image. Unlimited Premium NexaVids 2.0 membebaskan ARKXVIDS 2.0 semua mode.">
               <div className="grid sm:grid-cols-2 gap-3">
                 {packages.map((p) => {
                   const selected = p.slug === pkg.slug
                   const booster = isBoosterPackage(p.slug)
+                  const nexavidsPkg = isNexavidsPackage(p.slug)
                   const belumDijual = booster && NEXABOT_BOOSTER_COMING_SOON
                   return (
                     <button
@@ -394,12 +411,12 @@ export default function NexaBotTopupPage() {
                       }`}
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <span className="font-bold">{booster ? 'Premium Booster' : 'Unlimited'} {p.label}</span>
+                        <span className="font-bold">{nexavidsPkg ? 'Unlimited Premium NexaVids 2.0' : booster ? 'Premium Booster' : `Unlimited ${p.label}`}</span>
                         <span className="text-[11px] text-muted-foreground">{p.days} hari</span>
                       </div>
                       <div className="mt-2 text-2xl font-bold text-primary">{formatRp(p.price)}</div>
                       <div className="text-[11px] text-muted-foreground">
-                        {booster ? 'Omni + GPT Image saja' : 'Semua model reguler ARKX Nxbot'}
+                        {nexavidsPkg ? 'ARKXVIDS 2.0 semua mode, tanpa Premium Credit' : booster ? 'Omni + GPT Image saja' : 'Semua model reguler ARKX Nxbot'}
                         {' · '}≈ {formatRp(Math.round(p.price / Math.max(1, p.days)))}/hari
                       </div>
                       <div className={`mt-2 text-[11px] font-medium ${belumDijual ? 'text-amber-500' : selected ? 'text-primary' : 'text-transparent'}`}>
@@ -410,18 +427,20 @@ export default function NexaBotTopupPage() {
                 })}
               </div>
               <div className="mt-3 rounded-xl border border-border bg-card/40 p-4 text-xs leading-relaxed text-muted-foreground">
-                {sedangBooster ? (
+                {sedangNexavids ? (
+                  <>ARKXVIDS 2.0 semua mode (Text/Image/Video Reference/Extend/Generate Image) tanpa batas dan tanpa potongan Premium Credit selama masa berlaku.</>
+                ) : sedangBooster ? (
                   <>Omni Flash 1.2 &amp; GPT Image tanpa batas selama masa berlaku. Music/TTS tetap {formatRp(wallet?.price ?? NEXABOT_PRICE_FALLBACK)}/generate dari saldo.</>
                 ) : (
                   <>Generate model reguler tanpa potong saldo selama {pkg.days} hari. Saldo Rupiah tetap utuh. Beli lagi saat masih aktif, masa berlakunya ditumpuk.</>
                 )}
-                {' '}Model premium tetap berbayar Premium Credit/saldo.
+                {' '}{sedangNexavids ? 'Model premium lain tetap berbayar Premium Credit/saldo.' : 'Model premium tetap berbayar Premium Credit/saldo.'}
               </div>
               {pendingPackage ? (
                 <div className="mt-3"><Badge variant="warning"><Clock className="h-3 w-3 mr-1" /> Ada pembelian paket sejenis yang menunggu pembayaran — selesaikan dulu di Riwayat bawah</Badge></div>
               ) : (
                 <Button onClick={() => startPackage(pkg.slug)} className="mt-4 w-full min-h-[48px]">
-                  Lanjut: {(sedangBooster ? boosterPass?.active : unlimited?.active) ? 'Perpanjang' : 'Beli'} {namaPaketIni} · {formatRp(pkg.price)}
+                  Lanjut: {(sedangNexavids ? nexavidsPass?.active : sedangBooster ? boosterPass?.active : unlimited?.active) ? 'Perpanjang' : 'Beli'} {namaPaketIni} · {formatRp(pkg.price)}
                   <ArrowRight className="h-4 w-4 ml-1" />
                 </Button>
               )}
@@ -625,7 +644,7 @@ export default function NexaBotTopupPage() {
           )}
           {lunas && mode === 'package' && (
             <div className="mx-auto mb-2 max-w-md rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-4 text-center">
-              {nexabotUnlimitedSuccessRemark(submitted?.days || pkg.days, isBoosterPackage(submitted?.package_slug || pkg.slug)).map((line, i) => (
+              {nexabotUnlimitedSuccessRemark(submitted?.days || pkg.days, isBoosterPackage(submitted?.package_slug || pkg.slug), isNexavidsPackage(submitted?.package_slug || pkg.slug)).map((line, i) => (
                 <div
                   key={i}
                   className={
