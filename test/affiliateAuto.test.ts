@@ -897,8 +897,8 @@ test('pamer varian pegang hanger: angkat hanger per varian, dua hanger pembandin
   // kiri-kanan membandingkan sambil CTA, satu klip natural.
   const dua = promptKonsistensiAffiliate({ ...dasar, style: 'Pamer Varian Pegang Hanger', productVariants: ['Kemeja Marun', 'Kemeja Hijau Sage'] })
   assert.ok(dua.startsWith('Video vertikal 9:16 selama 15 detik, satu klip utuh. Orang yang sama persis seperti di foto referensi pertama berjalan santai ke arah kamera di ruangan terang polos'), 'hanger: visual membuka prompt')
-  assert.match(dua, /Dari frame pertama ia memegang hanger kayu berisi[\s\S]*tergantung longgar, lengan kosong, tidak dipakai presenter, tidak disampirkan di lengan, tanpa rak pakaian/)
-  assert.match(dua, /full body, langkah kaki terlihat/)
+  assert.match(dua, /tangannya memegang kait hanger kayu berisi[\s\S]*tergantung longgar, lengan kosong, tidak dipakai presenter, tidak disampirkan di lengan, tanpa rak/stand pakaian/)
+  assert.match(dua, /full body kepala sampai sepatu utuh/)
   // Beat satuan berbagi 70% pertama, pembanding 30% terakhir
   // (detik 10,5–15): bukti live 25 Des 2026 varian terakhir tidak
   // tampil tunggal jelas dengan satuan 60%.
@@ -1340,7 +1340,7 @@ test('audit final prompt: hanger tepat dua, berjalan kaki utuh latar berubah tot
   const hanger = promptKonsistensiAffiliate({ ...dasar, style: 'Pamer Varian Pegang Hanger' })
   assert.match(hanger, /tepat dua hanger sekaligus/)
   assert.match(hanger, /tidak ada hanger ketiga/)
-  assert.match(hanger, /tidak dipakai presenter, tidak disampirkan di lengan, tanpa rak pakaian/)
+  assert.match(hanger, /tidak dipakai presenter, tidak disampirkan di lengan, tanpa rak/stand pakaian/)
   assert.match(hanger, /Beli sekarang sembilan puluh sembilan ribu!\" Selesai berbicara mulut tertutup, hening/)
   const jalan = promptKonsistensiAffiliate({
     ...dasar, style: 'Pamer Varian Model Berjalan',
@@ -1715,7 +1715,7 @@ test('bukti live Rivilla 25 Des 2026: script 15 kata diisi tempo terukur, hook t
     style: 'Pamer Varian Pegang Hanger', productVariants: varian,
   })
   assert.match(hanger, /lalu Kemeja Mint \(kemeja berkerah berkancing di depan, bukan kaos\), bergantian satu per satu di samping badannya/)
-  assert.match(hanger, /Dari frame pertama ia memegang hanger kayu berisi Kemeja Navy/)
+  assert.match(hanger, /tangannya memegang kait hanger kayu berisi Kemeja Navy/)
   assert.match(hanger, /Di akhir ia memegang tepat dua hanger sekaligus.*di kiri Kemeja Maroon, di kanan Kemeja Mint.*sampai frame terakhir/)
   assert.match(hanger, /hanya kata-kata ini tanpa sapaan\/kata tambahan/)
   assert.match(hanger, /Selesai berbicara mulut tertutup, hening/)
@@ -1836,7 +1836,7 @@ test('CTA kalimat terakhir persis, diam setelah deadline, kacamata terkunci, lat
     jumlahFotoProduk: 3, fotoStoryboard: true, style: 'Pamer Varian Pegang Hanger', productVariants: varian,
     script: 'Rahasia Kemeja Navy belum selesai. Kemeja Maroon berikutnya, Kemeja Mint terakhir.', cta: 'Klik keranjang bawah sekarang juga.',
   })
-  assert.match(hanger, /tidak dipakai presenter, tidak disampirkan di lengan, tanpa rak pakaian/)
+  assert.match(hanger, /tidak dipakai presenter, tidak disampirkan di lengan, tanpa rak/stand pakaian/)
   assert.match(hanger, /bergantian satu per satu di samping badannya/)
 })
 
@@ -1893,7 +1893,7 @@ test('dialog natural satu napas: katalog kaku dibangun ulang, prompt ringkas', a
   const berjalan = susunPromptBerorangAffiliate({ ...base, berjalan: true })
   const hanger = susunPromptBerorangAffiliate({ ...base, hanger: true })
   assert.ok(berjalan.length < 5900, `prompt berjalan ringkas: ${berjalan.length}`)
-  assert.ok(hanger.length < 1600, `prompt hanger pendek: ${hanger.length}`)
+  assert.ok(hanger.length < 1900, `prompt hanger pendek: ${hanger.length}`)
   assert.equal((berjalan.match(/presenter berkata:/g) || []).length, 3, 'dialog hanya sekali, tidak diulang tiga lapis')
   assert.match(berjalan, /shot samping profil/)
   assert.match(berjalan, /kacamata hitam\/biasa\/topi/)

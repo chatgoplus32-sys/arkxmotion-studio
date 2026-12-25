@@ -1512,7 +1512,7 @@ export function susunPromptBerorangAffiliate(opts: {
       ? varian.map((v) => `${v} (${ciriSingkatVarianId(v)})`).join(', lalu ')
       : 'produk ini'
     const urutan = varian.length >= 2
-      ? `Dari frame pertama ia memegang hanger kayu berisi ${daftar}, bergantian satu per satu di samping badannya. Di akhir ia memegang tepat dua hanger sekaligus, satu di tangan kiri dan satu di tangan kanan: di kiri ${varian[varian.length - 2]}, di kanan ${varian[varian.length - 1]}, keduanya tetap terangkat kiri-kanan sampai frame terakhir, tidak diturunkan, tidak ada hanger ketiga.`
+      ? `Frame pertama sudah adegan ruangan ini (bukan foto referensi, bukan luar ruangan), tangannya memegang kait hanger kayu berisi ${daftar}, bergantian satu per satu di samping badannya, tiap varian tampil sama lama bergantian tepat waktu. Di akhir ia memegang tepat dua hanger sekaligus, satu di tangan kiri dan satu di tangan kanan: di kiri ${varian[varian.length - 2]}, di kanan ${varian[varian.length - 1]}, keduanya tetap terangkat kiri-kanan sampai frame terakhir, tidak diturunkan, tidak ada hanger ketiga.`
       : `Dari frame pertama sampai frame terakhir ia memegang hanger kayu berisi ${daftar} di samping badannya.`
     const catatan = catatanKarakterAmanAffiliate(opts.catatanKarakter, opts.adaKarakter)
     const pemetaan = (opts.jumlahFotoProduk || 0) > 1 && pamerVarian
@@ -1525,8 +1525,8 @@ export function susunPromptBerorangAffiliate(opts: {
       ? `Presenter berkata persis dalam Bahasa Indonesia, hanya kata-kata ini tanpa sapaan/kata tambahan: "${dialog}" Selesai berbicara mulut tertutup, hening sampai akhir.`
       : 'Presenter tidak berbicara, mulut tertutup sepanjang video.'
     return [
-      `Video vertikal 9:16 selama ${formatDetikId(durasi)} detik, satu klip utuh. ${orang} berjalan santai ke arah kamera di ruangan terang polos, full body, langkah kaki terlihat, wajah/mulut jelas, ${pakaianPresenter}.`,
-      `${urutan} Pakaian tergantung longgar, lengan kosong, tidak dipakai presenter, tidak disampirkan di lengan, tanpa rak pakaian.`,
+      `Video vertikal 9:16 selama ${formatDetikId(durasi)} detik, satu klip utuh. ${orang} berjalan santai ke arah kamera di ruangan terang polos, full body kepala sampai sepatu utuh di dalam frame, langkah kaki terlihat, memakai sepatu, wajah/mulut jelas, ${pakaianPresenter}.`,
+      `${urutan} Pakaian tergantung longgar, lengan kosong, tidak dipakai presenter, tidak disampirkan di lengan, tanpa rak/stand pakaian.`,
       catatan ? `Catatan karakter: ${potongRingkas(catatan, 160)}${opts.adaKarakter ? ' (gender mengikuti foto)' : ''}.` : '',
       ucapanHanger + referensiHanger,
       'Satu orang, tanpa teks/subtitle/logo/watermark/grid/panel/storyboard/kolase.',
