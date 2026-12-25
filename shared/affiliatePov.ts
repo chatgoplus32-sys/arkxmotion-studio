@@ -1532,7 +1532,7 @@ export function susunPromptBerorangAffiliate(opts: {
       ? ` Pakaian di hanger sama persis seperti foto referensi ${opts.adaKarakter ? 'kedua' : 'produk itu'}; abaikan semua teks, logo, dan label di gambar referensi, jangan diucapkan atau ditampilkan.${pemetaan}`
       : pemetaan
     const ucapanHanger = dialog
-      ? `Presenter berkata persis dalam Bahasa Indonesia, hanya kata-kata ini tanpa sapaan/kata tambahan: "${dialog}" Selesai berbicara mulut tertutup, hening sampai akhir.`
+      ? `Presenter berbicara ke kamera, bibir bergerak sinkron persis dengan suaranya, berkata persis dalam Bahasa Indonesia hanya kata-kata ini tanpa sapaan/kata tambahan/bunyi karangan: "${dialog}" Selesai berbicara mulut tertutup, hening sampai akhir.`
       : 'Presenter tidak berbicara, mulut tertutup sepanjang video.'
     return [
       `Video vertikal 9:16 selama ${formatDetikId(durasi)} detik, satu klip utuh. ${orang} berjalan santai ke arah kamera di ruangan terang polos, full body kepala sampai sepatu utuh di dalam frame, langkah kaki terlihat, memakai sepatu, wajah/mulut jelas, ${pakaianPresenter}.`,
