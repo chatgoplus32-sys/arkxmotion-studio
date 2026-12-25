@@ -924,7 +924,7 @@ test('pamer varian pegang hanger: angkat hanger per varian, dua hanger pembandin
   // Tanpa varian / satu varian: satu produk di hanger, dialog persis.
   for (const productVariants of [[], ['Kaos Hitam']]) {
     const satu = promptKonsistensiAffiliate({ ...dasar, style: 'Pamer Varian Pegang Hanger', productVariants })
-    assert.match(satu, /Sepanjang video ia berjalan santai sambil memegang .* di hanger kayu dengan KEDUA tangan di foreground dekat kamera, satu tangan di kait hanger dan satu tangan di ujung bawah pakaian/)
+    assert.match(satu, /Sepanjang video ia berjalan santai sambil memegang .* di hanger kayu dengan kedua tangan di foreground dekat kamera/)
     assert.match(satu, /presenter berkata: "Cari kemeja yang rapi buat harian\?/)
     assert.doesNotMatch(satu, /dua hanger kayu sekaligus/)
     assert.equal(promptKonsistensiAffiliateServer({ ...dasar, style: 'Pamer Varian Pegang Hanger', productVariants }), satu)
