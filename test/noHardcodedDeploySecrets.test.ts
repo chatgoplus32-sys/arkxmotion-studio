@@ -1,12 +1,11 @@
 // ─── Penjaga P0-1/P0-2 audit 7 Des 2026: tidak ada secret deploy di repo ───
 // `scripts/deploy-vps.sh` (skrip deploy VPS yang sudah mati sejak deploy
-// pindah ke webhook) dan `scripts/deploy-webhook.sh` (draf server webhook
-// yang tidak pernah dipakai dan tidak bisa jalan sebagai server HTTP)
-// dihapus dari repo. Keduanya pernah menjadi tempat secret produksi
-// ditulis — deploy-vps.sh menulis JWT/CRON/SMTP ke `.env` VPS, dan draf
-// webhook membaca secret dari environment tapi memverifikasinya dengan
-// cara yang salah. Test ini menjaga agar keduanya tidak kembali, dan
-// agar tidak ada nilai secret literal yang muncul di skrip mana pun di
+// pindah ke webhook) pernah menulis JWT/CRON/SMTP ke `.env` VPS dan
+// dijaga tetap absen. Draf `scripts/deploy-webhook.sh` lama (server HTTP
+// yang tidak bisa jalan) digantikan 25 Des 2026 oleh skrip deploy baru
+// yang patuh kontrak — keberadaannya kini dijaga isinya (lock, gerbang
+// test, start via ecosystem), bukan dilarang mutlak. Test ini juga
+// menjaga agar tidak ada nilai secret literal di skrip mana pun di
 // bawah scripts/.
 //
 // Yang dijaga di sini HANYA repo: menghapus file tidak menghapus secret
@@ -50,12 +49,24 @@ function nilaiAman(nilaiMentah: string): string | null {
   return 'nilai literal'
 }
 
-test('skrip deploy mati dan draf webhook sudah tidak ada di repo', () => {
-  for (const file of ['scripts/deploy-vps.sh', 'scripts/deploy-webhook.sh']) {
-    assert.ok(
-      !fs.existsSync(path.join(ROOT, file)),
-      `${file} kembali ke repo — skrip deploy mati / draf webhook yang sudah dihapus (P0-1/P0-2 audit 7 Des 2026). Jangan kembalikan; endpoint live ada di luar repo.`,
-    )
+test('skrip deploy mati tetap absen; skrip webhook repo patuh kontrak bila ada', () => {
+  assert.ok(
+    !fs.existsSync(path.join(ROOT, 'scripts/deploy-vps.sh')),
+    'scripts/deploy-vps.sh kembali ke repo — skrip deploy mati yang pernah menulis secret produksi ke .env VPS (P0-1 audit 7 Des 2026). Jangan kembalikan.',
+  )
+  // 25 Des 2026: draf webhook lama (P0-2, tidak bisa jalan sebagai server
+  // HTTP) digantikan skrip deploy baru yang disengaja. Keberadaannya
+  // sekarang dijaga dengan kontraknya, bukan dilarang mutlak: lock +
+  // antrean pending, gerbang test SEBELUM build, start lewat ecosystem
+  // (delete + start, BUKAN restart nama proses), dan health check.
+  const webhookPath = path.join(ROOT, 'scripts/deploy-webhook.sh')
+  if (fs.existsSync(webhookPath)) {
+    const isi = fs.readFileSync(webhookPath, 'utf8')
+    for (const wajib of ['flock', 'npm test', 'pm2 delete arkxmotion', 'pm2 start ecosystem.config.cjs', '/api/health']) {
+      assert.ok(isi.includes(wajib), `scripts/deploy-webhook.sh wajib memuat "${wajib}" (kontrak docs/deploy-webhook.md)`)
+    }
+    const executable = isi.split(/\r?\n/).filter((l) => !l.trim().startsWith('#')).join('\n')
+    assert.ok(!executable.includes('pm2 restart'), 'scripts/deploy-webhook.sh dilarang memakai pm2 restart <nama> — wajib delete + start ecosystem.config.cjs')
   }
 })
 
@@ -80,8 +91,9 @@ test('tidak ada nilai secret literal di skrip mana pun di scripts/', () => {
   assert.deepEqual(pelanggaran, [], `nilai secret literal di scripts/:\n${pelanggaran.join('\n')}`)
 })
 
-test('dokumen webhook mencatat penghapusan skrip draf', () => {
+test('dokumen webhook mencatat kontrak skrip deploy repo', () => {
   const doc = fs.readFileSync(path.join(ROOT, 'docs', 'deploy-webhook.md'), 'utf8')
-  assert.match(doc, /scripts\/deploy-webhook\.sh` dihapus dari repo/)
+  assert.match(doc, /scripts\/deploy-webhook\.sh/)
+  assert.match(doc, /flock/)
   assert.match(doc, /X-Hub-Signature-256/)
 })

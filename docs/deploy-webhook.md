@@ -27,6 +27,18 @@ secret dari environment (bukan hardcode), semua gerbang sebelum restart,
 `pm2 delete + pm2 start ecosystem.config.cjs`, `set -e`, dan lock
 dengan timeout.
 
+## Pembaruan 25 Des 2026: skrip deploy repo dikembalikan dengan kontrak baru
+
+`scripts/deploy-webhook.sh` kini ada lagi di repo sebagai skrip deploy
+yang disengaja (pengganti draf P0-2 di atas, bukan draf itu): `flock`
+agar tidak ada dua deploy bersamaan, antrean pending untuk push yang
+datang di tengah deploy, `git reset --hard origin/main`, gerbang
+`npm test` sebelum build, start lewat `pm2 delete arkxmotion` +
+`pm2 start ecosystem.config.cjs` (bukan `pm2 restart <nama>`), lalu
+health check. Endpoint live di VPS tetap yang memanggilnya dari luar
+repo; test `test/noHardcodedDeploySecrets.test.ts` menjaga kontrak ini
+dan tetap melarang `scripts/deploy-vps.sh` serta secret literal.
+
 ## Kontrak yang wajib dipenuhi endpoint
 
 Gerbang-gerbang ini dulu hidup di `deploy-vps.yml`. Pindah ke webhook

@@ -8,7 +8,12 @@
 #    (mis. sitemap lastmod) tidak menggagalkan deploy. File untracked
 #    (.env, upload, catatan) TIDAK disentuh.
 # 4. npm ci hanya bila package-lock.json berubah.
-# 5. Health check sesudah pm2 restart; hasil dicatat ke log + status file.
+# 5. Gerbang test: seluruh suite harus lolos sebelum build/restart —
+#    gagal = deploy batal, proses lama tetap jalan (kontrak docs/deploy-webhook.md).
+# 6. Start lewat berkas ecosystem (pm2 delete + pm2 start ecosystem.config.cjs),
+#    BUKAN pm2 restart <nama>: restart dari nama tidak membaca NODE_ENV dari
+#    ecosystem (pernah mematikan backup otomatis, 17 Sep 2026).
+# 7. Health check sesudah pm2 start; hasil dicatat ke log + status file.
 set -u
 cd "$(dirname "$0")/.." || exit 1
 
@@ -46,16 +51,20 @@ deploy_sekali() {
     npm ci --no-audit --no-fund || return 1
   fi
 
+  log "gerbang 1: npm test"
+  npm test || { log "gerbang test GAGAL — deploy batal"; return 1; }
+
   log "build"
   npm run build || return 1
 
-  log "pm2 restart arkxmotion"
-  pm2 restart arkxmotion --update-env || return 1
+  log "pm2 delete + start ecosystem"
+  pm2 delete arkxmotion || true
+  pm2 start ecosystem.config.cjs || return 1
 
   # Health check: tunggu server sehat maks ~60 detik.
   local i
   for i in $(seq 1 20); do
-    if curl -fsS --max-time 5 http://127.0.0.1:${PORT:-3000}/api/health >/dev/null 2>&1 \
+    if curl -fsS --max-time 5 http://127.0.0.1:${PORT:-6000}/api/health >/dev/null 2>&1 \
        || curl -fsS --max-time 5 https://arkxmotion-studio.win/api/health >/dev/null 2>&1; then
       log "health ok (percobaan $i) — deploy $sesudah selesai"
       echo "ok $sesudah $(date -Is)" > "$STATUS"
