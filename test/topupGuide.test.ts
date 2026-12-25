@@ -47,3 +47,20 @@ test('label riwayat membedakan tiga jenis pembelian', () => {
   assert.equal(historyKindLabel({ kind: 'unlimited', days: 30, package_slug: 'unlimited_monthly' }), 'Paket Unlimited 30 hari')
   assert.equal(historyKindLabel({ kind: 'balance', package_slug: 'nexavids_10', credits: 10 }), 'Premium Credit 10 kredit')
 })
+
+test('alur top up terpisah: Unlimited NexaVids di jalur Premium, bukan Paket ARKX Nxbot', async () => {
+  const { readFileSync } = await import('node:fs')
+  const src = readFileSync(new URL('../src/pages/NexaBotTopup.tsx', import.meta.url), 'utf8')
+  assert.ok(src.includes("judul: 'Unlimited ARKX Nxbot'"), 'kartu Unlimited khusus ARKX Nxbot')
+  assert.ok(src.includes("judul: 'Premium Credit & Unlimited NexaVids'"), 'kartu Premium memuat Unlimited NexaVids')
+  assert.ok(src.includes('paketNxbot.map'), 'daftar Paket ARKX Nxbot tidak memuat NexaVids')
+  assert.ok(src.includes("premiumChoice === 'unlimited'"), 'pilihan Unlimited di dalam jalur Premium')
+  assert.ok(src.includes('2. Premium: pilih Credit atau Unlimited NexaVids'))
+  const s = buildTopupSummary({ kind: 'package', price: 15000, days: 1, nexavids: true })
+  assert.equal(s.kindLabel, 'Unlimited Premium NexaVids 2.0')
+  assert.match(s.gets, /ARKXVIDS 2.0 semua mode/)
+  assert.equal(
+    historyKindLabel({ kind: 'unlimited', days: 1, package_slug: 'unlimited_nexavids_daily' }),
+    'Unlimited Premium NexaVids 2.0 1 hari',
+  )
+})
