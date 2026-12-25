@@ -675,12 +675,6 @@ export function validasiTemplateDialogAffiliate(opts: {
   if (opts.hook && opts.hook.trim() && opts.hook.trim() !== kalimatPertama) {
     salah.push('hook tidak sama dengan kalimat pertama script')
   }
-  // Gaya hanger: hanger adalah alat peraga visual — ucapan tidak boleh
-  // menjelaskan/mendeskripsikan hanger atau aksi memegangnya (keluhan
-  // live 25 Des 2026: lipsync di akhir menjelaskan pakai hanger).
-  if (gayaHangerAffiliate(opts.gaya) && /\bhanger\b|kait hanger|gantungan baju/i.test(`${script} ${cta}`)) {
-    salah.push('ucapan menyebut hanger — hanger tidak boleh dijelaskan/disebut dalam ucapan, cukup terlihat')
-  }
   if (/^(halo|hai|hei|selamat|kenalkan|perkenalkan)\b/i.test(script)) {
     salah.push('hook diawali sapaan, bukan hook menegangkan')
   } else if (hookGenerikAffiliate(kalimatPertama, efektif, opts.namaProduk)) {
@@ -1037,7 +1031,7 @@ export function panduanVarianProdukAffiliate(
     : ''
   const strukturDialog = ` STRUKTUR DIALOG PER FASE (selaras varian tampil): kalimat pertama = hook penasaran + nama ${efektif[0]}; fase tengah menyebut ${efektif.length > 2 ? efektif.slice(1, -1).join(', ') : 'varian berikutnya'} saat varian itu tampil; fase terakhir menyebut ${efektif[efektif.length - 1]} lalu CTA utuh (termasuk harga) — payoff hook dibayar di varian terakhir.`
   if (opts?.hanger) {
-    return `PAMER VARIAN PEGANG HANGER: produk ini punya ${varian.length} varian: ${varian.join(', ')}.${jujur} Narasi WAJIB menyebut NAMA VARIAN PERSIS seperti tertulis itu, lengkap dan BERURUTAN (${efektif.join(' → ')}), sejalan urutan hanger yang diangkat presenter, lalu tutup CTA utuh saat dua varian terakhir dibandingkan kiri-kanan.${strukturDialog} UCAPAN HANYA penjualan produk ke kamera: presenter TIDAK PERNAH menjelaskan aksi/properti panggung — dilarang menyebut hanger, gantungan, kait, memegang/menukar/membandingkan pakaian di hanger, atau mendeskripsikan apa yang sedang ia lakukan dengan tangannya di dalam narasi; hanger cukup TERLIHAT, tidak pernah diceritakan. DILARANG menyebut warna atau tipe apa pun di luar daftar varian tampil itu — jangan mengarang warna/tipe contoh lain. BENTUK pakaian di hanger mengikuti tipe varian (kemeja berkerah berkancing, kaos kerah bulat tanpa kancing, hoodie bertudung berkantong, blazer berlapel, outer terbuka, denim berjahitan denim, dst — bukan pakaian sama ganti warna). VIDEO_PROMPT CUKUP SINGKAT 1-2 kalimat bahasa Inggris (suasana umum saja): prompt final natural presenter BERJALAN santai multi-scene sambil mengangkat tiap varian tampil di hanger kayu ke depan dada, menukar hanger tanpa berhenti berjalan/berbicara, fase terakhir memegang dua hanger sekaligus kiri-kanan, outfit presenter sendiri tetap sama sepanjang video, latar sama atau berubah ringan saja, dan lip-sync dibangun otomatis oleh sistem dari daftar varian — jangan tulis struktur fase/outfit panjang di video_prompt. DILARANG outfit presenter ikut berganti mengikuti varian, DILARANG pakaian di hanger menutupi wajah/mulut presenter, dan DILARANG grid/panel/storyboard/kolase tampil di video (satu adegan penuh).`
+    return `PAMER VARIAN PEGANG HANGER: produk ini punya ${varian.length} varian: ${varian.join(', ')}.${jujur} Narasi WAJIB menyebut NAMA VARIAN PERSIS seperti tertulis itu, lengkap dan BERURUTAN (${efektif.join(' → ')}), sejalan urutan hanger yang diangkat presenter, lalu tutup CTA utuh saat dua varian terakhir dibandingkan kiri-kanan.${strukturDialog} DILARANG menyebut warna atau tipe apa pun di luar daftar varian tampil itu — jangan mengarang warna/tipe contoh lain. BENTUK pakaian di hanger mengikuti tipe varian (kemeja berkerah berkancing, kaos kerah bulat tanpa kancing, hoodie bertudung berkantong, blazer berlapel, outer terbuka, denim berjahitan denim, dst — bukan pakaian sama ganti warna). VIDEO_PROMPT CUKUP SINGKAT 1-2 kalimat bahasa Inggris (suasana umum saja): prompt final natural presenter BERJALAN santai multi-scene sambil mengangkat tiap varian tampil di hanger kayu ke depan dada, menukar hanger tanpa berhenti berjalan/berbicara, fase terakhir memegang dua hanger sekaligus kiri-kanan, outfit presenter sendiri tetap sama sepanjang video, latar sama atau berubah ringan saja, dan lip-sync dibangun otomatis oleh sistem dari daftar varian — jangan tulis struktur fase/outfit panjang di video_prompt. DILARANG outfit presenter ikut berganti mengikuti varian, DILARANG pakaian di hanger menutupi wajah/mulut presenter, dan DILARANG grid/panel/storyboard/kolase tampil di video (satu adegan penuh).`
   }
   const dasar = `PAMER VARIAN: produk ini punya ${varian.length} varian: ${varian.join(', ')}.${jujur} Narasi WAJIB menyebut NAMA VARIAN PERSIS seperti tertulis itu, lengkap dan BERURUTAN (${efektif.join(' → ')}), sejalan urutan varian yang ditampilkan video, lalu tutup CTA affiliate utuh termasuk harga.${strukturDialog} DILARANG menyebut warna atau tipe apa pun di luar daftar varian tampil itu — jangan mengarang warna/tipe contoh lain, dan jangan hanya menyebut warnanya saja tanpa nama varian lengkapnya. VIDEO_PROMPT harus menampilkan varian tampil berganti satu per satu sesuai urutan itu, tiap varian terbaca jelas, BENTUK mengikuti tipe varian (kemeja berkerah berkancing, kaos kerah bulat tanpa kancing, hoodie bertudung berkantong, blazer berlapel, outer terbuka, denim berjahitan denim, dst — bukan pakaian sama ganti warna), dan suasana/latar/cahaya berganti jelas tiap varian dengan potongan transisi yang tegas. DILARANG grid/panel/storyboard/kolase tampil di video — satu adegan penuh sejak frame pertama.`
   if (opts?.pov) return dasar
@@ -1069,7 +1063,6 @@ export function blokUcapanAffiliate(opts: {
   pov: boolean
   berjalan?: boolean
   pamerVarian?: boolean
-  hanger?: boolean
 }): string {
   const teks = [String(opts.script || '').trim(), String(opts.cta || '').trim()].filter(Boolean).join(' ')
   const durasi = Number(opts.durasiDetik)
@@ -1104,9 +1097,6 @@ export function blokUcapanAffiliate(opts: {
     + (opts.pamerVarian
       ? 'LIP-SYNC IS MANDATORY: mouth opens and closes articulating every syllable of her own speech until the CTA finishes, outfit and background change at every segment hard cut exactly as listed above. '
       : aturanLipSyncAffiliate({ berjalan: opts.berjalan, pamerVarian: opts.pamerVarian }))
-    // Gaya hanger: adegan visual penuh kata hanger — tanpa aturan eksplisit
-    // model menarasikan aksi hanger di akhir (live 25 Des 2026).
-    + (opts.hanger ? 'HANGER SILENCE RULE: she never narrates, explains, or mentions the hanger(s), the garments on hangers, or any action (holding, swapping, comparing, walking) aloud — hangers are only to be seen, never talked about; she only delivers the exact dialogue lines. After the final CTA word she closes her mouth and holds the two hangers in complete silence until the video ends: no closing explanation, no farewell, no extra word in any language. ' : '')
     + 'Her voice must be LOUD, clear, and in the foreground; background music optional but must stay quiet under her voice.'
 }
 
@@ -1530,7 +1520,7 @@ export function susunPromptBerorangAffiliate(opts: {
 
   const pembuka = `Video vertikal 9:16 selama ${formatDetikId(durasi)} detik, satu klip utuh. `
     + (hanger
-      ? `${subjekHanger} BERJALAN santai natural di teras rooftop modern berlatar skyline kota sambil berbicara ke kamera — banyak scene, full body, langkah kaki terlihat berjalan, wajah jelas dan mulut terlihat. SEJAK FRAME PERTAMA KEDUA tangannya memegang hanger kayu besar di FOREGROUND dekat kamera — satu tangan memegang kait hanger di atas, tangan lain memegang ujung bawah pakaian — pakaian varian tergantung longgar memenuhi separuh frame di samping wajah presenter, lengan kosong menjuntai jelas; presenter terlihat di separuh frame lain sambil berjalan. Presenter TIDAK PERNAH menjelaskan dengan tangan kosong; hanger selalu besar di foreground setiap detik. Hanger dan pakaian itu benda terpisah di depan kamera, BUKAN pakaian yang dipakai presenter. HANGER LOCK: pakaian varian HANYA tergantung di hanger yang dipegang tangan — lengan pakaian kosong menjuntai, ada jarak jelas antara pakaian di hanger dan tubuh presenter, pakaian presenter sendiri adalah kaos hitam polos yang terlihat jelas di badannya dan tetap sama persis sepanjang video, TIDAK PERNAH berganti warna mengikuti varian. Presenter TIDAK PERNAH memakai pakaian varian di badannya; ini bukan pamer outfit yang dipakai. Yang berganti hanya pakaian di hanger kayu. Ia terus berjalan santai melewati sudut rooftop yang berganti (railing skyline, koridor kaca, lounge lampu hangat), tidak pernah berdiri diam menghadap kamera sepanjang video dan tidak membelakangi kamera. `
+      ? `${subjekHanger} berjalan santai ke arah kamera di ruangan terang polos sambil berbicara. Dari frame pertama sampai akhir tangannya selalu memegang hanger kayu berisi pakaian varian di samping badannya, pakaian itu tergantung longgar dengan lengan kosong, tidak dipakai, tidak disampirkan di lengan, dan tidak ada rak pakaian. Presenter memakai kaos hitam polos tetap sepanjang video. Kamera full body, langkah kaki terlihat. `
       : berjalan
       // Konsep contoh video user 25 Des 2026: pamer varian berjalan
       // multi-scene natural di teras rooftop — banyak angle (depan,
@@ -1693,7 +1683,6 @@ export function susunPromptBerorangAffiliate(opts: {
       // live 25 Des 2026: kata anomali seperti bahasa planet di akhir
       // gaya pamer varian & hanger, padahal durasi pas).
       + (ctaRapi ? 'FINAL SENTENCE LOCK: last sentence = the CTA in the final dialogue line, exact, never repeated. ' : '')
-      + (hanger ? 'HANGER SILENCE RULE: never narrate/explain the hanger(s) or any action aloud; only the dialogue lines are spoken, then silence after the CTA. ' : '')
       + 'ANTI-GIBBERISH: only real Indonesian words from the dialogue, clearly pronounced — no invented syllables, mumbling, humming, filler sounds, or extra word after the CTA. Line ended early = mouth closed, complete silence until the next line; never fill remaining time with sound. '
       + 'Voice foreground, music quiet. NEGATIVE PROMPT (strict): improvised dialogue, paraphrased dialogue, greeting, repeated words, gibberish, invented syllables, mumbling, humming, filler sounds, narrator, singing, text/subtitles/logos/watermarks/labels, extra people, grid/panel/storyboard/collage/split-screen.' 
   const penutup = 'Satu orang, suaranya jelas di depan, tanpa teks, subtitle, logo, atau watermark di dalam video. Satu adegan penuh, bukan grid/panel/storyboard/kolase.'

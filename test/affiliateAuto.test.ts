@@ -247,7 +247,7 @@ test('gender karakter mengikuti foto/catatan: laki-laki tidak jadi wanita (keluh
   assert.doesNotMatch(pria, /Catatan karakter:[^\n]*\bpria\b/)
   assert.equal(promptKonsistensiAffiliateServer({ ...dasar, style: 'Pamer Varian Model Berjalan', productVariants: varian, catatanKarakter: 'model Yogi, pria 30an' }), pria, 'paritas server')
   const hangerPria = promptKonsistensiAffiliate({ ...dasar, style: 'Pamer Varian Pegang Hanger', productVariants: varian, catatanKarakter: 'pria 28 tahun' })
-  assert.match(hangerPria, /Orang yang sama persis seperti di foto referensi pertama menjadi presenter yang BERJALAN santai/, 'hanger: subjeknya orang di foto')
+  assert.match(hangerPria, /Orang yang sama persis seperti di foto referensi pertama menjadi presenter yang berjalan santai/, 'hanger: subjeknya orang di foto')
   assert.doesNotMatch(hangerPria, /presenter pria|Seorang presenter Indonesia/)
   // Tanpa foto tapi catatan pria: tetap pria (bukan default wanita).
   const tanpaFoto = promptKonsistensiAffiliate({ ...dasar, adaKarakter: false, adaProduk: false, catatanKarakter: 'pria 25 tahun' })
@@ -894,9 +894,9 @@ test('pamer varian pegang hanger: angkat hanger per varian, dua hanger pembandin
   // Contoh Citra: marun di hanger -> hijau sage di hanger -> dua hanger
   // kiri-kanan membandingkan sambil CTA, satu klip natural.
   const dua = promptKonsistensiAffiliate({ ...dasar, style: 'Pamer Varian Pegang Hanger', productVariants: ['Kemeja Marun', 'Kemeja Hijau Sage'] })
-  assert.ok(dua.includes('Video vertikal 9:16 selama 15 detik, satu klip utuh. Orang yang sama persis seperti di foto referensi pertama menjadi presenter yang BERJALAN santai natural di teras rooftop'), 'hanger: subjek foto membuka prompt')
-  assert.match(dua, /HANGER LOCK: pakaian varian HANYA tergantung di hanger yang dipegang tangan[\s\S]*TIDAK PERNAH memakai pakaian varian di badannya/)
-  assert.match(dua, /terus berjalan santai melewati sudut rooftop yang berganti/)
+  assert.ok(dua.includes('Video vertikal 9:16 selama 15 detik, satu klip utuh. Orang yang sama persis seperti di foto referensi pertama menjadi presenter yang berjalan santai ke arah kamera di ruangan terang polos'), 'hanger: subjek foto membuka prompt')
+  assert.match(dua, /tangannya selalu memegang hanger kayu berisi pakaian varian[\s\S]*tidak dipakai, tidak disampirkan di lengan, dan tidak ada rak pakaian/)
+  assert.match(dua, /Kamera full body, langkah kaki terlihat/)
   // Beat satuan berbagi 70% pertama, pembanding 30% terakhir
   // (detik 10,5–15): bukti live 25 Des 2026 varian terakhir tidak
   // tampil tunggal jelas dengan satuan 60%.
@@ -906,8 +906,6 @@ test('pamer varian pegang hanger: angkat hanger per varian, dua hanger pembandin
   assert.match(dua, /presenter berkata: "Cari kemeja yang rapi buat harian\?"/, 'fase pertama = hook + nama varian pertama')
   assert.match(dua, /presenter berkata: "[^"]*Cek keranjang kuning sekarang\."/)
   assert.match(dua, /Do not improvise, paraphrase, add, remove, or repeat any word/)
-  assert.match(dua, /HANGER SILENCE RULE: never narrate\/explain the hanger/, 'hanger: lipsync tidak boleh menarasikan hanger/aksi, hening setelah CTA')
-  assert.match(dua, /TIDAK PERNAH menjelaskan dengan tangan kosong/, 'hanger: presenter selalu memegang hanger di foreground, bukan menjelaskan kosong')
   assert.match(dua, /lips move in lip-sync with the presenter\'s own voice/)
   assert.match(dua, /pakaian presenter sendiri tetap sama seperti di foto itu dan pakaian di hanger mengikuti varian/)
   assert.match(dua, /Pakaian di hanger sama persis seperti foto referensi kedua/)
@@ -1895,20 +1893,6 @@ test('template terkunci deterministik: AI bebas dibuang, validator menolak sebel
     const t = templateDialogAffiliate({ gaya, varian, durasiDetik: 15, seed: 2 })
     assert.deepEqual(validasiTemplateDialogAffiliate({ ...t, gaya, varian, durasiDetik: 15 }), [], gaya)
   }
-  // Gaya hanger: ucapan yang menjelaskan hanger ditolak (live 25 Des 2026:
-  // lipsync menjelaskan pakai hanger di akhir). Gaya lain tidak kena aturan ini.
-  const hangerNgeles = validasiTemplateDialogAffiliate({
-    script: 'Lihat kemeja ini saya pegang di hanger kayu. Warnanya lengkap dan rapi.',
-    cta: 'Klik keranjang kuning sekarang juga.',
-    gaya: 'Pamer Varian Pegang Hanger', varian, durasiDetik: 15,
-  })
-  assert.ok(hangerNgeles.some((x) => /menyebut hanger/.test(x)), 'script hanger yang menjelaskan hanger harus ditolak')
-  const nonHanger = validasiTemplateDialogAffiliate({
-    script: 'Lihat kemeja ini saya pegang di hanger kayu. Warnanya lengkap dan rapi.',
-    cta: 'Klik keranjang kuning sekarang juga.',
-    gaya: 'Pamer Varian Model Berjalan', varian, durasiDetik: 15,
-  })
-  assert.ok(!nonHanger.some((x) => /menyebut hanger/.test(x)), 'gaya non-hanger tidak kena aturan hanger')
   const halaman = fs.readFileSync(new URL('../src/pages/AffiliateAutomation.tsx', import.meta.url), 'utf8')
   assert.match(halaman, /validasiTemplateDialogAffiliate/)
   const worker = fs.readFileSync(new URL('../server/lib/affiliateBulkWorker.ts', import.meta.url), 'utf8')
