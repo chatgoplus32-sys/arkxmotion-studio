@@ -1367,6 +1367,67 @@ export function catatanKarakterAmanAffiliate(catatan?: string | null, adaKarakte
   return teks
 }
 
+
+/**
+ * Prompt POV natural satu adegan (pola berorang yang terbukti): adegan
+ * tangan+produk bahasa Indonesia mengalir di depan, voiceover lock
+ * sesudahnya. Bukti live 25 Des 2026: prompt POV berlapis Inggris
+ * (voiceover lock + staging panjang) membuat model mengarang presenter
+ * memakai produk, dan media storyboard membuat poster dianimasikan.
+ * POV sekarang tanpa media storyboard (lihat siapkanMedia) dan adegan
+ * ini mengunci: kamera mata pemilik tangan, hanya tangan + produk di
+ * meja, pakaian tidak dipakai siapa pun.
+ */
+export function susunPromptPovAffiliate(opts: {
+  script: string
+  cta?: string
+  durationSeconds?: number
+  style?: string | null
+  varianProduk?: string[]
+  latarSeed?: number
+  adaProduk?: boolean
+}): string {
+  const d = Number(opts.durationSeconds)
+  const durasi = Number.isFinite(d) && d > 0 ? d : 15
+  const review = String(opts.style || '').trim() === GAYA_REVIEW_POV
+  const varianSemua = parseVarianProdukAffiliate(opts.varianProduk)
+  const varian = varianSemua.length >= 2
+    ? varianEfektifAffiliate(varianSemua, durasi, hitungKataAffiliate(opts.cta || '') || undefined).efektif
+    : varianSemua
+  const latar = LATAR_POV_AFFILIATE[Math.abs(Math.floor(opts.latarSeed || 0)) % LATAR_POV_AFFILIATE.length]
+  const pembuka = `Video vertikal 9:16 selama ${formatDetikId(durasi)} detik, satu klip utuh, kamera POV seperti mata pemilik tangan yang melihat ke bawah ke ${latar}. `
+    + 'Di seluruh video HANYA terlihat permukaan meja, dua tangan, dan produknya — tidak ada orang, wajah, kepala, badan, presenter, atau model sama sekali, dan produk tidak dipakai siapa pun. '
+  let adegan: string
+  if (varian.length >= 2) {
+    const segmen = segmenVarianAffiliate(varian, durasi)
+    const aksi = [
+      'kedua tangan mengangkatnya mendekati kamera lalu merapikannya terhampar di meja, jari menelusuri kerah dan kancingnya',
+      'kedua tangan membaliknya, mencubit dan meregangkan bahannya pelan, lalu mengangkatnya lagi mendekati kamera',
+      'kedua tangan mengangkatnya paling dekat ke kamera, menepuk dan merapikan lengan serta sakunya, lalu mempersembahkannya di tengah frame',
+    ]
+    adegan = segmen.map((sg, i) => {
+      const pakaian = `${sg.varian} (${ciriSingkatVarianId(sg.varian)})`
+      const kalimat = i === 0
+        ? `Dari detik 0 sampai ${formatDetikId(sg.selesai)}, ${pakaian} terhampar di meja dan ${aksi[0]}.`
+        : `Tepat di detik ke-${formatDetikId(sg.mulai)} potong ke ${pakaian} terhampar di meja yang sama, ${aksi[Math.min(i, aksi.length - 1)]}.`
+      return kalimat
+    }).join(' ')
+      + ' Tiap varian hanya tampil di fasenya, pakaian selalu terhampar atau dipegang tangan dengan lengan kosong menjuntai, tidak pernah dipakai orang.'
+  } else if (review) {
+    adegan = 'Kedua tangan mengangkat produk mendekati kamera, memutar dan membaliknya memperlihatkan semua sisi, jari menunjuk dan menelusuri detailnya, mencubit bahannya, lalu mempersembahkannya di tengah frame. Kamera bergerak hidup: mendekat, bergeser menyamping, close-up detail, lalu mundur — bukan diam dari atas saja.'
+  } else {
+    adegan = 'Kedua tangan meletakkan paket tersegel di meja, membuka segel dan kemasannya langkah demi langkah, mengangkat produk keluar mendekati kamera, memutar dan membaliknya memperlihatkan detailnya, lalu mempersembahkannya di tengah frame di samping kemasan terbuka. Kamera bergerak hidup: mendekat, bergeser menyamping, close-up detail, lalu mundur — bukan diam dari atas saja.'
+  }
+  const larangan = 'Tidak ada grid, panel, storyboard, poster, banner, teks judul, ikon keranjang, label harga, podium display, atau produk melayang sendiri; tangan terlihat memegang atau menyentuh produk di setiap shot.'
+  const referensi = opts.adaProduk
+    ? 'Produknya sama persis seperti foto referensi produk (bentuk dan warna, polos tanpa tulisan/logo), berubah mengikuti varian.'
+    : ''
+  return [
+    pembuka + adegan + ' ' + larangan + (referensi ? ' ' + referensi : ''),
+    blokUcapanAffiliate({ script: opts.script, cta: opts.cta, durasiDetik: durasi, pov: true }),
+  ].join('\n')
+}
+
 export function susunPromptBerorangAffiliate(opts: {
   videoPrompt: string
   script: string

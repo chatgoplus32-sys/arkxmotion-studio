@@ -47,7 +47,7 @@ export function deteksiOverclaimDenganProduk(
   return hasil
 }
 export { DAFTAR_OUTFIT_PRESET_AFFILIATE, outfitUntukUrutan } from '../../shared/affiliateOutfit.js'
-import { gayaPovAffiliate, stagingPovAffiliate, gayaBerjalanAffiliate, gayaHangerAffiliate, stagingBerjalanAffiliate, stagingLipSyncAffiliate, blokUcapanAffiliate, parseVarianProdukAffiliate, stagingVarianProdukAffiliate, promptIntiVarianBerorangAffiliate, panduanVarianProdukAffiliate, susunPromptBerorangAffiliate, targetKataNarasiAffiliate, varianEfektifAffiliate, hookPenasaranAffiliate, hookGenerikAffiliate, hookMiripAffiliate, POLA_HOOK_AFFILIATE, dialogVarianAffiliate, naturalisasiDialogAffiliate, templateDialogAffiliate, validasiTemplateDialogAffiliate, ejaHargaAffiliate, CTA_TEMPLATE_AFFILIATE, jatahKataHookAffiliate, jatahKataCtaAffiliate, deadlineUcapanAffiliate, KATA_PER_DETIK_NARASI_AFFILIATE, hitungKataAffiliate } from '../../shared/affiliatePov.js'
+import { gayaPovAffiliate, stagingPovAffiliate, gayaBerjalanAffiliate, gayaHangerAffiliate, stagingBerjalanAffiliate, stagingLipSyncAffiliate, blokUcapanAffiliate, parseVarianProdukAffiliate, stagingVarianProdukAffiliate, promptIntiVarianBerorangAffiliate, panduanVarianProdukAffiliate, susunPromptBerorangAffiliate, susunPromptPovAffiliate, targetKataNarasiAffiliate, varianEfektifAffiliate, hookPenasaranAffiliate, hookGenerikAffiliate, hookMiripAffiliate, POLA_HOOK_AFFILIATE, dialogVarianAffiliate, naturalisasiDialogAffiliate, templateDialogAffiliate, validasiTemplateDialogAffiliate, ejaHargaAffiliate, CTA_TEMPLATE_AFFILIATE, jatahKataHookAffiliate, jatahKataCtaAffiliate, deadlineUcapanAffiliate, KATA_PER_DETIK_NARASI_AFFILIATE, hitungKataAffiliate } from '../../shared/affiliatePov.js'
 export { gayaPovAffiliate, gayaBerjalanAffiliate, gayaHangerAffiliate, GAYA_UNBOXING_POV, GAYA_REVIEW_POV, GAYA_PAMER_VARIAN_BERJALAN, GAYA_PAMER_VARIAN_HANGER, parseVarianProdukAffiliate, MAKS_VARIAN_PRODUK_AFFILIATE, parseFotoProdukAffiliate, MAKS_FOTO_PRODUK_AFFILIATE, karakterPriaAffiliate, karakterWanitaAffiliate, catatanKarakterAmanAffiliate, targetKataNarasiAffiliate, varianEfektifAffiliate, hookPenasaranAffiliate, hookGenerikAffiliate, hookMiripAffiliate, POLA_HOOK_AFFILIATE, dialogVarianAffiliate, naturalisasiDialogAffiliate, templateDialogAffiliate, validasiTemplateDialogAffiliate, ejaHargaAffiliate, CTA_TEMPLATE_AFFILIATE, jatahKataHookAffiliate, jatahKataCtaAffiliate, deadlineUcapanAffiliate } from '../../shared/affiliatePov.js'
 export type { TargetKataNarasiAffiliate, VarianEfektifAffiliate } from '../../shared/affiliatePov.js'
 
@@ -149,6 +149,13 @@ export function promptKonsistensiAffiliate(opts: {
       berjalan,
       hanger,
       varianProduk,
+    })
+  }
+  if (pov) {
+    return susunPromptPovAffiliate({
+      script: opts.script, cta: opts.cta, durationSeconds: opts.durationSeconds,
+      style: opts.style, varianProduk, latarSeed: opts.latarSeed,
+      adaProduk: opts.adaProduk,
     })
   }
   const baris: string[] = intiVarian

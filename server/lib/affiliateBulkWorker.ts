@@ -93,7 +93,7 @@ import {
   STALE_GENERATING_MINUTES,
 } from '../routes/affiliateAuto.js'
 import { deteksiOverclaimDenganProduk } from '../../shared/affiliateOverclaim.js'
-import { gayaPovAffiliate, stagingPovAffiliate, gayaBerjalanAffiliate, gayaHangerAffiliate, stagingBerjalanAffiliate, stagingLipSyncAffiliate, blokUcapanAffiliate, parseVarianProdukAffiliate, stagingVarianProdukAffiliate, promptIntiVarianBerorangAffiliate, susunPromptBerorangAffiliate, parseFotoProdukAffiliate, validasiTemplateDialogAffiliate } from '../../shared/affiliatePov.js'
+import { gayaPovAffiliate, stagingPovAffiliate, gayaBerjalanAffiliate, gayaHangerAffiliate, stagingBerjalanAffiliate, stagingLipSyncAffiliate, blokUcapanAffiliate, parseVarianProdukAffiliate, stagingVarianProdukAffiliate, promptIntiVarianBerorangAffiliate, susunPromptBerorangAffiliate, susunPromptPovAffiliate, parseFotoProdukAffiliate, validasiTemplateDialogAffiliate } from '../../shared/affiliatePov.js'
 import { outfitUntukUrutan } from '../../shared/affiliateOutfit.js'
 import { isAdminUser } from './nexabotChargeTicket.js'
 import { gabungFotoJadiGrid } from './aspectCrop.js'
@@ -544,6 +544,13 @@ export function promptKonsistensiAffiliateServer(opts: {
       berjalan,
       hanger,
       varianProduk,
+    })
+  }
+  if (pov) {
+    return susunPromptPovAffiliate({
+      script: opts.script, cta: opts.cta, durationSeconds: opts.durationSeconds,
+      style: opts.style, varianProduk, latarSeed: opts.latarSeed,
+      adaProduk: opts.adaProduk,
     })
   }
   const baris: string[] = intiVarian

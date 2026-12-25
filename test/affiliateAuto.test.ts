@@ -157,22 +157,22 @@ test('prompt multi-foto produk: pemetaan foto->varian disebut eksplisit (berjala
     assert.equal(promptKonsistensiAffiliateServer({ ...dasar, style, productVariants: varian }), p, `${style} paritas server`)
   }
   const pov = promptKonsistensiAffiliate({ ...dasar, style: 'Review POV', adaKarakter: false, productVariants: ['Kaos Hitam', 'Kaos Putih'] })
-  assert.match(pov, /Product reference photos are sent in variant order: 1st photo = Kaos Hitam, 2nd photo = Kaos Putih/)
+  assert.match(pov, /Dari detik 0 sampai .*Kaos Hitam \(kaos polos kerah bulat/)
   assert.equal(promptKonsistensiAffiliateServer({ ...dasar, style: 'Review POV', adaKarakter: false, productVariants: ['Kaos Hitam', 'Kaos Putih'] }), pov, 'POV paritas server')
   // Varian digabung grid (batas upstream 2 media/job): wording menyebut grid.
   const gridJalan = promptKonsistensiAffiliate({ ...dasar, style: 'Pamer Varian Model Berjalan', productVariants: varian, fotoProdukDigabung: true })
   assert.ok(gridJalan.includes('digabung berdampingan dalam satu gambar grid (kiri ke kanan sesuai urutan varian: pertama Kaos Hitam, kedua Kaos Putih, ketiga Kemeja Biru)'))
   assert.equal(promptKonsistensiAffiliateServer({ ...dasar, style: 'Pamer Varian Model Berjalan', productVariants: varian, fotoProdukDigabung: true }), gridJalan, 'grid paritas server')
   const gridPov = promptKonsistensiAffiliate({ ...dasar, style: 'Review POV', adaKarakter: false, productVariants: ['Kaos Hitam', 'Kaos Putih'], fotoProdukDigabung: true })
-  assert.match(gridPov, /combined side by side into ONE grid image \(left to right in variant order: 1st = Kaos Hitam, 2nd = Kaos Putih\)/)
+  assert.doesNotMatch(gridPov, /grid image/, 'POV prompt natural tanpa grid')
   assert.equal(promptKonsistensiAffiliateServer({ ...dasar, style: 'Review POV', adaKarakter: false, productVariants: ['Kaos Hitam', 'Kaos Putih'], fotoProdukDigabung: true }), gridPov, 'grid POV paritas server')
   // Storyboard upload: satu gambar panel-panel varian, wording storyboard.
   const boardJalan = promptKonsistensiAffiliate({ ...dasar, style: 'Pamer Varian Model Berjalan', productVariants: varian, fotoStoryboard: true })
   assert.ok(boardJalan.includes('Foto storyboard produk adalah satu gambar berisi panel-panel varian berjajar kiri ke kanan: pertama Kaos Hitam, kedua Kaos Putih, ketiga Kemeja Biru'))
   assert.equal(promptKonsistensiAffiliateServer({ ...dasar, style: 'Pamer Varian Model Berjalan', productVariants: varian, fotoStoryboard: true }), boardJalan, 'storyboard paritas server')
   const boardPov = promptKonsistensiAffiliate({ ...dasar, style: 'Review POV', adaKarakter: false, productVariants: ['Kaos Hitam', 'Kaos Putih'], fotoStoryboard: true })
-  assert.match(boardPov, /product reference is ONE storyboard\/poster image — use it ONLY for the product shape and color\. NEVER show that image/)
-  assert.match(boardPov, /NO grid, panel, storyboard, collage, or split-screen/)
+  assert.match(boardPov, /HANYA terlihat permukaan meja, dua tangan, dan produknya/)
+  assert.match(boardPov, /Tidak ada grid, panel, storyboard, poster/)
   assert.doesNotMatch(boardPov, /Show the product|Kaos Brand X/, 'video_prompt/nama produk tidak bocor ke POV')
   assert.equal(promptKonsistensiAffiliateServer({ ...dasar, style: 'Review POV', adaKarakter: false, productVariants: ['Kaos Hitam', 'Kaos Putih'], fotoStoryboard: true }), boardPov, 'storyboard POV paritas server')
   // Satu foto: tidak ada kalimat pemetaan (perilaku lama utuh).
@@ -760,32 +760,32 @@ test('gaya POV: prompt tangan saja tanpa wajah/orang, produk fokus (client = ser
   for (const style of ['Unboxing POV', 'Review POV']) {
     assert.equal(gayaPovAffiliate(style), true)
     const p = promptKonsistensiAffiliate({ ...dasar, style })
-    assert.match(p, /POV SHOT \(first-person view\)/)
-    assert.match(p, /ONLY the creator's two hands/)
-    assert.match(p, /no face, no head, no body/)
-    assert.match(p, /no mirror/)
-    assert.match(p, /main focus/)
-    assert.match(p, /VOICEOVER LOCK — native Omni Flash 1\.2 voiceover[\s\S]*VISUAL LOCK — HANDS AND PRODUCT ONLY/, 'voiceover + visual lock paling depan')
+    assert.match(p, /kamera POV seperti mata pemilik tangan/)
+    assert.match(p, /HANYA terlihat permukaan meja, dua tangan, dan produknya/)
+    assert.match(p, /tidak ada orang, wajah, kepala, badan, presenter, atau model sama sekali/)
+    assert.match(p, /produk tidak dipakai siapa pun/)
+    assert.match(p, /tangan terlihat memegang atau menyentuh produk di setiap shot/)
+    assert.match(p, /kamera POV seperti mata pemilik tangan[\s\S]*VOICEOVER LOCK — native Omni Flash 1\.2 voiceover/, 'adegan POV natural di depan, voiceover sesudahnya')
     // Foto karakter/outfit/catatan karakter diabaikan: tidak ada kunci wajah/lip-sync.
     assert.doesNotMatch(p, /same face/)
     assert.doesNotMatch(p, /lip-sync/)
     assert.doesNotMatch(p, /OUTFIT & NUANCE/)
     assert.doesNotMatch(p, /Character note/)
     // Produk tetap dikunci dari foto referensi; script+CTA tetap diucapkan persis.
-    assert.match(p, /same product as in the reference photo/)
+    assert.match(p, /Produknya sama persis seperti foto referensi produk/)
     assert.ok(p.includes('"Wangi banget Cek keranjang kuning"'))
     // Paritas bulk server persis sama.
     assert.equal(promptKonsistensiAffiliateServer({ ...dasar, style }), p)
   }
-  assert.match(promptKonsistensiAffiliate({ ...dasar, style: 'Unboxing POV' }), /open the package step by step/)
-  assert.match(promptKonsistensiAffiliate({ ...dasar, style: 'Review POV' }), /FIRST FRAME RULE: the video opens directly on the real scene/)
-  assert.match(promptKonsistensiAffiliate({ ...dasar, style: 'Review POV' }), /SHOT SEQUENCE \(cut every 2-3 seconds/)
-  assert.match(promptKonsistensiAffiliate({ ...dasar, style: 'Review POV' }), /NEVER one static top-down shot/)
-  assert.match(promptKonsistensiAffiliate({ ...dasar, style: 'Review POV' }), /rotates the product showing its side profile/)
+  assert.match(promptKonsistensiAffiliate({ ...dasar, style: 'Unboxing POV' }), /membuka segel dan kemasannya langkah demi langkah/)
+  assert.match(promptKonsistensiAffiliate({ ...dasar, style: 'Review POV' }), /tidak ada orang, wajah, kepala, badan/)
+  assert.match(promptKonsistensiAffiliate({ ...dasar, style: 'Review POV' }), /Kamera bergerak hidup/)
+  assert.match(promptKonsistensiAffiliate({ ...dasar, style: 'Review POV' }), /bukan diam dari atas saja/)
+  assert.match(promptKonsistensiAffiliate({ ...dasar, style: 'Review POV' }), /memutar dan membaliknya memperlihatkan semua sisi/)
   // Gaya lama tidak berubah: tanpa staging POV, wajah tetap dikunci.
   for (const style of ['Unboxing', 'Product Review', 'UGC Product', undefined]) {
     const p = promptKonsistensiAffiliate({ ...dasar, style })
-    assert.doesNotMatch(p, /POV SHOT/)
+    assert.doesNotMatch(p, /kamera POV seperti mata pemilik tangan/)
     assert.match(p, /Wajah dan rambutnya sama persis seperti foto referensi pertama/)
   }
 })
@@ -820,23 +820,11 @@ test('pamer varian produk: ganti warna/tipe satu per satu, POV + berorang (clien
   const varian = ['Kaos Hitam', 'Kaos Putih', 'Kemeja Biru']
   // POV: tangan mengangkat tiap varian, tetap tanpa wajah.
   const pov = promptKonsistensiAffiliate({ ...dasar, style: 'Review POV', productVariants: varian })
-  assert.match(pov, /VARIANT SHOWCASE/)
-  assert.match(pov, /1\) Kaos Hitam, 2\) Kaos Putih, 3\) Kemeja Biru/)
-  assert.match(pov, /hands lift and show each variant one by one/)
-  assert.match(pov, /SCENE MUST CHANGE WITH EVERY VARIANT/)
-  // Bentuk tipe wajib berubah: kaos kerah bulat tanpa kancing vs kemeja berkerah berkancing.
-  assert.match(pov, /Variant 1 "Kaos Hitam": show a plain t-shirt — round crew neckline, short sleeves, and NO collar and NO buttons/)
-  assert.match(pov, /Variant 3 "Kemeja Biru": show a collared button-up shirt — pointed shirt collar, a visible row of buttons/)
-  assert.match(pov, /SHAPE MUST CHANGE WITH THE TYPE/)
-  assert.match(pov, /never show the same garment in a different color and call it another type/)
-  // Suasana berganti jelas tiap varian (meja kayu -> studio putih -> latar biru).
-  assert.match(pov, /warm wooden tabletop/)
-  assert.match(pov, /clean bright white studio background/)
-  assert.match(pov, /soft pastel-blue backdrop/)
-  assert.match(pov, /clean hard cut between variants/)
-  assert.match(pov, /never keep the same table\/background for the whole video/)
-  assert.match(pov, /no face, no head, no body/)
-  assert.match(pov, /each variant changes color AND garment shape\/type exactly as listed/)
+  assert.match(pov, /Dari detik 0 sampai 5, Kaos Hitam \(kaos polos kerah bulat lengan pendek tanpa kancing\) terhampar di meja/)
+  assert.match(pov, /Tepat di detik ke-5 potong ke Kaos Putih/)
+  assert.match(pov, /Tepat di detik ke-10 potong ke Kemeja Biru \(kemeja berkerah berkancing di depan, bukan kaos\)/)
+  assert.match(pov, /tidak ada orang, wajah, kepala, badan, presenter, atau model sama sekali/)
+  assert.match(pov, /pakaian selalu terhampar atau dipegang tangan dengan lengan kosong menjuntai, tidak pernah dipakai orang/)
   assert.doesNotMatch(pov, /same face/)
   assert.equal(promptKonsistensiAffiliateServer({ ...dasar, style: 'Review POV', productVariants: varian }), pov)
   // Berorang: model berganti outfit/varian, wajah tetap sama.
@@ -855,14 +843,14 @@ test('pamer varian produk: ganti warna/tipe satu per satu, POV + berorang (clien
   assert.equal(promptKonsistensiAffiliateServer({ ...dasar, style: 'Product Review', productVariants: varian.join('\n') }), orang)
   // Tipe lain ikut ciri bentuknya (hoodie bertudung, celana berkaki dua).
   const tipeLain = promptKonsistensiAffiliate({ ...dasar, style: 'Review POV', productVariants: ['Hoodie Abu', 'Celana Jeans Biru'] })
-  assert.match(tipeLain, /Variant 1 "Hoodie Abu": show a hoodie — a visible hood/)
-  assert.match(tipeLain, /Variant 2 "Celana Jeans Biru": show pants — waistband, two separate leg openings/)
+  assert.match(tipeLain, /Hoodie Abu \(hoodie bertudung dengan kantong depan\)/)
+  assert.match(tipeLain, /Celana Jeans Biru \(celana panjang berkaki dua\)/)
   assert.equal(promptKonsistensiAffiliateServer({ ...dasar, style: 'Review POV', productVariants: ['Hoodie Abu', 'Celana Jeans Biru'] }), tipeLain)
   // Varian kosong / cuma satu = perilaku lama persis.
   const lama = promptKonsistensiAffiliate({ ...dasar, style: 'Review POV' })
   assert.equal(promptKonsistensiAffiliate({ ...dasar, style: 'Review POV', productVariants: [] }), lama)
   assert.equal(promptKonsistensiAffiliate({ ...dasar, style: 'Review POV', productVariants: ['Kaos Hitam'] }), lama)
-  assert.doesNotMatch(lama, /VARIANT SHOWCASE/)
+  assert.doesNotMatch(lama, /terhampar di meja dan kedua tangan/)
 })
 
 test('pamer varian model berjalan: medium shot berbicara ganti outfit tiap varian, wajah sama (client = server)', () => {
@@ -1021,7 +1009,7 @@ test('prompt natural berorang: adegan mengalir, transisi outfit, dialog persis, 
   for (const style of ['Unboxing POV', 'Review POV']) {
     const p = promptKonsistensiAffiliate({ ...dasar, style, productVariants: varian })
     assert.doesNotMatch(p, /SCENE STAGE|WARDROBE LOCK|mengucapkan persis kalimat ini/)
-    assert.match(p, /VOICEOVER LOCK — native Omni Flash 1\.2 voiceover[\s\S]*VISUAL LOCK — HANDS AND PRODUCT ONLY/, 'voiceover + visual lock paling depan')
+    assert.match(p, /kamera POV seperti mata pemilik tangan[\s\S]*VOICEOVER LOCK — native Omni Flash 1\.2 voiceover/, 'adegan POV natural di depan, voiceover sesudahnya')
     assert.match(p, /VOICEOVER LOCK — native Omni Flash 1\.2 voiceover.*SAY EXACTLY THIS/s)
     assert.equal(promptKonsistensiAffiliateServer({ ...dasar, style, productVariants: varian }), p)
   }
@@ -1078,7 +1066,7 @@ test('segmen varian berwaktu: timeline per jumlah varian/durasi, outfit+latar+li
   // POV utuh: tanpa segmen berorang, tetap tangan saja + voiceover.
   const pov = promptKonsistensiAffiliate({ ...dasar, style: 'Review POV', productVariants: varian, durationSeconds: 15 })
   assert.doesNotMatch(pov, /ACTION TIMELINE|WARDROBE LOCK|SCENE STAGE/)
-  assert.match(pov, /hands lift and show each variant one by one/)
+  assert.match(pov, /kedua tangan mengangkatnya mendekati kamera/)
   assert.equal(promptKonsistensiAffiliateServer({ ...dasar, style: 'Review POV', productVariants: varian, durationSeconds: 15 }), pov)
 })
 
@@ -1593,9 +1581,9 @@ test('audit ketat 8: 5 video tidak kembar — parafrase, pengisi bervariasi, lat
   const pov0 = promptKonsistensiAffiliate({ ...dasarPov, latarSeed: 0 })
   const pov1 = promptKonsistensiAffiliate({ ...dasarPov, latarSeed: 1 })
   assert.notEqual(pov0, pov1)
-  assert.match(pov0, /looking at a clean bright tabletop/)
-  assert.match(pov1, /looking at a warm wooden tabletop/)
-  assert.match(pov0, /never show a variant while another variant is being named/)
+  assert.match(pov0, /melihat ke bawah ke a clean bright tabletop/)
+  assert.match(pov1, /melihat ke bawah ke a warm wooden tabletop/)
+  assert.match(pov0, /Tiap varian hanya tampil di fasenya/)
 })
 
 test('audit ketat 9: gender negasi, catatan vs foto, hanger subjek foto, kutipan, grid', () => {
@@ -1629,7 +1617,7 @@ test('audit ketat 9: gender negasi, catatan vs foto, hanger subjek foto, kutipan
   assert.doesNotMatch(berorang, /beli sekarang juga/)
   assert.match(berorang, /Satu adegan penuh, bukan grid\/panel\/storyboard\/kolase/)
   const pov = promptKonsistensiAffiliate({ ...dasar, adaKarakter: false, style: 'Review POV' })
-  assert.match(pov, /NO grid, panel, storyboard, collage, or split-screen/)
+  assert.match(pov, /Tidak ada grid, panel, storyboard, poster/)
 })
 
 
