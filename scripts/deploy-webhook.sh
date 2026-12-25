@@ -10,6 +10,7 @@
 # 4. npm ci hanya bila package-lock.json berubah.
 # 5. Gerbang test: seluruh suite harus lolos sebelum build/restart —
 #    gagal = deploy batal, proses lama tetap jalan (kontrak docs/deploy-webhook.md).
+#    Build dijalankan paralel dengan test (keduanya wajib lolos).
 # 6. Start lewat berkas ecosystem (pm2 delete + pm2 start ecosystem.config.cjs),
 #    BUKAN pm2 restart <nama>: restart dari nama tidak membaca NODE_ENV dari
 #    ecosystem (pernah mematikan backup otomatis, 17 Sep 2026).
@@ -51,11 +52,19 @@ deploy_sekali() {
     npm ci --no-audit --no-fund || return 1
   fi
 
-  log "gerbang 1: npm test"
-  npm test || { log "gerbang test GAGAL — deploy batal"; return 1; }
-
-  log "build"
-  npm run build || return 1
+  # Gerbang 1+2 paralel: test panjang (~2-3 mnt), build independen —
+  # menjalankannya berurutan membuang waktu tunggu yang sama. Keduanya
+  # harus lolos SEBELUM restart; gagal salah satu = deploy batal.
+  log "gerbang 1+2 paralel: npm test + build"
+  local build_log rc_test rc_build
+  build_log=$(mktemp /tmp/arkx-build.XXXXXX.log)
+  npm run build >"$build_log" 2>&1 &
+  local build_pid=$!
+  rc_test=0; npm test || rc_test=$?
+  wait "$build_pid"; rc_build=$?
+  cat "$build_log"; rm -f "$build_log"
+  [ "$rc_test" -eq 0 ] || { log "gerbang test GAGAL ($rc_test) — deploy batal"; return 1; }
+  [ "$rc_build" -eq 0 ] || { log "build GAGAL ($rc_build) — deploy batal"; return 1; }
 
   log "pm2 delete + start ecosystem"
   pm2 delete arkxmotion || true
