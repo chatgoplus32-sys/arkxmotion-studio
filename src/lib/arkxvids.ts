@@ -73,6 +73,17 @@ export function arkxvidsModeOfApiModel(apiModel: string | undefined | null): Ark
 export const ARKXVIDS_RATIOS = ['9:16', '16:9', '1:1', '4:3', '3:4', '21:9', '2:3', '3:2'] as const
 
 export const ARKXVIDS_DURATION = { min: 4, max: 30, default: 10 } as const
+
+/**
+ * Batas durasi render NYATA per mode di upstream NexaVids (audit live
+ * 25 Des 2026): i2v diminta 30 dtk -> file upstream persis 20,0 dtk
+ * (480 frame @24fps, job metadata tetap_duration_sec 30), sedangkan t2v
+ * 30 dtk -> file 30,0 dtk penuh (720 frame). Jadi cap 20s khusus i2v;
+ *  mode lain tetap 30. UI tidak boleh menawarkan yang tidak dirender.
+ */
+export function arkxvidsMaxDurationSec(mode: string): number {
+  return mode === 'i2v' ? 20 : ARKXVIDS_DURATION.max
+}
 export const ARKXVIDS_PROMPT_MAX = 12_000
 /** Biaya flat per generate (video maupun gambar). */
 export const ARKXVIDS_CREDIT_COST = 0.5
@@ -147,7 +158,11 @@ export function arkxvidsValidate(
   prompt: string,
   images: Array<{ type?: string; name?: string; size?: number }>,
   videos: Array<{ type?: string; name?: string; size?: number }>,
+  durationSec?: number,
 ): string | null {
+  if (mode !== 'img' && durationSec != null && Number.isFinite(durationSec) && durationSec > arkxvidsMaxDurationSec(mode)) {
+    return `Mode ${arkxvidsModeMeta(mode).labelId} maksimal ${arkxvidsMaxDurationSec(mode)} detik — upstream hanya merender sampai ${arkxvidsMaxDurationSec(mode)} detik untuk mode ini (durasi lebih panjang dipotong diam-diam). Pilih ${arkxvidsMaxDurationSec(mode)} detik atau kurang.`
+  }
   const meta = arkxvidsModeMeta(mode)
   const teks = String(prompt || '').trim()
   if (!teks) return 'Tulis prompt dulu — deskripsi video/gambar yang kamu mau.'

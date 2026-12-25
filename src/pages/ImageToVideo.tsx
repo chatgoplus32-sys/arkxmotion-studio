@@ -79,7 +79,7 @@ import {
   ARKXVIDS_DURATION, ARKXVIDS_MEDIA_LIMITS, ARKXVIDS_MODES, ARKXVIDS_PROMPT_MAX,
   ARKXVIDS_PROMPT_PLACEHOLDER, ARKXVIDS_RATIOS, arkxvidsFileKind, arkxvidsIsModelValue,
   arkxvidsJalurAwal, arkxvidsModeMeta, arkxvidsModeOfApiModel, arkxvidsPayloadError,
-  arkxvidsValidate, arkxvidsVideoTargetMb,
+  arkxvidsValidate, arkxvidsMaxDurationSec, arkxvidsVideoTargetMb,
   type ArkxvidsJalur, type ArkxvidsMode,
 } from '@/lib/arkxvids'
 import { isProviderCardReady, providerStatusLabel } from '@/lib/providerReadiness'
@@ -750,12 +750,21 @@ export default function ImageToVideoPage() {
   // ARKXVids 2.0: satu model, mode aktif dari apiModel katalog (nexavids_*).
   const nvModeUi: ArkxvidsMode = arkxvidsModeOfApiModel(nbApiModel) || 't2v'
   const nvMeta = arkxvidsModeMeta(nvModeUi)
+  // Batas durasi render nyata upstream per mode (i2v maks 20 dtk — audit
+  // live 25 Des 2026: minta 30 dtk, file jadi 20 dtk).
+  const nvMaxDurasi = arkxvidsMaxDurationSec(nvModeUi)
+  useEffect(() => {
+    if (nvDuration > nvMaxDurasi) {
+      setNvDuration(nvMaxDurasi)
+      setQuality(String(nvMaxDurasi))
+    }
+  }, [nvModeUi, nvDuration, nvMaxDurasi])
   const nvImageFiles = refFiles.filter((f) => f.type.startsWith('image/'))
   const nvVideoFiles = refFiles.filter((f) => f.type.startsWith('video/'))
   // Alasan generate belum bisa jalan (prompt/media) — tampil di dekat tombol
   // Generate dan memblokir klik, jauh sebelum saldo dipotong.
   const nvValidationError = isNbNexavids
-    ? arkxvidsValidate(nvModeUi, prompt, nvImageFiles, nvVideoFiles)
+    ? arkxvidsValidate(nvModeUi, prompt, nvImageFiles, nvVideoFiles, nvDuration)
     : null
   // Saldo jalur Premium: dibayar Premium Credit 0,5 ATAU saldo Rupiah Rp500
   // (logika billing yang ada) — bukan gratis oleh Paket Unlimited/Booster.
@@ -4554,7 +4563,7 @@ export default function ImageToVideoPage() {
                       mode: nvMode as 't2v' | 'i2v' | 'r2v' | 'extend' | 'img',
                       prompt: prompt.trim(),
                       aspectRatio: ['9:16', '16:9', '1:1', '4:3', '3:4', '21:9', '2:3', '3:2'].includes(ratio) ? ratio : '16:9',
-                      durationSec: nbDuration,
+                      durationSec: Math.min(nbDuration, arkxvidsMaxDurationSec(nvModeUi)),
                       images: nexImages.length > 0 ? nexImages : undefined,
                       referenceVideos: nexRefVideos.length > 0 ? nexRefVideos : undefined,
                       previousVideo: nexPrevVideo || undefined,
@@ -6220,7 +6229,7 @@ export default function ImageToVideoPage() {
                       type="range"
                       aria-label="Durasi video dalam detik"
                       min={ARKXVIDS_DURATION.min}
-                      max={ARKXVIDS_DURATION.max}
+                      max={nvMaxDurasi}
                       step={1}
                       value={nvDuration}
                       onChange={(e) => { const d = Number(e.target.value); setNvDuration(d); setQuality(String(d)) }}
@@ -6229,15 +6238,15 @@ export default function ImageToVideoPage() {
                     <button
                       type="button"
                       aria-label="Tambah durasi 1 detik"
-                      disabled={nvDuration >= ARKXVIDS_DURATION.max}
-                      onClick={() => { const d = Math.min(ARKXVIDS_DURATION.max, nvDuration + 1); setNvDuration(d); setQuality(String(d)) }}
+                      disabled={nvDuration >= nvMaxDurasi}
+                      onClick={() => { const d = Math.min(nvMaxDurasi, nvDuration + 1); setNvDuration(d); setQuality(String(d)) }}
                       className="grid h-11 w-11 shrink-0 place-items-center rounded-xl border border-border bg-card/40 text-lg font-bold transition hover:border-amber-400/50 disabled:opacity-40"
                     >+</button>
                   </div>
                   <div className="flex justify-between text-[10px] text-muted-foreground">
                     <span>{ARKXVIDS_DURATION.min} detik</span>
                     <span>Biaya tetap 0,5 Premium Credit berapa pun durasinya</span>
-                    <span>{ARKXVIDS_DURATION.max} detik</span>
+                    <span>{nvMaxDurasi} detik</span>
                   </div>
                 </div>
               )}

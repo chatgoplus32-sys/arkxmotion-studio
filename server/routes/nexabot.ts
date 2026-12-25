@@ -2913,6 +2913,13 @@ router.post('/nexavids', async (req: Request, res: Response) => {
       return res.status(400).json({ ok: false, error: 'Durasi NexaVids 2.0 harus 4–30 detik.' })
     }
     durationSec = Math.round(dur)
+    // Audit live 25 Des 2026: upstream menerima duration_sec 30 untuk i2v
+    // tetapi file hasilnya persis 20,0s (t2v 30s terbukti penuh 30,0s).
+    // Clamp i2v ke 20 di relay supaya tidak menjanjikan yang tidak dirender.
+    if (mode === 'i2v' && durationSec > 20) {
+      console.warn(`[nexabot-local] nexavids i2v diminta ${durationSec}s — upstream hanya merender 20s, di-clamp ke 20s`)
+      durationSec = 20
+    }
   }
   if (images.length > 20 || !images.every((v) => dataUriMediaValid(v, NEXAVIDS_IMAGE_MIME, 11_500_000))) {
     return res.status(400).json({ ok: false, error: 'ARKXVids 2.0 menerima maks 20 gambar data URI JPG/PNG/WEBP/GIF/AVIF/HEIC (maks ±8 MB per gambar).' })
