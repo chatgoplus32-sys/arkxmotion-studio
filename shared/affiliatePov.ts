@@ -859,9 +859,10 @@ export function blokUcapanAffiliate(opts: {
     ? `The video is exactly ${durasi} seconds long. Start speaking immediately and pace the Indonesian speech naturally at about 1.8 words per second without rushing, with a short breath pause between sentences; ALL speech must finish by second ${deadline} (1.0 second before the video ends) — the final CTA sentence starts around second ${mulaiCta} and stays intact before that deadline, never cut off mid-word at the end. `
     : 'Start speaking immediately, pace the Indonesian speech naturally, put the final CTA sentence near the end, and finish all speech 1.0 second before the final second, never cut off mid-word. '
   if (opts.pov) {
-    return `VOICEOVER — SAY EXACTLY THIS, word for word, and NOTHING else: "${teks}"\n`
-      + 'Rules: a clear Indonesian voiceover speaks these lines; the voice is the only speech track. Do not improvise, paraphrase, add or remove words, or add extra dialogue. '
+    return `VOICEOVER LOCK — SAY EXACTLY THIS, word for word, and NOTHING else: "${teks}"\n`
+      + 'Rules: a clear Indonesian voiceover speaks these lines; the voice is the only speech track. The FIRST spoken word at second 0 is the first word of this voiceover (the hook) — no greeting or introduction before it. Do not improvise, paraphrase, add, remove, or repeat words, or add extra dialogue; each word once. '
       + pace
+      + (opts.cta?.trim() ? `FINAL SENTENCE LOCK: the last spoken sentence is exactly this CTA, word for word, never replaced: "${opts.cta.trim()}" After it, silence until the video ends — no word after the CTA. ` : '')
       + 'The voice must be LOUD, clear, and in the foreground; background music optional but must stay quiet under the voice.'
   }
   return `DIALOGUE — native Omni Flash 1.2 speech spoken by the woman herself on camera, NO narrator and NO separate voiceover track. SAY EXACTLY THIS, word for word, and NOTHING else: "${teks}"\n`
@@ -1268,7 +1269,7 @@ export function susunPromptBerorangAffiliate(opts: {
         return `Tepat di detik ke-${formatDetikId(sg.mulai)}, tanpa berhenti berbicara, ia memegang TEPAT dua hanger kayu sekaligus, satu di tangan kiri dan satu di tangan kanan, setinggi dada untuk membandingkan: di kiri ${kiri} (${ciriSingkatVarianId(kiri)}), di kanan ${kanan} (${ciriSingkatVarianId(kanan)}); hanya dua pakaian itu yang ada di frame — tidak ada hanger ketiga, tidak ada pakaian/varian lain yang muncul; kedua pakaian besar terbaca warna/tipenya, wajahnya terlihat di tengah; kedua hanger tetap terangkat kiri-kanan sampai frame terakhir, tidak diturunkan dan tidak kembali ke satu hanger.`
       }).join(' ')
       adegan = outfitPresenter + fase
-        + ' Wajah, rambut, tubuh, dan pakaian presenter sendiri tetap sama persis; hanya pakaian di hanger yang berganti. Sepanjang video hanya pakaian varian yang disebut itu yang boleh ada di hanger/frame — pakaian lain apa pun tidak boleh muncul sama sekali. Fase terakhir WAJIB tepat dua hanger kiri-kanan — jangan akhiri dengan satu hanger.'
+        + ' Wajah, rambut, tubuh, aksesori dari foto referensi (termasuk kacamata hitam/biasa bila ada di foto, tidak pernah dilepas/hilang di frame mana pun), dan pakaian presenter sendiri tetap sama persis sepanjang video — presenter TIDAK PERNAH memakai pakaian varian yang di hanger; hanya pakaian di hanger yang berganti, dan tiap varian termasuk varian terakhir WAJIB diangkat TUNGGAL di satu hanger dulu satu fase penuh sebelum fase dua hanger penutup. Sepanjang video hanya pakaian varian yang disebut itu yang boleh ada di hanger/frame — pakaian lain apa pun tidak boleh muncul sama sekali. Fase terakhir WAJIB tepat dua hanger kiri-kanan — jangan akhiri dengan satu hanger.'
     } else {
       const item = varian[0]
         ? `${varian[0]} (${ciriSingkatVarianId(varian[0])})`
@@ -1286,7 +1287,7 @@ export function susunPromptBerorangAffiliate(opts: {
     const fase = segmen.map((sg, i) => {
       const pakaian = `pakaiannya ${sg.varian} (${ciriSingkatVarianId(sg.varian)})`
       const geserLatar = Math.abs(Math.floor(opts.latarSeed || 0)) % LATAR_NATURAL_VARIAN.length
-      const latar = LATAR_NATURAL_VARIAN[(i + geserLatar) % LATAR_NATURAL_VARIAN.length]
+      const latar = LATAR_NATURAL_VARIAN[(i * 3 + geserLatar) % LATAR_NATURAL_VARIAN.length]
       if (potongan[i]) barisDialog.push(`${formatDetikId(sg.mulai)}–${formatDetikId(sg.selesai)} dtk: presenter berkata: "${potongan[i]}"`)
       if (i === 0) {
         return `Dari detik 0 sampai ${formatDetikId(sg.selesai)}, ${pakaian} dengan latar ${latar}.`
@@ -1294,7 +1295,7 @@ export function susunPromptBerorangAffiliate(opts: {
       return `Tepat di detik ke-${formatDetikId(sg.mulai)}, tanpa berhenti ${berjalan ? 'berjalan dan ' : ''}berbicara, ${pakaian.replace(/^pakaiannya/, 'pakaiannya berubah mulus menjadi')} dan latarnya berubah total menjadi ${latar} (lokasi benar-benar berbeda, latar sebelumnya hilang sepenuhnya, bukan studio/ruangan yang sama, tanpa papan tulisan, logo, atau teks apa pun di latar).`
     }).join(' ')
     adegan = fase
-      + ' Wajah, rambut, dan tubuhnya tetap sama persis sebelum dan sesudah setiap perubahan; hanya pakaian/latar berubah, tidak ada pakaian lain di luar yang disebut itu.'
+      + ' Wajah, rambut, tubuh, dan aksesori dari foto referensi (termasuk kacamata hitam/biasa, topi, atau penutup kepala bila ada di foto) tetap sama persis di SETIAP frame sebelum dan sesudah setiap perubahan — aksesori itu tidak pernah dilepas, hilang, atau berganti; hanya pakaian/latar berubah, tidak ada pakaian lain di luar yang disebut itu. Tiap fase lokasi latarnya benar-benar berbeda dari fase lain (dalam ruangan, luar ruangan, dan ruangan lain yang jauh berbeda), potongan tegas antar lokasi, latar fase sebelumnya hilang sepenuhnya.'
   } else if (outfit) {
     adegan = `Ia memakai ${potongRingkas(outfit, 200)} sepanjang video, pakaiannya tidak berubah.`
   } else {
@@ -1354,14 +1355,14 @@ export function susunPromptBerorangAffiliate(opts: {
     ? 'DIALOGUE: none. The presenter keeps the mouth closed. No voices.'
     : `DIALOGUE (spoken language: Indonesian / Bahasa Indonesia). Say exactly these lines and nothing more:\n${barisDialog.join('\n')}\n`
       + 'SPEAKER RULE: only the presenter speaks; the presenter\'s lips move in lip-sync with the presenter\'s own voice from the first frame until the final CTA word. The FIRST spoken word at second 0 is the first word of the first dialogue line (the hook) — no greeting, no introduction, no extra word before it. Do not improvise, paraphrase, add, remove, or repeat any word; each word once; no English speech. '
-      + `Pace: natural Indonesian speech about 1.8 words per second, short breath between phases, ALL speech finished by second ${formatDetikId(deadlineUcapanAffiliate(durasi))}, the final CTA intact and finished before the last second.\n`
+      + `Pace: natural Indonesian speech about 1.8 words per second, short breath between phases, ALL speech finished by second ${formatDetikId(deadlineUcapanAffiliate(durasi))}, the final CTA intact and finished before the last second; after that deadline the presenter stops speaking, closes the mouth, and holds the final pose in silence until the video ends — no word after the CTA.\n` + (ctaRapi ? `FINAL SENTENCE LOCK: the last spoken sentence of the whole video is exactly this CTA, word for word, never replaced by any other closing line: "${ctaRapi}"\n` : '')
       + 'AUDIO: the dialogue above in the foreground, soft natural sounds, quiet background music well below the voice. No singing, no lyrics.\n'
       + 'NEGATIVE PROMPT (strict): improvised dialogue, paraphrased dialogue, greeting or introduction before the hook, repeated words, English speech, narrator voiceover, singing, lyrics, loud music over dialogue; text, subtitles, captions, logos, watermarks, burned-in text, labels, letters or numbers anywhere in frame; extra people, grid, panel, storyboard, collage, split-screen visible in the video.'
 
   const penutup = 'Hanya dia yang ada di video, suaranya jelas di depan, musik latar pelan, tanpa teks, subtitle, logo, atau watermark di dalam video. Satu adegan penuh, bukan grid/panel/storyboard/kolase.'
 
   const kunciBahasa = 'SPOKEN LANGUAGE LOCK: every spoken word must be Bahasa Indonesia with a natural Indonesian accent. The presenter is Indonesian'
-    + (opts.adaKarakter ? ' and is the exact same person (same gender, face, hairstyle) as the first reference photo' : '')
+    + (opts.adaKarakter ? ' and is the exact same person (same gender, face, hairstyle, and accessories — including dark sunglasses or eyeglasses if present in the photo, worn in every frame and never removed) as the first reference photo' : '')
     + '. The only spoken text in this prompt is the DIALOGUE below; product names, variant names, and reference labels outside that block are visual labels, never to be read aloud. '
     + 'SILENT VISUAL REFERENCES ONLY: every reference image (character photo, product photo, storyboard/grid) is a silent visual reference for face, garment shape, and color only. Ignore ALL text, logos, labels, brand names, letters, and numbers inside any reference image — never read, say, copy, or show them; never mention any brand name or product description; clothing in the video is plain with no brand text, and no text overlay appears anywhere.'
     + (dialog ? `\nDIALOGUE LOCK (the ONLY words spoken in the whole video, word for word):\n${barisDialog.join('\n')}` : '')
