@@ -43,7 +43,7 @@ test('mode ARKXVids: 5 mode, label upstream, ATTACH per mode', () => {
   assert.equal(arkxvidsModeMeta('i2v').attachMax, 20)
   assert.equal(arkxvidsModeMeta('r2v').attachMax, 25)
   assert.equal(arkxvidsModeMeta('extend').attachMax, 21)
-  assert.equal(arkxvidsModeMeta('img').attachMax, 20)
+  assert.equal(arkxvidsModeMeta('img').attachMax, 10)
   assert.equal(arkxvidsModeOfApiModel('nexavids_extend'), 'extend')
   assert.equal(arkxvidsModeOfApiModel('happywan_t2v'), null)
 })
@@ -69,12 +69,13 @@ test('batas durasi nexavids: semua mode maks 30 dtk — audit ulang 25 Des 2026 
   const halaman = readFileSync(new URL('../src/pages/ImageToVideo.tsx', import.meta.url), 'utf8')
   assert.ok(halaman.includes('arkxvidsMaxDurationSec(nvModeUi)'))
   assert.ok(halaman.includes('max={nvMaxDurasi}'))
-  // Kegagalan sesaat upstream (refund generik) wajib di-retry otomatis juga
-  // untuk NexaVids — sebelumnya retry hanya dipasang untuk Premium Web.
-  assert.ok(halaman.includes('const percobaanJob = isPremiumWebModel || isNexavidsModel'))
   const route = readFileSync(new URL('../server/routes/nexabot.ts', import.meta.url), 'utf8')
   assert.ok(!route.includes('di-clamp ke 20s'), 'clamp i2v 20s sudah dicabut')
-  assert.ok(route.includes('const imagesSiap = images'), 'nexavids pass-through tanpa crop server')
+  // Rasio: frame i2v/img di-crop ke rasio perintah di relay (laporan
+  // member hasil mengikuti rasio sumber), hasil dinormalisasi saat simpan.
+  assert.ok(route.includes("mode === 'i2v' || mode === 'img'"), 'nexavids harus meng-crop frame i2v/img ke rasio')
+  assert.ok(route.includes('normalisasiHasilKeRasio'), 'hasil harus dinormalisasi ke rasio perintah saat disimpan')
+  assert.ok(route.includes('cobaCadanganSaatStatus: [402, 429, 503]'), 'akun pool lain harus dicoba saat kredit akun pertama habis/kedaluwarsa')
 })
 
 test('validasi lokal per mode: media wajib/jumlah/ukuran sebelum potong saldo', () => {
@@ -99,8 +100,9 @@ test('validasi lokal per mode: media wajib/jumlah/ukuran sebelum potong saldo', 
   assert.match(String(arkxvidsValidate('extend', 'lanjutkan', [], vids(2))), /tepat 1 video/)
 
   assert.equal(arkxvidsValidate('img', 'gambar', [], []), null)
-  assert.equal(arkxvidsValidate('img', 'gambar', imgs(20), []), null)
-  assert.match(String(arkxvidsValidate('img', 'gambar', imgs(21), [])), /Maksimal 20 gambar/)
+  // Live options max_images_by_mode.img=10 (mode video 20).
+  assert.equal(arkxvidsValidate('img', 'gambar', imgs(10), []), null)
+  assert.match(String(arkxvidsValidate('img', 'gambar', imgs(11), [])), /Maksimal 10 gambar/)
   assert.match(String(arkxvidsValidate('img', 'gambar', [], vids(1))), /tidak memakai video/)
 
   assert.match(String(arkxvidsValidate('i2v', 'halo', [img('besar.jpg', 26 * 1024 * 1024)], [])), /terlalu besar/)
@@ -110,7 +112,7 @@ test('validasi lokal per mode: media wajib/jumlah/ukuran sebelum potong saldo', 
 test('aturan media bersama sepakat dengan mode ARKXVids', () => {
   assert.deepEqual(NB_MEDIA_RULES.nexavids_extend, { minImages: 0, maxImages: 20, minVideos: 1, maxVideos: 1 })
   assert.deepEqual(NB_MEDIA_RULES.nexavids_r2v, { minImages: 0, maxImages: 20, minVideos: 1, maxVideos: 5 })
-  assert.deepEqual(NB_MEDIA_RULES.nexavids_img, { minImages: 0, maxImages: 20, minVideos: 0, maxVideos: 0 })
+  assert.deepEqual(NB_MEDIA_RULES.nexavids_img, { minImages: 0, maxImages: 10, minVideos: 0, maxVideos: 0 })
   assert.equal(nbValidateMedia('nexavids_extend', 20, 1), null)
   assert.ok(nbValidateMedia('nexavids_extend', 0, 2))
   assert.equal(nbValidateMedia('nexavids_r2v', 20, 5), null)
@@ -174,9 +176,9 @@ test('segel sumber panel video: satu kartu, pemilih mode, pool ATTACH, slider, t
   assert.ok(page.includes('showAdvanced && !isNbNexavids'), 'panel tambahan harus disembunyikan untuk ARKXVids')
 })
 
-test('segel sumber Edit Image: referensi 20, 8 rasio, counter, fallback biaya 0,5', () => {
+test('segel sumber Edit Image: referensi 10, 8 rasio, counter, fallback biaya 0,5', () => {
   const page = readFileSync(new URL('../src/pages/EditImage.tsx', import.meta.url), 'utf8')
-  assert.ok(page.includes('const refMax = isArkxvidsImg ? 20 : 10'))
+  assert.ok(page.includes('const refMax = 10'))
   assert.ok(page.includes('ARKXVIDS_RATIOS.map'))
   assert.ok(page.includes('creditCost = submitted.creditCost ?? 0.5'))
   assert.ok(!page.includes('creditCost ?? 0.4'), 'fallback biaya basi 0,4 tidak boleh kembali')

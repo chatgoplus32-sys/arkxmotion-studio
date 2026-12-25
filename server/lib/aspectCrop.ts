@@ -135,6 +135,76 @@ export async function cropGambarListKeRasio(
   return hasil
 }
 
+/** Dimensi kanonik hasil untuk rasio target dari ukuran sumber. */
+export function dimensiHasilRasio(
+  width: number,
+  height: number,
+  target: AspectTarget,
+): { w: number; h: number } {
+  const rasio = target.w / target.h
+  const sisiPendek = Math.max(2, Math.min(width, height))
+  let w = rasio >= 1 ? Math.round(sisiPendek * rasio) : sisiPendek
+  let h = rasio >= 1 ? sisiPendek : Math.round(sisiPendek / rasio)
+  const sisiPanjang = Math.max(w, h)
+  if (sisiPanjang > 1920) {
+    const skala = 1920 / sisiPanjang
+    w = Math.round(w * skala)
+    h = Math.round(h * skala)
+  }
+  return { w: Math.max(2, w & ~1), h: Math.max(2, h & ~1) }
+}
+
+/**
+ * Normalisasi HASIL akhir (video/gambar) ke rasio perintah: center-crop
+ * lalu scale ke dimensi kanonik. Ini jaminan terakhir bila upstream
+ * mengabaikan aspect_ratio (mengikuti rasio media sumber) — member yang
+ * memilih 9:16 tidak lagi menerima file 16:9. Sudah sesuai rasio (atau
+ * ffmpeg gagal) = buffer asli apa adanya, simpan tidak pernah gagal
+ * hanya karena normalisasi.
+ */
+export async function normalisasiHasilKeRasio(
+  buf: Buffer,
+  aspectRatio: string | null | undefined,
+  jenis: 'video' | 'image',
+): Promise<{ buffer: Buffer; applied: boolean; dari?: string; ke?: string }> {
+  const target = parseRasio(aspectRatio)
+  if (!target || !buf.length) return { buffer: buf, applied: false }
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'arkx-rasio-'))
+  const masuk = path.join(dir, jenis === 'video' ? 'masuk.mp4' : 'masuk.img')
+  const keluar = path.join(dir, jenis === 'video' ? 'keluar.mp4' : 'keluar.jpg')
+  try {
+    fs.writeFileSync(masuk, buf)
+    const ukuran = await probeGambar(masuk)
+    if (!ukuran) return { buffer: buf, applied: false }
+    if (rasioSudahSesuai(ukuran.width, ukuran.height, target)) {
+      return { buffer: buf, applied: false, dari: `${ukuran.width}x${ukuran.height}` }
+    }
+    const area = areaCropTengah(ukuran.width, ukuran.height, target)
+    if (!area) return { buffer: buf, applied: false }
+    const dimensi = dimensiHasilRasio(ukuran.width, ukuran.height, target)
+    const filter = `crop=${area.w}:${area.h}:${area.x}:${area.y},scale=${dimensi.w}:${dimensi.h}:flags=lanczos,setsar=1`
+    const args = jenis === 'video'
+      ? ['-v', 'error', '-y', '-i', masuk, '-vf', filter,
+         '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', '-pix_fmt', 'yuv420p',
+         '-c:a', 'copy', '-movflags', '+faststart', keluar]
+      : ['-v', 'error', '-y', '-i', masuk, '-vf', filter, '-frames:v', '1', '-q:v', '3', keluar]
+    await jalankanProses('ffmpeg', args)
+    const hasil = fs.readFileSync(keluar)
+    if (!hasil.length) return { buffer: buf, applied: false }
+    return {
+      buffer: hasil,
+      applied: true,
+      dari: `${ukuran.width}x${ukuran.height}`,
+      ke: `${dimensi.w}x${dimensi.h}`,
+    }
+  } catch (err) {
+    console.warn('[rasio-hasil] normalisasi gagal, hasil asli disimpan:', err instanceof Error ? err.message : String(err))
+    return { buffer: buf, applied: false }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+}
+
 /**
  * Normalisasi gambar apa pun yang bisa dibaca ffmpeg (HEIC dari galeri HP,
  * AVIF, BMP, TIFF, …) menjadi JPEG, opsional di-center-crop ke rasio target.

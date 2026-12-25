@@ -36,7 +36,8 @@ export const NB_MEDIA_RULES: Record<NexabotMode | 'img' | 'music' | 'tts' | 'veo
   nexavids_i2v: { minImages: 1, maxImages: 20, minVideos: 0, maxVideos: 0 },
   nexavids_r2v: { minImages: 0, maxImages: 20, minVideos: 1, maxVideos: 5 },
   nexavids_extend: { minImages: 0, maxImages: 20, minVideos: 1, maxVideos: 1 },
-  nexavids_img: { minImages: 0, maxImages: 20, minVideos: 0, maxVideos: 0 },
+  // Live options: max_images_by_mode.img = 10 (bukan 20 seperti mode video).
+  nexavids_img: { minImages: 0, maxImages: 10, minVideos: 0, maxVideos: 0 },
   // HappyWAN 2.0 (docs /api/v1/happywan): i2v frame pertama + frame akhir
   // opsional, r2v sampai 10 gambar / 5 video (+ audio lewat API), v2v tepat
   // 1 video sumber + referensi opsional.

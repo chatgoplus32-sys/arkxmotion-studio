@@ -190,8 +190,12 @@ function compressVideoFallback(file: File, _maxMb: number): Promise<File> {
     video.onloadedmetadata = () => {
       const duration = Math.min(video.duration || 30, 60)
       const canvas = document.createElement('canvas')
-      canvas.width = Math.min(video.videoWidth, 1280)
-      canvas.height = Math.min(video.videoHeight, 720)
+      // Skala seragam: membatasi lebar & tinggi sendiri-sendiri
+      // mendistorsi rasio (video portrait 1080x1920 menjadi 1080x720),
+      // lalu upstream mengikuti rasio rusak itu.
+      const skala = Math.min(1, 1280 / Math.max(1, video.videoWidth), 720 / Math.max(1, video.videoHeight))
+      canvas.width = Math.max(2, Math.round(video.videoWidth * skala) & ~1)
+      canvas.height = Math.max(2, Math.round(video.videoHeight * skala) & ~1)
       const ctx = canvas.getContext('2d')!
       const stream = canvas.captureStream(24)
       const mimeType = 'video/webm;codecs=vp9'
@@ -200,7 +204,9 @@ function compressVideoFallback(file: File, _maxMb: number): Promise<File> {
       recorder.ondataavailable = (e) => { if (e.data.size > 0) chunks.push(e.data) }
       recorder.onstop = () => {
         const blob = new Blob(chunks, { type: mimeType })
-        const out = new File([blob], file.name.replace(/\.[^.]+$/, '.mp4'), { type: 'video/mp4' })
+        // Isinya WebM (MediaRecorder) — jangan menyamar jadi MP4: upstream
+        // menolak/misrender media yang ekstensinya tidak cocok isinya.
+        const out = new File([blob], file.name.replace(/\.[^.]+$/, '.webm'), { type: 'video/webm' })
         URL.revokeObjectURL(video.src)
         console.log(`[upload] fallback re-encoded ${(file.size / 1024 / 1024).toFixed(1)}MB → ${(out.size / 1024 / 1024).toFixed(1)}MB`)
         resolve(out.size < file.size ? out : file)

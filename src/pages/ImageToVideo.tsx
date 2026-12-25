@@ -4142,8 +4142,14 @@ export default function ImageToVideoPage() {
           const { fileToBase64 } = await import('@/lib/oneover')
           const images: string[] = []
           for (const f of nvImageFiles) {
+            // i2v/img: frame/referensi di-center-crop ke rasio pilihan —
+            // upstream bisa mengikuti rasio gambar sumber dan mengabaikan
+            // aspect_ratio, jadi frame yang dikirim harus sudah berasio
+            // perintah. r2v/extend: gambar hanya referensi isi, tidak
+            // di-crop (rasio hasil dijaga normalisasi server saat simpan).
             images.push(await fileToBase64(await compressForApi(
               f, ARKXVIDS_MEDIA_LIMITS.imageMaxPx, ARKXVIDS_MEDIA_LIMITS.imageQuality,
+              (nvModeUi === 'i2v' || nvModeUi === 'img') ? { aspectRatio: ratio } : {},
             )))
           }
           const targetMb = arkxvidsVideoTargetMb(nvVideoFiles.length)
@@ -4197,12 +4203,13 @@ export default function ImageToVideoPage() {
         }
 
         let gratisKarenaPaket = false
+        // Model premium bertarif per durasi (HappyWAN 10/15 dtk) ditagih
+        // dengan kunci model yang benar, bukan nama mode UI-nya. Di luar
+        // blok charge supaya retry job premium bisa charge ulang tiket.
+        const modelTagih = String(currentModel?.apiModel || '').startsWith('happywan_')
+          ? (Number(currentQuality?.duration) === 15 ? 'happywan_15s' : 'happywan')
+          : currentModel?.apiModel || 't2v'
         if (authToken && currentUser?.role !== 'admin') {
-          // Model premium bertarif per durasi (HappyWAN 10/15 dtk) ditagih
-          // dengan kunci model yang benar, bukan nama mode UI-nya.
-          const modelTagih = String(currentModel?.apiModel || '').startsWith('happywan_')
-            ? (Number(currentQuality?.duration) === 15 ? 'happywan_15s' : 'happywan')
-            : currentModel?.apiModel || 't2v'
           const charge = await chargeNexabotWallet(authToken, modelTagih)
           nbChargeRef.current = charge.usageId
           gratisKarenaPaket = charge.unlimited
@@ -4502,12 +4509,10 @@ export default function ImageToVideoPage() {
 
                 let jobId = ''
                 const isVeo = apiModel === 'veo_t2v' || apiModel === 'veo_i2v'
-                // Retry untuk kegagalan sesaat premium-web DAN NexaVids
-                // (job gagal dengan refund Premium Credit upstream — NexaVids:
-                // "generation failed... credits have been refunded", kasus nyata
-                // 25 Des 2026 empat job i2v mati di detik ke-91): submit → poll
-                // → gagal → submit ulang otomatis dengan tiket saldo yang sama
-                // (relay sudah merefund usage yang gagal).
+                // Retry untuk kegagalan prepare-account sesaat premium-web
+                // (job gagal <±15 dtk dengan refund Premium Credit upstream):
+                // submit → poll → gagal → submit ulang otomatis dengan tiket
+                // saldo yang sama (relay sudah merefund usage yang gagal).
                 const { runWithNexabotPremiumRetry } = await import('@/lib/nexabot')
                 const jalankanSatuJobPremiumWeb = async () => {
                 const submitSatu = isPremiumWebModel
@@ -4624,6 +4629,9 @@ export default function ImageToVideoPage() {
                   },
                 })
                 if (!submitSatu.ok || !submitSatu.jobId) throw new Error(submitSatu.error || 'ARKX Nxbot submit gagal')
+                if (isNexavidsModel && submitSatu.aspectRatio && submitSatu.aspectRatio !== ratio) {
+                  addLog(`⚠️ Upstream mengakui rasio ${submitSatu.aspectRatio} (diminta ${ratio}) — hasil akhir dinormalisasi ke ${ratio} saat disimpan`, 'warn', 'nexabot')
+                }
                 jobId = submitSatu.jobId
                 addLog(`✅ Task created ✓ id=${jobId.slice(0, 20)}...`, 'success', 'nexabot')
                 setStatus((s) => ({ ...s, text: 'Memproses di ARKX Nxbot...', pct: 30 }))
@@ -4644,6 +4652,10 @@ export default function ImageToVideoPage() {
                   ...(isVeo || isNexavidsModel || isHappywanModel || isSeedance25FlashModel || isPremiumWebModel
                     ? { maxAttempts: 300, maxTotalMs: 30 * 60 * 1000, stuckMs: 5 * 60 * 1000 }
                     : {}),
+                  // Docs Premium Generator: poll tiap 5-10 detik (batas baca
+                  // 240/menit per kunci). Poll 3 detik dari banyak job
+                  // paralel menabrak batas itu dan memicu 429 beruntun.
+                  ...(isNexavidsModel ? { baseMs: 5000 } : {}),
                   // Poll status itu read-only, jadi hiccup upstream (proxy 504
                   // / rate limit) ditunggu dengan backoff, bukan menggagalkan job.
                   onRetry: ({ status, delayMs, message }) => {
@@ -4655,7 +4667,8 @@ export default function ImageToVideoPage() {
 
                 setStatus((s) => ({ ...s, pct: 90, text: 'Membersihkan watermark & menyimpan hasil...' }))
                 addLog(`[3/3] 📤 Menyimpan hasil permanen ke CDN (termasuk pembersihan watermark di server)...`, 'info', 'nexabot')
-                const saved = await saveNexabotResult(jobId, auth, hasilName, isVeo ? `/veo/save/${jobId}` : isPremiumWebModel ? `/premium-web/save/${jobId}` : isHappywanModel ? `/happywan/save/${jobId}` : isSeedance25FlashModel ? `/seedance25flash/save/${jobId}` : isNexavidsModel ? `/nexavids/save/${jobId}` : undefined)
+                const saved = await saveNexabotResult(jobId, auth, hasilName, isVeo ? `/veo/save/${jobId}` : isPremiumWebModel ? `/premium-web/save/${jobId}` : isHappywanModel ? `/happywan/save/${jobId}` : isSeedance25FlashModel ? `/seedance25flash/save/${jobId}` : isNexavidsModel ? `/nexavids/save/${jobId}` : undefined,
+                  isNexavidsModel ? { aspectRatio: ratio } : undefined)
                 if (saved.ok && saved.url) {
                   setStatus((s) => ({ ...s, pct: 100, text: '✅ Selesai!' }))
                   addLog(`[3/3] 📤 Hasil tersimpan permanen ✓`, 'success', 'nexabot')
@@ -4702,11 +4715,28 @@ export default function ImageToVideoPage() {
                 addLog(`[3/3] ✅ Selesai ✓ ${finalUrl.slice(0, 60)}...`, 'success', 'nexabot')
                 return finalUrl
                 }
+                // ARKXVids + premium-web: job gagal terminal sesaat di
+                // upstream (kredit Premium direfund penyedia) di-submit
+                // ulang otomatis maks 3x. Tiket member lama sudah direfund
+                // relay saat polling melihat failed, jadi sebelum submit
+                // ulang tiket di-refund (idempoten) lalu di-charge ulang —
+                // member tetap membayar tepat satu generate yang berhasil,
+                // dan relay tidak menolak tiket basi. Dulu ARKXVids tidak
+                // ikut retry sama sekali: satu kegagalan sesaat = gagal.
                 const percobaanJob = isPremiumWebModel || isNexavidsModel
                   ? () => runWithNexabotPremiumRetry(jalankanSatuJobPremiumWeb, {
-                      onRetry: ({ attempt, message }) => {
-                        addLog(`⏳ ${isNexavidsModel ? 'NexaVids 2.0' : 'Premium Generator'} gagal sesaat di upstream (${message}) — saldo sudah direfund otomatis, submit ulang otomatis (percobaan ${attempt + 1})...`, 'warn', 'nexabot')
+                      onRetry: async ({ attempt, message }) => {
+                        addLog(`⏳ ${isNexavidsModel ? 'ARKXVids 2.0' : 'Premium Generator'} gagal sesaat di upstream (${message}) — submit ulang otomatis (percobaan ${attempt + 1})...`, 'warn', 'nexabot')
                         setStatus((s) => ({ ...s, text: 'Mengulang generate premium...', pct: 15 }))
+                        if (authToken && currentUser?.role !== 'admin' && nbChargeRef.current) {
+                          const lama = nbChargeRef.current
+                          nbChargeRef.current = null
+                          await refundNexabotWallet(authToken, lama)
+                          const chargeBaru = await chargeNexabotWallet(authToken, modelTagih)
+                          nbChargeRef.current = chargeBaru.usageId
+                          auth.ticket = chargeBaru.usageId
+                          setNbWallet((w) => (w ? { ...w, balance: chargeBaru.balance, premium_credits: chargeBaru.premiumCredits } : w))
+                        }
                       },
                     })
                   : jalankanSatuJobPremiumWeb
@@ -6133,7 +6163,7 @@ export default function ImageToVideoPage() {
                     ? 'Butuh 1–5 video referensi'
                     : m.mode === 'extend'
                       ? 'Butuh 1 video yang mau dilanjutkan'
-                      : 'Gambar referensi opsional (0–20)'
+                      : m.mode === 'img' ? 'Gambar referensi opsional (0–10)' : 'Gambar referensi opsional (0–20)'
               return (
                 <button
                   key={m.mode}

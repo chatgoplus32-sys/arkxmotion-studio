@@ -58,7 +58,7 @@ import {
   reserveChargeTicket,
 } from '../lib/nexabotChargeTicket.js'
 import { refundNexabotUsageId } from '../lib/nexabotPremium.js'
-import { cropGambarKeRasio, cropGambarListKeRasio, normalisasiGambarKeJpeg } from '../lib/aspectCrop.js'
+import { cropGambarKeRasio, cropGambarListKeRasio, normalisasiGambarKeJpeg, normalisasiHasilKeRasio } from '../lib/aspectCrop.js'
 import { recordUpstreamUsage, userIdFromRequest, type ResolvedCredential } from '../lib/nexabotUpstreamUsage.js'
 import { walletUserIdFor } from '../lib/effectiveWallet.js'
 import { getNexabotSubmitQueueConfig } from '../lib/nexabotQueueSettings.js'
@@ -165,6 +165,13 @@ async function relayUpstream(
      * Unlimited lain tetap 1 job per akun.
      */
     parallelPremium?: boolean
+    /**
+     * Status HTTP tambahan yang memicu percobaan kredensial cadangan.
+     * Hanya untuk penolakan yang PASTI sebelum job dibuat (premium:
+     * 402 kredit kedaluwarsa/habis, 429 rate limit, 503 gateway/user
+     * record sibuk tanpa kredit disimpan — docs Premium Generator).
+     */
+    cobaCadanganSaatStatus?: number[]
   } = {},
 ): Promise<RelayHasil | null> {
   const { label } = NEXABOT_PROXY_POLICY[action]
@@ -271,6 +278,7 @@ async function relayUpstream(
         response.status === 401 ||
         response.status === 403 ||
         (response.status === 429 && (jobAction || sesiPenuh)) ||
+        (opts.cobaCadanganSaatStatus?.includes(response.status) ?? false) ||
         belumDikonfigurasi
       if (!harusCobaCadangan) break
       tandaiBilaCookieDitolak()
@@ -948,6 +956,23 @@ function cadanganKunciPool(kecuali: string): ResolvedUpstreamAuth['cadangan'] {
     credential: { kind: 'api-key', source: 'master', secret: akun.apiKey },
     accountId: akun.id,
   }
+}
+
+/**
+ * SEMUA kunci pool lain sebagai daftar cadangan berurutan. Premium Credit
+ * kedaluwarsa 48 jam per akun: akun pertama yang dipilih relay bisa saja
+ * sudah habis/kedaluwarsa sementara akun lain masih berdana — satu
+ * cadangan saja tidak cukup bila pool berisi >2 akun.
+ */
+function cadanganKunciPoolSemua(kecuali: string) {
+  return serverAccounts()
+    .filter((a) => a.apiKey && a.apiKey !== kecuali)
+    .map((akun) => ({
+      headers: { 'x-api-key': akun.apiKey as string },
+      credential: { kind: 'api-key', source: 'master', secret: akun.apiKey as string } as ResolvedCredential,
+      accountId: akun.id,
+      labelAkun: akun.label,
+    }))
 }
 
 /**
@@ -2686,6 +2711,28 @@ async function simpanHasilJob(
       )
     }
 
+    // Jaminan rasio hasil: upstream premium kadang mengabaikan
+    // aspect_ratio dan mengikuti rasio media sumber. Klien mengirim
+    // aspect_ratio pilihannya saat menyimpan; hasil yang melenceng
+    // di-center-crop + scale ke rasio itu di sini (video & gambar).
+    const rasioDiminta = typeof req.body?.aspect_ratio === 'string' ? req.body.aspect_ratio.trim() : ''
+    if (['9:16', '16:9', '1:1', '4:3', '3:4', '21:9', '2:3', '3:2'].includes(rasioDiminta)) {
+      const jenisHasil = String(mimeHasil).startsWith('video/')
+        ? 'video'
+        : String(mimeHasil).startsWith('image/')
+          ? 'image'
+          : null
+      if (jenisHasil) {
+        const normal = await normalisasiHasilKeRasio(bufferHasil, rasioDiminta, jenisHasil)
+        if (normal.applied) {
+          console.log(`[nexabot-local] save ${jobId} rasio hasil dinormalisasi ${normal.dari} -> ${normal.ke} (diminta ${rasioDiminta})`)
+          bufferHasil = normal.buffer
+          if (jenisHasil === 'video') { extHasil = 'mp4'; mimeHasil = 'video/mp4' }
+          else { extHasil = 'jpg'; mimeHasil = 'image/jpeg' }
+        }
+      }
+    }
+
     const stored = await storeMedia(bufferHasil, { ext: extHasil, mimeType: mimeHasil })
     const url = stored.cdnUrl || diskPublicUrl(req, stored.key)
     try {
@@ -2914,8 +2961,11 @@ router.post('/nexavids', async (req: Request, res: Response) => {
     }
     durationSec = Math.round(dur)
   }
-  if (images.length > 20 || !images.every((v) => dataUriMediaValid(v, NEXAVIDS_IMAGE_MIME, 11_500_000))) {
-    return res.status(400).json({ ok: false, error: 'ARKXVids 2.0 menerima maks 20 gambar data URI JPG/PNG/WEBP/GIF/AVIF/HEIC (maks ±8 MB per gambar).' })
+  // Live options: max_images_by_mode img=10, mode video=20. Menawarkan/
+  // meneruskan 11-20 gambar img membuat upstream menolak generate.
+  const maksGambar = mode === 'img' ? 10 : 20
+  if (images.length > maksGambar || !images.every((v) => dataUriMediaValid(v, NEXAVIDS_IMAGE_MIME, 11_500_000))) {
+    return res.status(400).json({ ok: false, error: `ARKXVids 2.0 mode ${mode} menerima maks ${maksGambar} gambar data URI JPG/PNG/WEBP/GIF/AVIF/HEIC (maks ±8 MB per gambar).` })
   }
   if (referenceVideos.length > 5 || !referenceVideos.every((v) => dataUriMediaValid(v, NEXAVIDS_VIDEO_MIME, 28_000_000))) {
     return res.status(400).json({ ok: false, error: 'ARKXVids 2.0 r2v menerima maks 5 video referensi data URI MP4/MOV/WEBM/M4V/MKV.' })
@@ -2966,15 +3016,17 @@ router.post('/nexavids', async (req: Request, res: Response) => {
     return res.status(tiket.status ?? 402).json({ ok: false, error: tiket.reason })
   }
 
-  // NexaVids dikirim APA ADANYA seperti panggilan langsung ke API provider
-  // (tanpa crop server). Audit live 25 Des 2026: empat job langsung ke
-  // /api/v1/premium (t2v & i2v 1/3 gambar/sheet storyboard, key server yang
-  // sama) semuanya menghasilkan file 30,0s penuh dan upstream menghormati
-  // aspect_ratio sendiri (input portrait -> output 1280x720); satu-satunya
-  // job yang hasilnya 20,0s adalah yang lewat crop relay ini. Crop server
-  // dipertahankan hanya untuk jalur premium-web non-nexavids (HappyWAN
-  // dst. mengikuti rasio frame sumber).
-  const imagesSiap = images
+  // Jaminan rasio frame: laporan member 25 Des 2026 hasil i2v/img bisa
+  // mengikuti rasio gambar sumber walau aspect_ratio dikirim (perilaku
+  // upstream tidak konsisten antar mode/media). Frame i2v + referensi img
+  // di-center-crop ke rasio perintah di relay — berlaku juga untuk klien
+  // API yang tidak meng-crop di browser. Gambar yang sudah sesuai rasio
+  // diteruskan apa adanya tanpa encode ulang. Hasil akhir tetap
+  // dinormalisasi lagi saat disimpan (simpanHasilJob) sebagai jaminan
+  // terakhir untuk t2v/r2v/extend.
+  const imagesSiap = (mode === 'i2v' || mode === 'img') && images.length
+    ? await cropGambarListKeRasio(images, aspectRatio)
+    : images
   // Bentuk body mengikuti docs Premium Generator (POST /api/v1/premium):
   // model + mode + prompt + aspect_ratio + duration_sec, media lewat field
   // bernama (images / reference_videos / previous_video).
@@ -2983,7 +3035,7 @@ router.post('/nexavids', async (req: Request, res: Response) => {
   if (mode !== 't2v' && imagesSiap.length) upstreamBody.images = imagesSiap
   if (mode === 'r2v') upstreamBody.reference_videos = referenceVideos
   if (mode === 'extend') upstreamBody.previous_video = previousVideo
-  console.log(`[nexabot-local] POST /api/v1/premium (model: nexavids, mode: ${mode}${mode !== 'img' ? `, ${durationSec}s` : ''})`)
+  console.log(`[nexabot-local] POST /api/v1/premium (model: nexavids, mode: ${mode}, rasio: ${aspectRatio}${mode !== 'img' ? `, ${durationSec}s` : ''}, gambar: ${imagesSiap.length}, videoRef: ${referenceVideos.length})`)
   const hasil = await relayUpstream(res, 'submit', `${NEXABOT_BASE}/api/v1/premium`, {
     method: 'POST',
     headers: { ...auth.headers, 'Content-Type': 'application/json', 'Accept': 'application/json' },
@@ -2994,14 +3046,33 @@ router.post('/nexavids', async (req: Request, res: Response) => {
     kredensialServer: auth.credential?.source === 'master',
     credential: auth.credential,
     accountId: auth.accountId,
-    cadangan: auth.cadangan && {
-      ...auth.cadangan,
-      url: `${NEXABOT_BASE}/api/v1/premium`,
-      body: JSON.stringify(upstreamBody),
-    },
+    // Premium Credit per akun kedaluwarsa 48 jam: akun pertama bisa 402
+    // (habis/kedaluwarsa), 429 (rate limit), atau 503 (user record sibuk)
+    // sementara akun pool lain masih bisa jalan. Ketiganya penolakan
+    // sebelum job dibuat (docs: kredit tidak disimpan), jadi pindah akun
+    // berurutan aman — dulu generate langsung gagal di akun pertama.
+    // Kunci pribadi member tidak pernah diganti kunci server.
+    cobaCadanganSaatStatus: [402, 429, 503],
+    cadangan: auth.credential?.source === 'master' && auth.credential.secret
+      ? cadanganKunciPoolSemua(auth.credential.secret).map((c) => ({
+          ...c,
+          url: `${NEXABOT_BASE}/api/v1/premium`,
+          body: JSON.stringify(upstreamBody),
+        }))
+      : auth.cadangan && {
+          ...auth.cadangan,
+          url: `${NEXABOT_BASE}/api/v1/premium`,
+          body: JSON.stringify(upstreamBody),
+        },
   })
   lepasReservasi(auth.accountId)
   if (hasil) {
+    try {
+      const respons = JSON.parse(hasil.text)
+      if (respons?.aspect_ratio && respons.aspect_ratio !== aspectRatio) {
+        console.warn(`[nexabot-local] nexavids rasio diminta ${aspectRatio} tetapi upstream mengakui ${respons.aspect_ratio} (job ${respons.job_id || '-'}) — hasil dinormalisasi saat disimpan`)
+      }
+    } catch { /* respons bukan JSON: abaikan */ }
     if (tiket.usageId) selesaikanTiket(tiket.usageId, hasil.status, hasil.text)
     if (!hasil.antreanPenuh) recordUpstreamUsage({
       req,

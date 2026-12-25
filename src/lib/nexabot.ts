@@ -807,6 +807,8 @@ export interface NexabotSubmitResult {
   modelLabel?: string
   resolution?: string | number
   duration?: number
+  /** Rasio yang diakui upstream pada respons submit (premium). */
+  aspectRatio?: string
   unlimited?: boolean
   error?: string
 }
@@ -1149,6 +1151,16 @@ export async function submitNexabotNexavids(
         await sleep(delayMs)
         continue
       }
+      // 503 Premium Generator (docs): model/gateway sesaat tidak tersedia
+      // atau user record sibuk, Premium Credit TIDAK disimpan/dipotong —
+      // penolakan sebelum job, jadi aman diulang beberapa kali. Dulu
+      // langsung gagal di depan member padahal percobaan berikutnya jalan.
+      if (res.status === 503 && attempt <= 3) {
+        const delayMs = attempt * 10_000
+        opts.onRetry?.({ attempt, status: 503, delayMs, message: jsonErrorMessage(errText) || 'ARKXVids 2.0 sesaat tidak tersedia di upstream' })
+        await sleep(delayMs)
+        continue
+      }
       if (res.status === 402) throw new Error(jsonErrorMessage(errText) || 'Premium Credit ARKX Nxbot tidak cukup atau sudah kedaluwarsa untuk ARKXVids 2.0 (perlu 0,5 Premium Credit) — top up di nexabot.id/credits#premium-credit.')
       if (res.status === 503) throw new Error(jsonErrorMessage(errText) || 'ARKXVids 2.0 sedang tidak tersedia — coba lagi nanti, saldo tidak terpotong.')
       throw new Error(jsonErrorMessage(errText) || `ARKX Nxbot ARKXVids HTTP ${res.status}: ${errText.slice(0, 200)}`)
@@ -1166,6 +1178,7 @@ export async function submitNexabotNexavids(
       model: data.model,
       modelLabel: data.model_label,
       duration: data.duration_sec,
+      aspectRatio: typeof data.aspect_ratio === 'string' ? data.aspect_ratio : undefined,
     }
   }
 }
@@ -1539,17 +1552,22 @@ export function parseNexabotThrottleSeconds(errText: string): number | null {
  */
 export function nexabotPremiumWebTransientFailure(message: string | null | undefined): boolean {
   const m = String(message || '')
-  // NexaVids memakai bentuk jamak ("Your premium credits have been
-  // refunded", kasus nyata 25 Des 2026: 4 job i2v gagal di detik ke-91
-  // dengan pesan itu) sedangkan Seedance bentuk tunggal — keduanya sesaat.
+  // BUG lama: pollNexabotJob menerjemahkan pesan upstream ini ke bahasa
+  // Indonesia sebelum melempar error, jadi regex Inggris saja TIDAK PERNAH
+  // cocok di jalur nyata dan retry premium tidak pernah jalan. Cocokkan
+  // kedua bentuknya, plus "took too long" (job terminal, kredit direfund
+  // upstream — submit ulang adalah satu-satunya jalan member).
   return /generation failed\.?\s*your premium credits?\s+(?:has|have) been refunded/i.test(m)
+    || /render gagal di upstream dan kredit Premium sudah dikembalikan/i.test(m)
+    || /generation took too long/i.test(m)
+    || /render terlalu lama dan dihentikan upstream/i.test(m)
 }
 
 /** Jalan ulang `fn` bila gagal dengan kegagalan premium-web sesaat di atas (maks 3x submit, jeda 30 dtk). */
 export async function runWithNexabotPremiumRetry<T>(
   fn: () => Promise<T>,
   hooks?: {
-    onRetry?: (info: { attempt: number; delayMs: number; message: string }) => void
+    onRetry?: (info: { attempt: number; delayMs: number; message: string }) => void | Promise<void>
     sleep?: (ms: number) => Promise<void>
     maxAttempts?: number
   }
@@ -1565,7 +1583,10 @@ export async function runWithNexabotPremiumRetry<T>(
       const pesan = String(e?.message || '')
       if (attempt >= maxAttempts || !nexabotPremiumWebTransientFailure(pesan)) throw e
       const delayMs = 30_000
-      hooks?.onRetry?.({ attempt, delayMs, message: pesan })
+      // onRetry boleh async: pemanggil memakai jeda ini untuk refund +
+      // charge ulang tiket member (tiket lama sudah direfund relay saat
+      // job gagal terminal, jadi submit ulang dengan tiket lama ditolak).
+      await hooks?.onRetry?.({ attempt, delayMs, message: pesan })
       await tunggu(delayMs)
     }
   }
@@ -1912,7 +1933,7 @@ export async function pollNexabotJob(
       stuckKey = ''
       stuckSince = Date.now()
     }
-    if (Date.now() - startedAt > maxTotalMs) {
+    if (Date.now() - startedAt >= maxTotalMs) {
       throw new Error(`ARKX Nxbot polling timeout (${Math.round((Date.now() - startedAt) / 1000)}s) — cek status job ${jobId} di nexabot.id.`)
     }
 
@@ -2040,7 +2061,7 @@ export async function saveNexabotResult(
   path?: string,
   /** Narasi affiliate: teks script+CTA + gaya campaign. Berorang =
    *  dialog asli Omni dipertahankan server; POV = voiceover native Omni dipertahankan. */
-  opts?: { narasi?: string; narasiStyle?: string }
+  opts?: { narasi?: string; narasiStyle?: string; aspectRatio?: string }
 ): Promise<{ ok: boolean; url?: string; error?: string; watermark?: { applied: boolean; via: string }; narasi?: { applied: boolean; sumber?: string; reason?: string } }> {
   const auth = fillAuthFromStorage(normalizeAuth(authOverride))
   const { apiKey, cookies } = normalizeValues(auth)
@@ -2057,7 +2078,7 @@ export async function saveNexabotResult(
         Authorization: `Bearer ${appToken}`,
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify({ filename: filename || undefined, narasi: opts?.narasi || undefined, narasiStyle: opts?.narasiStyle || undefined }),
+      body: JSON.stringify({ filename: filename || undefined, narasi: opts?.narasi || undefined, narasiStyle: opts?.narasiStyle || undefined, aspect_ratio: opts?.aspectRatio || undefined }),
     })
 
     const data = await res.json().catch(() => null)
@@ -2359,7 +2380,9 @@ export async function compressForApi(
       // mengabaikan aspect_ratio dan memakai rasio frame sumber (kasus nyata
       // 20 Des 2026: perintah 9:16 menghasilkan 612x668 / 854x480 landscape).
       let sx = 0, sy = 0, sw = width, sh = height
-      const target = (opts.aspectRatio || '').split('/').map(Number)
+      // Rasio ditulis 9:16 di seluruh app — dulu di-split '/' sehingga
+      // crop rasio di browser tidak pernah terjadi sama sekali.
+      const target = (opts.aspectRatio || '').split(/[:/]/).map(Number)
       if (target.length === 2 && target[0] > 0 && target[1] > 0 && width > 0 && height > 0) {
         const rasioTarget = target[0] / target[1]
         const rasioSumber = width / height

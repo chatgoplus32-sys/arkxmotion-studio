@@ -285,10 +285,11 @@ export default function EditImagePage() {
   // parameter yang dikirim: nano_banana_* (aspect/resolution) vs gpt/mai (image_size).
   const isGpt25 = provider === 'nexabot' && model !== 'nb:img'
   const nbUpstream = currentModel?.upstreamModel || ''
-  // ARKXVids 2.0 mode Generate Image: referensi s.d. 20 (model gambar lain
+  // ARKXVids 2.0 mode Generate Image: referensi s.d. 10 (live options
+  // max_images_by_mode.img=10; model gambar lain
   // tetap 10), 8 rasio Premium Generator, prompt maks 12.000.
   const isArkxvidsImg = provider === 'nexabot' && nbUpstream === 'nexavids_2_0'
-  const refMax = isArkxvidsImg ? 20 : 10
+  const refMax = 10
   const nbIsNano = isGpt25 && NB_NANO_MODELS.includes(nbUpstream)
   const nbHasResolution = nbIsNano && (nbUpstream === 'nano_banana_2' || nbUpstream === 'nano_banana_pro')
   const nbAspectOptions = NB_NANO_NANO2.includes(nbUpstream) ? NB_ASPECTS_NANO2 : nbUpstream === 'nano_banana_pro_2_1' ? NB_ASPECTS_PRO21 : NB_ASPECTS_STANDARD
@@ -507,8 +508,8 @@ export default function EditImagePage() {
       addToast(`Prompt ${prompt.trim().length.toLocaleString('id-ID')} karakter — maksimal 12.000 karakter untuk ARKXVids 2.0.`, 'error')
       return
     }
-    if (isArkxvidsImg && refFiles.length > 20) {
-      addToast(`ARKXVids 2.0 menerima maks 20 gambar referensi (sekarang ${refFiles.length}).`, 'error')
+    if (isArkxvidsImg && refFiles.length > 10) {
+      addToast(`ARKXVids 2.0 menerima maks 10 gambar referensi (sekarang ${refFiles.length}).`, 'error')
       return
     }
     if (!prompt.trim() && !(isMuller && !mullerPromptRequired)) {
@@ -848,9 +849,12 @@ export default function EditImagePage() {
       // ARKXVids 2.0 mode img: submit/poll/simpan lewat relay /nexavids
       // (API key + Premium Credit). Referensi dikompresi jadi data URI.
       const { submitNexabotNexavids, pollNexabotJob, saveNexabotResult } = lib
+      const nvAspect = (ARKXVIDS_RATIOS as readonly string[]).includes(nbAspect) ? nbAspect : '1:1'
       const references: string[] = []
-      for (const f of refFiles.slice(0, 20)) {
-        const small = await lib.compressForApi(f, ARKXVIDS_MEDIA_LIMITS.imageMaxPx, ARKXVIDS_MEDIA_LIMITS.imageQuality)
+      for (const f of refFiles.slice(0, 10)) {
+        // Referensi di-crop ke rasio pilihan: upstream bisa mengikuti
+        // rasio referensi dan mengabaikan aspect_ratio.
+        const small = await lib.compressForApi(f, ARKXVIDS_MEDIA_LIMITS.imageMaxPx, ARKXVIDS_MEDIA_LIMITS.imageQuality, { aspectRatio: nvAspect })
         references.push(await new Promise<string>((resolve, reject) => {
           const r = new FileReader()
           r.onload = () => resolve(String(r.result))
@@ -860,7 +864,6 @@ export default function EditImagePage() {
       }
       const payloadErr = arkxvidsPayloadError(references)
       if (payloadErr) throw new Error(payloadErr)
-      const nvAspect = (ARKXVIDS_RATIOS as readonly string[]).includes(nbAspect) ? nbAspect : '1:1'
       addLog(`[1/3] Submit ARKXVids 2.0 Image (${references.length} referensi, ${nvAspect})...`, 'info')
       const submitted = await submitNexabotNexavids({
         mode: 'img',
@@ -877,7 +880,7 @@ export default function EditImagePage() {
         maxTotalMs: 30 * 60 * 1000,
       })
       addLog(`[3/3] Menyimpan hasil permanen...`, 'info')
-      const saved = await saveNexabotResult(submitted.jobId, auth, `nexavids-${submitted.jobId}.png`, `/nexavids/save/${submitted.jobId}`)
+      const saved = await saveNexabotResult(submitted.jobId, auth, `nexavids-${submitted.jobId}.png`, `/nexavids/save/${submitted.jobId}`, { aspectRatio: nvAspect })
       if (!saved.ok || !saved.url) throw new Error(saved.error || 'Simpan hasil ARKXVids gagal')
       finalUrl = saved.url
       creditCost = submitted.creditCost ?? 0.5
@@ -1815,7 +1818,7 @@ export default function EditImagePage() {
                         </button>
                       ))}
                     </div>
-                    <p className="text-[11px] text-muted-foreground">ARKXVids 2.0 Generate Image — 0,5 Premium Credit (Rp500) per gambar, referensi s.d. 20 gambar.</p>
+                    <p className="text-[11px] text-muted-foreground">ARKXVids 2.0 Generate Image — 0,5 Premium Credit (Rp500) per gambar, referensi s.d. 10 gambar.</p>
                   </div>
                 )}
 
@@ -2001,7 +2004,7 @@ export default function EditImagePage() {
           <div className="lg:col-span-2 space-y-5">
             <Section
               title={isGpt25 || provider === 'universeai' || provider === 'muller' ? '🖼️ Gambar Referensi (Opsional)' : provider === 'nexabot' || isFreebeat ? '🖼️ Gambar (Opsional)' : '🖼️ Gambar Input'}
-              sub={isArkxvidsImg ? 'Kosongkan untuk buat gambar dari prompt; upload hingga 20 gambar referensi (@Image1, @Image2, dst.)' : isGpt25 ? 'Kosongkan untuk text-to-image; upload hingga 10 gambar untuk edit dengan model yang dipilih'  : provider === 'universeai' ? 'Opsional — kosongkan untuk text-to-image, upload untuk edit dari referensi' : provider === 'muller' ? 'Sesuai model Muller: kosongkan untuk text-to-image, upload untuk edit/upscale/face swap' : provider === 'nexabot' ? 'Hingga 10 gambar — model premium ARKX Nxbot menerima referensi langsung' : isFreebeat ? 'Upload 1 gambar untuk mode edit — kosongkan untuk Text to Image' : 'Upload 1 gambar untuk diedit'}
+              sub={isArkxvidsImg ? 'Kosongkan untuk buat gambar dari prompt; upload hingga 10 gambar referensi (@Image1, @Image2, dst.)' : isGpt25 ? 'Kosongkan untuk text-to-image; upload hingga 10 gambar untuk edit dengan model yang dipilih'  : provider === 'universeai' ? 'Opsional — kosongkan untuk text-to-image, upload untuk edit dari referensi' : provider === 'muller' ? 'Sesuai model Muller: kosongkan untuk text-to-image, upload untuk edit/upscale/face swap' : provider === 'nexabot' ? 'Hingga 10 gambar — model premium ARKX Nxbot menerima referensi langsung' : isFreebeat ? 'Upload 1 gambar untuk mode edit — kosongkan untuk Text to Image' : 'Upload 1 gambar untuk diedit'}
               right={
                 <button
                   onClick={() => (isGpt25 ? refPickerRef.current : filePickerRef.current)?.click()}

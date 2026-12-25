@@ -53,9 +53,12 @@ export const ARKXVIDS_MODES: ArkxvidsModeMeta[] = [
     minImages: 0, maxImages: 20, minVideos: 1, maxVideos: 1, attachMax: 21,
   },
   {
-    mode: 'img', label: 'Generate Image', labelId: 'Buat Gambar', desc: 'Buat gambar dari prompt (0–20 gambar referensi)',
+    // Live GET /api/v1/premium/options (25 Des 2026): max_images_by_mode
+    // img=10 (mode video 20) — menawarkan 20 membuat submit 11–20 gambar
+    // ditolak upstream setelah member menunggu. Samakan dengan live.
+    mode: 'img', label: 'Generate Image', labelId: 'Buat Gambar', desc: 'Buat gambar dari prompt (0–10 gambar referensi)',
     modelValue: 'nb:nvx_img', apiModel: 'nexavids_img',
-    minImages: 0, maxImages: 20, minVideos: 0, maxVideos: 0, attachMax: 20,
+    minImages: 0, maxImages: 10, minVideos: 0, maxVideos: 0, attachMax: 10,
   },
 ]
 
@@ -81,8 +84,11 @@ export const ARKXVIDS_DURATION = { min: 4, max: 30, default: 10 } as const
  * 30,0 dtk; i2v sheet storyboard + prompt "Animasikan storyboard tanpa
  * grid" 30 dtk -> 30,0 dtk. Satu-satunya job yang hasilnya 20 dtk adalah
  * yang lewat relay kami (gambar di-crop server) — jadi penyebabnya
- * perlakuan relay, bukan upstream. Semua mode kembali maks 30 dtk dan
- * relay nexavids sekarang pass-through tanpa crop (lihat route).
+ * perlakuan relay, bukan upstream. Semua mode kembali maks 30 dtk.
+ * Catatan rasio (25 Des 2026, laporan member): hasil i2v/img tetap bisa
+ * mengikuti rasio gambar sumber walau aspect_ratio dikirim, jadi frame
+ * i2v/img di-center-crop ke rasio perintah di browser + relay, dan hasil
+ * akhir dinormalisasi ke rasio perintah saat disimpan di server.
  */
 export function arkxvidsMaxDurationSec(mode: string): number {
   void mode

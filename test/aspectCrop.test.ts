@@ -15,6 +15,8 @@ import {
   rasioSudahSesuai,
   areaCropTengah,
   cropGambarKeRasio,
+  dimensiHasilRasio,
+  normalisasiHasilKeRasio,
   normalisasiGambarKeJpeg,
   gabungFotoJadiGrid,
 } from '../server/lib/aspectCrop.ts'
@@ -96,9 +98,30 @@ test('gabungFotoJadiGrid: 3 foto menjadi grid JPEG 1536x640; <2 foto / sampah ->
 
 test('segel sumber: ketiga route premium meng-crop frame i2v di server', () => {
   const route = readFileSync(new URL('../server/routes/nexabot.ts', import.meta.url), 'utf8')
-  assert.ok(route.includes("mode === 'i2v' && images.length ? await cropGambarListKeRasio(images, aspectRatio)"), 'route NexaVids harus meng-crop gambar i2v')
+  assert.ok(route.includes("(mode === 'i2v' || mode === 'img') && images.length"), 'route NexaVids harus meng-crop gambar i2v/img')
+  assert.ok(route.includes('await cropGambarListKeRasio(images, aspectRatio)'), 'route NexaVids harus meng-crop gambar ke rasio')
   assert.ok(route.includes('await cropGambarKeRasio(frameAwalMentah, aspectRatio)'), 'route HappyWAN harus meng-crop frame awal i2v')
   assert.ok(route.includes("mode === 'i2v' && gambar.length ? await cropGambarListKeRasio(gambar, aspectRatio)"), 'route premium-web harus meng-crop gambar i2v')
   assert.ok(route.includes("router.post('/convert-image', authenticateToken, raw({ type: () => true, limit: '64mb' })"), 'convert-image harus menerima foto galeri besar sampai 64MB')
   assert.ok(existsSync(new URL('../server/lib/aspectCrop.ts', import.meta.url)))
+})
+
+
+test('normalisasiHasilKeRasio: video 16:9 diminta 9:16 menjadi 720x1280; sudah sesuai dibiarkan', async () => {
+  assert.deepEqual(dimensiHasilRasio(1280, 720, { w: 9, h: 16 }), { w: 720, h: 1280 })
+  assert.deepEqual(dimensiHasilRasio(720, 1280, { w: 16, h: 9 }), { w: 1280, h: 720 })
+  const masuk = path.join(os.tmpdir(), `rasio-uji-${Date.now()}.mp4`)
+  execFileSync('ffmpeg', ['-y', '-v', 'error', '-f', 'lavfi', '-i', 'color=c=0x224466:s=1280x720:d=1:r=10', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', masuk])
+  const buf = readFileSync(masuk)
+  const hasil = await normalisasiHasilKeRasio(buf, '9:16', 'video')
+  assert.equal(hasil.applied, true)
+  assert.equal(hasil.dari, '1280x720')
+  assert.equal(hasil.ke, '720x1280')
+  const keluar = path.join(os.tmpdir(), `rasio-hasil-${Date.now()}.mp4`)
+  writeFileSync(keluar, hasil.buffer)
+  const out = execFileSync('ffprobe', ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', keluar], { encoding: 'utf8' })
+  assert.equal(out.trim(), '720,1280')
+  const sama = await normalisasiHasilKeRasio(buf, '16:9', 'video')
+  assert.equal(sama.applied, false)
+  assert.equal(sama.buffer, buf)
 })

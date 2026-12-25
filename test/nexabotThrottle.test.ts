@@ -82,7 +82,12 @@ test('runWithNexabotThrottleRetry: menyerah bila total menunggu melebihi batas',
 
 test('retry premium-web: kegagalan refund generik sesaat diulang, lainnya tidak', async () => {
   assert.equal(nexabotPremiumWebTransientFailure('ARKX Nxbot job gagal: Generation failed. Your Premium Credit has been refunded — please try again.'), true)
-  // Bentuk jamak NexaVids (kasus nyata 25 Des 2026) juga sesaat dan wajib retry:
+  // Bentuk nyata dari pollNexabotJob (sudah diterjemahkan) — dulu tidak
+  // pernah cocok sehingga retry premium tidak pernah jalan.
+  assert.equal(nexabotPremiumWebTransientFailure('ARKX Nxbot job gagal: render gagal di upstream dan kredit Premium sudah dikembalikan otomatis (bukan potongan Anda) — coba lagi'), true)
+  assert.equal(nexabotPremiumWebTransientFailure('ARKX Nxbot job gagal: render terlalu lama dan dihentikan upstream (kredit premium/saldo sudah dikembalikan otomatis)'), true)
+  // Bentuk jamak NexaVids (kasus nyata 25 Des 2026: 4 job i2v gagal di
+  // detik ke-91) juga sesaat dan wajib retry:
   assert.equal(nexabotPremiumWebTransientFailure('ARKX Nxbot job gagal: NexaVids generation failed. Your premium credits have been refunded — please try again.'), true)
   assert.equal(nexabotPremiumWebTransientFailure('ARKX Nxbot job gagal: konten ditolak moderasi'), false)
   assert.equal(nexabotPremiumWebTransientFailure(null), false)
