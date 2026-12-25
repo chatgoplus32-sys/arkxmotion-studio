@@ -47,7 +47,13 @@ const POLA_OVERCLAIM: { label: string; re: RegExp }[] = [
  * saat toggle Anti Overclaim aktif (di halaman, bukan di sini).
  */
 export function deteksiOverclaim(...teks: (string | null | undefined)[]): string[] {
+  // Negasi superlatif bukan klaim: "bukan Kemeja Navy yang paling
+  // dicari" / "tidak paling mahal" tidak mengklaim apa pun, dan
+  // "paling beda/pas" adalah perbandingan subjektif hook, bukan
+  // superlatif absolut — jangan blokir (bukti live Rivilla 25 Des).
   const isi = teks.filter(Boolean).join(' \n ')
+    .replace(/\b(bukan|tidak|nggak|enggak|tak)\b[^.!?\n]{0,40}?\bpaling\s+\w+/gi, ' ')
+    .replace(/\bpaling\s+(beda|pas|cocok)\b/gi, ' ')
   if (!isi) return []
   const hasil: string[] = []
   for (const { label, re } of POLA_OVERCLAIM) {

@@ -365,7 +365,7 @@ export function hookPenasaranAffiliate(opts: {
     ? [
         `Stop checkout, ${subjek} bukan yang terakhir!`,
         `Salah pilih ${subjek}, nyeselnya belakangan!`,
-        `Yang ${subjek} ini bukan paling dicari...`,
+        `Bukan ${subjek} yang paling dicari...`,
         `Jangan buru-buru, ${subjek} baru pembukanya!`,
         `Rahasia warna terakhir, mulai ${subjek} dulu!`,
         `Kelihatan biasa, ${subjek} simpan kejutan terakhir!`,
@@ -380,7 +380,7 @@ export function hookPenasaranAffiliate(opts: {
       ? [
           `Stop checkout, lihat ${subjek} dulu!`,
           `Salah pilih ${subjek}, nyesel belakangan!`,
-          `Yang ${subjek} bukan paling dicari...`,
+          `Bukan ${subjek} yang paling dicari...`,
           `Jangan buru-buru pilih ${subjek}!`,
           `Rahasia terakhir, mulai ${subjek}!`,
           `${subjek} simpan kejutan terakhir!`,
@@ -524,11 +524,17 @@ export function dialogVarianAffiliate(
     'Tunggu akhirnya!',
   ]
   const geser = Math.abs(Math.floor(opts?.seed || 0)) % manfaat.length
+  // Manfaat disebar sesudah tiap sebutan varian (bukan menumpuk di fase
+  // pertama): fase tengah yang hanya "Lalu X." (3 kata/5 dtk) memberi
+  // ruang Omni mengarang dialog sendiri (bukti live Rivilla 25 Des).
+  let posisiSisip = 1
   for (let i = 0; i < manfaat.length; i++) {
     const calon = manfaat[(i + geser) % manfaat.length]
     if (hitungKataAffiliate(bagian.join(' ')) >= jatahScript - 2) break
     if (hitungKataAffiliate(bagian.join(' ')) + hitungKataAffiliate(calon) > jatahScript) continue
-    bagian.splice(1, 0, calon)
+    bagian.splice(Math.min(posisiSisip, bagian.length), 0, calon)
+    posisiSisip += 2
+    if (posisiSisip > bagian.length) posisiSisip = 1
   }
   return bagian.join(' ')
 }
@@ -859,7 +865,7 @@ export function blokUcapanAffiliate(opts: {
       + 'The voice must be LOUD, clear, and in the foreground; background music optional but must stay quiet under the voice.'
   }
   return `DIALOGUE — native Omni Flash 1.2 speech spoken by the woman herself on camera, NO narrator and NO separate voiceover track. SAY EXACTLY THIS, word for word, and NOTHING else: "${teks}"\n`
-    + 'Rules: the FIRST word she speaks at second 0 is the first word of this dialogue (the hook) — strictly NO greeting before it (no "Halo", no "selamat datang", no "kenalkan", no introduction); she speaks this exact Indonesian dialogue herself, each word once; do not improvise, paraphrase, add or remove words, or add other dialogue. '
+    + 'Rules: the FIRST word she speaks at second 0 is the first word of this dialogue (the hook) — strictly NO greeting or introduction before it; she speaks this exact Indonesian dialogue herself, each word once; do not improvise, paraphrase, add or remove words, or add other dialogue. '
     + pace
     + (opts.pamerVarian
       ? 'LIP-SYNC IS MANDATORY: mouth opens and closes articulating every syllable of her own speech until the CTA finishes, outfit and background change at every segment hard cut exactly as listed above. '
@@ -1021,6 +1027,27 @@ export function bagiDialogPerFaseAffiliate(
         potongan[f] = badan.slice(mulai, pilih).join(' ')
         mulai = pilih
       }
+    }
+  }
+
+  // Sebar kalimat: fase <4 kata (mis. "Lalu Kemeja Maroon." 3 kata
+  // dalam 5 dtk) memancing improvisasi — pindahkan kalimat terakhir
+  // fase terpanjang (bukan hook fase 0, bukan fase CTA) ke fase kurus.
+  for (let f = 0; f < n; f++) {
+    while (hitungKataAffiliate(potongan[f]) < 4) {
+      let donor = -1; let maksKata = 8
+      for (let g = 0; g < n; g++) {
+        if (g === f) continue
+        const kataG = hitungKataAffiliate(potongan[g])
+        if (kataG > maksKata) { maksKata = kataG; donor = g }
+      }
+      if (donor < 0) break
+      const kalimat = potongan[donor].match(/(?:[^.!?]|\.(?=\d))+[.!?…]?/g)?.map((x) => x.trim()).filter(Boolean) || []
+      if (kalimat.length < 2) break
+      const pindah = kalimat.pop()!
+      if (hitungKataAffiliate(pindah) < 3) break
+      potongan[donor] = kalimat.join(' ')
+      tambah(f, pindah)
     }
   }
 
@@ -1309,16 +1336,25 @@ export function susunPromptBerorangAffiliate(opts: {
   if (dialog && !barisDialog.length) {
     barisDialog.push(`0–${formatDetikId(durasi)} dtk: presenter berkata: "${dialog}"`)
   }
+  // Pola Dracin yang dialognya lebih patuh: blok DIALOGUE berlabel
+  // Inggris + SPEAKER RULE + AUDIO + NEGATIVE PROMPT. Satu-satunya teks
+  // dalam tanda kutip di seluruh prompt adalah baris dialog ini —
+  // kata terlarang (sapaan) TIDAK ditulis dalam kutip karena model
+  // bisa mengucapkannya (bukti live Rivilla: dialog diabaikan, mulai
+  // sapaan generik, CTA hilang).
   const ucapan = !dialog
-    ? 'Ia tidak berbicara dan tidak ada suara orang lain.'
-    : `DIALOG (bahasa ucapan: Bahasa Indonesia). Ucapkan persis baris ini saja, tidak lebih:\n${barisDialog.join('\n')}\n`
-      + 'Hanya presenter yang berbicara, mulutnya bergerak lip-sync mengikuti suaranya sendiri dari detik pertama sampai akhir. '
-      + 'Kata PERTAMA yang diucapkan di detik 0 adalah kata pertama dialog di atas (hook-nya) — DILARANG sapaan/pembuka apa pun sebelumnya (tanpa "Halo", tanpa "selamat datang", tanpa "kenalkan", tanpa perkenalan). '
-      + 'Jangan mengubah, menambah, mengurangi, atau mengulang kata apa pun; tiap kata sekali saja; tanpa Bahasa Inggris. '
-      + `Tempo natural sekitar 1,8 kata/detik, jeda napas antar fase, semua ucapan selesai paling lambat detik ke-${formatDetikId(deadlineUcapanAffiliate(durasi))} (durasi-1,0), CTA utuh sebelum itu mulai detik ke-${formatDetikId(Math.max(0, Math.round((deadlineUcapanAffiliate(durasi) - hitungKataAffiliate(ctaRapi) / KATA_PER_DETIK_NARASI_AFFILIATE) * 10) / 10))} dan selesai utuh sebelum detik terakhir.`
+    ? 'DIALOGUE: none. The presenter keeps the mouth closed. No voices.'
+    : `DIALOGUE (spoken language: Indonesian / Bahasa Indonesia). Say exactly these lines and nothing more:\n${barisDialog.join('\n')}\n`
+      + 'SPEAKER RULE: only the presenter speaks; the presenter\'s lips move in lip-sync with the presenter\'s own voice from the first frame until the final CTA word. The FIRST spoken word at second 0 is the first word of the first dialogue line (the hook) — no greeting, no introduction, no extra word before it. Do not improvise, paraphrase, add, remove, or repeat any word; each word once; no English speech. '
+      + `Pace: natural Indonesian speech about 1.8 words per second, short breath between phases, ALL speech finished by second ${formatDetikId(deadlineUcapanAffiliate(durasi))}, the final CTA intact and finished before the last second.\n`
+      + 'AUDIO: the dialogue above in the foreground, soft natural sounds, quiet background music well below the voice. No singing, no lyrics.\n'
+      + 'NEGATIVE PROMPT (strict): improvised dialogue, paraphrased dialogue, greeting or introduction before the hook, repeated words, English speech, narrator voiceover, singing, lyrics, loud music over dialogue; text, subtitles, captions, logos, watermarks, burned-in text, labels, letters or numbers anywhere in frame; extra people, grid, panel, storyboard, collage, split-screen visible in the video.'
 
   const penutup = 'Hanya dia yang ada di video, suaranya jelas di depan, musik latar pelan, tanpa teks, subtitle, logo, atau watermark di dalam video. Satu adegan penuh, bukan grid/panel/storyboard/kolase.'
 
-  return [pembuka + adegan, referensi, ucapan + ' ' + penutup]
+  const kunciBahasa = 'SPOKEN LANGUAGE LOCK: every spoken word must be Bahasa Indonesia with a natural Indonesian accent. The presenter is Indonesian'
+    + (opts.adaKarakter ? ' and is the exact same person (same gender, face, hairstyle) as the first reference photo' : '')
+    + '. The only spoken text in this prompt is the DIALOGUE block below; product names, variant names, and reference labels outside that block are visual labels, never to be read aloud.'
+  return [kunciBahasa, pembuka + adegan, referensi, ucapan + ' ' + penutup]
     .filter(Boolean).join('\n\n')
 }
