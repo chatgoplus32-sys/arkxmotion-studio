@@ -47,8 +47,8 @@ export function deteksiOverclaimDenganProduk(
   return hasil
 }
 export { DAFTAR_OUTFIT_PRESET_AFFILIATE, outfitUntukUrutan } from '../../shared/affiliateOutfit.js'
-import { gayaPovAffiliate, stagingPovAffiliate, gayaBerjalanAffiliate, gayaHangerAffiliate, stagingBerjalanAffiliate, stagingLipSyncAffiliate, blokUcapanAffiliate, parseVarianProdukAffiliate, stagingVarianProdukAffiliate, promptIntiVarianBerorangAffiliate, panduanVarianProdukAffiliate, susunPromptBerorangAffiliate, targetKataNarasiAffiliate, varianEfektifAffiliate, hookPenasaranAffiliate, hookGenerikAffiliate, hookMiripAffiliate, POLA_HOOK_AFFILIATE, dialogVarianAffiliate, naturalisasiDialogAffiliate, templateDialogAffiliate, validasiTemplateDialogAffiliate, CTA_TEMPLATE_AFFILIATE, jatahKataHookAffiliate, jatahKataCtaAffiliate, deadlineUcapanAffiliate, KATA_PER_DETIK_NARASI_AFFILIATE, hitungKataAffiliate } from '../../shared/affiliatePov.js'
-export { gayaPovAffiliate, gayaBerjalanAffiliate, gayaHangerAffiliate, GAYA_UNBOXING_POV, GAYA_REVIEW_POV, GAYA_PAMER_VARIAN_BERJALAN, GAYA_PAMER_VARIAN_HANGER, parseVarianProdukAffiliate, MAKS_VARIAN_PRODUK_AFFILIATE, parseFotoProdukAffiliate, MAKS_FOTO_PRODUK_AFFILIATE, karakterPriaAffiliate, karakterWanitaAffiliate, catatanKarakterAmanAffiliate, targetKataNarasiAffiliate, varianEfektifAffiliate, hookPenasaranAffiliate, hookGenerikAffiliate, hookMiripAffiliate, POLA_HOOK_AFFILIATE, dialogVarianAffiliate, naturalisasiDialogAffiliate, templateDialogAffiliate, validasiTemplateDialogAffiliate, CTA_TEMPLATE_AFFILIATE, jatahKataHookAffiliate, jatahKataCtaAffiliate, deadlineUcapanAffiliate } from '../../shared/affiliatePov.js'
+import { gayaPovAffiliate, stagingPovAffiliate, gayaBerjalanAffiliate, gayaHangerAffiliate, stagingBerjalanAffiliate, stagingLipSyncAffiliate, blokUcapanAffiliate, parseVarianProdukAffiliate, stagingVarianProdukAffiliate, promptIntiVarianBerorangAffiliate, panduanVarianProdukAffiliate, susunPromptBerorangAffiliate, targetKataNarasiAffiliate, varianEfektifAffiliate, hookPenasaranAffiliate, hookGenerikAffiliate, hookMiripAffiliate, POLA_HOOK_AFFILIATE, dialogVarianAffiliate, naturalisasiDialogAffiliate, templateDialogAffiliate, validasiTemplateDialogAffiliate, ejaHargaAffiliate, CTA_TEMPLATE_AFFILIATE, jatahKataHookAffiliate, jatahKataCtaAffiliate, deadlineUcapanAffiliate, KATA_PER_DETIK_NARASI_AFFILIATE, hitungKataAffiliate } from '../../shared/affiliatePov.js'
+export { gayaPovAffiliate, gayaBerjalanAffiliate, gayaHangerAffiliate, GAYA_UNBOXING_POV, GAYA_REVIEW_POV, GAYA_PAMER_VARIAN_BERJALAN, GAYA_PAMER_VARIAN_HANGER, parseVarianProdukAffiliate, MAKS_VARIAN_PRODUK_AFFILIATE, parseFotoProdukAffiliate, MAKS_FOTO_PRODUK_AFFILIATE, karakterPriaAffiliate, karakterWanitaAffiliate, catatanKarakterAmanAffiliate, targetKataNarasiAffiliate, varianEfektifAffiliate, hookPenasaranAffiliate, hookGenerikAffiliate, hookMiripAffiliate, POLA_HOOK_AFFILIATE, dialogVarianAffiliate, naturalisasiDialogAffiliate, templateDialogAffiliate, validasiTemplateDialogAffiliate, ejaHargaAffiliate, CTA_TEMPLATE_AFFILIATE, jatahKataHookAffiliate, jatahKataCtaAffiliate, deadlineUcapanAffiliate } from '../../shared/affiliatePov.js'
 export type { TargetKataNarasiAffiliate, VarianEfektifAffiliate } from '../../shared/affiliatePov.js'
 
 export interface ReferensiAffiliate {
@@ -117,7 +117,7 @@ export function promptKonsistensiAffiliate(opts: {
   // video_prompt AI) dan diulang di aturan penutup. POV tidak berubah.
   // Semua gaya non-POV adalah gaya berorang: model tampil dan
   // mengucapkan dialognya sendiri (audio native Omni 1.2), walau tanpa
-  // foto karakter. POV tangan saja tidak punya mulut -> voiceover.
+  // foto karakter. POV tangan saja tidak punya mulut -> voiceover native Omni.
   const lipSyncBerorang = !pov
   // Pamer varian berorang/berjalan: prompt INTI PENDEK satu blok tegas.
   // Bukti live 24 Des 2026 15:38 WIB prompt berlapis 8.618 karakter
@@ -203,7 +203,7 @@ export function promptKonsistensiAffiliate(opts: {
   if (opts.catatanKarakter && !pov) baris.push(`Character note: ${opts.catatanKarakter}`)
   // Ucapan dikunci PERSIS di akhir prompt (paling diingat model).
   // Berorang: dialog native Omni 1.2 diucapkan model sendiri supaya
-  // mulut+suara satu sumber (lip-sync bagus); POV: voiceover saja.
+  // mulut+suara satu sumber (lip-sync bagus); POV: voiceover native Omni.
   baris.push(blokUcapanAffiliate({
     script: opts.script,
     cta: opts.cta,
@@ -446,11 +446,11 @@ function sanitasiCtaVarianAffiliate(
   const hargaFinal = harga || ekstrakHargaAffiliate(c)
   if (varian.length >= 2 && c && adaWarnaTipeAsing(c, tokenDiizinkanVarian(varian))) {
     return hargaFinal
-      ? `Klik keranjang, harganya ${hargaFinal} sekarang!`
+      ? `Klik keranjang, ${ejaHargaAffiliate(hargaFinal)} saja!`
       : 'Klik keranjang untuk pesan sekarang.'
   }
   if (c && hargaFinal && !ekstrakHargaAffiliate(c)) {
-    return `${c.replace(/[.!?]+$/, '')}, harganya ${hargaFinal}!`
+    return `${c.replace(/[.!?]+$/, '')}, ${ejaHargaAffiliate(hargaFinal)} saja!`
   }
   return c
 }
@@ -601,7 +601,7 @@ export function rapikanNarasiAffiliate(
       seedTpl = seed + geser
       tpl = templateDialogAffiliate({ varian, durasiDetik: durasi, seed: seedTpl, harga: harga || undefined, namaProduk: opts?.namaProduk })
     }
-    const { efektif, terlewat, peringatan } = varianEfektifAffiliate(varian, durasi)
+    const { efektif, terlewat, peringatan } = varianEfektifAffiliate(varian, durasi, hitung(tpl.cta))
     return {
       script: tpl.script, cta: tpl.cta, dirapikan: tpl.script !== awalS || tpl.cta !== awalC,
       hook: tpl.hook, varianEfektif: efektif, varianTerlewat: terlewat, peringatan,
@@ -612,12 +612,12 @@ export function rapikanNarasiAffiliate(
   const jatahCtaMaks = Math.max(jatahKataCtaAffiliate(durasi), target - 3)
   if (hitung(c) > jatahCtaMaks) {
     c = harga
-      ? `Klik keranjang, harganya ${harga} sekarang!`
+      ? `Klik keranjang, ${ejaHargaAffiliate(harga)} saja!`
       : tutupKalimatUtuh(c.split(/\s+/).slice(0, jatahCtaMaks).join(' '), '!')
   } else if (c && kataTerakhirGantung(c)) {
     c = tutupKalimatUtuh(c, '!')
   }
-  if (!c && harga) c = `Klik keranjang, harganya ${harga} sekarang!`
+  if (!c && harga) c = `Klik keranjang, ${ejaHargaAffiliate(harga)} saja!`
   c = sanitasiCtaVarianAffiliate(c, varian, harga)
   const kataCta = hitung(c)
   const jatahScript = Math.max(1, target - kataCta)
@@ -830,7 +830,7 @@ export function panduanNarasiAffiliate(
     `HOOK PENASARAN MENJUAL (kalimat pertama script, yang diucapkan, jatah ${hook.min}-${hook.maks} kata @${d} dtk): ini affiliate JUALAN bukan hiburan — hook WAJIB keren, jelas, deg-degan, bikin penasaran menahan checkout, spesifik nama varian pertama dan menjanjikan PAYOFF varian terakhir. Pakai SATU pola tajam dari bank 12 pola ini: (1) STOP CHECKOUT "Stop checkout, [varian pertama] bukan yang terakhir!"; (2) SALAH PILIH "Salah pilih [varian pertama], nyeselnya belakangan!"; (3) BUKAN PALING DICARI "Bukan [varian pertama] yang paling dicari..."; (4) JANGAN BURU-BURU "Jangan buru-buru, [varian pertama] baru pembukanya!"; (5) RAHASIA TERAKHIR "Rahasia warna terakhir, mulai [varian pertama] dulu!"; (6) SIMPAN KEJUTAN "Kelihatan biasa, [varian pertama] simpan kejutan terakhir!"; (7) PERBANDINGAN KAGET "Bandingkan [varian pertama], yang terakhir bikin kaget!"; (8) TAHAN DULU "Tahan dulu, [varian pertama] belum jagoannya!"; (9) PALING BEDA "Nomor terakhir paling beda, ini [varian pertama]!"; (10) KENAPA BUKAN "Kenapa [varian pertama] bukan pilihan terakhirku?"; (11) BARU PEMANASAN "Tunggu, [varian pertama] baru pemanasan, terakhirnya..."; (12) JANGAN KEDIP "Lihat [varian pertama], jangan kedip di terakhir!". Taruhan/kehilangan dan kejutan boleh, overclaim palsu DILARANG (jangan klaim laris/terbaik/diskon/harga coret yang tidak ada di data produk; harga hanya dari data dan masuk CTA). Tiap varian script WAJIB pola DAN kata pertama hook berbeda dari varian lain — hook yang hanya berganti sinonim dari pola sama dianggap basi/duplikat dan diganti sistem. DILARANG hook biasa/generik seperti "bosan dengan...", "bingung cari...", "mau tampil beda?", "sudah coba...?", "cari yang nyaman?", "sudah lihat...?". KATA PERTAMA script = kata pertama hook persis: DILARANG membuka dengan sapaan/perkenalan apa pun ("Halo", "Halo semuanya", "selamat datang", "kenalkan") — dialog langsung hook di detik 0, tiap kata sekali, tanpa kata tambahan.${contohHook}`,
     `GAYA "${style}": ${gaya}`,
     gayaPovAffiliate(style)
-      ? 'SUMBER SUARA: narasi voiceover (POV tangan saja, tidak ada orang berbicara di kamera).'
+      ? 'SUMBER SUARA: narasi voiceover native Omni Flash 1.2 (POV tangan saja, tidak ada orang berbicara di kamera; BUKAN TTS — tulis kata sederhana yang gampang diucapkan persis).'
       : 'SUMBER SUARA: script+CTA adalah DIALOG yang diucapkan sendiri oleh model di kamera lewat audio native Omni Flash 1.2 (lip-sync) — tulis seperti orang berbicara langsung ke kamera, bukan narasi voiceover orang ketiga.',
     `VIDEO_PROMPT: bahasa Inggris, video vertikal 9:16 tepat ${d} detik, sebutkan 3 beat adegan yang mengikuti narasi (hook → inti → CTA), tampilkan produk konsisten, tanpa teks di dalam video, dan DILARANG grid/panel/storyboard/kolase/split-screen tampil di video (satu adegan penuh sejak frame pertama).` + (gayaHangerAffiliate(style) ? ' GAYA PEGANG HANGER WAJIB: presenter yang sama wajah besar menghadap kamera dan BERBICARA lip-sync sepanjang video sambil mengangkat pakaian tiap varian di hanger kayu ke depan dada (tangan memegang bahu hanger, pakaian besar terbaca, tidak menutupi wajah/mulut), menukar hanger per varian, dan fase terakhir memegang dua hanger sekaligus kiri-kanan membandingkan dua varian terakhir sambil CTA (prompt fase dibangun otomatis sistem, video_prompt cukup singkat). Outfit presenter sendiri TETAP SAMA sepanjang video, latar sama atau berubah ringan saja. DILARANG outfit presenter ikut berganti, DILARANG pose senyum mulut tertutup diam.' : gayaPovAffiliate(style) ? ' GAYA POV WAJIB: kamera sudut pandang orang pertama melihat ke bawah ke meja/produk, HANYA tangan (dan lengan bawah seperlunya) yang masuk frame membuka kemasan/memegang dan menunjukkan produk; TIDAK ada wajah, kepala, badan, orang lain, atau cermin; produk fokus utama dan terbaca jelas.' : gayaBerjalanAffiliate(style) ? ' GAYA MODEL BERJALAN WAJIB: model yang sama berjalan PELAN ke arah kamera, wajah besar menghadap kamera dan BERBICARA lip-sync sepanjang video; outfit berganti persis tiap varian, latar berganti tiap segmen (prompt segmen dibangun otomatis sistem, video_prompt cukup singkat). DILARANG outfit netral/rajut sama sepanjang video, DILARANG full-body jauh, DILARANG pose senyum mulut tertutup diam.' : ' GAYA BERORANG WAJIB: presenter wajah besar menghadap kamera dan BERBICARA lip-sync sepanjang video, produk ditunjukkan tanpa menutupi mulut. DILARANG full-body jauh wajah kecil, DILARANG pose senyum mulut tertutup diam, DILARANG b-roll bisu.'),
     `Narasi boleh menyebut nama produk dan harga HANYA dari data produk; sisanya gunakan kata kerja yang wajar ("bisa dipakai untuk", "dirancang untuk", "cocok kalau"). Bila data produk punya harga${opts?.harga ? ` (${opts.harga})` : ''}, harga itu WAJIB masuk field CTA (kalimat terakhir, bersama ajakan klik keranjang), bukan hanya di script — CTA tanpa harga itu SALAH; tulis harga persis dari data produk di CTA dan jangan korbankan harga saat memadatkan CTA.`,
@@ -1002,12 +1002,12 @@ export interface TampilanKuotaAffiliate {
 /**
  * Dua kuota berbeda jangan dicampur tampilannya: kuota affiliate membatasi
  * jumlah script/video per hari, sedangkan batas AI Studio membatasi
- * panggilan Gemini server (script AI + voiceover POV/fallback). Bukti live
+ * panggilan Gemini server (script AI + fallback TTS bila audio Omni bisu). Bukti live
  * 2026-12-24: halaman bilang "script 95 tersisa" padahal script ditolak
  * batas AI Studio 100/100. Di sini keduanya dilabeli terpisah, dan saat
  * batas AI tercapai halaman tidak lagi mengklaim sisa script bisa dipakai
- * (kecuali member punya API Gemini pribadi untuk script-nya; voiceover
- * POV/fallback tetap memakai AI server, dialog berorang dari Omni).
+ * (kecuali member punya API Gemini pribadi untuk script-nya;
+ * voiceover POV dan dialog berorang dari Omni, TTS hanya fallback).
  */
 export function tampilanKuotaAffiliate(opts: {
   sisaScript: number | null
@@ -1024,12 +1024,12 @@ export function tampilanKuotaAffiliate(opts: {
   const barisAi = aiStudio
     ? aiTercapai
       ? `Batas AI server hari ini: habis (${aiStudio.terpakai}/${aiStudio.batas})`
-      : `Batas AI server hari ini: ${aiStudio.sisa} tersisa (untuk script AI + voiceover POV)`
+      : `Batas AI server hari ini: ${aiStudio.sisa} tersisa (untuk script AI)`
     : null
   const peringatan = aiTercapai
     ? opts.adaKunciPribadi
-      ? 'Batas AI server hari ini tercapai. Script AI masih bisa jalan memakai API Gemini pribadi kamu, tapi voiceover POV memakai AI server sehingga mungkin dilewati hari ini; dialog gaya berorang tetap dari model Omni. Video dari script yang sudah ada tetap bisa digenerate. Coba lagi besok.'
-      : 'Batas AI server hari ini tercapai, jadi script AI baru belum bisa dibuat dan voiceover POV mungkin dilewati hari ini — sisa kuota affiliate di atas belum bisa dipakai untuk script AI. Dialog gaya berorang tetap dari model Omni, dan video dari script yang sudah ada tetap bisa digenerate. Coba lagi besok.'
+      ? 'Batas AI server hari ini tercapai. Script AI masih bisa jalan memakai API Gemini pribadi kamu, voiceover POV dan dialog gaya berorang tetap dari model Omni. Video dari script yang sudah ada tetap bisa digenerate. Coba lagi besok.'
+      : 'Batas AI server hari ini tercapai, jadi script AI baru belum bisa dibuat — sisa kuota affiliate di atas belum bisa dipakai untuk script AI. Voiceover POV dan dialog gaya berorang tetap dari model Omni, dan video dari script yang sudah ada tetap bisa digenerate. Coba lagi besok.'
     : null
   return { barisKuota, barisAi, peringatan, scriptBisa }
 }

@@ -2682,7 +2682,7 @@ async function simpanHasilJob(
             ? `dialog asli Omni dipertahankan${hasilNarasi.reason ? ` (${hasilNarasi.reason})` : ''}`
             : hasilNarasi.sumber === 'tts-fallback'
               ? `fallback TTS overlay (${hasilNarasi.reason || 'audio asli nyaris bisu'})`
-              : 'voiceover POV TTS dicampur'),
+              : 'voiceover POV native Omni dipertahankan'),
       )
     }
 

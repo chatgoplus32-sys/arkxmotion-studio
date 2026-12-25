@@ -384,7 +384,7 @@ test('hasil generate dibersihkan dari watermark sebelum disimpan sebagai done', 
   // dialog asli Omni dipertahankan tanpa TTS overlay.
   assert.equal(calls.narasi.length, 1)
   assert.ok(calls.narasi[0].endsWith('|UGC Product'), `gaya campaign diteruskan ke narasi: ${calls.narasi[0]}`)
-  assert.ok(bacaBulkRunUntukKlien(akhir).log_lines.some((l) => l.includes('Narasi dialog asli Omni 1.2 dipertahankan')))
+  assert.ok(bacaBulkRunUntukKlien(akhir).log_lines.some((l) => l.includes('Narasi asli Omni 1.2 dipertahankan')))
 })
 
 test('outfit otomatis bulk: varian kosong diisi preset bergilir, outfit manual tidak ditimpa', async () => {
@@ -885,7 +885,7 @@ test('segel lipsync: prompt builder menyuruh karakter bicara ke kamera (dengan &
     adaProduk: true,
   })
   assert.ok(dgnKarakter.includes('lip-sync'), 'prompt dengan karakter wajib menyebut lip-sync')
-  assert.ok(dgnKarakter.includes('DIALOGUE LOCK (the ONLY words spoken, word for word):'), 'ucapan harus dikunci persis')
+  assert.ok(dgnKarakter.includes('DIALOGUE LOCK (the ONLY words spoken, word for word;'), 'ucapan harus dikunci persis')
   assert.ok(dgnKarakter.includes('"Lapar tapi mager keluar? Ambil Fukumi saja."'), 'dialog dikutip utuh satu kutipan')
   assert.ok(dgnKarakter.includes('no English'), 'kunci bahasa Indonesia')
   assert.ok(/SPOKEN LANGUAGE LOCK/.test(dgnKarakter) && /NEGATIVE PROMPT \(strict\):/.test(dgnKarakter), 'kunci bahasa + negative ringkas')
@@ -897,7 +897,7 @@ test('segel lipsync: prompt builder menyuruh karakter bicara ke kamera (dengan &
     adaProduk: true,
   })
   assert.ok(tanpaKarakter.includes('Video vertikal 9:16 selama 15 detik'), 'tanpa foto karakter: gaya berorang tetap presenter berbicara')
-  assert.ok(tanpaKarakter.includes('DIALOGUE LOCK (the ONLY words spoken, word for word):'), 'tanpa karakter: dialog natural, bukan voiceover')
+  assert.ok(tanpaKarakter.includes('DIALOGUE LOCK (the ONLY words spoken, word for word;'), 'tanpa karakter: dialog natural, bukan voiceover')
   assert.ok(!tanpaKarakter.includes('VOICEOVER — SAY EXACTLY'), 'berorang tidak memakai blok voiceover')
   assert.ok(tanpaKarakter.includes('"Narasi produk ini bagus."'), 'tanpa karakter: ucapan tetap dikunci persis')
 })

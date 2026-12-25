@@ -493,13 +493,16 @@ export function hookGenerikAffiliate(hook: string, varianInput?: string | string
  * pertama, varian tengah/last disebut dengan penghubung lisan
  * (terus/nah) + klausa manfaat menempel, bukan katalog.
  */
+// Kata sederhana yang gampang diucapkan Omni apa adanya — hindari
+// kata sulit/singkatan ("nggak monoton", "dipadukan") yang rawan
+// berubah jadi bunyi anomali di mulut model (audit live 25 Des 2026).
 const KLAUSA_NATURAL_AFFILIATE = [
-  'enak buat ganti suasana',
-  'gampang masuk gaya harian',
-  'kelihatan rapi pas dipakai',
-  'bikin pilihan nggak monoton',
-  'pas santai atau rapi',
-  'gampang banget dipadukan',
+  'enak dipakai tiap hari',
+  'gampang cocok sama gaya kamu',
+  'kelihatan rapi dan bersih',
+  'cocok buat santai',
+  'nyaman dipakai lama',
+  'warnanya enak dilihat',
 ]
 export function naturalisasiDialogAffiliate(
   script: string,
@@ -550,6 +553,35 @@ export const CTA_TEMPLATE_AFFILIATE = [
   'Amankan punyamu, klik keranjang sekarang.',
 ] as const
 
+/**
+ * Eja harga jadi kata Indonesia untuk DIUCAPKAN model: "Rp75.000"
+ * dibaca Omni rawan jadi bunyi anomali di ekor CTA (audit live
+ * 25 Des 2026: kata-kata seperti bahasa planet di akhir video),
+ * sedangkan "tujuh puluh lima ribu" diucapkan persis. Harga yang
+ * sudah berbentuk kata dikembalikan apa adanya.
+ */
+export function ejaHargaAffiliate(harga?: string | null): string {
+  const teks = String(harga || '').trim()
+  let angka = Number(teks.replace(/[^\d]/g, ''))
+  if (!teks || !Number.isFinite(angka) || angka <= 0) return teks
+  // "Rp75 ribu" / "75rb" / "1,5 juta": pengali kata ikut dihitung.
+  if (/\b(ribu|rb)\b/i.test(teks) && angka < 1000) angka *= 1000
+  else if (/\b(juta|jt)\b/i.test(teks) && angka < 1000) angka *= 1000000
+  const satuan = ['', 'satu', 'dua', 'tiga', 'empat', 'lima', 'enam', 'tujuh', 'delapan', 'sembilan']
+  const eja = (n: number): string => {
+    if (n < 10) return satuan[n]
+    if (n < 20) return n === 10 ? 'sepuluh' : n === 11 ? 'sebelas' : `${satuan[n - 10]} belas`
+    if (n < 100) return `${satuan[Math.floor(n / 10)]} puluh${n % 10 ? ` ${satuan[n % 10]}` : ''}`
+    if (n < 200) return `seratus${n % 100 ? ` ${eja(n % 100)}` : ''}`
+    if (n < 1000) return `${satuan[Math.floor(n / 100)]} ratus${n % 100 ? ` ${eja(n % 100)}` : ''}`
+    if (n < 2000) return `seribu${n % 1000 ? ` ${eja(n % 1000)}` : ''}`
+    if (n < 1000000) return `${eja(Math.floor(n / 1000))} ribu${n % 1000 ? ` ${eja(n % 1000)}` : ''}`
+    if (n < 1000000000) return `${eja(Math.floor(n / 1000000))} juta${n % 1000000 ? ` ${eja(n % 1000000)}` : ''}`
+    return teks
+  }
+  return eja(Math.floor(angka))
+}
+
 export function templateDialogAffiliate(opts: {
   gaya?: string
   varian?: string[]
@@ -561,24 +593,33 @@ export function templateDialogAffiliate(opts: {
   const durasi = [5, 10, 15].includes(Number(opts.durasiDetik)) ? Number(opts.durasiDetik) : 15
   const seed = Math.abs(Math.floor(opts.seed || 0))
   const varian = parseVarianProdukAffiliate(opts.varian)
+  const harga = String(opts.harga || '').trim()
+  // Harga DIUCAPKAN sebagai kata ("tujuh puluh lima ribu"), bukan
+  // angka "Rp75.000" yang rawan jadi bunyi anomali di ekor CTA.
+  // CTA dipadatkan supaya ejaan harga tetap muat anggaran kata.
+  const hargaEja = harga ? ejaHargaAffiliate(harga) : ''
+  const cta = durasi === 5
+    ? 'Klik keranjang sekarang!'
+    : harga
+      ? `Klik keranjang, ${hargaEja} saja!`
+      : durasi === 10 ? 'Klik keranjang sekarang juga.' : CTA_TEMPLATE_AFFILIATE[seed % CTA_TEMPLATE_AFFILIATE.length]
+  const kataCta = hitungKataAffiliate(cta)
   const { efektif } = varian.length >= 2
-    ? varianEfektifAffiliate(varian, durasi)
+    ? varianEfektifAffiliate(varian, durasi, kataCta)
     : { efektif: varian }
   const script = efektif.length >= 2
-    ? dialogVarianAffiliate(efektif, { durasiDetik: durasi, seed, totalVarian: varian.length })
+    ? dialogVarianAffiliate(efektif, { durasiDetik: durasi, seed, totalVarian: varian.length, kataCta })
     : (() => {
         const hook = hookPenasaranAffiliate({ varian: efektif, durasiDetik: durasi, seed, namaProduk: opts.namaProduk })
         const klausa = KLAUSA_NATURAL_AFFILIATE[seed % KLAUSA_NATURAL_AFFILIATE.length]
         return durasi === 5 ? hook : durasi === 10 ? `${hook} ${klausa}, nah lihat akhirnya.` : `${hook} Ini ${klausa}, terus lihat detailnya dekat, nah terakhirnya jangan kelewatan ya.`
       })()
-  const harga = String(opts.harga || '').trim()
-  const cta = durasi === 10 && !harga ? 'Klik keranjang sekarang juga.' : durasi === 5
-    ? (harga ? `Klik keranjang ${harga}!` : 'Klik keranjang sekarang!')
-    : harga
-      ? `Klik keranjang, harganya ${harga} sekarang!`
-      : CTA_TEMPLATE_AFFILIATE[seed % CTA_TEMPLATE_AFFILIATE.length]
-  const hook = script.match(/(?:[^.!?]|\.(?=\d))+[.!?…]?/)?.[0]?.trim() || script
-  return { hook, script, cta }
+  const targetTotal = targetKataNarasiAffiliate(durasi).target
+  const scriptFinal = efektif.length >= 2 && hitungKataAffiliate(script) + kataCta > targetTotal
+    ? dialogVarianAffiliate(efektif, { durasiDetik: durasi, seed, totalVarian: varian.length, kataCta, ringkas: true })
+    : script
+  const hook = scriptFinal.match(/(?:[^.!?]|\.(?=\d))+[.!?…]?/)?.[0]?.trim() || scriptFinal
+  return { hook, script: scriptFinal, cta }
 }
 
 /**
@@ -637,7 +678,14 @@ export function validasiTemplateDialogAffiliate(opts: {
     salah.push('CTA bukan template klik keranjang')
   }
   const harga = String(opts.harga || '').trim()
-  if (harga && cta && !cta.replace(/\D/g, '').includes(harga.replace(/\D/g, ''))) salah.push('CTA tidak memuat harga data produk')
+  // Harga sah disebut sebagai angka ATAU ejaan katanya (yang diucapkan
+  // model adalah ejaan); video 5 detik tidak memuat harga karena
+  // ejaannya saja menelan anggaran kata.
+  if (harga && cta && durasi > 5
+    && !cta.replace(/\D/g, '').includes(harga.replace(/\D/g, ''))
+    && !cta.toLowerCase().includes(ejaHargaAffiliate(harga).toLowerCase())) {
+    salah.push('CTA tidak memuat harga data produk')
+  }
   return salah
 }
 
@@ -648,7 +696,7 @@ export function validasiTemplateDialogAffiliate(opts: {
  */
 export function dialogVarianAffiliate(
   varianEfektif: string[],
-  opts?: { durasiDetik?: number; seed?: number; totalVarian?: number },
+  opts?: { durasiDetik?: number; seed?: number; totalVarian?: number; kataCta?: number; ringkas?: boolean },
 ): string {
   const varian = parseVarianProdukAffiliate(varianEfektif)
   if (!varian.length) return ''
@@ -660,12 +708,12 @@ export function dialogVarianAffiliate(
   const klausa = (i: number) => KLAUSA_NATURAL_AFFILIATE[(i + geser) % KLAUSA_NATURAL_AFFILIATE.length]
   // Satu napas percakapan jualan, bukan katalog: hook, lalu varian
   // tengah/last dengan penghubung lisan + klausa manfaat menempel.
-  const tengah = varian.slice(1, -1).map((v, i) => i === 0 && varian.length <= 3 ? `terus ${v} ini ${klausa(i)}` : `terus ${v}`)
+  const tengah = varian.slice(1, -1).map((v, i) => !opts?.ringkas && i === 0 && varian.length <= 3 ? `terus ${v} ini ${klausa(i)}` : `terus ${v}`)
   const terakhir = varian[varian.length - 1]
   const penutup = varian.length === 2
-    ? `nah ${terakhir} pasangan terakhirnya, tinggal pilih favoritmu`
+    ? opts?.ringkas ? `nah ${terakhir} terakhirnya` : `nah ${terakhir} pasangan terakhirnya, tinggal pilih favoritmu`
     : varian.length >= 3
-      ? varian.length > 3 ? `nah ${terakhir} penutupnya` : `nah ${terakhir} terakhir penutupnya`
+      ? varian.length > 3 || opts?.ringkas ? `nah ${terakhir} penutupnya` : `nah ${terakhir} terakhir penutupnya`
       : ''
   const jujur = total > varian.length && !hook.includes(`${varian.length}/${total}`)
     ? `, baru ${varian.length}/${total} tampil`
@@ -674,7 +722,7 @@ export function dialogVarianAffiliate(
   // Isi durasi hanya dengan klausa lisan pendek menempel sebelum
   // penutup bila masih jauh dari target; jangan kalimat katalog baru.
   const durasi = opts?.durasiDetik ?? 15
-  const jatahScript = targetKataNarasiAffiliate(durasi).target - jatahKataCtaAffiliate(durasi)
+  const jatahScript = targetKataNarasiAffiliate(durasi).target - (opts?.kataCta || jatahKataCtaAffiliate(durasi))
   const tambahan = ['jangan buru-buru milihnya', 'lihat dulu sampai akhir ya', 'yang terakhir jangan sampai kelewatan']
   for (let i = 0; i < tambahan.length; i++) {
     if (hitungKataAffiliate(dialog) >= jatahScript - 2) break
@@ -1004,16 +1052,27 @@ export function blokUcapanAffiliate(opts: {
   const pace = adaDurasi
     ? `The video is exactly ${durasi} seconds long. Start speaking immediately and pace the Indonesian speech naturally at about 1.8 words per second without rushing, with a short breath pause between sentences; ALL speech must finish by second ${deadline} (1.0 second before the video ends) — the final CTA sentence starts around second ${mulaiCta} and stays intact before that deadline, never cut off mid-word at the end. `
     : 'Start speaking immediately, pace the Indonesian speech naturally, put the final CTA sentence near the end, and finish all speech 1.0 second before the final second, never cut off mid-word; after that deadline the presenter stops speaking, closes the mouth, and holds the final pose in silence. '
+  // Audit live 25 Des 2026: durasi pas tapi di akhir muncul kata-kata
+  // anomali seperti bahasa planet. Pemicunya celah hening sesudah
+  // dialog selesai (model mengisi sisa waktu dengan bunyi karangan)
+  // dan CTA yang dikutip dua kali di prompt. Aturannya: hanya kata
+  // dialog yang boleh berbunyi; celah dan ekor video = hening total.
+  const antiGibberish = 'ANTI-GIBBERISH RULE: every sound spoken must be a real Indonesian word from the dialogue above, pronounced clearly. '
+    + 'STRICTLY NO invented syllables, no mumbling, no humming, no filler sounds, no made-up language, and no extra word after the final CTA word. '
+    + 'If a line ends before its time window ends, stay completely silent with the mouth closed until the next line — never fill silence or remaining time with any sound. '
   if (opts.pov) {
-    return `VOICEOVER LOCK — SAY EXACTLY THIS, word for word, and NOTHING else: "${teks}"\n`
-      + 'Rules: a clear Indonesian voiceover speaks these lines; the voice is the only speech track. The FIRST spoken word at second 0 is the first word of this voiceover (the hook) — no greeting or introduction before it. Do not improvise, paraphrase, add, remove, or repeat words, or add extra dialogue; each word once; no English speech. '
-      + pace
-      + (opts.cta?.trim() ? `FINAL SENTENCE LOCK: the last spoken sentence is exactly this CTA, word for word, never replaced: "${opts.cta.trim()}" After it, silence until the video ends — no word after the CTA. ` : '')
-      + 'The voice must be LOUD, clear, and in the foreground; background music optional but must stay quiet under the voice.'
+    // POV tangan saja: voiceover diucapkan LANGSUNG oleh Omni Flash
+    // 1.2 sebagai audio native (revisi 25 Des 2026: TTS overlay
+    // terdengar kaku/tidak natural), bukan TTS yang ditempel sesudah.
+    return `VOICEOVER LOCK — native Omni Flash 1.2 voiceover, spoken directly by the model, NO text-to-speech track added later. SAY EXACTLY THIS, word for word, and NOTHING else: "${teks}"\n`
+      + 'Rules: one clear, natural Indonesian woman voiceover speaks these lines like a real creator reviewing the product; the voice is the only speech track. The FIRST spoken word at second 0 is the first word of this voiceover (the hook) — no greeting or introduction before it. Do not improvise, paraphrase, add, remove, or repeat words, or add extra dialogue; each word once; no English speech. '
+      + pace + antiGibberish
+      + (opts.cta?.trim() ? 'FINAL SENTENCE LOCK: the last spoken sentence is the CTA at the end of the voiceover above, word for word, never replaced and never repeated. After it, complete silence until the video ends. ' : '')
+      + 'The voice must be LOUD, clear, natural, and in the foreground; background music optional but must stay quiet under the voice.'
   }
   return `DIALOGUE — native Omni Flash 1.2 speech spoken by the woman herself on camera, NO narrator and NO separate voiceover track. SAY EXACTLY THIS, word for word, and NOTHING else: "${teks}"\n`
     + 'Rules: the FIRST word she speaks at second 0 is the first word of this dialogue (the hook) — strictly NO greeting or introduction before it; she speaks this exact Indonesian dialogue herself, each word once; do not improvise, paraphrase, add or remove words, or add other dialogue. '
-    + pace
+    + pace + antiGibberish
     + (opts.pamerVarian
       ? 'LIP-SYNC IS MANDATORY: mouth opens and closes articulating every syllable of her own speech until the CTA finishes, outfit and background change at every segment hard cut exactly as listed above. '
       : aturanLipSyncAffiliate({ berjalan: opts.berjalan, pamerVarian: opts.pamerVarian }))
@@ -1488,12 +1547,17 @@ export function susunPromptBerorangAffiliate(opts: {
     : 'DIALOGUE (spoken language: Indonesian / Bahasa Indonesia). Say exactly these lines and nothing more: the DIALOGUE LOCK lines at the top, exactly, in order and timing. '
       + 'The FIRST spoken word at second 0 is the first word of the dialogue (the hook); no greeting, no introduction, no extra word before it; no brand/product description between lines. Do not improvise, paraphrase, add, remove, or repeat any word; no English speech. SPEAKER RULE: only the presenter speaks; the presenter\'s lips move in lip-sync with the presenter\'s own voice; never mention any brand name or product description. '
       + `Pace: natural Indonesian speech about 1.8 words per second, lips lip-sync own voice, ALL speech finished by second ${formatDetikId(deadlineUcapanAffiliate(durasi))}; final CTA intact; after that deadline the presenter stops speaking, closes the mouth, and holds the final pose in silence until the video ends. `
-      + (ctaRapi ? `FINAL SENTENCE LOCK: the last spoken sentence is exactly this CTA, word for word, never replaced: "${ctaRapi}" ` : '')
-      + 'Voice foreground, music quiet. NEGATIVE PROMPT (strict): improvised dialogue, paraphrased dialogue, greeting, repeated words, narrator, singing, text/subtitles/logos/watermarks/labels, extra people, grid/panel/storyboard/collage/split-screen.' 
+      // CTA tidak dikutip ulang di sini: kutipan ganda membuat model
+      // mengucapkan CTA dua kali / mengarang bunyi di ekor (audit
+      // live 25 Des 2026: kata anomali seperti bahasa planet di akhir
+      // gaya pamer varian & hanger, padahal durasi pas).
+      + (ctaRapi ? 'FINAL SENTENCE LOCK: last sentence = the CTA in the final dialogue line, exact, never repeated. ' : '')
+      + 'ANTI-GIBBERISH: only real Indonesian words from the dialogue, clearly pronounced — no invented syllables, mumbling, humming, filler sounds, or extra word after the CTA. Line ended early = mouth closed, complete silence until the next line; never fill remaining time with sound. '
+      + 'Voice foreground, music quiet. NEGATIVE PROMPT (strict): improvised dialogue, paraphrased dialogue, greeting, repeated words, gibberish, invented syllables, mumbling, humming, filler sounds, narrator, singing, text/subtitles/logos/watermarks/labels, extra people, grid/panel/storyboard/collage/split-screen.' 
   const penutup = 'Satu orang, suaranya jelas di depan, tanpa teks, subtitle, logo, atau watermark di dalam video. Satu adegan penuh, bukan grid/panel/storyboard/kolase.'
 
   const kunciBahasa = 'SPOKEN LANGUAGE LOCK: all speech Bahasa Indonesia natural. SILENT VISUAL REFERENCES ONLY: reference images are only for face/garment shape/color; Ignore ALL text, logos, labels, brand names, letters, and numbers inside any reference image, never say or show them; abaikan semua teks, logo, label, merek, huruf, dan angka di gambar itu. Labels outside dialogue are visual, never read aloud.'
-    + (dialog ? `\nDIALOGUE LOCK (the ONLY words spoken, word for word):\n${barisDialog.join('\n')}` : '')
+    + (dialog ? `\nDIALOGUE LOCK (the ONLY words spoken, word for word; each line at its time, then silence until the next):\n${barisDialog.join('\n')}` : '')
   const kunciAkhir = dialog ? 'FINAL DIALOGUE LOCK: only the dialogue lines above, exact order/timing, nothing else. No greeting before the first word, no brand name, no product description, no extra or repeated word.' : ''
   return [kunciBahasa, pembuka + adegan, referensi, ucapan + ' ' + penutup, kunciAkhir]
     .filter(Boolean).join('\n\n')

@@ -10,9 +10,11 @@
  * membuat lip-sync jelek karena timing mulut mengikuti ucapan model,
  * sedangkan suara yang terdengar TTS dengan timing berbeda.
  *
- * Gaya POV tangan saja: tidak ada mulut, narasi tetap dijamin track
- * voiceover TTS (Gemini TTS) script+CTA persis dicampur di finishing,
- * audio asli di-ducking supaya tidak dobel.
+ * Gaya POV tangan saja: tidak ada mulut, tapi voiceover tetap
+ * diucapkan LANGSUNG oleh Omni Flash 1.2 sebagai audio native dari
+ * prompt (revisi 25 Des 2026: TTS overlay terdengar kaku, user minta
+ * voiceover natural Omni) — finishing mempertahankan audio asli,
+ * TTS hanya fallback bila audio asli nyaris bisu.
  *
  * Jaga-jaga berorang: bila audio asli hasil Omni nyaris bisu (tidak ada
  * track audio / volume sangat rendah / hampir seluruhnya hening), barulah
@@ -326,7 +328,7 @@ export function filterCampurNarasiDuaSuara(opts: {
   return `[0:a]volume=0.12[bg];${vo};[bg][vo]amix=inputs=2:duration=first:dropout_transition=0[a]`
 }
 
-export type ModeNarasiAffiliate = 'pov-tts' | 'berorang-omni'
+export type ModeNarasiAffiliate = 'pov-omni' | 'berorang-omni'
 export type SumberNarasiAffiliate = 'tts' | 'omni' | 'tts-fallback' | 'asli'
 
 export interface HasilNarasiAffiliate {
@@ -338,11 +340,12 @@ export interface HasilNarasiAffiliate {
   reason?: string
 }
 
-/** Mode narasi dari gaya campaign: POV = TTS overlay, selain itu dialog
- *  native Omni 1.2 oleh model sendiri. Gaya kosong/asing = berorang
- *  (semua gaya affiliate selain POV menampilkan orang). */
+/** Mode narasi dari gaya campaign: POV = voiceover native Omni 1.2
+ *  (tanpa TTS overlay), selain itu dialog native Omni 1.2 oleh model
+ *  sendiri. Gaya kosong/asing = berorang (semua gaya affiliate selain
+ *  POV menampilkan orang). */
 export function modeNarasiAffiliate(style?: string | null): ModeNarasiAffiliate {
-  return gayaPovAffiliate(style) ? 'pov-tts' : 'berorang-omni'
+  return gayaPovAffiliate(style) ? 'pov-omni' : 'berorang-omni'
 }
 
 async function probeMedia(file: string): Promise<{ duration: number; hasAudio: boolean }> {
@@ -585,8 +588,8 @@ export interface DepsNarasiAffiliate {
  * melempar: kegagalan -> buffer asli + applied:false + reason supaya
  * pemanggil mencatatnya (bukan diam).
  *
- * - POV: TTS overlay script+CTA dicampur, audio asli di-ducking.
- * - Berorang: suara asli Omni 1.2 dipertahankan apa adanya (tanpa TTS,
+ * - POV & berorang: suara asli Omni 1.2 dipertahankan apa adanya
+ *   (voiceover/dialog native, tanpa TTS overlay),
  *   tanpa ducking) selama terdengar; nyaris bisu -> fallback TTS overlay
  *   + alasan tercatat di reason. Probe gagal -> suara asli dipertahankan
  *   (applied:true, sumber omni, reason mencatat probe gagal) karena
@@ -631,7 +634,7 @@ export async function jaminNarasiAffiliate(
     return { buffer, applied: true, sumber, ...(reason ? { reason } : {}) }
   }
   try {
-    if (mode === 'berorang-omni') {
+    if (mode === 'berorang-omni' || mode === 'pov-omni') {
       let info: InfoAudioAsliAffiliate
       try {
         info = await (deps.probeAudioAsli || probeAudioAsliAffiliate)(video)

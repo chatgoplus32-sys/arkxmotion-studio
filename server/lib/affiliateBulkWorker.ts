@@ -665,8 +665,8 @@ export interface BulkDeps {
    *  berarti buffer asli dikembalikan apa adanya. */
   bersihkan: (buf: Buffer) => Promise<CleanVideoResult>
   /** Tangani narasi sesuai gaya: berorang = suara asli Omni 1.2
-   *  dipertahankan (fallback TTS hanya bila nyaris bisu), POV = TTS
-   *  overlay. Opsional di deps supaya stub test lama tetap jalan;
+   *  dipertahankan (fallback TTS hanya bila nyaris bisu), POV = voiceover native Omni 1.2
+   *  (TTS hanya fallback bila nyaris bisu). Opsional di deps supaya stub test lama tetap jalan;
    *  default produksi memakai jaminNarasiAffiliate. */
   narasi?: (buf: Buffer, userId: number, script: string, cta: string, style?: string, durasiDetik?: number) => Promise<HasilNarasiAffiliate>
   /** Simpan buffer video ke R2/disk; kembalikan URL publik permanen. */
@@ -1317,7 +1317,7 @@ async function prosesSatuVarianBulkDalam(
         // loudnorm -16 LUFS yang mengangkat audio nyaris bisu melewati
         // ambang probe, sehingga fallback TTS berorang tidak akan
         // pernah terpicu bila probe membaca buffer hasil loudnorm.
-        // POV tangan tetap TTS overlay; gagal narasi bukan gagal varian.
+        // POV tangan voiceover native Omni; gagal narasi bukan gagal varian.
         let buf = bufMentah
         try {
           const hasilNarasi = await (deps.narasi
@@ -1330,10 +1330,10 @@ async function prosesSatuVarianBulkDalam(
             !hasilNarasi.applied
               ? `Narasi TIDAK tertangani (${hasilNarasi.reason || 'tanpa keterangan'}) — video disimpan apa adanya: ${label}`
               : hasilNarasi.sumber === 'omni'
-                ? `Narasi dialog asli Omni 1.2 dipertahankan (lip-sync, tanpa TTS overlay)${hasilNarasi.reason ? ` — ${hasilNarasi.reason}` : ''}: ${label}`
+                ? `Narasi asli Omni 1.2 dipertahankan (dialog/voiceover native, tanpa TTS overlay)${hasilNarasi.reason ? ` — ${hasilNarasi.reason}` : ''}: ${label}`
                 : hasilNarasi.sumber === 'tts-fallback'
                   ? `Narasi fallback TTS overlay dicampur (${hasilNarasi.reason || 'audio asli nyaris bisu'}): ${label}`
-                  : `Narasi voiceover POV dicampur (TTS script+CTA): ${label}`,
+                  : `Narasi voiceover POV native Omni dipertahankan: ${label}`,
           )
         } catch (e: any) {
           tambahLogBulkRun(runId, `Penanganan narasi gagal (${String(e?.message || e).slice(0, 120)}) — video disimpan apa adanya: ${label}`)

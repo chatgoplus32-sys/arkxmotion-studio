@@ -2036,7 +2036,7 @@ export async function saveNexabotResult(
   /** Override path relay simpan bila bukan `/save/:id` (Seedance). */
   path?: string,
   /** Narasi affiliate: teks script+CTA + gaya campaign. Berorang =
-   *  dialog asli Omni dipertahankan server; POV = TTS overlay dicampur. */
+   *  dialog asli Omni dipertahankan server; POV = voiceover native Omni dipertahankan. */
   opts?: { narasi?: string; narasiStyle?: string }
 ): Promise<{ ok: boolean; url?: string; error?: string; watermark?: { applied: boolean; via: string }; narasi?: { applied: boolean; sumber?: string; reason?: string } }> {
   const auth = fillAuthFromStorage(normalizeAuth(authOverride))

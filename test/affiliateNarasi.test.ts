@@ -53,9 +53,10 @@ test('filter campuran: voiceover loudnorm di depan, audio asli di-ducking', () =
   assert.doesNotMatch(filterCampurNarasi({ adaAudioAsli: true, tempo: 1 }), /atempo/)
 })
 
-test('jamin narasi: TTS gagal -> video asli + reason, tidak melempar', async () => {
+test('jamin narasi: fallback TTS gagal -> video asli + reason, tidak melempar', async () => {
   const asli = Buffer.from([1, 2, 3])
   const hasil = await jaminNarasiAffiliate(asli, { userId: 1, script: 'Halo', cta: 'Beli', style: 'Review POV' }, {
+    probeAudioAsli: async () => ({ adaAudio: false, durasiDetik: 15, meanDb: null, maxDb: null, heningDetik: 15 }),
     buatVoiceover: async () => { throw new Error('TTS sibuk (HTTP 429)') },
   })
   assert.equal(hasil.applied, false)
@@ -75,22 +76,36 @@ test('jamin narasi: script+CTA kosong -> dilewati aman dengan reason', async () 
   assert.equal(ttsDipanggil, false)
 })
 
-test('jamin narasi: script & CTA di-TTS terpisah persis (CTA bisa ditempatkan di akhir)', async () => {
+test('POV: voiceover native Omni terdengar -> dipertahankan, TTS tidak dipanggil', async () => {
+  const asli = Buffer.from([7])
+  let ttsDipanggil = false
+  const hasil = await jaminNarasiAffiliate(asli, { userId: 9, script: 'Kaos hitam putih biru.', cta: 'Cek keranjang kuning.', style: 'Review POV' }, {
+    probeAudioAsli: async () => ({ adaAudio: true, durasiDetik: 15, meanDb: -22, maxDb: -2, heningDetik: 2 }),
+    buatVoiceover: async () => { ttsDipanggil = true; return Buffer.alloc(0) },
+  })
+  assert.equal(hasil.applied, true)
+  assert.equal(hasil.sumber, 'omni')
+  assert.equal(hasil.buffer, asli)
+  assert.equal(ttsDipanggil, false, 'voiceover POV dari Omni 1.2, bukan TTS')
+})
+
+test('POV: audio Omni nyaris bisu -> fallback TTS script & CTA terpisah persis', async () => {
   const teksTerkirim: string[] = []
   const hasil = await jaminNarasiAffiliate(Buffer.from([7]), { userId: 9, script: 'Kaos hitam putih biru.', cta: 'Cek keranjang kuning.', style: 'Unboxing POV' }, {
+    probeAudioAsli: async () => ({ adaAudio: false, durasiDetik: 15, meanDb: null, maxDb: null, heningDetik: 15 }),
     buatVoiceover: async (_userId, text) => { teksTerkirim.push(text); return Buffer.from([teksTerkirim.length]) },
     campur: async (video, wav, wavCta) => Buffer.concat([video, wav, wavCta || Buffer.alloc(0)]),
   })
   assert.deepEqual(teksTerkirim, ['Kaos hitam putih biru.', 'Cek keranjang kuning.'])
   assert.equal(hasil.applied, true)
-  assert.equal(hasil.sumber, 'tts')
+  assert.equal(hasil.sumber, 'tts-fallback')
   assert.deepEqual([...hasil.buffer], [7, 1, 2])
 })
 
 
-test('mode narasi: POV = TTS overlay, berorang/berjalan = dialog Omni', () => {
-  assert.equal(modeNarasiAffiliate('Review POV'), 'pov-tts')
-  assert.equal(modeNarasiAffiliate('Unboxing POV'), 'pov-tts')
+test('mode narasi: POV = voiceover native Omni, berorang/berjalan = dialog Omni', () => {
+  assert.equal(modeNarasiAffiliate('Review POV'), 'pov-omni')
+  assert.equal(modeNarasiAffiliate('Unboxing POV'), 'pov-omni')
   assert.equal(modeNarasiAffiliate('Pamer Varian Model Berjalan'), 'berorang-omni')
   assert.equal(modeNarasiAffiliate('Product Review'), 'berorang-omni')
   assert.equal(modeNarasiAffiliate(''), 'berorang-omni')
@@ -365,6 +380,7 @@ test('audit: batas kata server 8/18/27 target 7/16/25 + pangkas aman CTA utuh', 
   const jamin = await jaminNarasiAffiliate(Buffer.from([1]), {
     userId: 1, script: scriptPanjang, cta, style: 'Review POV', durationSeconds: 15,
   }, {
+    probeAudioAsli: async () => ({ adaAudio: false, durasiDetik: 15, meanDb: null, maxDb: null, heningDetik: 15 }),
     buatVoiceover: async (_u, text) => { terkirim.push(text); return Buffer.from([2]) },
     campur: async (video, wav, wavCta) => Buffer.concat([video, wav, wavCta || Buffer.alloc(0)]),
   })
