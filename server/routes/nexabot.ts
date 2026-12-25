@@ -58,6 +58,7 @@ import {
   reserveChargeTicket,
 } from '../lib/nexabotChargeTicket.js'
 import { refundNexabotUsageId } from '../lib/nexabotPremium.js'
+import { SHORTS_DEFAULT_VOICE_ID, SHORTS_DEFAULT_VOICES } from '../../shared/shortsVoices.js'
 import { cropGambarKeRasio, cropGambarListKeRasio, normalisasiGambarKeJpeg, normalisasiHasilKeRasio } from '../lib/aspectCrop.js'
 import { recordUpstreamUsage, userIdFromRequest, type ResolvedCredential } from '../lib/nexabotUpstreamUsage.js'
 import { walletUserIdFor } from '../lib/effectiveWallet.js'
@@ -1321,6 +1322,23 @@ router.get('/voices', async (req: Request, res: Response) => {
         if (r.ok) {
           if (!modeNexaVoice) {
             try { tulisCacheVoices(JSON.parse(teks)) } catch { /* bentuk tak terduga */ }
+          } else {
+            // Natural: 30 suara bawaan selalu ikut, clone/demo upstream
+            // menyusul — daftar Natural tidak bergantung ElevenLabs.
+            try {
+              const data = JSON.parse(teks)
+              const upstream = Array.isArray(data?.voices) ? data.voices : []
+              const bawaan = SHORTS_DEFAULT_VOICES.map((name) => ({
+                id: name, name: name === SHORTS_DEFAULT_VOICE_ID ? `${name} · default` : name,
+                provider: 'Natural TTS', kind: 'default', language: 'Indonesian',
+              }))
+              const ada = new Set<string>(bawaan.map((v) => v.id))
+              return res.status(200).json({
+                ...data, ok: true,
+                voices: [...bawaan, ...upstream.filter((v: any) => v?.id && !ada.has(String(v.id)))],
+                defaultVoiceId: SHORTS_DEFAULT_VOICE_ID,
+              })
+            } catch { /* bentuk tak terduga: kirim apa adanya di bawah */ }
           }
           console.log(`[nexabot-local] modes ${r.status} (${k.label}): ${teks.slice(0, 120)}`)
           return res.status(r.status).type('application/json').send(teks)
@@ -1344,6 +1362,18 @@ router.get('/voices', async (req: Request, res: Response) => {
   }
 
   const pesan = `Daftar suara upstream menolak (HTTP ${statusTerakhir || 502}): ${teksTerakhir.slice(0, 160)}`
+  if (modeNexaVoice) {
+    // Upstream daftar suara gangguan pun Natural tetap bisa generate
+    // dengan 30 suara bawaan (clone menyusul saat upstream pulih).
+    return res.status(200).json({
+      ok: true, stale: true, warning: pesan,
+      voices: SHORTS_DEFAULT_VOICES.map((name) => ({
+        id: name, name: name === SHORTS_DEFAULT_VOICE_ID ? `${name} · default` : name,
+        provider: 'Natural TTS', kind: 'default', language: 'Indonesian',
+      })),
+      defaultVoiceId: SHORTS_DEFAULT_VOICE_ID,
+    })
+  }
   if (kirimCadangan(pesan)) return
   return res.status(statusTerakhir || 502).json({ ok: false, error: pesan })
 })
@@ -1434,7 +1464,10 @@ router.post('/elevenlabs', async (req: Request, res: Response) => {
 
   const body = req.body || {}
   const teks = String(body.text || '').trim()
+  const providerAwal = String(body.provider || '')
+  // Natural tanpa suara = default bawaan Achernar, bukan error/blockir.
   const speakerId = String(body.speakerId || '').trim()
+    || (providerAwal === 'natural' ? SHORTS_DEFAULT_VOICE_ID : '')
   if (!teks) {
     lepasReservasi(auth.accountId)
     return res.status(400).json({ ok: false, error: 'text wajib diisi' })
@@ -1507,10 +1540,15 @@ router.post('/elevenlabs', async (req: Request, res: Response) => {
   // cookie (/api/generators/voice, model eleven_* + speakerId library),
   // natural WAJIB jalur API NexaVoice. Tanpa provider, perilaku lama.
   const providerVoice = String(body.provider || '')
-  // ElevenLabs hanya cookie: voice_id library web tidak dikenal API NexaVoice.
+  // Jalur dipisah tegas: ElevenLabs hanya cookie web, Natural hanya API
+  // NexaVoice (api-key) — Natural TIDAK fallback ke jalur ElevenLabs,
+  // jadi gangguan ElevenLabs tidak bisa menggagalkan Natural/clone.
+  // Tanpa provider eksplisit perilaku lama dipertahankan.
   const urutanKind: ('cookie' | 'api-key')[] = providerVoice === 'elevenlabs'
     ? ['cookie']
-    : ['api-key', 'cookie']
+    : providerVoice === 'natural'
+      ? ['api-key']
+      : ['api-key', 'cookie']
   const paksaJalur = providerVoice === 'elevenlabs' || providerVoice === 'natural'
   const poolVoice = (adaParamNexaVoice || paksaJalur) && auth.credential?.source === 'master'
     ? urutanKind.flatMap((kind) =>
@@ -1526,6 +1564,13 @@ router.post('/elevenlabs', async (req: Request, res: Response) => {
       )
     : []
   const utamaVoice = poolVoice[0] ?? null
+  if (providerVoice === 'natural' && !utamaVoice && auth.credential?.kind !== 'api-key') {
+    lepasReservasi(auth.accountId)
+    return res.status(400).json({
+      ok: false,
+      error: 'Natural TTS butuh API key ARKX Nxbot / kredensial server — sesi web saja hanya untuk ElevenLabs. Top up / ambil paket, atau tambahkan API key di Providers.',
+    })
+  }
   const jalurUtama = utamaVoice ?? jalurVoice(auth.credential?.kind === 'api-key' ? 'api-key' : 'cookie')
   console.log(`[nexabot-local] POST ${new URL(jalurUtama.url).pathname} (speaker: ${speakerId.slice(0, 40)}, ${teks.length} karakter)`)
   const hasil = await relayUpstream(res, 'submit', jalurUtama.url, {

@@ -30,6 +30,12 @@ import {
   EXPRESSION_CHIPS,
   SCRIPT_TAGS,
   VOICE_LIBRARY_TABS,
+  DEFAULT_VOICE_PROVIDER,
+  NATURAL_DEFAULT_VOICE_ID,
+  gabungSuaraNatural,
+  naturalDefaultVoices,
+  perluFallbackNatural,
+  statusElevenLabs,
   buildAdvancedParams,
   designPresetToVoice,
   filterVoiceLibrary,
@@ -167,15 +173,17 @@ export default function VoiceOverPage() {
   const { token: authToken, user } = useAuthStore()
 
   const [prompt, setPrompt] = useState('')
-  const [provider, setProvider] = useState<VoiceProviderId>('elevenlabs')
+  const [provider, setProvider] = useState<VoiceProviderId>(DEFAULT_VOICE_PROVIDER)
   const [elevenVoices, setElevenVoices] = useState<NexabotVoiceOption[]>([])
   const [elevenVoiceId, setElevenVoiceId] = useState('')
   const [elevenModel, setElevenModel] = useState('eleven_v4')
   const [elevenLang, setElevenLang] = useState('id-id')
   const [elevenLangQuery, setElevenLangQuery] = useState('')
   const [modelPanelOpen, setModelPanelOpen] = useState(false)
-  const [voices, setVoices] = useState<NexabotVoiceOption[]>([DEMO_VOICE])
-  const [voiceId, setVoiceId] = useState(DEMO_VOICE.id)
+  const [voices, setVoices] = useState<NexabotVoiceOption[]>(() => gabungSuaraNatural<NexabotVoiceOption>([DEMO_VOICE]) as NexabotVoiceOption[])
+  const [voiceId, setVoiceId] = useState(NATURAL_DEFAULT_VOICE_ID)
+  const [elevenError, setElevenError] = useState<string | null>(null)
+  const [elevenDimuat, setElevenDimuat] = useState(false)
   const [voicesLoading, setVoicesLoading] = useState(false)
   const [language, setLanguage] = useState<string>('indonesian')
   const [langQuery, setLangQuery] = useState('Bahasa Indonesia')
@@ -212,6 +220,7 @@ export default function VoiceOverPage() {
   const [cloneGender, setCloneGender] = useState<'female' | 'male'>('female')
   const [cloneRefText, setCloneRefText] = useState('')
   const [cloneLoading, setCloneLoading] = useState(false)
+  const [cloneError, setCloneError] = useState<string | null>(null)
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null)
   const [deletingId, setDeletingId] = useState<string | null>(null)
   const [playingId, setPlayingId] = useState<string | null>(null)
@@ -241,9 +250,10 @@ export default function VoiceOverPage() {
   const clonePrice = nexabotPriceForModel('tts', wallet?.price ?? NEXABOT_PRICE_FALLBACK)
 
   const isEleven = provider === 'elevenlabs'
-  const naturalVoice = voices.find((v) => v.id === voiceId) || DEMO_VOICE
+  const naturalVoice = voices.find((v) => v.id === voiceId) || (naturalDefaultVoices()[0] as NexabotVoiceOption)
   const elevenVoice = elevenVoices.find((v) => v.id === elevenVoiceId) || elevenVoices[0] || null
-  const selectedVoice = isEleven ? (elevenVoice || DEMO_VOICE) : naturalVoice
+  const selectedVoice = isEleven ? (elevenVoice || naturalVoice) : naturalVoice
+  const elevenStatus = statusElevenLabs(elevenVoices.length, elevenDimuat ? elevenError : null)
   const activeVoiceId = isEleven ? (elevenVoice?.id || '') : voiceId
   const activeDesign = !isEleven ? (designPresets.find((p) => p.id === activeDesignId) || null) : null
   const libraryItems = useMemo<LibraryVoice[]>(
@@ -262,7 +272,7 @@ export default function VoiceOverPage() {
     return !q || code.includes(q) || voiceLanguageLabel(code).toLowerCase().includes(q)
   })
   const languageOptions = useMemo(() => searchVoiceLanguages(langQuery), [langQuery])
-  const canRun = !!prompt.trim() && prompt.trim().length <= MAX_CHARS && !!activeVoiceId && !!authToken && !loading &&
+  const canRun = !!prompt.trim() && prompt.trim().length <= MAX_CHARS && (!!activeVoiceId || perluFallbackNatural(provider, activeVoiceId)) && !!authToken && !loading &&
     (isAdmin || !!wallet?.unlimited.active || (wallet?.balance ?? 0) >= price)
 
   // Auth mengikuti halaman Clone Voice: kunci server bila paket menanggung
@@ -299,18 +309,22 @@ export default function VoiceOverPage() {
       // halaman Clone Voice; di sini tampilkan voice NexaVoice saja.
       const nexabotVoices = list.filter((v) => v.source !== 'elevenlabs')
       const lokal = bacaCloneLokal().filter((v) => !nexabotVoices.some((x) => x.id === v.id))
-      const gabung = nexabotVoices.some((v) => v.id === DEMO_VOICE.id)
-        ? [...nexabotVoices, ...lokal]
-        : [DEMO_VOICE, ...nexabotVoices, ...lokal]
+      // 30 suara bawaan selalu di depan: Natural tidak bergantung daftar
+      // upstream/ElevenLabs; clone upstream+lokal menyusul.
+      const gabung = gabungSuaraNatural<NexabotVoiceOption>(
+        nexabotVoices.some((v) => v.id === DEMO_VOICE.id) ? nexabotVoices : [DEMO_VOICE, ...nexabotVoices],
+        lokal,
+      ) as NexabotVoiceOption[]
       setVoices(gabung)
-      setVoiceId((prev) => (gabung.some((v) => v.id === prev) ? prev : gabung[0]?.id || DEMO_VOICE.id))
+      setVoiceId((prev) => (gabung.some((v) => v.id === prev) ? prev : NATURAL_DEFAULT_VOICE_ID))
       addLog(`🎙️ ${gabung.length} suara dimuat (demo + clone/desain di akun yang dipakai)`, 'success')
     } catch (err: any) {
-      // Daftar gagal dimuat tidak mengunci halaman: Demo Voice + clone lokal.
+      // Daftar gagal dimuat tidak mengunci Natural: 30 bawaan + clone lokal.
       const lokal = bacaCloneLokal()
-      setVoices([DEMO_VOICE, ...lokal])
-      setVoiceId((prev) => (prev === DEMO_VOICE.id || lokal.some((v) => v.id === prev) ? prev : DEMO_VOICE.id))
-      addLog(`⚠️ Daftar suara gagal dimuat (${err?.message || 'error'}) — memakai Demo Voice`, 'warn')
+      const gabung = gabungSuaraNatural<NexabotVoiceOption>([DEMO_VOICE], lokal) as NexabotVoiceOption[]
+      setVoices(gabung)
+      setVoiceId((prev) => (gabung.some((v) => v.id === prev) ? prev : NATURAL_DEFAULT_VOICE_ID))
+      addLog(`⚠️ Daftar suara upstream gagal dimuat (${err?.message || 'error'}) — Natural tetap bisa dengan suara bawaan ${NATURAL_DEFAULT_VOICE_ID}`, 'warn')
     } finally {
       setVoicesLoading(false)
     }
@@ -324,10 +338,15 @@ export default function VoiceOverPage() {
       const { voices: list } = await fetchNexabotVoiceLibrary(auth)
       const stok = list.filter((v) => v.source !== 'elevenlabs')
       setElevenVoices(stok)
+      setElevenDimuat(true)
+      setElevenError(stok.length ? null : 'Daftar suara ElevenLabs kosong')
       setElevenVoiceId((prev) => (stok.some((v) => v.id === prev) ? prev : (stok.find((v) => !v.isCloned)?.id || stok[0]?.id || '')))
       addLog(`🎙️ ${stok.length} suara ElevenLabs dimuat dari library upstream`, 'success')
     } catch (err: any) {
-      addLog(`⚠️ Daftar suara ElevenLabs gagal dimuat (${err?.message || 'error'})`, 'warn')
+      // Gangguan ElevenLabs hanya status: Natural + clone tetap jalan.
+      setElevenDimuat(true)
+      setElevenError(err?.message || 'Daftar suara ElevenLabs gagal dimuat')
+      addLog(`⚠️ ElevenLabs sedang gangguan (${err?.message || 'error'}) — Natural TTS & clone tetap bisa generate`, 'warn')
     } finally {
       setVoicesLoading(false)
     }
@@ -415,7 +434,7 @@ export default function VoiceOverPage() {
       hapusCloneLokal(item.id)
       setVoices((prev) => prev.filter((v) => v.id !== item.id))
       setElevenVoices((prev) => prev.filter((v) => v.id !== item.id))
-      if (voiceId === item.id) setVoiceId(DEMO_VOICE.id)
+      if (voiceId === item.id) setVoiceId(NATURAL_DEFAULT_VOICE_ID)
       if (elevenVoiceId === item.id) setElevenVoiceId('')
       setConfirmDeleteId(null)
       addToast(`🗑️ Suara clone "${item.name}" dihapus`)
@@ -506,8 +525,12 @@ export default function VoiceOverPage() {
         refText: cloneRefText.trim() || undefined,
         language: voiceLanguageName(language),
       }, auth)
+      setCloneError(null)
       simpanCloneLokal(voice)
       setVoices((prev) => [{ ...voice, isCloned: true, kind: voice.kind || 'clone' }, ...prev.filter((v) => v.id !== voice.id)])
+      // Clone hidup di jalur Natural: pindah provider supaya generate
+      // berikutnya benar-benar memakai suara clone ini, bukan ElevenLabs.
+      setProvider('natural')
       setVoiceId(voice.id)
       setActiveDesignId(null)
       setCloneOpen(false)
@@ -518,8 +541,10 @@ export default function VoiceOverPage() {
       addToast('🧬 Clone suara selesai & langsung dipilih!')
       void loadVoices()
     } catch (err: any) {
-      addLog(`❌ Clone gagal: ${err?.message || err}`, 'error')
-      addToast(`❌ Clone gagal: ${err?.message || err}`, 'error')
+      // Clone gangguan ditandai jelas; Natural TTS tetap bisa generate.
+      setCloneError(err?.message || String(err))
+      addLog(`⚠️ Clone suara sedang gangguan: ${err?.message || err} — Natural TTS tetap bisa generate`, 'error')
+      addToast(`⚠️ Clone sedang gangguan: ${err?.message || err}. Natural TTS tetap bisa dipakai.`, 'error')
       if (authToken && usageId && !isAdmin && !coveredRef.current) {
         const refunded = await refundNexabotWallet(authToken, usageId)
         if (refunded !== null) {
@@ -557,7 +582,10 @@ export default function VoiceOverPage() {
       addToast(`⚠️ Teks maksimal ${MAX_CHARS} karakter.`, 'warning')
       return
     }
-    if (!activeVoiceId) {
+    // ElevenLabs gangguan/kosong tidak memblokir: generate otomatis
+    // fallback ke Natural default (satu charge yang sama, tanpa dobel).
+    const fallbackNatural = perluFallbackNatural(provider, activeVoiceId)
+    if (!activeVoiceId && !fallbackNatural) {
       addToast('⚠️ Pilih suara dulu.', 'warning')
       return
     }
@@ -581,7 +609,8 @@ export default function VoiceOverPage() {
     const startTime = Date.now()
     const voiceName = activeDesign ? `${activeDesign.name} (desain lokal · ${selectedVoice.name})` : selectedVoice.name
     const advanced = buildAdvancedParams({ guidanceScale, numStep, tShift, seed, duration: durationTarget })
-    addLog(isEleven ? `🎙️ ElevenLabs ${ELEVENLABS_MODEL_LABELS[elevenModel]} — voice: ${voiceName}, bahasa: ${elevenLang}, ${text.length} karakter` : `🎙️ NexaVoice 2.0 — voice: ${voiceName}, bahasa: ${language}, ${text.length} karakter`)
+    if (fallbackNatural) addLog(`⚠️ ElevenLabs sedang gangguan — otomatis memakai Natural TTS ${NATURAL_DEFAULT_VOICE_ID}`, 'warn')
+    addLog(isEleven && !fallbackNatural ? `🎙️ ElevenLabs ${ELEVENLABS_MODEL_LABELS[elevenModel]} — voice: ${voiceName}, bahasa: ${elevenLang}, ${text.length} karakter` : `🎙️ NexaVoice 2.0 — voice: ${voiceName}, bahasa: ${language}, ${text.length} karakter`)
 
     const logId = await logGenerationStart({
       page: 'voice-over',
@@ -614,27 +643,48 @@ export default function VoiceOverPage() {
       addLog(`[2/3] 🚀 Generate suara...`, 'info')
       const auth = await buildAuth()
       if (auth.master) addLog('🏦 Memakai kunci ARKX Nxbot milik server', 'info')
-      const hasil = await submitNexabotElevenLabsResult(isEleven ? {
-        provider: 'elevenlabs',
+      const paramsNaturalDefault = {
+        provider: 'natural' as const,
         text,
-        speakerId: activeVoiceId,
-        languageCode: elevenLang,
-        model: elevenModel,
-      } : {
-        provider: 'natural',
-        text,
-        speakerId: voiceId,
-        languageCode: LANGUAGE_CODES[language] || 'id-id',
-        language,
-        speed,
-        effectPreset,
-        instruct: instruct.trim() || undefined,
-        guidanceScale: advanced.guidanceScale,
-        numStep: advanced.numStep,
-        tShift: advanced.tShift,
-        seed: advanced.seed,
-        duration: advanced.duration,
-      }, auth)
+        speakerId: NATURAL_DEFAULT_VOICE_ID,
+        languageCode: 'id-id',
+        language: 'indonesian',
+        speed: 1,
+      }
+      let hasil
+      if (fallbackNatural) {
+        hasil = await submitNexabotElevenLabsResult(paramsNaturalDefault, auth)
+      } else try {
+        hasil = await submitNexabotElevenLabsResult(isEleven ? {
+          provider: 'elevenlabs',
+          text,
+          speakerId: activeVoiceId,
+          languageCode: elevenLang,
+          model: elevenModel,
+        } : {
+          provider: 'natural',
+          text,
+          speakerId: voiceId,
+          languageCode: LANGUAGE_CODES[language] || 'id-id',
+          language,
+          speed,
+          effectPreset,
+          instruct: instruct.trim() || undefined,
+          guidanceScale: advanced.guidanceScale,
+          numStep: advanced.numStep,
+          tShift: advanced.tShift,
+          seed: advanced.seed,
+          duration: advanced.duration,
+        }, auth)
+      } catch (errEleven: any) {
+        if (!isEleven) throw errEleven
+        // ElevenLabs gagal sesudah charge: coba Natural default dengan
+        // tiket/charge yang sama — refund hanya bila fallback ikut gagal.
+        addLog(`⚠️ ElevenLabs gagal (${errEleven?.message || errEleven}) — fallback otomatis ke Natural TTS ${NATURAL_DEFAULT_VOICE_ID}, tanpa potong saldo lagi`, 'warn')
+        setElevenDimuat(true)
+        setElevenError(errEleven?.message || 'ElevenLabs gagal generate')
+        hasil = await submitNexabotElevenLabsResult(paramsNaturalDefault, auth)
+      }
       addLog(`✅ Audio diterima dari upstream${hasil.duration ? ` (${hasil.duration.toFixed(2)} detik)` : ''}`, 'success')
       if (hasil.creditCost != null) {
         addLog(`💳 Kredit upstream: ${hasil.creditCost}${hasil.creditBalance != null ? ` · sisa ${hasil.creditBalance}` : ''}`, 'info')
@@ -794,6 +844,15 @@ export default function VoiceOverPage() {
         </div>
       )}
 
+      {(cloneError || (elevenDimuat && elevenStatus.gangguan)) && (
+        <div className="mb-6 rounded-lg border border-yellow-500/30 bg-yellow-500/10 p-4 text-sm text-yellow-500">
+          ⚠️ {cloneError && elevenDimuat && elevenStatus.gangguan
+            ? 'ElevenLabs & clone suara sedang gangguan'
+            : cloneError ? 'Clone suara sedang gangguan' : 'ElevenLabs sedang gangguan'}
+          {cloneError ? ` (${cloneError})` : ''}. <strong>Natural TTS normal</strong> — tetap bisa generate dengan 30 suara bawaan (default {NATURAL_DEFAULT_VOICE_ID}). Gagal sesudah charge = saldo kembali otomatis.
+        </div>
+      )}
+
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Left: Input */}
         <Section title="🎙️ Buat Voice Over" className="!p-6">
@@ -811,8 +870,13 @@ export default function VoiceOverPage() {
                 >
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-semibold text-foreground">{pr.id === 'elevenlabs' ? '◆ ' : '🎬 '}{pr.label}</span>
-                    <span className="px-2 py-0.5 rounded-full bg-primary/15 text-primary text-[11px] font-semibold">
-                      {wallet?.unlimited.active ? 'Gratis Unlimited' : `${formatRp(price)}/generate`}
+                    <span className="flex items-center gap-1.5">
+                      {pr.id === 'elevenlabs' && elevenDimuat && elevenStatus.gangguan && (
+                        <span className="px-2 py-0.5 rounded-full bg-yellow-500/15 text-yellow-500 text-[11px] font-semibold">⚠️ Sedang gangguan</span>
+                      )}
+                      <span className="px-2 py-0.5 rounded-full bg-primary/15 text-primary text-[11px] font-semibold">
+                        {wallet?.unlimited.active ? 'Gratis Unlimited' : `${formatRp(price)}/generate`}
+                      </span>
                     </span>
                   </div>
                   <div className="mt-1 text-xs text-muted-foreground">{pr.desc}</div>
@@ -820,6 +884,13 @@ export default function VoiceOverPage() {
               ))}
             </div>
           </div>
+
+          {isEleven && elevenDimuat && elevenStatus.gangguan && (
+            <div className="mb-5 flex flex-wrap items-center gap-3 rounded-xl border border-yellow-500/30 bg-yellow-500/10 p-4 text-sm text-yellow-500">
+              <span className="flex-1">⚠️ ElevenLabs sedang gangguan{elevenError ? ` (${elevenError})` : ''}. Natural TTS &amp; clone tetap bisa generate — tombol generate akan otomatis memakai Natural {NATURAL_DEFAULT_VOICE_ID}.</span>
+              <Button size="sm" variant="outline" onClick={() => setProvider('natural')}>Pakai Natural TTS</Button>
+            </div>
+          )}
 
           {/* 2 · Kartu suara terpilih */}
           <div className="mb-4">
@@ -841,7 +912,7 @@ export default function VoiceOverPage() {
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="font-semibold text-foreground truncate">
-                    {isEleven && !elevenVoice ? (voicesLoading ? 'Memuat suara…' : 'Belum ada suara ElevenLabs') : activeDesign ? activeDesign.name : selectedVoice.name}
+                    {isEleven && !elevenVoice ? (voicesLoading && !elevenDimuat ? 'Memuat suara…' : `ElevenLabs gangguan — fallback Natural ${NATURAL_DEFAULT_VOICE_ID}`) : activeDesign ? activeDesign.name : selectedVoice.name}
                   </span>
                   <span className="px-2 py-0.5 rounded-full bg-primary/15 text-primary text-[10px] font-semibold uppercase tracking-wide">
                     {activeDesign ? 'Desain lokal' : voiceKindLabel(selectedVoice)}
@@ -1400,6 +1471,11 @@ export default function VoiceOverPage() {
       {/* ── Dialog Clone ── */}
       {cloneOpen && dialogShell('🧬 Clone Suara', () => !cloneLoading && setCloneOpen(false), (
         <div className="space-y-4">
+          {cloneError && (
+            <div className="rounded-lg border border-yellow-500/30 bg-yellow-500/10 p-3 text-sm text-yellow-500">
+              ⚠️ Clone suara sedang gangguan ({cloneError}). Natural TTS tetap normal dan bisa generate; saldo clone yang gagal sudah dikembalikan.
+            </div>
+          )}
           <p className="text-sm text-muted-foreground">
             Upload sample suara <strong>5–20 detik, satu pembicara</strong>, tanpa musik dan minim noise
             (WAV/MP3/M4A/WEBM/OGG, maks 25 MB). Suara hasil clone langsung bisa dipakai di Voice Over.

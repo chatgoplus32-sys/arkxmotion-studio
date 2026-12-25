@@ -7,6 +7,7 @@
  * Desain suara di sini adalah preset `instruct` lokal (localStorage),
  * BUKAN voice_id upstream — UI wajib menyebutkannya apa adanya.
  */
+import { SHORTS_DEFAULT_VOICES, SHORTS_DEFAULT_VOICE_ID } from '../../shared/shortsVoices.js'
 
 export interface LibraryVoice {
   id: string
@@ -45,18 +46,67 @@ export const VOICE_LIBRARY_TABS: { value: VoiceLibraryTab; label: string }[] = [
 // keduanya model katalog 'elevenlabs' Rp30 (harga tampil = tagih wallet).
 export type VoiceProviderId = 'elevenlabs' | 'natural'
 
+// Natural dulu + jadi default halaman: ElevenLabs upstream bisa gangguan
+// (daftar kosong/gagal), Natural TTS + clone TIDAK boleh ikut terblokir.
 export const VOICE_PROVIDERS: { id: VoiceProviderId; label: string; desc: string }[] = [
+  {
+    id: 'natural',
+    label: 'Natural TTS',
+    desc: '30 suara bawaan Nexabot (default Achernar), clone & preset desain, chip ekspresi, speed, efek.',
+  },
   {
     id: 'elevenlabs',
     label: 'ElevenLabs',
     desc: 'Ratusan suara siap pakai, 5 sub-model v4–turbo, bahasa output bisa dipilih.',
   },
-  {
-    id: 'natural',
-    label: 'Natural TTS',
-    desc: 'NexaVoice 2.0: clone & preset desain, chip ekspresi, speed, efek, parameter lanjutan.',
-  },
 ]
+
+export const DEFAULT_VOICE_PROVIDER: VoiceProviderId = 'natural'
+
+/** 30 suara natural bawaan Nexabot — selalu ada, tanpa daftar ElevenLabs. */
+export const NATURAL_DEFAULT_VOICE_ID = SHORTS_DEFAULT_VOICE_ID
+
+export function naturalDefaultVoices(): LibraryVoice[] {
+  return SHORTS_DEFAULT_VOICES.map((name) => ({
+    id: name,
+    name: name === NATURAL_DEFAULT_VOICE_ID ? `${name} · default` : name,
+    provider: 'Natural TTS',
+    kind: 'default',
+    language: 'Indonesian',
+    languages: [],
+  }))
+}
+
+export function isNaturalDefaultVoice(id: string): boolean {
+  return (SHORTS_DEFAULT_VOICES as readonly string[]).includes(id)
+}
+
+/**
+ * Daftar Natural = 30 bawaan + suara upstream (demo/clone/desain) + clone
+ * lokal, dedupe per id. Daftar upstream gagal/kosong pun Natural tetap
+ * bisa generate dengan suara bawaan.
+ */
+export function gabungSuaraNatural<T extends LibraryVoice>(upstream: T[], lokal: T[] = []): (T | LibraryVoice)[] {
+  const hasil: (T | LibraryVoice)[] = [...naturalDefaultVoices()]
+  const ada = new Set(hasil.map((v) => v.id))
+  for (const v of [...upstream, ...lokal]) {
+    if (!v?.id || ada.has(v.id)) continue
+    ada.add(v.id)
+    hasil.push(v)
+  }
+  return hasil
+}
+
+/** ElevenLabs kosong/gagal dimuat = gangguan; hanya status, bukan blokir. */
+export function statusElevenLabs(jumlahSuara: number, error?: string | null): { gangguan: boolean; label: string } {
+  if (jumlahSuara > 0 && !error) return { gangguan: false, label: 'Normal' }
+  return { gangguan: true, label: 'Sedang gangguan' }
+}
+
+/** Generate ElevenLabs tanpa suara/gagal → fallback Natural default. */
+export function perluFallbackNatural(provider: VoiceProviderId, elevenVoiceId: string): boolean {
+  return provider === 'elevenlabs' && !elevenVoiceId.trim()
+}
 
 /** Label sub-model ElevenLabs persis UI Nexabot terbaru; id dari bundle web. */
 export const ELEVENLABS_MODEL_LABELS: Record<string, string> = {
@@ -127,6 +177,7 @@ export function isLocalDesignVoice(v: LibraryVoice): boolean {
 export function voiceKindLabel(v: LibraryVoice): string {
   const kind = String(v.kind || '').toLowerCase()
   if (kind === 'demo') return 'Demo'
+  if (kind === 'default') return 'Bawaan'
   if (isLocalDesignVoice(v)) return 'Desain lokal'
   if (isDesignVoice(v)) return 'Desain'
   if (isCloneVoice(v)) return 'Clone'

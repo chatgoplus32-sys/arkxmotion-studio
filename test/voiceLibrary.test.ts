@@ -8,6 +8,12 @@ import {
   VOICE_LIBRARY_PAGE,
   VOICE_LIBRARY_TABS,
   VOICE_PROVIDERS,
+  DEFAULT_VOICE_PROVIDER,
+  NATURAL_DEFAULT_VOICE_ID,
+  gabungSuaraNatural,
+  naturalDefaultVoices,
+  perluFallbackNatural,
+  statusElevenLabs,
   buildAdvancedParams,
   designPresetToVoice,
   filterVoiceLibrary,
@@ -148,8 +154,9 @@ test('preset desain lokal: parse, upsert, hapus, jadi kartu library', () => {
 })
 
 test('provider ElevenLabs/Natural + label sub-model persis Nexabot terbaru', () => {
-  assert.deepEqual(VOICE_PROVIDERS.map((p) => p.id), ['elevenlabs', 'natural'])
-  assert.deepEqual(VOICE_PROVIDERS.map((p) => p.label), ['ElevenLabs', 'Natural TTS'])
+  assert.deepEqual(VOICE_PROVIDERS.map((p) => p.id), ['natural', 'elevenlabs'])
+  assert.deepEqual(VOICE_PROVIDERS.map((p) => p.label), ['Natural TTS', 'ElevenLabs'])
+  assert.equal(DEFAULT_VOICE_PROVIDER, 'natural')
   assert.deepEqual(Object.values(ELEVENLABS_MODEL_LABELS), [
     'v4 · paling ekspresif',
     'v3 · ekspresif & natural',
@@ -200,4 +207,39 @@ test('halaman Voice Over: ritme 1-5, provider diteruskan, tanpa kontrol palsu El
   const relay = readFileSync(new URL('../server/routes/nexabot.ts', import.meta.url), 'utf8')
   assert.match(relay, /providerVoice === 'elevenlabs'/)
   assert.match(relay, /\['cookie'\]/)
+  // Natural hanya api-key, tidak fallback ke cookie ElevenLabs.
+  assert.match(relay, /providerVoice === 'natural'\s*\? \['api-key'\]/)
+  assert.match(page, /DEFAULT_VOICE_PROVIDER/)
+  assert.match(page, /Sedang gangguan/)
+  assert.match(page, /fallback otomatis ke Natural/)
+  assert.match(page, /Clone suara sedang gangguan/)
+  assert.match(page, /Natural TTS normal/)
+  // Refund clone + generate gagal sesudah charge tetap ada.
+  assert.match(page, /refundNexabotWallet\(authToken, usageId\)/)
+})
+
+test('natural bawaan: 30 suara selalu ada, Achernar default, clone menyusul', () => {
+  const bawaan = naturalDefaultVoices()
+  assert.equal(bawaan.length, 30)
+  assert.equal(bawaan[0].id, 'Achernar')
+  assert.equal(NATURAL_DEFAULT_VOICE_ID, 'Achernar')
+  assert.equal(voiceKindLabel(bawaan[0]), 'Bawaan')
+  const gabung = gabungSuaraNatural(
+    [{ id: 'demo0001', name: 'Demo Voice', kind: 'demo' }, { id: 'Achernar', name: 'duplikat' }],
+    [{ id: 'c9', name: 'Clone Lokal', kind: 'clone', isCloned: true }],
+  )
+  assert.equal(gabung.length, 32)
+  assert.equal(gabung[0].id, 'Achernar')
+  assert.ok(gabung.some((v) => v.id === 'c9'))
+  // Upstream kosong/gagal pun Natural tetap punya suara.
+  assert.equal(gabungSuaraNatural([]).length, 30)
+})
+
+test('gangguan ElevenLabs hanya status + fallback natural, bukan blokir', () => {
+  assert.deepEqual(statusElevenLabs(0, 'upstream 502'), { gangguan: true, label: 'Sedang gangguan' })
+  assert.deepEqual(statusElevenLabs(0, null), { gangguan: true, label: 'Sedang gangguan' })
+  assert.deepEqual(statusElevenLabs(12, null), { gangguan: false, label: 'Normal' })
+  assert.equal(perluFallbackNatural('elevenlabs', ''), true)
+  assert.equal(perluFallbackNatural('elevenlabs', 'voice1'), false)
+  assert.equal(perluFallbackNatural('natural', ''), false)
 })
