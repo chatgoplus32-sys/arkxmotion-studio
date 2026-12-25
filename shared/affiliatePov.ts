@@ -1520,7 +1520,7 @@ export function susunPromptBerorangAffiliate(opts: {
 
   const pembuka = `Video vertikal 9:16 selama ${formatDetikId(durasi)} detik, satu klip utuh. `
     + (hanger
-      ? `${subjekHanger} BERJALAN santai natural di teras rooftop modern berlatar skyline kota sambil berbicara ke kamera dan menunjukkan pakaian di hanger — banyak scene, angle berganti depan/samping profil/tiga perempat, kamera tracking/panning mengikuti langkahnya, medium shot pinggang ke atas, wajah besar jelas dan mulut terlihat. SEJAK FRAME PERTAMA satu tangannya sudah memegang kait hanger kayu di depan dada dengan pakaian varian tergantung longgar di hanger itu sambil ia berjalan. HANGER LOCK: pakaian varian HANYA tergantung di hanger yang dipegang tangan — lengan pakaian kosong menjuntai, ada jarak jelas antara pakaian di hanger dan tubuh presenter, pakaian presenter sendiri terlihat di bahu/sisi tubuh dan tetap sama persis sepanjang video, TIDAK PERNAH berganti warna mengikuti varian. Presenter TIDAK PERNAH memakai pakaian varian di badannya; ini bukan pamer outfit yang dipakai. Yang berganti hanya pakaian di hanger kayu. Ia terus berjalan santai melewati sudut rooftop yang berganti (railing skyline, koridor kaca, lounge lampu hangat), tidak pernah berdiri diam menghadap kamera sepanjang video dan tidak membelakangi kamera. `
+      ? `${subjekHanger} BERJALAN santai natural di teras rooftop modern berlatar skyline kota sambil berbicara ke kamera dan menunjukkan pakaian di hanger — banyak scene, angle berganti depan/samping profil/tiga perempat, kamera tracking/panning mengikuti langkahnya, medium shot pinggang ke atas, wajah besar jelas dan mulut terlihat. SEJAK FRAME PERTAMA satu tangannya terangkat memegang kait hanger kayu TINGGI DI SAMPING BAHUNYA, pakaian varian tergantung longgar di samping tubuhnya (bukan di depan dada, bukan menempel badan) sambil ia berjalan; kait dan bahu hanger kayu terlihat jelas di atas pakaian itu. HANGER LOCK: pakaian varian HANYA tergantung di hanger yang dipegang tangan — lengan pakaian kosong menjuntai, ada jarak jelas antara pakaian di hanger dan tubuh presenter, pakaian presenter sendiri adalah kaos hitam polos yang terlihat jelas di badannya dan tetap sama persis sepanjang video, TIDAK PERNAH berganti warna mengikuti varian. Presenter TIDAK PERNAH memakai pakaian varian di badannya; ini bukan pamer outfit yang dipakai. Yang berganti hanya pakaian di hanger kayu. Ia terus berjalan santai melewati sudut rooftop yang berganti (railing skyline, koridor kaca, lounge lampu hangat), tidak pernah berdiri diam menghadap kamera sepanjang video dan tidak membelakangi kamera. `
       : berjalan
       // Konsep contoh video user 25 Des 2026: pamer varian berjalan
       // multi-scene natural di teras rooftop — banyak angle (depan,
@@ -1564,8 +1564,8 @@ export function susunPromptBerorangAffiliate(opts: {
         if (i < varian.length) {
           const pakaian = `${varian[i]} (${ciriSingkatVarianId(varian[i])}) di hanger kayu`
           return i === 0
-            ? `Dari detik 0 sampai ${formatDetikId(sg.selesai)}, sambil berjalan santai ia mengangkat ${pakaian} ke depan dada dengan satu tangan memegang bahu hanger — satu-satunya hanger di frame, kait hanger terlihat di tangannya, pakaian tergantung longgar dengan lengan kosong menjuntai dan jarak jelas dari tubuhnya, besar terbaca warna/tipenya, tidak menutupi wajah/mulut.`
-            : `Tepat di detik ke-${formatDetikId(sg.mulai)}, tanpa berhenti berjalan dan berbicara, ia menurunkan hanger sebelumnya dan menukar dengan ${pakaian} yang ia angkat TUNGGAL ke depan dada${i === varian.length - 1 ? ', varian terakhir ini WAJIB tampil tunggal dulu satu fase penuh sebelum dua hanger penutup' : ''}, besar terbaca, kait hanger terlihat di tangannya, lengan pakaian kosong menjuntai, tidak menutupi wajah/mulut.`
+            ? `Dari detik 0 sampai ${formatDetikId(sg.selesai)}, sambil berjalan santai ia mengangkat ${pakaian} tinggi di samping bahunya dengan satu tangan memegang kait hanger — satu-satunya hanger di frame, kait hanger terlihat di tangannya, pakaian tergantung longgar dengan lengan kosong menjuntai dan jarak jelas dari tubuhnya, besar terbaca warna/tipenya, tidak menutupi wajah/mulut.`
+            : `Tepat di detik ke-${formatDetikId(sg.mulai)}, tanpa berhenti berjalan dan berbicara, ia menurunkan hanger sebelumnya dan menukar dengan ${pakaian} yang ia angkat TUNGGAL tinggi di samping bahunya${i === varian.length - 1 ? ', varian terakhir ini WAJIB tampil tunggal dulu satu fase penuh sebelum dua hanger penutup' : ''}, besar terbaca, kait hanger terlihat di tangannya, lengan pakaian kosong menjuntai, tidak menutupi wajah/mulut.`
         }
         const kiri = varian[varian.length - 2]
         const kanan = varian[varian.length - 1]
@@ -1579,7 +1579,7 @@ export function susunPromptBerorangAffiliate(opts: {
         : 'produk ini'
       if (dialog) barisDialog.push(`0–${formatDetikId(durasi)} dtk: presenter berkata: "${dialog}"`)
       adegan = outfitPresenter
-        + `Sepanjang video ia berjalan santai sambil mengangkat ${item} di hanger kayu ke depan dada dengan satu tangan memegang bahu hanger, pakaian besar terbaca warna/tipenya, tidak menutupi wajah/mulut.`
+        + `Sepanjang video ia berjalan santai sambil mengangkat ${item} di hanger kayu tinggi di samping bahunya dengan satu tangan memegang kait hanger, pakaian besar terbaca warna/tipenya, tidak menutupi wajah/mulut.`
         + ' Wajah, rambut, tubuh, dan pakaian presenter sendiri tetap sama persis sepanjang video.'
     }
   } else if (pamerVarian) {

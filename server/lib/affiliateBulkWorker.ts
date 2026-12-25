@@ -943,6 +943,31 @@ export async function siapkanMediaBulk(
       jumlahFotoProduk: produkList.length, media: produkList, gagal,
     }
   }
+  // Hanger: storyboard ghost-mannequin TIDAK dikirim — bukti live
+  // 25 Des 2026 model memakaikan kemeja storyboard ke presenter
+  // (tanpa hanger sama sekali). Hanger = foto karakter + maks satu
+  // foto produk bersih; tanpa foto bersih cukup karakter, varian
+  // dikunci teks prompt.
+  if (gayaHangerAffiliate(campaign.style)) {
+    const [karakter, produkSatu] = await Promise.all([
+      ambilKarakter(),
+      daftarProduk[0] ? deps.ambilMedia(daftarProduk[0], 'Foto produk') : Promise.resolve<{ media?: string; gagal?: string }>({}),
+    ])
+    const gagal = [karakter.gagal, produkSatu.gagal].filter((g): g is string => !!g)
+    const gagalFatal = campaign.character_image_url && karakter.gagal
+      ? `${karakter.gagal} — perbaiki URL foto karakter lalu jalankan lagi (generate tidak dilanjutkan tanpa referensi karakter).`
+      : produkSatu.gagal
+        ? `${produkSatu.gagal} — perbaiki URL foto lalu jalankan lagi (generate tidak dilanjutkan supaya label varian tidak bergeser).`
+        : undefined
+    const produkList = produkSatu.media ? [produkSatu.media] : []
+    return {
+      karakter: karakter.media, produk: produkList[0], produkList,
+      digabungFotoProduk: false, storyboard: false,
+      jumlahFotoProduk: produkList.length,
+      media: gagalFatal ? [] : [karakter.media, ...produkList].filter((m): m is string => !!m),
+      gagal, gagalFatal,
+    }
+  }
   if (storyboardUrl) {
     const [karakter, board] = await Promise.all([
       ambilKarakter(),

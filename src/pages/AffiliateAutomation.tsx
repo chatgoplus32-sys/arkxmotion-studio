@@ -796,6 +796,24 @@ export default function AffiliateAutomationPage() {
         media: produkList,
       }
     }
+    // Hanger: storyboard tidak dikirim (model memakaikan kemejanya ke
+    // presenter tanpa hanger — bukti live 25 Des 2026). Karakter +
+    // maks satu foto produk bersih saja.
+    if (gayaHangerAffiliate(camp?.style)) {
+      const [karakter, produkSatu] = await Promise.all([
+        ambilKarakter(),
+        daftarFoto[0] ? mediaFoto(daftarFoto[0], 'Foto produk') : Promise.resolve<{ media?: string; gagal?: string }>({}),
+      ])
+      if (produkSatu.gagal) throw new Error(`Generate dibatalkan sebelum saldo dipotong: ${produkSatu.gagal}. Perbaiki/hapus foto itu di panel campaign, lalu coba lagi.`)
+      const produkList = produkSatu.media ? [produkSatu.media] : []
+      return {
+        karakter: karakter.media, produk: produkList[0], produkList,
+        digabungFotoProduk: false, storyboard: false,
+        jumlahFotoProduk: produkList.length,
+        gagal: [karakter.gagal].filter(Boolean) as string[],
+        media: urutanMediaAffiliate({ karakter: karakter.media, produk: produkList }),
+      }
+    }
     if (storyboardUrl) {
       const [karakter, board] = await Promise.all([
         ambilKarakter(),

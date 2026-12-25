@@ -139,7 +139,7 @@ test('siapkanMediaBulk: total media >2 digabung grid jadi <=2 media terkirim (ba
     ambilMedia: async (url: string, label: string) => (url ? { media: TINY } : { gagal: `${label} kosong` }),
   })
   const berorang = await siapkanMediaBulk(
-    { character_image_url: 'https://x/karakter.jpg', style: 'Pamer Varian Pegang Hanger' },
+    { character_image_url: 'https://x/karakter.jpg', style: 'Pamer Varian Model Berjalan' },
     { image_url: 'https://x/1.jpg', image_urls: JSON.stringify(['https://x/1.jpg', 'https://x/2.jpg', 'https://x/3.jpg']) },
     deps,
   )
@@ -176,7 +176,7 @@ test('siapkanMediaBulk: storyboard upload diutamakan sebagai satu media produk; 
     },
   })
   const board = await siapkanMediaBulk(
-    { character_image_url: 'https://x/karakter.jpg', style: 'Pamer Varian Pegang Hanger', product_variants: 'Kaos Hitam\nKaos Putih\nKemeja Biru' },
+    { character_image_url: 'https://x/karakter.jpg', style: 'Pamer Varian Model Berjalan', product_variants: 'Kaos Hitam\nKaos Putih\nKemeja Biru' },
     { image_url: 'https://x/1.jpg', image_urls: JSON.stringify(['https://x/1.jpg', 'https://x/2.jpg', 'https://x/3.jpg']), storyboard_url: 'https://x/board.jpg' },
     deps,
   )
@@ -202,6 +202,14 @@ test('siapkanMediaBulk: storyboard upload diutamakan sebagai satu media produk; 
   )
   assert.equal(rusak.storyboard, false, 'POV tidak pernah memakai storyboard')
   assert.equal(rusak.media.length, 1, 'POV satu foto produk bersih saja')
+
+  const hangerBoard = await siapkanMediaBulk(
+    { character_image_url: 'https://x/karakter.jpg', style: 'Pamer Varian Pegang Hanger', product_variants: 'Kaos Hitam\nKaos Putih' },
+    { image_url: '', image_urls: '', storyboard_url: 'https://x/board.jpg' },
+    deps,
+  )
+  assert.equal(hangerBoard.storyboard, false, 'hanger tidak pernah memakai storyboard')
+  assert.equal(hangerBoard.media.length, 1, 'hanger storyboard saja = karakter saja')
 })
 
 /** Seed baris job per varian (sumber kebenaran resume/stop paralel). */
