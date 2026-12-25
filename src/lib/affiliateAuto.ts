@@ -243,11 +243,12 @@ export function durasiVideoAffiliate(value: unknown): DurasiVideoAffiliate {
 }
 
 /**
- * Kecepatan bicara NYATA dialog native Omni: 1,3 kata/detik efektif
- * (bukti live 25 Des 2026: target lama 23 kata @15 dtk bicara terus
- * sampai akhir dan CTA terpotong). Deadline ucapan = durasi-1,2 detik;
- * target kata script+CTA = deadline x 1,3: 5 dtk -> 5, 10 dtk -> 11,
- * 15 dtk -> 18 kata, CTA selesai dengan ruang napas. Estimasi UI memakai
+ * Kecepatan bicara NYATA dialog native Omni terukur ±2 kata/detik
+ * (bukti live 25 Des 2026 Rivilla: script 15 kata total diimprovisasi
+ * jadi ±30-33 kata, hook hilang diganti sapaan, CTA tidak terucap).
+ * Tempo efektif 1,8 kata/detik, deadline ucapan = durasi-1,0 detik;
+ * target kata script+CTA: 5 dtk -> 7, 10 dtk -> 16, 15 dtk -> 25
+ * kata, CTA selesai utuh dengan ruang napas. Estimasi UI memakai
  * angka yang sama supaya tidak menjanjikan tempo lebih cepat dari
  * yang benar-benar diucapkan model/TTS. Definisi bersama client+server
  * ada di shared/affiliatePov.ts (targetKataNarasiAffiliate diimpor ulang).
@@ -259,7 +260,7 @@ export function maksKataScriptAffiliate(durasiDetik: number): number {
   return targetKataNarasiAffiliate(durasiVideoAffiliate(durasiDetik)).maks
 }
 
-/** Perkiraan detik membacakan narasi (1,3 kata/detik efektif). */
+/** Perkiraan detik membacakan narasi (1,8 kata/detik efektif). */
 export function estimasiDetikBaca(teks: string): number {
   return Math.round((hitungKataAffiliate(teks) / KATA_PER_DETIK_NARASI) * 10) / 10
 }
@@ -540,6 +541,10 @@ const PENGISI_AMAN_AFFILIATE = [
   'Perhatikan tampilannya saat dipakai berjalan.',
   'Gampang dipadukan untuk gaya harian.',
   'Lihat dulu sebelum menentukan pilihanmu.',
+  'Lihat sampai akhir ya.',
+  'Jangan sampai salah pilih.',
+  'Lihat akhirnya!',
+  'Tunggu akhirnya!',
 ]
 
 function hashSeedAffiliate(teks: string): number {
@@ -549,8 +554,8 @@ function hashSeedAffiliate(teks: string): number {
 }
 
 /**
- * Rapikan script+CTA hasil AI ke TARGET durasi (5/11/18 kata untuk
- * 5/10/15 dtk, deadline durasi-1,2 @1,3 kata/detik):
+ * Rapikan script+CTA hasil AI ke TARGET durasi (7/16/25 kata untuk
+ * 5/10/15 dtk, deadline durasi-1,0 @1,8 kata/detik terukur):
  * - CTA + harga dipertahankan utuh; harga dari data/script masuk CTA
  *   akhir, CTA berwarna asing diganti tapi harganya tetap.
  * - Kalimat varian dilindungi utuh: varian efektif per durasi dibatasi
@@ -577,6 +582,14 @@ export function rapikanNarasiAffiliate(
   let c = String(cta || '').replace(/["\u201c\u201d]/g, '').replace(/\s+/g, ' ').trim()
   const awalS = s
   const awalC = c
+  // Buang sapaan generik di awal script (bukti live 25 Des 2026: Omni
+  // membuka "Halo, kenalkan..." sehingga hook tidak terucap): kata
+  // pertama dialog WAJIB kata pertama hook. Kalimat sapaan murni
+  // dibuang; awalan sapaan sebelum hook dipotong.
+  s = s.replace(/^(halo|hai|hei|assalamualaikum)(\s+(semuanya|semua|guys|teman-teman|kak|kakak|bunda|sis|bro))?[,.!\s]+/i, '')
+    .replace(/^selamat (datang|pagi|siang|sore|malam)( kembali)?[,.!\s]+/i, '')
+    .replace(/^(kenalkan|perkenalkan)[,.!\s]+/i, '')
+  if (s) s = s.charAt(0).toUpperCase() + s.slice(1)
   const varian = parseVarianProdukAffiliate(productVariants)
   const seed = opts?.seed ?? hashSeedAffiliate(`${s}|${c}|${varian.join(',')}`)
   // Harga: dari data produk (opts) lebih dulu, lalu yang sudah disebut
@@ -661,6 +674,11 @@ export function rapikanNarasiAffiliate(
         c = harga ? `Klik keranjang ${harga}!` : 'Klik keranjang sekarang!'
       }
     }
+    // Nama varian ditulis persis seperti daftar campaign (kapitalisasi
+    // ikut daftar) supaya dialog menyebut varian apa adanya.
+    for (const v of efektif) {
+      s = s.replace(new RegExp(v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), v)
+    }
     if (s && kataTerakhirGantung(s)) s = tutupKalimatUtuh(s)
     const hook = pecahKalimatAffiliate(s)[0] || ''
     return {
@@ -742,10 +760,10 @@ export function rapikanNarasiAffiliate(
 }
 
 /**
- * Struktur beat narasi selaras deadline durasi-1,2 @1,3 kata/detik:
+ * Struktur beat narasi selaras deadline durasi-1,0 @1,8 kata/detik:
  * hook memakai jatah katanya, CTA mulai di deadline dikurangi durasi
- * ucap CTA dan selesai tepat di deadline (1,2 dtk terakhir napas).
- * 15 dtk: hook 0-4,6, inti 4,6-10,0, CTA 10,0-13,8.
+ * ucap CTA dan selesai tepat di deadline (1,0 dtk terakhir napas).
+ * 15 dtk: hook 0-3,9, inti 3,9-11,2, CTA 11,2-14,0.
  */
 function beatNarasi(durasiDetik: number): string {
   const d = durasiVideoAffiliate(durasiDetik)
@@ -753,7 +771,7 @@ function beatNarasi(durasiDetik: number): string {
   const deadline = deadlineUcapanAffiliate(d)
   const akhirHook = jatahKataHookAffiliate(d).maks / KATA_PER_DETIK_NARASI
   const mulaiCta = deadline - jatahKataCtaAffiliate(d) / KATA_PER_DETIK_NARASI
-  return `0-${fmt(akhirHook)} dtk hook, ${fmt(akhirHook)}-${fmt(mulaiCta)} dtk inti/cerita, ${fmt(mulaiCta)}-${fmt(deadline)} dtk CTA di akhir (semua ucapan selesai paling lambat detik ${fmt(deadline)}, 1,2 dtk terakhir ruang napas penutup)`
+  return `0-${fmt(akhirHook)} dtk hook, ${fmt(akhirHook)}-${fmt(mulaiCta)} dtk inti/cerita, ${fmt(mulaiCta)}-${fmt(deadline)} dtk CTA di akhir (semua ucapan selesai paling lambat detik ${fmt(deadline)}, 1,0 dtk terakhir ruang napas penutup)`
 }
 
 /** Panduan gaya narasi per "model" konten (UGC, Demo, Review, …). */
@@ -794,12 +812,12 @@ export function panduanNarasiAffiliate(
     ? ` Contoh struktur untuk produk ini: "${hookPenasaranAffiliate({ varian: varianEfektifAffiliate(varian, d).efektif, durasiDetik: d, totalVarian: varian.length })}" — variasikan strukturnya antarvideo, jangan salin persis untuk semua varian script.`
     : ''
   return [
-    `DURASI: video ${d} detik. TOTAL kata yang DIUCAPKAN (script + CTA) TARGET ${min}-${target} kata, bahasa Indonesia — tulis MENDEKATI ${target} kata, JANGAN jauh di bawah ${min} kata: narasi harus mengisi hampir seluruh durasi video dengan kecepatan bicara natural, bukan selesai di tengah lalu video jalan tanpa suara. Batas aman mutlak ${maks} kata (MAKSIMAL ${maks} kata) hanya untuk edit manual, BUKAN target penulisanmu — jangan menulis sampai ${maks} kata. Tempo bicara pelan 1,3 kata/detik dengan jeda napas antar kalimat, WAJIB selesai paling lambat detik ${String(deadlineUcapanAffiliate(d)).replace('.', ',')} (durasi-1,2) supaya CTA utuh selesai sebelum detik terakhir dan TIDAK ADA kata yang terpotong — dialog native Omni lebih lambat dari bacaan biasa, jangan menulis mepet durasi.`,
+    `DURASI: video ${d} detik. TOTAL kata yang DIUCAPKAN (script + CTA) TARGET ${min}-${target} kata, bahasa Indonesia — tulis MENDEKATI ${target} kata, JANGAN jauh di bawah ${min} kata: narasi harus mengisi hampir seluruh durasi video dengan kecepatan bicara natural, bukan selesai di tengah lalu video jalan tanpa suara. Batas aman mutlak ${maks} kata (MAKSIMAL ${maks} kata) hanya untuk edit manual, BUKAN target penulisanmu — jangan menulis sampai ${maks} kata. Tempo bicara natural Omni terukur sekitar 2 kata/detik (efektif 1,8 dengan jeda napas antar kalimat), WAJIB selesai paling lambat detik ${String(deadlineUcapanAffiliate(d)).replace('.', ',')} (durasi-1,0) supaya CTA utuh selesai sebelum detik terakhir dan TIDAK ADA kata yang terpotong — script terlalu pendek memberi ruang model improvisasi sapaan generik dan CTA hilang, jadi isi durasi mendekati target dengan manfaat aman tanpa overclaim.`,
     `STRUKTUR ${d} DETIK: ${beatNarasi(d)}. Hook di awal, isi di tengah, CTA kalimat TERAKHIR di dekat akhir video — jangan taruh CTA di tengah. Frasa antar beat harus nyambung (ada jembatan kalimat), tidak melompat topik. Tulis 3-5 kalimat pendek terpisah (hook, 1-3 kalimat inti, CTA) supaya ada jeda napas natural antar kalimat.`,
     `ANGGARAN GABUNGAN script+CTA: field "script" sekitar ${target - cta} kata dan field "cta" sekitar ${cta} kata, jumlahnya ${min}-${target} kata. Jatah script = ${target} dikurangi kata CTA yang kamu tulis (mis. CTA ${cta + 1} kata → script maksimal ${target - cta - 1} kata). Hitung kata script dan CTA SEBELUM output; kalau totalnya di atas ${target} kata, persingkat script-nya dulu — jangan korbankan hook, sebutan varian, atau CTA.`,
     `KALIMAT HARUS LENGKAP: setiap kalimat script dan CTA utuh dengan subjek-predikat jelas dan diakhiri tanda baca. DILARANG kalimat berakhir kata gantung seperti "dengan", "dan", "untuk", "yang", "di", "ke", atau "dari" — kalimat seperti "...nyaman dipakai sehari-hari dengan." itu SALAH. Kalau kata tidak cukup, buang satu klausa utuh, jangan potong kalimat di tengah.`,
     `JATAH KATA per bagian (dari target ${target}): hook ${hook.min}-${hook.maks} kata (1 kalimat pendek, WAJIB jadi kalimat pertama script DAN field "hook" WAJIB sama persis dengan kalimat pertama itu — hook diucapkan sebagai kalimat pertama, bukan judul terpisah, dan jangan diulang di tempat lain), inti sekitar ${inti} kata, CTA sekitar ${cta} kata termasuk harga (1 kalimat terakhir). Setiap kalimat maks 12 kata dan satu klausa — hindari kalimat majemuk panjang yang bikin cepat. Isi inti dengan detail konkret dari data produk (warna/tipe/harga/cara pakai) supaya kata cukup tanpa mengarang klaim.`,
-    `HOOK PENASARAN (kalimat pertama script, yang diucapkan, jatah ${hook.min}-${hook.maks} kata @${d} dtk): pakai SATU pola dari bank 12 pola affiliate ini, spesifik produk/varian dan menjanjikan PAYOFF varian terakhir: (1) LARANGAN "Jangan pilih [varian pertama] sebelum lihat terakhirnya!"; (2) ANGKA "[jumlah] varian, [varian pertama] dulu, terakhirnya beda!"; (3) PERTANYAAN "Sudah lihat [varian pertama]? Tunggu varian terakhirnya!"; (4) KESALAHAN UMUM "Kesalahan umum langsung pilih [varian pertama], tunggu!"; (5) RAHASIA "Rahasia terakhirnya, mulai dari [varian pertama]!"; (6) PAYOFF "Yang terakhir beda, mulai [varian pertama] dulu!"; (7) PERBANDINGAN "Bandingkan [varian pertama] dengan yang terakhir nanti!"; (8) JANGAN CHECKOUT "Tahan checkout, [varian pertama] belum yang terakhir!"; (9) PALING BEDA "Nomor terakhir paling beda, ini [varian pertama]!"; (10) KENAPA BUKAN "Kenapa [varian pertama] bukan pilihan terakhirku?"; (11) BARU PERMULAAN "Tunggu, [varian pertama] ini baru permulaan!"; (12) SIMPAN PENASARAN "Lihat [varian pertama], simpan penasaran terakhirnya!". Tiap varian script WAJIB pola DAN kata pertama hook berbeda dari varian lain — hook yang hanya berganti sinonim dari pola sama dianggap basi/duplikat dan diganti sistem. DILARANG hook generik tanpa detail seperti "bosan dengan...", "bingung cari...", "mau tampil beda?", "sudah coba...?", "cari yang nyaman?".${contohHook}`,
+    `HOOK PENASARAN MENJUAL (kalimat pertama script, yang diucapkan, jatah ${hook.min}-${hook.maks} kata @${d} dtk): ini affiliate JUALAN bukan hiburan — hook WAJIB keren, jelas, deg-degan, bikin penasaran menahan checkout, spesifik nama varian pertama dan menjanjikan PAYOFF varian terakhir. Pakai SATU pola tajam dari bank 12 pola ini: (1) STOP CHECKOUT "Stop checkout, [varian pertama] bukan yang terakhir!"; (2) SALAH PILIH "Salah pilih [varian pertama], nyeselnya belakangan!"; (3) BUKAN PALING DICARI "Yang [varian pertama] ini bukan paling dicari..."; (4) JANGAN BURU-BURU "Jangan buru-buru, [varian pertama] baru pembukanya!"; (5) RAHASIA TERAKHIR "Rahasia warna terakhir, mulai [varian pertama] dulu!"; (6) SIMPAN KEJUTAN "Kelihatan biasa, [varian pertama] simpan kejutan terakhir!"; (7) PERBANDINGAN KAGET "Bandingkan [varian pertama], yang terakhir bikin kaget!"; (8) TAHAN DULU "Tahan dulu, [varian pertama] belum jagoannya!"; (9) PALING BEDA "Nomor terakhir paling beda, ini [varian pertama]!"; (10) KENAPA BUKAN "Kenapa [varian pertama] bukan pilihan terakhirku?"; (11) BARU PEMANASAN "Tunggu, [varian pertama] baru pemanasan, terakhirnya..."; (12) JANGAN KEDIP "Lihat [varian pertama], jangan kedip di terakhir!". Taruhan/kehilangan dan kejutan boleh, overclaim palsu DILARANG (jangan klaim laris/terbaik/diskon/harga coret yang tidak ada di data produk; harga hanya dari data dan masuk CTA). Tiap varian script WAJIB pola DAN kata pertama hook berbeda dari varian lain — hook yang hanya berganti sinonim dari pola sama dianggap basi/duplikat dan diganti sistem. DILARANG hook biasa/generik seperti "bosan dengan...", "bingung cari...", "mau tampil beda?", "sudah coba...?", "cari yang nyaman?", "sudah lihat...?". KATA PERTAMA script = kata pertama hook persis: DILARANG membuka dengan sapaan/perkenalan apa pun ("Halo", "Halo semuanya", "selamat datang", "kenalkan") — dialog langsung hook di detik 0, tiap kata sekali, tanpa kata tambahan.${contohHook}`,
     `GAYA "${style}": ${gaya}`,
     gayaPovAffiliate(style)
       ? 'SUMBER SUARA: narasi voiceover (POV tangan saja, tidak ada orang berbicara di kamera).'

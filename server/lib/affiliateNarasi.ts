@@ -52,17 +52,18 @@ export function teksNarasiAffiliate(script?: string | null, cta?: string | null)
 }
 
 /**
- * Anggaran kata script+CTA selaras klien (tempo nyata Omni 25 Des 2026:
- * dialog native lebih lambat, target lama membuat CTA terpotong):
- * maks 5 dtk=6, 10 dtk=13, 15 dtk=20; target penulisan 5/11/18
- * (1,3 kata/detik, deadline durasi-1,2).
+ * Anggaran kata script+CTA selaras klien (tempo nyata Omni terukur
+ * ±2 kata/detik, bukti live 25 Des 2026 Rivilla: script 15 kata total
+ * diimprovisasi ±30-33 kata, hook/CTA hilang):
+ * maks 5 dtk=8, 10 dtk=18, 15 dtk=27; target penulisan 7/16/25
+ * (1,8 kata/detik efektif, deadline durasi-1,0).
  * Di atas maks ucapan rawan terpotong sebelum CTA selesai, jadi server
  * menolak di /start & bulk sebelum potong saldo, dan finishing hanya
  * memangkas script (CTA tidak pernah dipotong) untuk jalur lama/resume.
  */
 export function targetKataNarasiAffiliateServer(durasiDetik: number): { target: number; maks: number } {
   const d = [5, 10, 15].includes(Number(durasiDetik)) ? Number(durasiDetik) : 15
-  return { 5: { target: 5, maks: 6 }, 10: { target: 11, maks: 13 }, 15: { target: 18, maks: 20 } }[d as 5 | 10 | 15]
+  return { 5: { target: 7, maks: 8 }, 10: { target: 16, maks: 18 }, 15: { target: 25, maks: 27 } }[d as 5 | 10 | 15]
 }
 export function maksKataNarasiAffiliateServer(durasiDetik: number): number {
   return targetKataNarasiAffiliateServer(durasiDetik).maks
