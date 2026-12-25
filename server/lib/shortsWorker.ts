@@ -26,6 +26,7 @@ import { storeMedia, DISK_FILE_BASE } from './mediaStorage.js'
 import { autoRefundUsage } from './autoRefund.js'
 import { createNotification } from './notifications.js'
 import { cleanVideoIfVideo } from './watermarkCleaner.js'
+import { SHORTS_DEFAULT_VOICE_ID } from '../../shared/shortsVoices.js'
 
 const tidur = (ms: number) => new Promise<void>((r) => setTimeout(r, Math.max(0, ms)))
 const APP_URL = (process.env.APP_URL || 'https://arkxmotion-studio.win').replace(/\/+$/, '')
@@ -224,7 +225,8 @@ export function payloadYtShort(input: ShortsInput & { scenes: number }): Record<
     music: MUSIC_API[String(input.music || 'auto').toLowerCase()] || 'auto',
     resolution: Number(input.quality) === 1080 ? 1080 : 720,
   }
-  if (input.voiceId) payload.voice_id = input.voiceId
+  // Voice kosong -> default bawaan Nexabot (Achernar), bukan tanpa voice.
+  payload.voice_id = input.voiceId || SHORTS_DEFAULT_VOICE_ID
   return payload
 }
 

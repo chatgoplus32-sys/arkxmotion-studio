@@ -9,6 +9,7 @@ import {
   type ShortsJob, type ShortsVoice,
 } from '@/lib/shorts'
 import { fetchNexabotWallet, type NexabotWallet } from '@/lib/nexabotWallet'
+import { SHORTS_DEFAULT_VOICE_ID, SHORTS_DEFAULT_VOICES } from '../../shared/shortsVoices.js'
 import {
   Sparkles, Loader2, Download, Play, RefreshCw, History, Video, Mic, Trash2,
   Image as ImageIcon, CheckCircle2, AlertTriangle, Wand2, Film, ShieldCheck,
@@ -126,7 +127,7 @@ export default function ShortsStudioPage() {
   const [seconds, setSeconds] = useState<number>(45)
   const [tone, setTone] = useState('facts')
   const [language, setLanguage] = useState('id')
-  const [voiceId, setVoiceId] = useState('')
+  const [voiceId, setVoiceId] = useState<string>(SHORTS_DEFAULT_VOICE_ID)
   const [source, setSource] = useState<'topic' | 'script'>('topic')
   const [scriptText, setScriptText] = useState('')
   const [sceneCount, setSceneCount] = useState(10)
@@ -170,9 +171,8 @@ export default function ShortsStudioPage() {
     try {
       const list = await listShortsVoices(token)
       setVoices(list)
-      const el = list.filter((v) => v.provider === 'elevenlabs')
-      const pilih = (el.length ? el : list)[0]
-      if (pilih) setVoiceId((prev) => prev || pilih.id)
+      // Default bawaan Nexabot tetap terpilih; ElevenLabs hanya opsional.
+      setVoiceId((prev) => prev || SHORTS_DEFAULT_VOICE_ID)
     } catch (e: any) {
       setVoicesError(e?.message || 'Gagal memuat voice')
     } finally {
@@ -207,18 +207,21 @@ export default function ShortsStudioPage() {
   }, [token, jobId, jobStatus, muatRiwayat])
 
   const voiceOptions = useMemo(() => {
-    const el = voices.filter((v) => v.provider === 'elevenlabs')
-    return (el.length ? el : voices).map((v) => ({
-      value: v.id,
-      label: `${v.name}${v.gender ? ` · ${v.gender}` : ''}${v.languages?.[0] ? ` · ${v.languages[0]}` : ''}`,
-    }))
+    // Voice bawaan Nexabot selalu ada walau daftar server kosong/gagal.
+    const bawaan = SHORTS_DEFAULT_VOICES.map((name) => ({ value: name, label: name === SHORTS_DEFAULT_VOICE_ID ? 'Voice · default' : name }))
+    const tambahan = voices
+      .filter((v) => !(SHORTS_DEFAULT_VOICES as readonly string[]).includes(v.id))
+      .map((v) => ({
+        value: v.id,
+        label: `${v.name}${v.provider ? ` · ${v.provider}` : ''}${v.gender ? ` · ${v.gender}` : ''}`,
+      }))
+    return [...bawaan, ...tambahan]
   }, [voices])
 
   const mulai = async () => {
     if (!token || creating) return
     if (source === 'topic' && topic.trim().length < 3) { setError('Tulis ide/topik short dulu (minimal 3 karakter).'); return }
     if (source === 'script' && scriptText.trim().split(/\s+/).filter(Boolean).length < 8) { setError('Script sendiri minimal 8 kata.'); return }
-    if (!voiceId) { setError('Pilih voice ElevenLabs dulu.'); return }
     setCreating(true)
     setError(null)
     setInfo(null)
@@ -447,20 +450,21 @@ export default function ShortsStudioPage() {
                 />
               </div>
               <div className="col-span-2">
-                <Label htmlFor="shorts-voice-speed">Kecepatan voice · {voiceSpeed.toFixed(2)}×</Label>
-                <input
-                  id="shorts-voice-speed"
-                  type="range"
-                  min={0.8}
-                  max={1.25}
-                  step={0.05}
-                  value={voiceSpeed}
-                  onChange={(e) => setVoiceSpeed(Number(e.target.value))}
-                  disabled={creating || !!berjalan}
-                  aria-label="Kecepatan voice 0,8 sampai 1,25 kali"
-                  className="mt-1.5 h-6 w-full cursor-pointer accent-orange-500 disabled:opacity-50"
-                />
-                <div className="flex justify-between text-[10px] tabular-nums text-muted-foreground"><span>0,80×</span><span>1,25×</span></div>
+                <Label>Kecepatan voice</Label>
+                <div className="mt-1.5 flex flex-wrap gap-1.5" role="group" aria-label="Kecepatan voice">
+                  {[0.9, 1, 1.1, 1.2].map((v) => (
+                    <button
+                      key={v}
+                      type="button"
+                      aria-pressed={voiceSpeed === v}
+                      onClick={() => setVoiceSpeed(v)}
+                      disabled={creating || !!berjalan}
+                      className={`min-h-[36px] rounded-full border px-3 text-xs font-semibold transition disabled:opacity-50 ${voiceSpeed === v ? 'border-orange-500 bg-orange-500/15 text-orange-400' : 'border-border bg-card hover:border-orange-500/60'}`}
+                    >
+                      {v.toFixed(1).replace('.', ',')}×
+                    </button>
+                  ))}
+                </div>
               </div>
               <div className="col-span-2">
                 <Label>Gaya subtitle</Label>
@@ -612,16 +616,14 @@ export default function ShortsStudioPage() {
                 <button type="button" onClick={() => void muatVoices()} className="font-bold underline">Coba lagi</button>
               </div>
             )}
-            {voicesLoading && <p className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" /> Memuat voice ElevenLabs…</p>}
+            {voicesLoading && <p className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" /> Memuat voice tambahan…</p>}
             {!voicesLoading && voiceOptions.length > 0 && (
               <>
-                <Label htmlFor="shorts-voice">Voice ElevenLabs</Label>
+                <Label htmlFor="shorts-voice">Voice</Label>
                 <Select id="shorts-voice" className="mt-1.5" value={voiceId} onChange={(e) => setVoiceId(e.target.value)} options={voiceOptions} disabled={creating || !!berjalan} />
               </>
             )}
-            {!voicesLoading && voiceOptions.length === 0 && !voicesError && (
-              <p className="text-sm text-muted-foreground">Belum ada voice tersedia di akun ARKX Nxbot.</p>
-            )}
+
             <div className={`mt-3 rounded-xl border p-3 text-sm ${gratis ? 'border-emerald-500/40 bg-emerald-500/10' : 'border-border bg-surface/50'}`}>
               <div className="flex items-center justify-between">
                 <span className="font-semibold">Biaya generate</span>
@@ -642,7 +644,7 @@ export default function ShortsStudioPage() {
                 {' '}Satu short berjalan per akun.
               </p>
             </div>
-            <Button onClick={mulai} disabled={creating || !!berjalan || voicesLoading} loading={creating} className="mt-3 min-h-[44px] w-full">
+            <Button onClick={mulai} disabled={creating || !!berjalan} loading={creating} className="mt-3 min-h-[44px] w-full">
               <Sparkles className="h-4 w-4" /> {berjalan ? 'Short sedang diproses…' : 'Buat Short'}
             </Button>
             {error && <p role="alert" className="mt-2 flex items-start gap-1.5 text-xs text-destructive"><AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />{error}</p>}

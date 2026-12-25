@@ -95,7 +95,7 @@ export async function listShortsVoices(token: string): Promise<ShortsVoice[]> {
 
 export function createShortsJob(
   token: string,
-  input: ShortsInputPayload & { seconds: number; voiceId: string },
+  input: ShortsInputPayload & { seconds: number; voiceId?: string },
 ): Promise<ShortsCreateResult> {
   return req<ShortsCreateResult>(token, '/jobs', { method: 'POST', body: input })
 }

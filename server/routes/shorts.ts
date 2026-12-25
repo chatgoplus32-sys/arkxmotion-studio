@@ -3,7 +3,7 @@
 //               → catat job → worker server mengerjakan pipeline di latar.
 // GET  /jobs/:id → progres/script/hasil (hanya pemiliknya).
 // GET  /jobs/:id/download → file MP4 hasil.
-// GET  /voices → daftar voice ElevenLabs dari ARKX Nxbot.
+// GET  /voices → voice bawaan Nexabot (selalu ada) + ElevenLabs opsional.
 import { Router, Response } from 'express'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -16,6 +16,7 @@ import { listNexabotVoices } from '../lib/arkxNexabot.js'
 import { isAdminUser } from '../lib/nexabotChargeTicket.js'
 import { requirePro } from '../middleware/requirePro.js'
 import { refundNexabotUsageId } from '../lib/nexabotPremium.js'
+import { SHORTS_DEFAULT_VOICE_ID, SHORTS_DEFAULT_VOICES } from '../../shared/shortsVoices.js'
 
 const router = Router()
 
@@ -46,12 +47,16 @@ function publik(row: any) {
 }
 
 router.get('/voices', authenticateToken, requirePro('Shorts Studio'), async (_req: AuthRequest, res: Response) => {
+  // Voice bawaan YT Short selalu tersedia; ElevenLabs akun server hanya
+  // tambahan opsional. Daftar ElevenLabs kosong/gagal TIDAK boleh
+  // menghalangi generate (bug: akun server tanpa voice ElevenLabs).
+  const bawaan = SHORTS_DEFAULT_VOICES.map((name) => ({ id: name, name, provider: 'nexabot' }))
+  let tambahan: unknown[] = []
   try {
     const voices = await listNexabotVoices()
-    res.json({ voices: voices || [] })
-  } catch {
-    res.status(502).json({ error: 'Gagal mengambil daftar voice ARKX Nxbot' })
-  }
+    tambahan = (voices || []).filter((v) => !(SHORTS_DEFAULT_VOICES as readonly string[]).includes(v.id))
+  } catch { /* fallback voice bawaan saja */ }
+  res.json({ voices: [...bawaan, ...tambahan], defaultVoiceId: SHORTS_DEFAULT_VOICE_ID })
 })
 
 router.get('/jobs', authenticateToken, requirePro('Shorts Studio'), (req: AuthRequest, res: Response) => {
@@ -68,7 +73,7 @@ router.post('/jobs', authenticateToken, requirePro('Shorts Studio'), (req: AuthR
   if (typeof req.body?.scriptText === 'string' && req.body.scriptText.trim().length > 1100) return res.status(400).json({ error: 'Script sendiri maksimal 1100 karakter' })
   const topic = teks(req.body?.topic, 600)
   const seconds = Number(req.body?.seconds)
-  const voiceId = teks(req.body?.voiceId, 200)
+  const voiceId = teks(req.body?.voiceId, 200) || SHORTS_DEFAULT_VOICE_ID
   const language = teks(req.body?.language, 40) || 'id'
   const tone = teks(req.body?.tone, 40) || 'facts'
   const source = req.body?.source === 'script' ? 'script' : 'topic'
@@ -80,7 +85,6 @@ router.post('/jobs', authenticateToken, requirePro('Shorts Studio'), (req: AuthR
     if (jumlahKata < 8) return res.status(400).json({ error: 'Script sendiri minimal 8 kata' })
   }
   if (!DURASI.includes(seconds as any)) return res.status(400).json({ error: 'Durasi harus 15, 30, 45, atau 60 detik' })
-  if (!voiceId) return res.status(400).json({ error: 'Pilih voice ElevenLabs dulu' })
   if (req.body?.scenes !== undefined && (!Number.isInteger(Number(req.body.scenes)) || Number(req.body.scenes) < 3 || Number(req.body.scenes) > 15)) {
     return res.status(400).json({ error: 'Jumlah adegan harus 3 sampai 15' })
   }
