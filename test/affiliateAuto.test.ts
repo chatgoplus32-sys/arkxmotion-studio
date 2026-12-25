@@ -84,8 +84,8 @@ test('count varian dibatasi 1-30', () => {
 })
 
 test('tabel affiliate automation ada dan terisolasi per user', () => {
-  const u1 = db.prepare("INSERT INTO users (email, password, name) VALUES ('a1@test.local', 'x', 'A1')").run().lastInsertRowid
-  const u2 = db.prepare("INSERT INTO users (email, password, name) VALUES ('a2@test.local', 'x', 'A2')").run().lastInsertRowid
+  const u1 = db.prepare("INSERT INTO users (email, password, name, plan) VALUES ('a1@test.local', 'x', 'A1', 'pro')").run().lastInsertRowid
+  const u2 = db.prepare("INSERT INTO users (email, password, name, plan) VALUES ('a2@test.local', 'x', 'A2', 'pro')").run().lastInsertRowid
   const p = db.prepare(
     "INSERT INTO affiliate_auto_product (user_id, url, marketplace, name) VALUES (?, 'https://shopee.co.id/x', 'shopee', 'Produk')",
   ).run(u1).lastInsertRowid
@@ -307,7 +307,7 @@ test('antrean bulk hanya varian belum selesai', () => {
 
 
 test('varian generating macet dipulihkan ke failed setelah 30 menit', () => {
-  const u = db.prepare("INSERT INTO users (email, password, name) VALUES ('macet@test.local', 'x', 'Macet')").run().lastInsertRowid
+  const u = db.prepare("INSERT INTO users (email, password, name, plan) VALUES ('macet@test.local', 'x', 'Macet', 'pro')").run().lastInsertRowid
   const p = db.prepare(
     "INSERT INTO affiliate_auto_product (user_id, url, marketplace, name) VALUES (?, 'https://shopee.co.id/x', 'shopee', 'Produk')",
   ).run(u).lastInsertRowid
@@ -453,7 +453,7 @@ test('foto campaign lama bisa diganti tanpa membuat ulang script', () => {
 // ── P1-6: rate-limit dan dedup produk ────────────────────────────────────
 
 function buatUserBatas(email: string) {
-  return Number(db.prepare("INSERT INTO users (email, password, name) VALUES (?, 'x', 'U')").run(email).lastInsertRowid)
+  return Number(db.prepare("INSERT INTO users (email, password, name, plan) VALUES (?, 'x', 'U', 'pro')").run(email).lastInsertRowid)
 }
 function buatProdukBatas(userId: number, url: string) {
   return Number(db.prepare(

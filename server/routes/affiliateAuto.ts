@@ -17,7 +17,10 @@ import {
   BulkRunAktifError,
 } from '../lib/affiliateBulkWorker.js'
 import { bulkCookieEligible } from '../lib/nexabotAccounts.js'
-import { restorePremiumUnits } from '../lib/nexabotPremium.js'
+import { restorePremiumUsage } from '../lib/nexabotPremium.js'
+import { requirePro } from '../middleware/requirePro.js'
+import { walletUserIdFor } from '../lib/effectiveWallet.js'
+import { canClientRefund } from '../lib/refundGuard.js'
 import { studioQuotaStatus } from '../lib/studioAi.js'
 import { parseVarianProdukAffiliate, parseFotoProdukAffiliate, validasiTemplateDialogAffiliate } from '../../shared/affiliatePov.js'
 import {
@@ -34,6 +37,12 @@ import {
 // variannya disimpan lewat endpoint ini. Semua query scoped user_id.
 
 const router = Router()
+
+// Affiliate Automation fitur Pro (halaman /generate/affiliate-automation
+// ProRoute) — API-nya wajib sama: member Free tidak bisa memakai endpoint
+// ini langsung. Semua rute di bawah tetap authenticateToken sendiri;
+// router.use ini memastikan tidak ada rute yang terlewat gerbang Pro.
+router.use(authenticateToken, requirePro('Affiliate Automation'))
 
 export const MARKETPLACES = ['shopee', 'tokopedia', 'tiktok', 'lazada', 'lainnya'] as const
 
@@ -710,19 +719,26 @@ router.post('/variants/:id/complete', authenticateToken, (req: AuthRequest, res:
 
 export type HasilGagalVarianSingle =
   | { ok: false; status: number; error: string }
-  | { ok: true; variant: any; refunded: number; premiumRefunded: number; sudahGagal: boolean }
+  | { ok: true; variant: any; refunded: number; premiumRefunded: number; sudahGagal: boolean; refundDitolak: boolean }
 
 /**
- * Tandai varian satuan gagal + refund tiketnya — paritas bulk untuk
- * kegagalan SESUDAH job upstream terbentuk (poll timeout, unduh gagal,
- * /complete ditolak). Refund klien biasa (/nexabot/refund) menolak tiket
- * `consumed`, jadi tanpa jalur ini saldo member hangus padahal tidak ada
- * video. Idempoten: transisi varian + refund usage dalam satu transaksi,
- * usage hanya `used` sekali — panggilan kedua refunded=0, tidak dobel.
- * Pengaman: varian milik user, status generating (atau failed yang belum
- * direfund, mis. ditandai macet), usage milik user model i2v/t2v dan
- * dibuat dalam jendela generate varian ini. Varian `done` tidak pernah
- * bisa di-fail/refund lewat sini.
+ * Tandai varian satuan gagal + refund tiketnya bila memang belum ada job.
+ *
+ * Refund DITOLAK bila tiket charge sudah `consumed` (job diterima
+ * upstream — hasil bisa saja sudah diunduh klien) atau varian sudah
+ * selesai (`done`/punya result_url): dulu /fail mengembalikan saldo
+ * sesudah job terbentuk, jadi generate sukses bisa diuangkan kembali
+ * cukup dengan tidak memanggil /complete lalu memanggil /fail. Varian
+ * tetap ditandai `failed` supaya tidak macet `generating`, hanya uangnya
+ * tidak kembali (`refundDitolak`); kegagalan sesudah job yang sah
+ * (poll timeout dll) hubungi admin untuk refund manual.
+ * Refund tetap jalan untuk tiket yang belum consumed (submit belum
+ * diterima upstream). Idempoten: transisi varian + refund usage dalam
+ * satu transaksi, usage hanya `used` sekali — panggilan kedua
+ * refunded=0, tidak dobel.
+ * Lookup usage + kredit refund memakai walletUserIdFor: usage dicatat
+ * atas wallet efektif (akun utama untuk add-on tertaut), bukan user_id
+ * pemanggil — dulu lookup gagal/refund nyasar untuk akun add-on.
  */
 export function gagalkanVarianSingle(
   userId: number,
@@ -730,10 +746,11 @@ export function gagalkanVarianSingle(
   usageId: number | null,
   error: string,
 ): HasilGagalVarianSingle {
+  const walletUserId = walletUserIdFor(userId)
   return db.transaction((): HasilGagalVarianSingle => {
     const milik = varianMilik(userId, variantId)
     if (!milik) return { ok: false, status: 404, error: 'Varian tidak ditemukan' }
-    if (milik.status === 'done') {
+    if (milik.status === 'done' || String(milik.result_url || '').trim() !== '') {
       return { ok: false, status: 409, error: 'Varian sudah selesai — tidak bisa ditandai gagal/direfund.' }
     }
     if (milik.status !== 'generating' && milik.status !== 'failed') {
@@ -742,13 +759,14 @@ export function gagalkanVarianSingle(
     const sudahGagal = milik.status === 'failed'
     let refunded = 0
     let premiumRefunded = 0
+    let refundDitolak = false
     if (usageId) {
       const usage = db.prepare(
-        `SELECT id, cost, premium_credit, premium_lot_id, status,
+        `SELECT id, cost, premium_credit, premium_lot_id, premium_lot_allocations, status,
                 CAST((julianday(created_at) - julianday(?)) * 86400000 AS INTEGER) AS selisih_ms
          FROM nexabot_usage WHERE id = ? AND user_id = ? AND model IN ('i2v', 't2v')`,
-      ).get(milik.updated_at, usageId, userId) as
-        | { id: number; cost: number; premium_credit: number; premium_lot_id: number; status: string; selisih_ms: number }
+      ).get(milik.updated_at, usageId, walletUserId) as
+        | { id: number; cost: number; premium_credit: number; premium_lot_id: number; premium_lot_allocations: string; status: string; selisih_ms: number }
         | undefined
       if (!usage) return { ok: false, status: 400, error: 'usage_id tidak ditemukan untuk akun ini.' }
       // Tiket /start dibuat sesaat sebelum status generating ditulis;
@@ -759,19 +777,24 @@ export function gagalkanVarianSingle(
         return { ok: false, status: 400, error: 'usage_id bukan tiket generate varian ini.' }
       }
       if (usage.status === 'used') {
-        const changed = db.prepare(
-          "UPDATE nexabot_usage SET status = 'refunded' WHERE id = ? AND status = 'used'",
-        ).run(usage.id)
-        if (changed.changes > 0) {
-          if (Number(usage.premium_credit) > 0) {
-            if (restorePremiumUnits(Number(usage.premium_lot_id), Number(usage.premium_credit))) {
-              premiumRefunded = Number(usage.premium_credit)
+        // Gate yang sama dengan refund klien wallet: tiket consumed /
+        // reservasi segar = job sudah (mungkin) terbentuk → tanpa refund.
+        const gate = canClientRefund('nexabot', usage.id)
+        if (gate.ok === false) {
+          refundDitolak = true
+        } else {
+          const changed = db.prepare(
+            "UPDATE nexabot_usage SET status = 'refunded' WHERE id = ? AND status = 'used'",
+          ).run(usage.id)
+          if (changed.changes > 0) {
+            if (Number(usage.premium_credit) > 0) {
+              premiumRefunded = restorePremiumUsage(usage)
+            } else if (usage.cost > 0) {
+              db.prepare(
+                'UPDATE nexabot_balance SET balance = balance + ?, updated_at = CURRENT_TIMESTAMP WHERE user_id = ?',
+              ).run(usage.cost, walletUserId)
+              refunded = usage.cost
             }
-          } else if (usage.cost > 0) {
-            db.prepare(
-              'UPDATE nexabot_balance SET balance = balance + ?, updated_at = CURRENT_TIMESTAMP WHERE user_id = ?',
-            ).run(usage.cost, userId)
-            refunded = usage.cost
           }
         }
       }
@@ -779,7 +802,7 @@ export function gagalkanVarianSingle(
     db.prepare(
       "UPDATE affiliate_auto_variant SET status = 'failed', error = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND user_id = ? AND status IN ('generating', 'failed')",
     ).run(teks(error, 500) || 'Generate gagal — silakan Retry.', variantId, userId)
-    return { ok: true, variant: varianMilik(userId, variantId), refunded, premiumRefunded, sudahGagal }
+    return { ok: true, variant: varianMilik(userId, variantId), refunded, premiumRefunded, sudahGagal, refundDitolak }
   })()
 }
 
@@ -799,6 +822,7 @@ router.post('/variants/:id/fail', authenticateToken, (req: AuthRequest, res: Res
     refunded: hasil.refunded,
     premium_refunded_units: hasil.premiumRefunded,
     sudah_gagal: hasil.sudahGagal,
+    refund_ditolak: hasil.refundDitolak,
   })
 })
 

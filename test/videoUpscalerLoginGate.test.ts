@@ -4,9 +4,9 @@
 // route video-upscaler berada di dalam subtree <ProtectedRoute> (shell `/*`),
 // jadi tanpa login member tidak bisa membukanya lewat URL langsung.
 //
-// Yang SENGAJA tidak diputuskan di sini: mematikan relay RunningHub,
-// mengembalikan 3 halaman ke menu, dan membungkus upscaler dengan ProRoute —
-// ketiganya keputusan produk yang butuh cek live pool RunningHub.
+// Keputusan produk sekarang: video-upscaler fitur Pro (ProRoute di
+// App.tsx, sama seperti halaman generate lain) — test ini memastikan
+// gerbang login + Pro itu tidak hilang diam-diam.
 
 import test from 'node:test'
 import assert from 'node:assert/strict'
@@ -30,8 +30,8 @@ test('/generate/video-upscaler berada di dalam subtree <ProtectedRoute>', () => 
   )
 })
 
-test('route video-upscaler TIDAK dibungkus ProRoute (keputusan produk, bukan di PR ini)', () => {
+test('route video-upscaler dibungkus ProRoute (fitur Pro)', () => {
   const baris = app.split('\n').find((b) => b.includes('path="/generate/video-upscaler"'))
   assert.ok(baris, 'route video-upscaler tidak ditemukan di App.tsx')
-  assert.ok(!baris.includes('ProRoute'), 'route video-upscaler tidak boleh diam-diam jadi ProRoute di PR ini')
+  assert.ok(baris.includes('<ProRoute><VideoUpscalerPage /></ProRoute>'), 'route video-upscaler harus ProRoute')
 })

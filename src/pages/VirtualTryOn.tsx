@@ -56,6 +56,9 @@ export default function VirtualTryOnPage() {
   const [nbWallet, setNbWallet] = useState<NexabotWallet | null>(null)
   const [kieWallet, setKieWallet] = useState<KieWallet | null>(null)
   const nbChargeRef = useRef<number | null>(null)
+  // Guard double-submit sinkron (state `loading` baru menyala sesudah
+  // await keputusan jalur Kie, klik ganda dulu bisa dobel charge).
+  const submitRef = useRef(false)
   const nbCoveredRef = useRef(false)
   const [personFile, setPersonFile] = useState<File | null>(null)
   const [personPreview, setPersonPreview] = useState<string | null>(null)
@@ -155,7 +158,7 @@ export default function VirtualTryOnPage() {
     else { setGarmentFile(null); setGarmentPreview(null) }
   }
 
-  const runWorkflow = async () => {
+  const jalankanTryOn = async () => {
     if (provider === 'runninghub' && !apiKey && !rhServerReady) {
       addToast('⚠️ Provider RunningHub sudah tidak aktif — top up saldo Kie AI dulu, atau tambahkan RunningHub API key di Providers.', 'warning')
       return
@@ -477,6 +480,12 @@ export default function VirtualTryOnPage() {
       removeActiveTask(trackId)
       setLoading(false)
     }
+  }
+
+  const runWorkflow = async () => {
+    if (submitRef.current) return
+    submitRef.current = true
+    try { await jalankanTryOn() } finally { submitRef.current = false }
   }
 
   const canRun = (provider === 'runninghub' ? (!!apiKey || rhServerReady) : true) && !!personFile && ((mode === 'tryon' || (provider === 'runninghub' && engine === 'flux2')) ? !!garmentFile : true) && !loading

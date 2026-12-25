@@ -65,7 +65,7 @@ async function api(
 function seedUser(role: string): { userId: number; token: string } {
   urutan += 1
   const userId = Number(
-    db.prepare("INSERT INTO users (email, password, name, role, approved) VALUES (?, 'x', 'U', ?, 1)").run(`start${urutan}@test.local`, role).lastInsertRowid,
+    db.prepare("INSERT INTO users (email, password, name, role, approved, plan) VALUES (?, 'x', 'U', ?, 1, 'pro')").run(`start${urutan}@test.local`, role).lastInsertRowid,
   )
   return { userId, token: buatToken(userId, role) }
 }

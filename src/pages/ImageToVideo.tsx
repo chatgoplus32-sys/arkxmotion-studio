@@ -2568,9 +2568,14 @@ export default function ImageToVideoPage() {
 
   const handleGenerate = async () => {
     if (posbotRecoveryRef.current || dirghiRecoveryRef.current || generatingRef.current || posbotStartingRef.current || dirghiStartingRef.current) return
+    // Guard double-submit sinkron untuk SEMUA provider: generatingRef
+    // dikunci di sini, sebelum generateNew await validasi/precheck saldo
+    // (dulu baru dikunci sesudah precheck, klik ganda bisa dobel charge).
+    generatingRef.current = true
     if (provider === 'posbot') posbotStartingRef.current = true
     if (provider === 'dirghi') dirghiStartingRef.current = true
     try { await generateNew() } finally {
+      generatingRef.current = false
       posbotStartingRef.current = false
       dirghiStartingRef.current = false
     }

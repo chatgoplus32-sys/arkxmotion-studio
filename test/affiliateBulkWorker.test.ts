@@ -35,7 +35,7 @@ after(() => bersihkanTempDb())
 let urutan = 0
 function seedCampaign(jumlahVarian = 3, statusVarian = 'draft') {
   urutan += 1
-  const userId = Number(db.prepare("INSERT INTO users (email, password, name) VALUES (?, 'x', 'U')").run(`bulk${urutan}@test.local`).lastInsertRowid)
+  const userId = Number(db.prepare("INSERT INTO users (email, password, name, plan) VALUES (?, 'x', 'U', 'pro')").run(`bulk${urutan}@test.local`).lastInsertRowid)
   const productId = Number(db.prepare("INSERT INTO affiliate_auto_product (user_id, url, marketplace, name) VALUES (?, 'https://shopee.co.id/x', 'shopee', 'Produk')").run(userId).lastInsertRowid)
   const campaignId = Number(db.prepare("INSERT INTO affiliate_auto_campaign (user_id, product_id, name) VALUES (?, ?, 'Camp')").run(userId, productId).lastInsertRowid)
   const ids: number[] = []

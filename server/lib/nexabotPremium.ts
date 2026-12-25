@@ -58,24 +58,72 @@ export function premiumCreditExpiry(walletUserId: number): { expires_at: string 
   return { expires_at: expiresAt, hours_left: hours }
 }
 
+export interface PremiumLotAllocation {
+  lotId: number
+  units: number
+}
+
+export interface ConsumePremiumHasil {
+  /** Lot pertama yang terpakai (kompatibilitas kolom premium_lot_id). */
+  lotId: number
+  /** Rincian unit per lot — refund mengembalikan persis ke lot asalnya. */
+  allocations: PremiumLotAllocation[]
+}
+
 /**
- * Pakai `jumlah` unit dari lot yang paling cepat kedaluwarsa. Mengembalikan id
- * lot asal (untuk refund) atau null bila kredit aktif tidak cukup.
+ * Pakai `jumlah` unit FIFO lintas lot: lot yang paling cepat kedaluwarsa
+ * dihabiskan dulu, kekurangannya diambil dari lot berikutnya. Dulu hanya
+ * lot pertama yang dicek, jadi saldo total cukup tapi lot pertama kecil
+ * membuat generate ditolak/dialihkan ke Rupiah. Mengembalikan null (tanpa
+ * memotong apa pun) bila total kredit aktif tidak cukup. Update per lot
+ * bersyarat `units_remaining >= ambil` supaya saldo lot tidak pernah
+ * negatif walau ada penulis lain di luar transaksi ini.
  */
-export function consumePremiumUnits(walletUserId: number, jumlah = NEXAVIDS_UNIT_PER_GENERATE): number | null {
+export function consumePremiumUnitsDetailed(
+  walletUserId: number,
+  jumlah = NEXAVIDS_UNIT_PER_GENERATE,
+): ConsumePremiumHasil | null {
   const butuh = Math.max(1, Math.floor(jumlah))
-  return db.transaction(() => {
-    const lot = db.prepare(
+  return db.transaction((): ConsumePremiumHasil | null => {
+    const lots = db.prepare(
       `SELECT id, units_remaining FROM nexabot_premium_lot
        WHERE user_id = ? AND units_remaining > 0 AND datetime(expires_at) > datetime('now')
-       ORDER BY datetime(expires_at) ASC, id ASC LIMIT 1`,
-    ).get(walletUserId) as LotRow | undefined
-    if (!lot || lot.units_remaining < butuh) return null
-    db.prepare(
-      'UPDATE nexabot_premium_lot SET units_remaining = units_remaining - ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?',
-    ).run(butuh, lot.id)
-    return lot.id
+       ORDER BY datetime(expires_at) ASC, id ASC`,
+    ).all(walletUserId) as LotRow[]
+    const total = lots.reduce((sum, lot) => sum + Number(lot.units_remaining || 0), 0)
+    if (total < butuh) return null
+    const allocations: PremiumLotAllocation[] = []
+    let sisa = butuh
+    for (const lot of lots) {
+      if (sisa <= 0) break
+      const ambil = Math.min(Number(lot.units_remaining), sisa)
+      if (ambil <= 0) continue
+      const changed = db.prepare(
+        `UPDATE nexabot_premium_lot
+            SET units_remaining = units_remaining - ?, updated_at = CURRENT_TIMESTAMP
+          WHERE id = ? AND units_remaining >= ? AND datetime(expires_at) > datetime('now')`,
+      ).run(ambil, lot.id, ambil)
+      if ((changed.changes ?? 0) === 0) {
+        // Lot berubah di tengah jalan: batalkan seluruh potongan (rollback
+        // transaksi) daripada memotong sebagian.
+        throw new Error('Premium Credit berubah saat dipotong — coba lagi.')
+      }
+      allocations.push({ lotId: lot.id, units: ambil })
+      sisa -= ambil
+    }
+    if (sisa > 0 || allocations.length === 0) {
+      throw new Error('Premium Credit berubah saat dipotong — coba lagi.')
+    }
+    return { lotId: allocations[0].lotId, allocations }
   })()
+}
+
+/**
+ * Pakai `jumlah` unit dari lot yang paling cepat kedaluwarsa (lintas lot
+ * bila perlu). Mengembalikan id lot pertama atau null bila tidak cukup.
+ */
+export function consumePremiumUnits(walletUserId: number, jumlah = NEXAVIDS_UNIT_PER_GENERATE): number | null {
+  return consumePremiumUnitsDetailed(walletUserId, jumlah)?.lotId ?? null
 }
 
 /** Pakai 1 unit (NexaVids) dari lot yang paling cepat kedaluwarsa. */
@@ -97,6 +145,50 @@ export function restorePremiumUnits(lotId: number, jumlah = NEXAVIDS_UNIT_PER_GE
 /** Kembalikan 1 unit ke lot asalnya bila lot itu masih aktif. */
 export function restorePremiumUnit(lotId: number): boolean {
   return restorePremiumUnits(lotId, NEXAVIDS_UNIT_PER_GENERATE)
+}
+
+/**
+ * Kembalikan unit hasil potongan lintas lot ke lot asalnya masing-masing.
+ * Bagian yang lotnya sudah kedaluwarsa tidak dihidupkan kembali (kebijakan
+ * lama). Mengembalikan total unit yang benar-benar kembali.
+ */
+export function restorePremiumAllocations(allocations: PremiumLotAllocation[]): number {
+  let kembali = 0
+  for (const alokasi of allocations) {
+    const units = Math.floor(Number(alokasi?.units) || 0)
+    const lotId = Math.floor(Number(alokasi?.lotId) || 0)
+    if (units > 0 && lotId > 0 && restorePremiumUnits(lotId, units)) kembali += units
+  }
+  return kembali
+}
+
+/**
+ * Refund Premium Credit satu baris usage: pakai rincian alokasi lintas lot
+ * (`premium_lot_allocations`, JSON) bila ada, selain itu jalur lama satu
+ * lot (`premium_lot_id`). Mengembalikan unit yang benar-benar kembali.
+ */
+export function restorePremiumUsage(usage: {
+  premium_credit?: number | null
+  premium_lot_id?: number | null
+  premium_lot_allocations?: string | null
+}): number {
+  const total = Math.floor(Number(usage.premium_credit) || 0)
+  if (total <= 0) return 0
+  let allocations: PremiumLotAllocation[] = []
+  try {
+    const parsed = JSON.parse(String(usage.premium_lot_allocations || ''))
+    if (Array.isArray(parsed)) {
+      allocations = parsed
+        .map((a: any) => ({ lotId: Math.floor(Number(a?.lotId) || 0), units: Math.floor(Number(a?.units) || 0) }))
+        .filter((a) => a.lotId > 0 && a.units > 0)
+    }
+  } catch { /* JSON rusak → jatuh ke jalur satu lot di bawah */ }
+  if (allocations.length > 0) {
+    // Jangan pernah mengembalikan lebih dari yang dipotong usage ini.
+    const jumlahAlokasi = allocations.reduce((sum, a) => sum + a.units, 0)
+    if (jumlahAlokasi <= total) return restorePremiumAllocations(allocations)
+  }
+  return restorePremiumUnits(Number(usage.premium_lot_id), total) ? total : 0
 }
 
 /**
@@ -148,8 +240,8 @@ export interface RefundNexabotHasil {
 export function refundNexabotUsageId(usageId: number | null | undefined): RefundNexabotHasil {
   if (!usageId || !Number.isFinite(usageId)) return { refunded: 0, amount: 0, premiumUnitsRestored: 0 }
   const usage = db.prepare(
-    'SELECT id, user_id, cost, premium_credit, premium_lot_id FROM nexabot_usage WHERE id = ? AND status = \'used\'',
-  ).get(usageId) as { id: number; user_id: number; cost: number; premium_credit: number; premium_lot_id: number } | undefined
+    'SELECT id, user_id, cost, premium_credit, premium_lot_id, premium_lot_allocations FROM nexabot_usage WHERE id = ? AND status = \'used\'',
+  ).get(usageId) as { id: number; user_id: number; cost: number; premium_credit: number; premium_lot_id: number; premium_lot_allocations: string } | undefined
   if (!usage) return { refunded: 0, amount: 0, premiumUnitsRestored: 0 }
 
   let restored = 0
@@ -159,7 +251,7 @@ export function refundNexabotUsageId(usageId: number | null | undefined): Refund
     ).run(usage.id)
     if ((changed.changes ?? 0) === 0) return false
     if (Number(usage.premium_credit) > 0) {
-      if (restorePremiumUnits(Number(usage.premium_lot_id), Number(usage.premium_credit))) restored = Number(usage.premium_credit)
+      restored = restorePremiumUsage(usage)
     } else if (usage.cost > 0) {
       db.prepare(
         'UPDATE nexabot_balance SET balance = balance + ?, updated_at = CURRENT_TIMESTAMP WHERE user_id = ?',

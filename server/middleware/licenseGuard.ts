@@ -18,7 +18,11 @@
  *
  * Yang dijaga hanya POST generate: semua relay /api/public/* (kecuali
  * webhook/maintenance/pricing/stats), deduct wallet provider
- * (…/deduct), /api/tts, /api/chatgpt, /api/dola, dan pembuatan generation job.
+ * (…/deduct), /api/tts, /api/chatgpt, /api/dola, pembuatan generation
+ * job, dan endpoint generate server-side yang memotong saldo/kuota tanpa
+ * lewat /deduct: Affiliate Automation (start/bulk-start/scripts) dan
+ * Shorts Studio (POST /api/shorts/jobs). CRUD, /fail (refund),
+ * /complete, bulk-stop, dan hapus job tidak dijaga.
  */
 import { Request, Response, NextFunction } from 'express'
 import jwt from 'jsonwebtoken'
@@ -62,6 +66,16 @@ export function isGuardedGenerateRequest(method: string, rawPath: string): boole
   if (path.endsWith('/deduct')) return true
   // Pembuatan job/antrean generate.
   if (path === '/api/generation-jobs') return true
+  // Shorts Studio: POST /jobs memotong wallet + menjalankan pipeline.
+  if (m === 'POST' && path === '/api/shorts/jobs') return true
+  // Affiliate Automation: start/bulk-start memotong wallet di server,
+  // scripts memakai kuota AI — ketiganya generate, bukan CRUD.
+  if (
+    m === 'POST' &&
+    (/^\/api\/affiliate-auto\/variants\/\d+\/start$/.test(path) ||
+      /^\/api\/affiliate-auto\/campaigns\/\d+\/bulk-start$/.test(path) ||
+      /^\/api\/affiliate-auto\/campaigns\/\d+\/scripts$/.test(path))
+  ) return true
   // TTS studio + chat AI.
   if (path === '/api/tts' || path.startsWith('/api/chatgpt') || path.startsWith('/api/dola')) return true
   return false

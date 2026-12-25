@@ -1003,8 +1003,10 @@ export default function AffiliateAutomationPage() {
       hapusUnduhanSementara(v.id)
       return url
     } catch (e: any) {
-      // Refund paritas bulk: endpoint /fail menandai failed + refund
-      // (termasuk tiket consumed sesudah job) idempoten dalam satu transaksi.
+      // Endpoint /fail menandai failed + refund idempoten dalam satu
+      // transaksi; refund ditolak server bila tiket sudah consumed
+      // (job terbentuk di upstream) supaya hasil sukses tidak bisa
+      // diuangkan kembali.
       await api(`/variants/${v.id}/fail`, { method: 'POST', body: JSON.stringify({ usage_id: tiket, error: String(e?.message || e).slice(0, 500) }) }).catch(async () => {
         if (tiket != null && !admin) await refundNexabotWallet(token, tiket).catch(() => null)
       })

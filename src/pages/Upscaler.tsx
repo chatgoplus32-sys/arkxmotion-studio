@@ -146,6 +146,9 @@ export default function UpscalerPage() {
 
   const filePickerRef = useRef<HTMLInputElement | null>(null)
   const runningRef = useRef(false)
+  // Guard double-submit sinkron (state `running` baru menyala sesudah
+  // await keputusan jalur Kie, klik ganda dulu bisa dobel charge).
+  const submitRef = useRef(false)
   const [timedOut, setTimedOut] = useState<{ taskId: string; index: number; fileName: string } | null>(null)
 
   const magnificKey = getMagnificApiKey()
@@ -255,7 +258,7 @@ export default function UpscalerPage() {
     setRows([])
   }
 
-  async function handleRun() {
+  async function jalankanUpscale() {
     if (rows.length === 0 || running) return
     // ── Keputusan jalur Kie SEBELUM charge apa pun ──
     // Default fitur ini Seedream 5.0 Pro via Kie AI. Bila Kie belum siap
@@ -588,8 +591,15 @@ export default function UpscalerPage() {
     }
   }
 
+  async function handleRun() {
+    if (submitRef.current) return
+    submitRef.current = true
+    try { await jalankanUpscale() } finally { submitRef.current = false }
+  }
+
   async function continuePolling() {
-    if (!timedOut || running) return
+    if (!timedOut || running || submitRef.current) return
+    submitRef.current = true
     const { taskId, index, fileName } = timedOut
     setRunning(true)
     runningRef.current = true
@@ -649,6 +659,7 @@ export default function UpscalerPage() {
       removeActiveTask(trackId)
       setRunning(false)
       runningRef.current = false
+      submitRef.current = false
     }
   }
 

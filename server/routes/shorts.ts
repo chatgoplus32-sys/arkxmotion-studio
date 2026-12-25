@@ -15,6 +15,7 @@ import { kickShortsJob, SHORTS_MOTION_API, SHORTS_TRANSITION_API, SHORTS_ORIENTA
 import { listNexabotVoices } from '../lib/arkxNexabot.js'
 import { isAdminUser } from '../lib/nexabotChargeTicket.js'
 import { requirePro } from '../middleware/requirePro.js'
+import { refundNexabotUsageId } from '../lib/nexabotPremium.js'
 
 const router = Router()
 
@@ -122,16 +123,34 @@ router.post('/jobs', authenticateToken, requirePro('Shorts Studio'), (req: AuthR
     unlimited = potong.hasil.unlimited
   }
 
-  const info = db.prepare(
-    'INSERT INTO shorts_job (user_id, input_json, usage_id) VALUES (?, ?, ?)',
-  ).run(userId, JSON.stringify({
-    topic, seconds, voiceId, language, tone, source, scriptText, scenes, imageStyle,
-    voiceSpeed, subStyle, subPosition, motion, quality, music, transition, visual,
-    orientation, subColor, musicVolume,
-  }), usageId)
-  const row = db.prepare('SELECT * FROM shorts_job WHERE id = ?').get(Number(info.lastInsertRowid))
-  kickShortsJob(Number(info.lastInsertRowid))
-  res.status(201).json({ job: publik(row), balance, deducted, unlimited, admin })
+  // Sesudah saldo terpotong, kegagalan apa pun (insert job/kick worker)
+  // tidak boleh meninggalkan charge yatim: job yang sempat tercatat
+  // dihapus dan usage di-refund (idempoten, sadar Premium Credit).
+  let jobId: number | null = null
+  try {
+    const info = db.prepare(
+      'INSERT INTO shorts_job (user_id, input_json, usage_id) VALUES (?, ?, ?)',
+    ).run(userId, JSON.stringify({
+      topic, seconds, voiceId, language, tone, source, scriptText, scenes, imageStyle,
+      voiceSpeed, subStyle, subPosition, motion, quality, music, transition, visual,
+      orientation, subColor, musicVolume,
+    }), usageId)
+    jobId = Number(info.lastInsertRowid)
+    const row = db.prepare('SELECT * FROM shorts_job WHERE id = ?').get(jobId)
+    kickShortsJob(jobId)
+    res.status(201).json({ job: publik(row), balance, deducted, unlimited, admin })
+  } catch (error) {
+    console.error('Shorts buat job gagal sesudah potong saldo:', error)
+    if (jobId) {
+      try { db.prepare("DELETE FROM shorts_job WHERE id = ? AND status = 'queued'").run(jobId) } catch { /* refund tetap jalan */ }
+    }
+    if (usageId) {
+      try { refundNexabotUsageId(usageId) } catch (e) { console.error('Shorts refund charge yatim gagal:', e) }
+    }
+    if (!res.headersSent) {
+      res.status(500).json({ error: 'Gagal membuat short — saldo yang terpotong sudah dikembalikan, silakan coba lagi.' })
+    }
+  }
 })
 
 router.get('/jobs/:id', authenticateToken, requirePro('Shorts Studio'), (req: AuthRequest, res: Response) => {
@@ -166,6 +185,23 @@ router.delete('/jobs/:id', authenticateToken, requirePro('Shorts Studio'), (req:
   if (!row) return res.status(404).json({ error: 'Short tidak ditemukan' })
   if (row.status === 'running') {
     return res.status(409).json({ error: 'Short masih diproses — tunggu selesai dulu untuk menghapusnya' })
+  }
+  if (row.status === 'queued') {
+    // Job belum dikerjakan worker tapi saldo sudah terpotong: hapus +
+    // refund dalam satu transaksi. Delete bersyarat status='queued'
+    // menutup balapan dengan worker yang baru mengambil job (status
+    // berubah running → delete 0 baris → 409, tanpa refund).
+    const hasil = db.transaction(() => {
+      const info = db.prepare(
+        "DELETE FROM shorts_job WHERE id = ? AND user_id = ? AND status = 'queued'",
+      ).run(id, req.user!.id)
+      if (!info.changes) return null
+      return row.usage_id ? refundNexabotUsageId(Number(row.usage_id)) : { refunded: 0, amount: 0, premiumUnitsRestored: 0 }
+    })()
+    if (!hasil) {
+      return res.status(409).json({ error: 'Short baru saja mulai diproses — tunggu selesai dulu untuk menghapusnya' })
+    }
+    return res.json({ ok: true, refunded: hasil.amount, premium_refunded_units: hasil.premiumUnitsRestored })
   }
   db.prepare('DELETE FROM shorts_job WHERE id = ? AND user_id = ?').run(id, req.user!.id)
   hapusFileHasil(String(row.result_url || ''))

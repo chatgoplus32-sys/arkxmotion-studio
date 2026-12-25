@@ -26,7 +26,7 @@ test('menu Sidebar dan CommandPalette menyembunyikan Clone Voice saat flag mati'
 
 test('rute /generate/clone-voice menampilkan halaman dinonaktifkan saat flag mati', () => {
   const app = read('src/App.tsx')
-  assert.ok(app.includes('CLONE_VOICE_ENABLED ? <CloneVoicePage /> : <FeaturePausedPage'), 'rute digerbangi flag')
+  assert.ok(app.includes('CLONE_VOICE_ENABLED ? <ProRoute><CloneVoicePage /></ProRoute> : <FeaturePausedPage'), 'rute digerbangi flag + ProRoute saat hidup')
   assert.ok(app.includes('Clone Voice sedang dinonaktifkan sementara'), 'pesan sementara tampil')
 })
 

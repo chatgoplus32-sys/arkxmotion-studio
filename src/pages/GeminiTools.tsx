@@ -86,7 +86,7 @@ const TOOLS: ToolDef[] = [
     ],
     nextTools: [
       { label: 'Motion Control', href: '/generate/motion' },
-      { label: 'UGC Generator', href: '/generate/ugc' },
+      { label: 'UGC Storyboard', href: '/generate/ugc-storyboard' },
     ],
   },
   {
@@ -115,7 +115,7 @@ const TOOLS: ToolDef[] = [
       },
     ],
     nextTools: [
-      { label: 'UGC Generator', href: '/generate/ugc' },
+      { label: 'UGC Storyboard', href: '/generate/ugc-storyboard' },
       { label: 'Clip Genius', href: '/tools/clip-genius' },
     ],
   },
@@ -175,7 +175,7 @@ const TOOLS: ToolDef[] = [
       },
     ],
     nextTools: [
-      { label: 'UGC Generator', href: '/generate/ugc' },
+      { label: 'UGC Storyboard', href: '/generate/ugc-storyboard' },
       { label: 'Motion Control', href: '/generate/motion' },
     ],
   },

@@ -449,6 +449,37 @@ if (!nexabotUsageColumns.some(c => c.name === 'premium_credit')) {
 if (!nexabotUsageColumns.some(c => c.name === 'premium_lot_id')) {
   db.exec('ALTER TABLE nexabot_usage ADD COLUMN premium_lot_id INTEGER NOT NULL DEFAULT 0')
 }
+// Rincian potongan Premium Credit lintas lot (JSON [{lotId, units}]):
+// refund mengembalikan unit persis ke lot asalnya, bukan menumpuk semua
+// ke lot pertama. Kosong = usage lama satu lot (premium_lot_id).
+if (!nexabotUsageColumns.some(c => c.name === 'premium_lot_allocations')) {
+  db.exec("ALTER TABLE nexabot_usage ADD COLUMN premium_lot_allocations TEXT NOT NULL DEFAULT ''")
+}
+// Idempotensi deduct per batch_id: satu (user, batch_id) hanya boleh punya
+// satu usage 'used' — retry deduct dengan batch_id sama mengembalikan
+// usage lama, tidak memotong dua kali. Parsial: batch kosong dan label
+// kategori lama ('shorts'/'animasi'/'dracin' dipakai ulang tiap job oleh
+// worker, bukan kunci idempotensi) dikecualikan, dan usage yang sudah
+// refunded tidak menghalangi potongan baru dengan batch_id yang sama.
+// Duplikat 'used' lama (sebelum index ini) dibersihkan batch_id-nya
+// (baris & nominal tetap utuh) supaya index bisa dibuat di DB produksi.
+db.exec(`
+  UPDATE nexabot_usage SET batch_id = ''
+   WHERE id IN (
+     SELECT id FROM (
+       SELECT id, ROW_NUMBER() OVER (PARTITION BY user_id, batch_id ORDER BY id ASC) AS rn
+         FROM nexabot_usage
+        WHERE status = 'used' AND batch_id IS NOT NULL
+          AND batch_id NOT IN ('', 'shorts', 'animasi', 'dracin')
+     ) WHERE rn > 1
+   )
+`)
+db.exec(`
+  CREATE UNIQUE INDEX IF NOT EXISTS idx_nexabot_usage_batch_idempoten
+    ON nexabot_usage(user_id, batch_id)
+   WHERE status = 'used' AND batch_id IS NOT NULL
+     AND batch_id NOT IN ('', 'shorts', 'animasi', 'dracin')
+`)
 
 // ─── Tiket pembayaran relay ARKX Nxbot ────────────────────────────────────────
 // Relay menyuntikkan kredensial server (kunci/sesi induk), jadi ia harus bisa

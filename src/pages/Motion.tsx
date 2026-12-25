@@ -389,6 +389,10 @@ export default function MotionPage() {
   const [elapsed, setElapsed] = useState('0:00')
   const elapsedRef = useRef<number | null>(null)
   const generatingRef = useRef(false)
+  // Guard double-submit sinkron: di-set di baris pertama handler, sebelum
+  // await validasi/precheck apa pun (state `generating` baru menyala
+  // sesudahnya, jadi klik ganda cepat dulu bisa lolos dua-duanya).
+  const submitRef = useRef(false)
   const successRef = useRef(false)
   const [confirmDialog, setConfirmDialog] = useState<{ title: string; message: string; onConfirm: () => void; tone?: 'default' | 'danger' } | null>(null)
   const authToken = useAuthStore((s) => s.token)
@@ -807,7 +811,7 @@ export default function MotionPage() {
     }
   }
 
-  const handleGenerate = async () => {
+  const jalankanGenerateMotion = async () => {
     if (generating) return
     const finalPrompt = prompt.trim()
     const isOmni = modelKey === 'rn:google-omni'
@@ -3062,6 +3066,12 @@ export default function MotionPage() {
       setGenerating(false)
       generatingRef.current = false
     }
+  }
+
+  const handleGenerate = async () => {
+    if (submitRef.current) return
+    submitRef.current = true
+    try { await jalankanGenerateMotion() } finally { submitRef.current = false }
   }
 
   const handleDownload = useCallback(async (url: string, id: string) => {
