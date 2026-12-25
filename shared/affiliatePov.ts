@@ -137,7 +137,7 @@ export function stagingPovAffiliate(style?: string | null, latarSeed?: number): 
       + '(5) three-quarter angle from the opposite side, hands rotate and flip the product showing every side; '
       + '(6) final hero shot, camera pulls back as both hands present the product centered beside its opened packaging. '
   return [
-    'FIRST FRAME RULE: the video opens directly on the real scene — hands and the real product on the surface, already moving. '
+    'VISUAL LOCK — HANDS AND PRODUCT ONLY: every frame contains ONLY a tabletop surface, two hands, and the product. There is NO person in this video: no face, no head, no body, no presenter, no model wearing the product. The garment lies flat on the table or is held up by the hands with empty sleeves — it is never worn by anyone. The camera is the hands owner\'s own eyes looking down. '    + 'FIRST FRAME RULE: the video opens directly on the real scene — hands and the real product on the surface, already moving. '
     + 'STRICTLY NEVER show the reference image itself: no grid, panel, storyboard, poster, banner, collage, split-screen, infographic, icons, or headline text at the start or anywhere in the video. '
     + 'Reference images are ONLY for the product shape and color; never reproduce their layout, background, text, or graphics.\n'
     + `POV SHOT (first-person view): the camera is the creator's own eyes looking at ${latarPov} where the product sits. `
@@ -970,7 +970,7 @@ export function stagingVarianProdukAffiliate(
     ).join(' ')
     return [
       `VARIANT SHOWCASE: this product comes in ${varian.length} variants and ALL of them must be shown one by one, in this order: ${daftar}. `
-      + 'The hands lift and show each variant one by one close to the camera — hold it up so its shape details are clearly visible, rotate and flip it, pinch the material, then a clear hard cut to the next variant in its new setting. Camera angle and distance CHANGE with every variant (45-degree side dolly-in, top-down flat lay, low side arc, macro detail push-in, three-quarter opposite side) — never the same static top-down framing twice. Still ONLY hands visible, no face or person. '
+      + 'Each variant lies flat on the table or is held up by the hands with empty sleeves — never worn by a person, no presenter or model appears. The hands lift and show each variant one by one close to the camera — hold it up so its shape details are clearly visible, rotate and flip it, pinch the material, then a clear hard cut to the next variant in its new setting. Camera angle and distance CHANGE with every variant (45-degree side dolly-in, top-down flat lay, low side arc, macro detail push-in, three-quarter opposite side) — never the same static top-down framing twice. Still ONLY hands visible, no face or person. '
       + rincian + ' '
       + 'SHAPE MUST CHANGE WITH THE TYPE: each variant is a DIFFERENT garment/product cut exactly as its type says — when the type differs, the shape differs too; never show the same garment in a different color and call it another type. '
       + 'SCENE MUST CHANGE WITH EVERY VARIANT: the background, surface, and lighting are clearly different for each variant as described above, with a clean hard cut between variants — never keep the same table/background for the whole video. '
@@ -1086,7 +1086,7 @@ export function blokUcapanAffiliate(opts: {
     // 1.2 sebagai audio native (revisi 25 Des 2026: TTS overlay
     // terdengar kaku/tidak natural), bukan TTS yang ditempel sesudah.
     return `VOICEOVER LOCK — native Omni Flash 1.2 voiceover, spoken directly by the model in this video's audio track, NO text-to-speech track added later, NEVER music-only or silent. SAY EXACTLY THIS, word for word, and NOTHING else: "${teks}"\n`
-      + 'Rules: one clear, natural Indonesian woman voiceover speaks these lines like a real creator reviewing the product; the voice is the only speech track and is LOUDER than any background music. The FIRST spoken word at second 0 is the first word of this voiceover (the hook) — speech starts immediately, no silent or music-only opening, no greeting or introduction before it. Do not improvise, paraphrase, add, remove, or repeat words, or add extra dialogue; each word once; no English speech. '
+      + 'Rules: one clear, natural Indonesian off-camera narrator voiceover speaks these lines; the narrator is NOT in the scene, nobody lip-syncs on camera, and the voice is LOUDER than any background music. The FIRST spoken word at second 0 is the first word of this voiceover (the hook) — speech starts immediately, no silent or music-only opening, no greeting or introduction before it. Do not improvise, paraphrase, add, remove, or repeat words, or add extra dialogue; each word once; no English speech. '
       + pace + antiGibberish
       + (opts.cta?.trim() ? 'FINAL SENTENCE LOCK: the last spoken sentence is the CTA at the end of the voiceover above, word for word, never replaced and never repeated. After it, complete silence until the video ends. ' : '')
       + 'The voice must be LOUD, clear, natural, and in the foreground; background music optional but must stay quiet under the voice.'

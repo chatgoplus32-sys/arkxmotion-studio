@@ -765,7 +765,7 @@ test('gaya POV: prompt tangan saja tanpa wajah/orang, produk fokus (client = ser
     assert.match(p, /no face, no head, no body/)
     assert.match(p, /no mirror/)
     assert.match(p, /main focus/)
-    assert.match(p, /VOICEOVER LOCK — native Omni Flash 1\.2 voiceover[\s\S]*FIRST FRAME RULE/, 'voiceover lock paling depan sebelum staging')
+    assert.match(p, /VOICEOVER LOCK — native Omni Flash 1\.2 voiceover[\s\S]*VISUAL LOCK — HANDS AND PRODUCT ONLY/, 'voiceover + visual lock paling depan')
     // Foto karakter/outfit/catatan karakter diabaikan: tidak ada kunci wajah/lip-sync.
     assert.doesNotMatch(p, /same face/)
     assert.doesNotMatch(p, /lip-sync/)
@@ -1021,7 +1021,7 @@ test('prompt natural berorang: adegan mengalir, transisi outfit, dialog persis, 
   for (const style of ['Unboxing POV', 'Review POV']) {
     const p = promptKonsistensiAffiliate({ ...dasar, style, productVariants: varian })
     assert.doesNotMatch(p, /SCENE STAGE|WARDROBE LOCK|mengucapkan persis kalimat ini/)
-    assert.match(p, /VOICEOVER LOCK — native Omni Flash 1\.2 voiceover[\s\S]*FIRST FRAME RULE/, 'voiceover lock paling depan sebelum staging')
+    assert.match(p, /VOICEOVER LOCK — native Omni Flash 1\.2 voiceover[\s\S]*VISUAL LOCK — HANDS AND PRODUCT ONLY/, 'voiceover + visual lock paling depan')
     assert.match(p, /VOICEOVER LOCK — native Omni Flash 1\.2 voiceover.*SAY EXACTLY THIS/s)
     assert.equal(promptKonsistensiAffiliateServer({ ...dasar, style, productVariants: varian }), p)
   }
