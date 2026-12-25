@@ -1536,7 +1536,7 @@ export function susunPromptBerorangAffiliate(opts: {
       : 'Presenter tidak berbicara, mulut tertutup sepanjang video.'
     return [
       `Video vertikal 9:16 selama ${formatDetikId(durasi)} detik, satu klip utuh. ${orang} berjalan santai ke arah kamera di ruangan terang polos, full body kepala sampai sepatu utuh di dalam frame, langkah kaki terlihat, memakai sepatu, wajah/mulut jelas, ${pakaianPresenter}.`,
-      `${urutan} Pakaian tergantung longgar, lengan kosong, tidak dipakai presenter, tidak disampirkan di lengan, tanpa rak/stand pakaian.`,
+      `${urutan} Pakaian tergantung longgar proporsional sebatas pinggul, lengan kosong, kait hanger menyambung jelas digenggam tangan, tidak dipakai presenter, tidak disampirkan di lengan, tanpa rak/stand pakaian.`,
       catatan ? `Catatan karakter: ${potongRingkas(catatan, 160)}${opts.adaKarakter ? ' (gender mengikuti foto)' : ''}.` : '',
       ucapanHanger + referensiHanger,
       'Satu orang, tanpa teks/subtitle/logo/watermark/grid/panel/storyboard/kolase.',
