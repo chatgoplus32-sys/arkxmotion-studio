@@ -1495,6 +1495,44 @@ export function susunPromptBerorangAffiliate(opts: {
   const dialog = [scriptRapi && ctaRapi && !/[.!?…]$/.test(scriptRapi) ? `${scriptRapi}.` : scriptRapi, ctaRapi]
     .filter(Boolean).join(' ')
 
+  if (hanger) {
+    // Prompt PENDEK visual-dulu (audit live 25 Des 2026: prompt hanger
+    // berlapis panjang membuat model memakai varian / rak pakaian /
+    // hanger hilang; pola pendek satu adegan terbukti valid di POV).
+    const pria = !opts.adaKarakter && karakterPriaAffiliate(opts.catatanKarakter)
+    const wanita = !opts.adaKarakter && karakterWanitaAffiliate(opts.catatanKarakter)
+    const orang = opts.adaKarakter
+      ? 'Orang yang sama persis seperti di foto referensi pertama'
+      : pria ? 'Seorang presenter pria Indonesia'
+        : wanita ? 'Seorang presenter wanita Indonesia' : 'Seorang presenter Indonesia'
+    const pakaianPresenter = outfit
+      ? `pakaian presenter sendiri ${potongRingkas(outfit, 120)} tetap sama persis sepanjang video`
+      : 'memakai kaos hitam polos tetap sepanjang video'
+    const daftar = varian.length
+      ? varian.map((v) => `${v} (${ciriSingkatVarianId(v)})`).join(', lalu ')
+      : 'produk ini'
+    const urutan = varian.length >= 2
+      ? `Dari frame pertama ia memegang hanger kayu berisi ${daftar}, bergantian satu per satu di samping badannya. Di akhir ia memegang tepat dua hanger sekaligus, satu di tangan kiri dan satu di tangan kanan: di kiri ${varian[varian.length - 2]}, di kanan ${varian[varian.length - 1]}, keduanya tetap terangkat kiri-kanan sampai frame terakhir, tidak diturunkan, tidak ada hanger ketiga.`
+      : `Dari frame pertama sampai frame terakhir ia memegang hanger kayu berisi ${daftar} di samping badannya.`
+    const catatan = catatanKarakterAmanAffiliate(opts.catatanKarakter, opts.adaKarakter)
+    const pemetaan = (opts.jumlahFotoProduk || 0) > 1 && pamerVarian
+      ? ` Foto produk berurutan sesuai varian: ${varian.slice(0, opts.jumlahFotoProduk).map((v, i) => `${['pertama', 'kedua', 'ketiga'][i] || `ke-${i + 1}`} ${v}`).join(', ')}.`
+      : ''
+    const referensiHanger = opts.adaProduk
+      ? ` Pakaian di hanger sama persis seperti foto referensi ${opts.adaKarakter ? 'kedua' : 'produk itu'}; abaikan semua teks, logo, dan label di gambar referensi, jangan diucapkan atau ditampilkan.${pemetaan}`
+      : pemetaan
+    const ucapanHanger = dialog
+      ? `Presenter berkata persis dalam Bahasa Indonesia, hanya kata-kata ini tanpa sapaan/kata tambahan: "${dialog}" Selesai berbicara mulut tertutup, hening sampai akhir.`
+      : 'Presenter tidak berbicara, mulut tertutup sepanjang video.'
+    return [
+      `Video vertikal 9:16 selama ${formatDetikId(durasi)} detik, satu klip utuh. ${orang} berjalan santai ke arah kamera di ruangan terang polos, full body, langkah kaki terlihat, wajah/mulut jelas, ${pakaianPresenter}.`,
+      `${urutan} Pakaian tergantung longgar, lengan kosong, tidak dipakai presenter, tidak disampirkan di lengan, tanpa rak pakaian.`,
+      catatan ? `Catatan karakter: ${potongRingkas(catatan, 160)}${opts.adaKarakter ? ' (gender mengikuti foto)' : ''}.` : '',
+      ucapanHanger + referensiHanger,
+      'Satu orang, tanpa teks/subtitle/logo/watermark/grid/panel/storyboard/kolase.',
+    ].filter(Boolean).join(' ')
+  }
+
   // PATOKAN UTAMA: foto referensi. Bila foto karakter ada, subjek SELALU
   // "orang yang sama persis seperti di foto referensi pertama" — laki-laki
   // dari foto tetap pria, wanita dari foto tetap wanita (aturan pemilik,
