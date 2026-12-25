@@ -4661,19 +4661,19 @@ export default function ImageToVideoPage() {
                   // generate ulang. Hasil tetap masuk Hasil Saya.
                   if (!antreDiberitahu && Date.now() - pollMulai > 3 * 60 * 1000) {
                     antreDiberitahu = true
-                    addLog('⏳ Masih antre di server provider (video panjang bisa 5–20 menit saat ramai) — job sehat, jangan generate ulang. Boleh ditinggal: hasil masuk Hasil Saya dan ada notifikasi saat selesai.', 'warn', 'nexabot')
+                    addLog('⏳ Masih antre di server provider (video panjang bisa 5–45 menit saat ramai) — job sehat, jangan generate ulang. Boleh ditinggal: hasil masuk Hasil Saya dan ada notifikasi saat selesai.', 'warn', 'nexabot')
                   }
                 }, {
                   path: isVeo ? `/veo/job/${jobId}` : isPremiumWebModel ? `/premium-web/job/${jobId}` : isHappywanModel ? `/happywan/job/${jobId}` : isSeedance25FlashModel ? `/seedance25flash/job/${jobId}` : isNexavidsModel ? `/nexavids/job/${jobId}` : undefined,
                   // Veo bisa antre jauh lebih lama dari estimasi 75 detik docs;
                   // 120 poll (~9 menit) terbukti timeout saat job masih jalan.
                   // NexaVids extend/r2v juga bisa 2–5 menit + antre lane.
-                  // stuckMs 20 menit jalur premium: job 30 detik bisa antre
+                  // stuckMs 45 menit jalur premium (antisipasi antrean ekstrem): job 30 detik bisa antre
                   // di tahap Submitting lebih dari 5 menit dan masih jalan
                   // di web Nexabot (kasus nyata 25 Des 2026 dinyatakan
                   // error di 304s padahal upstream masih memproses).
                   ...(isVeo || isNexavidsModel || isHappywanModel || isSeedance25FlashModel || isPremiumWebModel
-                    ? { maxAttempts: 900, maxTotalMs: 60 * 60 * 1000, stuckMs: 20 * 60 * 1000 }
+                    ? { maxAttempts: 1400, maxTotalMs: 90 * 60 * 1000, stuckMs: 45 * 60 * 1000 }
                     : {}),
                   // Docs Premium Generator: poll tiap 5-10 detik (batas baca
                   // 240/menit per kunci). Poll 3 detik dari banyak job
