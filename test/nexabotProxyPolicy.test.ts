@@ -64,9 +64,12 @@ test('policy: read-only boleh diulang, submit/generate tidak', () => {
   for (const action of ['credit', 'session', 'job', 'modes'] as const) {
     assert.ok(NEXABOT_PROXY_POLICY[action].attempts > 1, `${action} harus retryable`)
   }
-  for (const action of ['submit', 'generate', 'gpt-image', 'generators-image', 'image', 'download', 'generic'] as const) {
+  for (const action of ['submit', 'generate', 'gpt-image', 'generators-image', 'image', 'generic'] as const) {
     assert.equal(NEXABOT_PROXY_POLICY[action].attempts, 1, `${action} tidak boleh diulang`)
   }
+  // Unduhan hasil boleh diulang (GET idempoten, tidak memotong apa pun) —
+  // endpoint download upstream pernah gagal sesaat 22 Des 2026.
+  assert.equal(NEXABOT_PROXY_POLICY.download.attempts, 3, 'download boleh diulang 3x')
   // Timeout dibedakan per jenis request: poll status jauh lebih pendek daripada submit.
   assert.ok(NEXABOT_PROXY_POLICY.job.timeoutMs < NEXABOT_PROXY_POLICY.submit.timeoutMs)
   assert.equal(NEXABOT_PROXY_POLICY.session.timeoutMs, NEXABOT_PROXY_POLICY.credit.timeoutMs)

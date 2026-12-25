@@ -5435,7 +5435,7 @@ export default function ImageToVideoPage() {
                 <span className="mt-1 block text-xs leading-relaxed text-muted-foreground">
                   Dua model premium: <b className="text-foreground">ARKXVids 2.0</b> (video &amp; gambar, 5 mode, s/d 30 detik)
                   {' '}dan <b className="text-foreground">Seedance 2.5 Flash</b>
-                  <span className="ml-1 inline-flex rounded-full border border-emerald-400/50 bg-emerald-400/15 px-1.5 py-0.5 align-middle text-[9px] font-bold tracking-wide text-emerald-600 dark:text-emerald-300">BARU</span>
+                  <span className="ml-1 inline-flex rounded-full border border-success/40 bg-success/15 px-1.5 py-0.5 align-middle text-[9px] font-bold tracking-wide text-success">BARU</span>
                   {' '}(t2v/i2v/r2v, 4–25 detik, 480p/720p, audio).
                 </span>
                 <span className="mt-1.5 block text-xs font-semibold text-foreground">

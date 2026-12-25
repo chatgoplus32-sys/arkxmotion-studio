@@ -72,7 +72,7 @@ test('dracin: batch ke server + sheet digenerate langsung (bukan cuma prompt)', 
   assert.ok(DRACIN_PAGE.includes("fetch('/api/dracin/batches'"), 'batch Dracin harus dibuat ke server')
   assert.ok(!DRACIN_PAGE.includes('runDracinBatchLoop'), 'loop browser Dracin harus hilang')
   assert.ok(DRACIN_PAGE.includes('buatGambarSheetDracin'), 'generate sheet langsung harus ada')
-  assert.ok(DRACIN_PAGE.includes('generateNexabotImage'), 'sheet harus memakai generate gambar Nxbot')
+  assert.ok(DRACIN_PAGE.includes('submitNexabot'), 'sheet harus memakai generate gambar Nxbot (jalur async submitNexabot mode img)')
   assert.ok(DRACIN_PAGE.includes('Pakai sebagai foto referensi'), 'sheet jadi referensi harus ada')
   const route = readFileSync(path.join(ROOT, 'server/routes/dracin.ts'), 'utf8')
   assert.match(route, /requireProDracin/, 'route Dracin harus gerbang Pro')
@@ -286,9 +286,9 @@ test('mode narasi bebas: foto karakter konsisten memakai i2v ingredient', () => 
   assert.ok(PAGE.includes('Foto Karakter Konsisten'), 'upload foto karakter tidak ditemukan')
   assert.ok(PAGE.includes('pastikanKarakterKonsisten(promptDasar)'), 'instruksi konsistensi karakter tidak ditempel ke prompt')
   const worker = readFileSync(path.join(ROOT, 'server/lib/animasiWorker.ts'), 'utf8')
-  assert.ok(worker.includes("mediaKarakter ? 'i2v' : 't2v'"), 'scene berkarakter harus memakai mode i2v')
-  assert.ok(worker.includes('...(mediaKarakter ? { media: [mediaKarakter] } : {})'), 'foto karakter harus dikirim sebagai media')
-  assert.ok(worker.includes("potongSaldoNexabotServer(batch.user_id, mediaKarakter ? 'i2v' : 't2v'"), 'potongan saldo server harus mengikuti mode i2v')
+  assert.ok(worker.includes("adaMediaKarakter ? 'i2v' : 't2v'"), 'scene berkarakter harus memakai mode i2v')
+  assert.ok(worker.includes('...(adaMediaKarakter ? { media: mediaKarakter } : {})'), 'foto karakter harus dikirim sebagai media')
+  assert.ok(worker.includes("potongSaldoNexabotServer(batch.user_id, adaMediaKarakter ? 'i2v' : 't2v'"), 'potongan saldo server harus mengikuti mode i2v')
 })
 
 test('mode narasi bebas: musik latar dan caption hashtag tersedia', () => {

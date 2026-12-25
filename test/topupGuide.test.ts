@@ -9,7 +9,7 @@ import {
 
 test('tarif premium sesuai pricing terkini (0,5–2,5 kredit)', () => {
   const byName = Object.fromEntries(PREMIUM_MODEL_TARIFFS.map((t) => [t.name, t.credits]))
-  assert.equal(byName['NexaVids 2.0'], 0.5)
+  assert.equal(byName['ARKXVids 2.0'], 0.5)
   assert.equal(byName['HappyWAN 15 detik'], 1.5)
   assert.equal(byName['Seedance 2.5 Flash 30 detik'], 2)
   assert.equal(byName['HappyWan 45 detik'], 2.5)

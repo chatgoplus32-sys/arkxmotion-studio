@@ -46,10 +46,10 @@ test('ARKX Animasi memakai helper orchestrator untuk jalur kunci server', () => 
   assert.ok(source.includes('auth.master'))
 })
 
-test('Voice Over memakai helper orchestrator untuk jalur kunci server', () => {
+test('Voice Over memakai tiket charge wallet untuk jalur kunci server', () => {
   const source = read('src/pages/VoiceOver.tsx')
-  assert.ok(source.includes('runOrchestratedNexabotJob'))
-  assert.ok(source.includes('chargeUsageId'))
+  assert.ok(source.includes('chargeNexabotWallet'))
+  assert.ok(source.includes('chargeRef.current = charge.usageId'))
 })
 
 test('Edit Image memakai helper orchestrator untuk jalur kunci server', () => {

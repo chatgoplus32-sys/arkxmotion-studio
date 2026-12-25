@@ -55,7 +55,7 @@ test('segel sumber: simpan NexaVids memakai pembersih python + fallback standar'
   const route = readFileSync(new URL('../server/routes/nexabot.ts', import.meta.url), 'utf8')
   assert.match(route, /pembersih: 'python'/, 'route simpan NexaVids harus meminta pipeline python')
   assert.match(route, /cleanVideoWithPython\(bufferHasil\)/)
-  assert.match(route, /bersih = await cleanVideoIfVideo\(bufferHasil, mimeType, ext\)/, 'fallback pembersih standar tetap ada')
+  assert.match(route, /bersih = await cleanVideoIfVideo\(bufferHasil, mimeType, ext(?:,|\))/, 'fallback pembersih standar tetap ada')
   // NexaVids dan HappyWAN yang meminta pembersih python (kasus nyata
   // 20 Des 2026: pembersih standar tercatat gemini-exact pada frame 480p
   // HappyWAN, tapi logo masih terlihat — pipeline python yang membersihkan).

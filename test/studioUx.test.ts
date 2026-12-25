@@ -358,5 +358,5 @@ test('segel sumber: ritme Studio berurutan, grid lama + provider lain + Premium 
   assert.ok(PAGE.includes('id="drghi-ux"'))
   assert.ok(PAGE.includes('ARKXVids 2.0 Premium'))
   // Hide-list Nxbot tidak dihidupkan.
-  assert.equal(MODEL_NEXABOT_DI_SEMBUNYIKAN_SEMENTARA.size, 9)
+  assert.equal(MODEL_NEXABOT_DI_SEMBUNYIKAN_SEMENTARA.size, 12)
 })
