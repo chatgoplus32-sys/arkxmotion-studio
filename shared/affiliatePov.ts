@@ -1424,12 +1424,21 @@ export function susunPromptPovAffiliate(opts: {
     ? 'Produknya sama persis seperti foto referensi produk (bentuk dan warna, polos tanpa tulisan/logo), berubah mengikuti varian.'
     : ''
   const sinematik = String(opts.audioMode || '').trim() === 'sinematik'
+  const adeganPenuh = pembuka + adegan + ' ' + larangan + (referensi ? ' ' + referensi : '')
+  if (sinematik) {
+    return [
+      adeganPenuh,
+      'AUDIO SINEMATIK: tidak ada ucapan, voiceover, dialog, atau kata apa pun di seluruh video. Hanya musik latar sinematik instrumental yang elegan dan suara alami tangan menyentuh produk/bahan, mengalir dari awal sampai akhir.',
+    ].join('\n')
+  }
+  // Voiceover lock TEPAT sesudah pembuka visual tangan-saja, sebelum
+  // detail adegan: bukti live 25 Des 2026 voiceover hilang (audio
+  // musik/hening saja) saat blok ucapan ditaruh sesudah adegan penuh.
   return [
-    pembuka + adegan + ' ' + larangan + (referensi ? ' ' + referensi : ''),
-    sinematik
-      ? 'AUDIO SINEMATIK: tidak ada ucapan, voiceover, dialog, atau kata apa pun di seluruh video. Hanya musik latar sinematik instrumental yang elegan dan suara alami tangan menyentuh produk/bahan, mengalir dari awal sampai akhir.'
-      : blokUcapanAffiliate({ script: opts.script, cta: opts.cta, durasiDetik: durasi, pov: true })
-        + ' TANPA MUSIK: tidak ada musik latar sama sekali, hanya voiceover dan suara alami tangan menyentuh produk yang sangat pelan, supaya voiceover tidak tabrakan dengan musik.',
+    pembuka,
+    blokUcapanAffiliate({ script: opts.script, cta: opts.cta, durasiDetik: durasi, pov: true })
+      + ' Voiceover ini WAJIB terdengar jelas mulai detik 0 sampai CTA selesai; video bisu atau hanya musik/suara alam adalah kegagalan. TANPA MUSIK: tidak ada musik latar sama sekali, hanya voiceover dan suara alami tangan menyentuh produk yang sangat pelan, supaya voiceover tidak tabrakan dengan musik.',
+    adegan + ' ' + larangan + (referensi ? ' ' + referensi : ''),
   ].join('\n')
 }
 
