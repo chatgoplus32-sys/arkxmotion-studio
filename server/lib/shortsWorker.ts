@@ -166,7 +166,7 @@ export function buatAss(
 // ── Pemetaan input UI -> payload API YT Short ───────────────────────────────
 const BAHASA_API: Record<string, string> = {
   indonesia: 'id', id: 'id', english: 'en', en: 'en', melayu: 'ms', malay: 'ms', ms: 'ms',
-  es: 'es', pt: 'pt', fr: 'fr', de: 'de', hi: 'hi', ar: 'ar', ja: 'ja', ko: 'ko',
+  es: 'es', spanish: 'es', pt: 'pt', portuguese: 'pt', fr: 'fr', french: 'fr', de: 'de', german: 'de', hi: 'hi', hindi: 'hi', ar: 'ar', arabic: 'ar', ja: 'ja', japanese: 'ja', ko: 'ko', korean: 'ko',
 }
 const TONE_API: Record<string, string> = {
   fakta: 'facts', facts: 'facts', cerita: 'story', story: 'story',
@@ -181,7 +181,11 @@ const MUSIC_API: Record<string, string> = {
 /** Opsi Editing dari dashboard Nxbot yt-short-generator (dibaca dari bundle
  *  resmi 13 Des 2026). Value harus persis diteruskan ke API — jangan ditebak
  *  atau dipetakan ke 'auto'/'smooth' lagi. */
+export const SHORTS_LANGUAGE_API = new Set(Object.keys(BAHASA_API))
+export const SHORTS_TONE_API = new Set(Object.keys(TONE_API))
+export const SHORTS_MUSIC_API = new Set(Object.keys(MUSIC_API))
 const IMAGE_STYLE_API = new Set(['auto', 'cinematic', 'documentary', 'anime', '3d', 'comic', 'watercolor', 'neon', 'flat', 'history'])
+export const SHORTS_IMAGE_STYLE_API = IMAGE_STYLE_API
 export const SHORTS_MOTION_API = new Set([
   'auto', 'zoom_in', 'zoom_out', 'pan_left', 'pan_right', 'none',
   'parallax_auto', 'parallax_orbit', 'parallax_horizontal', 'parallax_vertical',
@@ -268,7 +272,7 @@ function scriptInput(row: JobRow): ShortsInput & { scenes: number } {
     language: String(raw.language || 'Indonesia'),
     tone: String(raw.tone || 'edukasi'),
     source: raw.source === 'script' ? 'script' : 'topic',
-    scriptText: String(raw.scriptText || '').slice(0, 4000),
+    scriptText: String(raw.scriptText || '').slice(0, 1100),
     scenes: Math.min(15, Math.max(3, Math.floor(Number(raw.scenes)) || jumlahScene(seconds))),
     imageStyle: String(raw.imageStyle || 'auto'),
     voiceSpeed: Math.min(1.25, Math.max(0.8, Number(raw.voiceSpeed) || 1)),

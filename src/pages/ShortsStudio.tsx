@@ -16,28 +16,37 @@ import {
 
 const DURASI = [15, 30, 45, 60] as const
 const TONES = [
-  { value: 'fakta', label: 'Fakta menarik' },
-  { value: 'cerita', label: 'Cerita' },
-  { value: 'misteri', label: 'Misteri / horor' },
-  { value: 'motivasi', label: 'Motivasi' },
-  { value: 'edukasi', label: 'Penjelasan edukatif' },
-  { value: 'berita', label: 'Rekap berita' },
-  { value: 'lucu', label: 'Lucu' },
+  { value: 'facts', label: 'Fakta menarik' },
+  { value: 'story', label: 'Cerita' },
+  { value: 'mystery', label: 'Misteri / horor' },
+  { value: 'motivation', label: 'Motivasi' },
+  { value: 'education', label: 'Penjelasan edukatif' },
+  { value: 'news', label: 'Rekap berita' },
+  { value: 'funny', label: 'Lucu' },
 ]
 
 const MUSIK = [
   { value: 'auto', label: 'AI pilih (sesuai script)' },
   { value: 'epic', label: 'Epic sinematik' },
   { value: 'lofi', label: 'Lo-fi santai' },
-  { value: 'pop', label: 'Upbeat pop' },
-  { value: 'dark', label: 'Suspense / gelap' },
+  { value: 'upbeat', label: 'Upbeat pop' },
+  { value: 'suspense', label: 'Suspense / gelap' },
   { value: 'piano', label: 'Piano emosional' },
   { value: 'corporate', label: 'Corporate / tech' },
   { value: 'none', label: 'Tanpa musik' },
 ]
 const BAHASA = [
-  { value: 'Indonesia', label: 'Indonesia' },
-  { value: 'English', label: 'English' },
+  { value: 'id', label: 'Bahasa Indonesia' },
+  { value: 'ms', label: 'Bahasa Melayu' },
+  { value: 'en', label: 'English' },
+  { value: 'es', label: 'Español' },
+  { value: 'pt', label: 'Português' },
+  { value: 'fr', label: 'Français' },
+  { value: 'de', label: 'Deutsch' },
+  { value: 'hi', label: 'हिन्दी (Hindi)' },
+  { value: 'ar', label: 'العربية (Arab)' },
+  { value: 'ja', label: '日本語 (Jepang)' },
+  { value: 'ko', label: '한국어 (Korea)' },
 ]
 const HARGA_SHORT = 500
 
@@ -64,6 +73,7 @@ function SubSample({ style }: { style: string }) {
  */
 const IMAGE_STYLE_OPTIONS = [
   { value: 'auto', label: 'Auto (follow my idea)' },
+  { value: 'cinematic', label: 'Cinematic' },
   { value: 'documentary', label: 'Dark documentary' },
   { value: 'anime', label: 'Anime' },
   { value: '3d', label: '3D cartoon' },
@@ -113,13 +123,13 @@ export default function ShortsStudioPage() {
   const isAdmin = user?.role === 'admin'
   const [wallet, setWallet] = useState<NexabotWallet | null>(null)
   const [topic, setTopic] = useState('')
-  const [seconds, setSeconds] = useState<number>(30)
-  const [tone, setTone] = useState('edukasi')
-  const [language, setLanguage] = useState('Indonesia')
+  const [seconds, setSeconds] = useState<number>(45)
+  const [tone, setTone] = useState('facts')
+  const [language, setLanguage] = useState('id')
   const [voiceId, setVoiceId] = useState('')
   const [source, setSource] = useState<'topic' | 'script'>('topic')
   const [scriptText, setScriptText] = useState('')
-  const [sceneCount, setSceneCount] = useState(6)
+  const [sceneCount, setSceneCount] = useState(10)
   const [imageStyle, setImageStyle] = useState('auto')
   const [voiceSpeed, setVoiceSpeed] = useState(1)
   const [subStyle, setSubStyle] = useState('karaoke')
@@ -207,7 +217,7 @@ export default function ShortsStudioPage() {
   const mulai = async () => {
     if (!token || creating) return
     if (source === 'topic' && topic.trim().length < 3) { setError('Tulis ide/topik short dulu (minimal 3 karakter).'); return }
-    if (source === 'script' && scriptText.trim().length < 10) { setError('Tempel script sendiri dulu (minimal 10 karakter).'); return }
+    if (source === 'script' && scriptText.trim().split(/\s+/).filter(Boolean).length < 8) { setError('Script sendiri minimal 8 kata.'); return }
     if (!voiceId) { setError('Pilih voice ElevenLabs dulu.'); return }
     setCreating(true)
     setError(null)
@@ -348,7 +358,7 @@ export default function ShortsStudioPage() {
                 <Textarea
                   id="shorts-topic"
                   value={topic}
-                  onChange={(e) => setTopic(e.target.value)}
+                  onChange={(e) => setTopic(e.target.value.slice(0, 600))}
                   placeholder="mis. 5 fakta gurita yang kedengaran palsu tapi benar"
                   className="mt-1.5"
                   disabled={creating || !!berjalan}
@@ -361,13 +371,13 @@ export default function ShortsStudioPage() {
                 <Textarea
                   id="shorts-script"
                   value={scriptText}
-                  onChange={(e) => setScriptText(e.target.value.slice(0, 4000))}
+                  onChange={(e) => setScriptText(e.target.value.slice(0, 1100))}
                   placeholder="Tempel script/teks yang mau dijadikan short. AI akan membaginya ke scene dan membuat gambar per scene."
                   className="mt-1.5"
                   rows={5}
                   disabled={creating || !!berjalan}
                 />
-                <p className="mt-1 text-right text-[11px] tabular-nums text-muted-foreground">{scriptText.length}/4000</p>
+                <p className="mt-1 text-right text-[11px] tabular-nums text-muted-foreground">{scriptText.length}/1100</p>
               </>
             )}
             <div className="mt-3 grid grid-cols-2 gap-3">
@@ -421,7 +431,7 @@ export default function ShortsStudioPage() {
                   className="mt-1.5"
                   value={String(sceneCount)}
                   onChange={(e) => setSceneCount(Number(e.target.value))}
-                  options={Array.from({ length: 11 }, (_, i) => ({ value: String(i + 3), label: `${i + 3} gambar` }))}
+                  options={Array.from({ length: 13 }, (_, i) => ({ value: String(i + 3), label: `${i + 3} gambar` }))}
                   disabled={creating || !!berjalan}
                 />
               </div>
@@ -437,21 +447,20 @@ export default function ShortsStudioPage() {
                 />
               </div>
               <div className="col-span-2">
-                <Label>Kecepatan voice</Label>
-                <div className="mt-1.5 flex flex-wrap gap-1.5" role="group" aria-label="Kecepatan voice">
-                  {[0.9, 1, 1.1, 1.2].map((v) => (
-                    <button
-                      key={v}
-                      type="button"
-                      aria-pressed={voiceSpeed === v}
-                      onClick={() => setVoiceSpeed(v)}
-                      disabled={creating || !!berjalan}
-                      className={`min-h-[36px] rounded-full border px-3 text-xs font-bold tabular-nums transition disabled:opacity-50 ${voiceSpeed === v ? 'border-orange-500 bg-orange-500/15 text-orange-400' : 'border-border bg-card hover:border-orange-500/60'}`}
-                    >
-                      {v.toFixed(1)}×
-                    </button>
-                  ))}
-                </div>
+                <Label htmlFor="shorts-voice-speed">Kecepatan voice · {voiceSpeed.toFixed(2)}×</Label>
+                <input
+                  id="shorts-voice-speed"
+                  type="range"
+                  min={0.8}
+                  max={1.25}
+                  step={0.05}
+                  value={voiceSpeed}
+                  onChange={(e) => setVoiceSpeed(Number(e.target.value))}
+                  disabled={creating || !!berjalan}
+                  aria-label="Kecepatan voice 0,8 sampai 1,25 kali"
+                  className="mt-1.5 h-6 w-full cursor-pointer accent-orange-500 disabled:opacity-50"
+                />
+                <div className="flex justify-between text-[10px] tabular-nums text-muted-foreground"><span>0,80×</span><span>1,25×</span></div>
               </div>
               <div className="col-span-2">
                 <Label>Gaya subtitle</Label>

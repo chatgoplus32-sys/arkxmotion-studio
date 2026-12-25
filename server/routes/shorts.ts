@@ -11,7 +11,7 @@ import db from '../db.js'
 import { DISK_FILE_BASE, UPLOAD_DIR } from '../lib/mediaStorage.js'
 import { authenticateToken, AuthRequest } from '../middleware/auth.js'
 import { potongSaldoNexabotServer } from './nexabotWallet.js'
-import { kickShortsJob, SHORTS_MOTION_API, SHORTS_TRANSITION_API, SHORTS_ORIENTATION_API, SHORTS_SUB_COLORS } from '../lib/shortsWorker.js'
+import { kickShortsJob, SHORTS_MOTION_API, SHORTS_TRANSITION_API, SHORTS_ORIENTATION_API, SHORTS_SUB_COLORS, SHORTS_LANGUAGE_API, SHORTS_TONE_API, SHORTS_IMAGE_STYLE_API, SHORTS_MUSIC_API } from '../lib/shortsWorker.js'
 import { listNexabotVoices } from '../lib/arkxNexabot.js'
 import { isAdminUser } from '../lib/nexabotChargeTicket.js'
 import { requirePro } from '../middleware/requirePro.js'
@@ -64,32 +64,38 @@ router.post('/jobs', authenticateToken, requirePro('Shorts Studio'), (req: AuthR
     return res.status(503).json({ error: 'Shorts Studio sedang nonaktif di server' })
   }
   const userId = req.user!.id
+  if (typeof req.body?.topic === 'string' && req.body.topic.trim().length > 600) return res.status(400).json({ error: 'Topik maksimal 600 karakter' })
+  if (typeof req.body?.scriptText === 'string' && req.body.scriptText.trim().length > 1100) return res.status(400).json({ error: 'Script sendiri maksimal 1100 karakter' })
   const topic = teks(req.body?.topic, 600)
   const seconds = Number(req.body?.seconds)
   const voiceId = teks(req.body?.voiceId, 200)
-  const language = teks(req.body?.language, 40) || 'Indonesia'
-  const tone = teks(req.body?.tone, 40) || 'edukasi'
+  const language = teks(req.body?.language, 40) || 'id'
+  const tone = teks(req.body?.tone, 40) || 'facts'
   const source = req.body?.source === 'script' ? 'script' : 'topic'
-  const scriptText = teks(req.body?.scriptText, 4000)
+  const scriptText = teks(req.body?.scriptText, 1100)
   if (source === 'topic' && topic.length < 3) return res.status(400).json({ error: 'Tulis ide/topik short minimal 3 karakter' })
   if (source === 'script') {
     // Kontrak API resmi: script minimal 8 kata, ~2,3-2,5 kata/detik.
     const jumlahKata = scriptText.split(/\s+/).filter(Boolean).length
     if (jumlahKata < 8) return res.status(400).json({ error: 'Script sendiri minimal 8 kata' })
-    if (DURASI.includes(seconds as any) && jumlahKata > seconds * 4) {
-      return res.status(400).json({ error: `Script terlalu panjang untuk durasi ${seconds} detik (maks sekitar ${seconds * 4} kata)` })
-    }
   }
   if (!DURASI.includes(seconds as any)) return res.status(400).json({ error: 'Durasi harus 15, 30, 45, atau 60 detik' })
   if (!voiceId) return res.status(400).json({ error: 'Pilih voice ElevenLabs dulu' })
-  const scenes = Math.min(15, Math.max(3, Math.floor(Number(req.body?.scenes)) || 7))
+  if (req.body?.scenes !== undefined && (!Number.isInteger(Number(req.body.scenes)) || Number(req.body.scenes) < 3 || Number(req.body.scenes) > 15)) {
+    return res.status(400).json({ error: 'Jumlah adegan harus 3 sampai 15' })
+  }
+  const scenes = req.body?.scenes === undefined ? 10 : Number(req.body.scenes)
   const imageStyle = teks(req.body?.imageStyle, 60) || 'auto'
+  if (!SHORTS_LANGUAGE_API.has(language.toLowerCase())) return res.status(400).json({ error: 'Bahasa tidak didukung' })
+  if (!SHORTS_TONE_API.has(tone.toLowerCase())) return res.status(400).json({ error: 'Tone tidak didukung' })
+  if (!SHORTS_IMAGE_STYLE_API.has(imageStyle)) return res.status(400).json({ error: 'Gaya gambar tidak didukung' })
   const voiceSpeed = Math.min(1.25, Math.max(0.8, Number(req.body?.voiceSpeed) || 1))
   const subStyle = ['karaoke', 'bold', 'box', 'neon', 'classic', 'none'].includes(String(req.body?.subStyle)) ? String(req.body?.subStyle) : 'karaoke'
   const subPosition = ['top', 'middle', 'bottom'].includes(String(req.body?.subPosition)) ? String(req.body?.subPosition) : 'bottom'
   const motion = SHORTS_MOTION_API.has(String(req.body?.motion || '')) ? String(req.body.motion) : 'auto'
   const quality = Number(req.body?.quality) === 1080 ? 1080 : 720
-  const music = ['auto', 'none', 'epic', 'lofi', 'pop', 'dark', 'piano', 'corporate', 'upbeat', 'suspense'].includes(String(req.body?.music)) ? String(req.body?.music) : 'auto'
+  const music = teks(req.body?.music, 40) || 'auto'
+  if (!SHORTS_MUSIC_API.has(music.toLowerCase())) return res.status(400).json({ error: 'Musik tidak didukung' })
   const transition = String(req.body?.transition) === 'cut' ? 'cut'
     : SHORTS_TRANSITION_API.has(String(req.body?.transition || '')) ? String(req.body.transition) : 'mix'
   const orientation = SHORTS_ORIENTATION_API.has(String(req.body?.orientation || '')) ? String(req.body.orientation) : 'portrait'

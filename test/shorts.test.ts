@@ -51,6 +51,7 @@ test('pilihan IMG style Shorts mengikuti picker Nxbot & kode API yang diterima w
   const ui = fs.readFileSync('src/pages/ShortsStudio.tsx', 'utf8')
   const pasangan: Array<[string, string]> = [
     ['auto', 'Auto (follow my idea)'],
+    ['cinematic', 'Cinematic'],
     ['documentary', 'Dark documentary'],
     ['anime', 'Anime'],
     ['3d', '3D cartoon'],
@@ -204,4 +205,32 @@ test('segel: poll gagal sesaat tidak memvonis job, unduh diulang, rescue job gag
   assert.ok(s.includes('Menyelamatkan hasil dari YT Short'), 'mode rescue ada')
   assert.ok(s.includes('rescue: true'), 'boot sweep memanggil rescue')
   assert.ok(s.includes('[shorts] job ${id} gagal:'), 'kegagalan dicatat ke log')
+})
+
+test('opsi setara Nexabot: bahasa/tone/musik/default/batas script', () => {
+  const ui = fs.readFileSync('src/pages/ShortsStudio.tsx', 'utf8')
+  for (const kode of ['id','ms','en','es','pt','fr','de','hi','ar','ja','ko']) {
+    assert.ok(ui.includes(`{ value: '${kode}', label:`), `bahasa ${kode} ada`)
+    assert.equal(payloadYtShort({ topic: 'x', scenes: 10, language: kode } as never).language, kode)
+  }
+  for (const kode of ['facts','story','mystery','motivation','education','news','funny']) {
+    assert.ok(ui.includes(`{ value: '${kode}', label:`), `tone ${kode} ada`)
+    assert.equal(payloadYtShort({ topic: 'x', scenes: 10, tone: kode } as never).tone, kode)
+  }
+  for (const kode of ['auto','epic','lofi','upbeat','suspense','piano','corporate','none']) {
+    assert.ok(ui.includes(`{ value: '${kode}', label:`), `musik ${kode} ada`)
+    assert.equal(payloadYtShort({ topic: 'x', scenes: 10, music: kode } as never).music, kode)
+  }
+  assert.match(ui, /useState<number>\(45\)/, 'durasi default 45')
+  assert.match(ui, /useState\(10\)/, 'adegan default 10')
+  assert.match(ui, /length: 13/, 'adegan 3-15')
+  assert.match(ui, /slice\(0, 600\)/, 'topik maks 600')
+  assert.match(ui, /slice\(0, 1100\)/, 'script maks 1100')
+  assert.match(ui, /min=\{0\.8\}[\s\S]*max=\{1\.25\}/, 'kecepatan 0,8-1,25')
+  const route = fs.readFileSync('server/routes/shorts.ts', 'utf8')
+  assert.match(route, /Topik maksimal 600/)
+  assert.match(route, /Script sendiri maksimal 1100/)
+  assert.match(route, /Jumlah adegan harus 3 sampai 15/)
+  assert.match(route, /requirePro\('Shorts Studio'\)/, 'Pro gate tetap')
+  assert.match(route, /refundNexabotUsageId/, 'refund tetap')
 })
