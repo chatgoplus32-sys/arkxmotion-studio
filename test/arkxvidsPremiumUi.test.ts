@@ -56,20 +56,22 @@ test('rasio 8 chip urutan upstream, durasi 4–30 default 10, prompt 12.000, bia
   assert.equal(ARKXVIDS_PRICE_RP, 500)
 })
 
-test('batas durasi render nyata per mode: i2v maks 20 dtk (audit live 25 Des 2026)', () => {
-  // Bukti live: i2v diminta 30 dtk -> file upstream persis 20,0 dtk;
-  // t2v diminta 30 dtk -> file 30,0 dtk penuh. UI tidak boleh menawarkan
-  // durasi yang tidak dirender upstream.
-  assert.equal(arkxvidsMaxDurationSec('i2v'), 20)
+test('batas durasi nexavids: semua mode maks 30 dtk — audit ulang 25 Des 2026 membatalkan cap i2v 20s', () => {
+  // Bukti live API langsung (key server sama, tanpa relay): t2v 30 dtk ->
+  // 30,0s; i2v 1 gambar, 3 gambar, dan sheet storyboard+prompt pengguna ->
+  // semuanya 30,0s. Job relay yang menghasilkan 20,0s berbeda karena crop
+  // server di relay — crop itu sudah dicabut untuk nexavids.
+  assert.equal(arkxvidsMaxDurationSec('i2v'), 30)
   assert.equal(arkxvidsMaxDurationSec('t2v'), 30)
-  assert.match(String(arkxvidsValidate('i2v', 'halo', imgs(1), [], 30)), /maksimal 20 detik/)
-  assert.equal(arkxvidsValidate('i2v', 'halo', imgs(1), [], 20), null)
+  assert.equal(arkxvidsValidate('i2v', 'halo', imgs(1), [], 30), null)
+  assert.match(String(arkxvidsValidate('i2v', 'halo', imgs(1), [], 31)), /maksimal 30 detik/)
   assert.equal(arkxvidsValidate('t2v', 'halo', [], [], 30), null)
   const halaman = readFileSync(new URL('../src/pages/ImageToVideo.tsx', import.meta.url), 'utf8')
   assert.ok(halaman.includes('arkxvidsMaxDurationSec(nvModeUi)'))
   assert.ok(halaman.includes('max={nvMaxDurasi}'))
   const route = readFileSync(new URL('../server/routes/nexabot.ts', import.meta.url), 'utf8')
-  assert.ok(route.includes('di-clamp ke 20s'))
+  assert.ok(!route.includes('di-clamp ke 20s'), 'clamp i2v 20s sudah dicabut')
+  assert.ok(route.includes('const imagesSiap = images'), 'nexavids pass-through tanpa crop server')
 })
 
 test('validasi lokal per mode: media wajib/jumlah/ukuran sebelum potong saldo', () => {

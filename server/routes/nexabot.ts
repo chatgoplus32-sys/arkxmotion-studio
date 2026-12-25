@@ -2913,13 +2913,6 @@ router.post('/nexavids', async (req: Request, res: Response) => {
       return res.status(400).json({ ok: false, error: 'Durasi NexaVids 2.0 harus 4–30 detik.' })
     }
     durationSec = Math.round(dur)
-    // Audit live 25 Des 2026: upstream menerima duration_sec 30 untuk i2v
-    // tetapi file hasilnya persis 20,0s (t2v 30s terbukti penuh 30,0s).
-    // Clamp i2v ke 20 di relay supaya tidak menjanjikan yang tidak dirender.
-    if (mode === 'i2v' && durationSec > 20) {
-      console.warn(`[nexabot-local] nexavids i2v diminta ${durationSec}s — upstream hanya merender 20s, di-clamp ke 20s`)
-      durationSec = 20
-    }
   }
   if (images.length > 20 || !images.every((v) => dataUriMediaValid(v, NEXAVIDS_IMAGE_MIME, 11_500_000))) {
     return res.status(400).json({ ok: false, error: 'ARKXVids 2.0 menerima maks 20 gambar data URI JPG/PNG/WEBP/GIF/AVIF/HEIC (maks ±8 MB per gambar).' })
@@ -2973,10 +2966,15 @@ router.post('/nexavids', async (req: Request, res: Response) => {
     return res.status(tiket.status ?? 402).json({ ok: false, error: tiket.reason })
   }
 
-  // Jaminan rasio di server: upstream i2v premium mengikuti rasio frame
-  // sumber, jadi frame di-center-crop ke aspect_ratio perintah di sini —
-  // berlaku juga untuk klien yang tidak meng-crop di browser.
-  const imagesSiap = mode === 'i2v' && images.length ? await cropGambarListKeRasio(images, aspectRatio) : images
+  // NexaVids dikirim APA ADANYA seperti panggilan langsung ke API provider
+  // (tanpa crop server). Audit live 25 Des 2026: empat job langsung ke
+  // /api/v1/premium (t2v & i2v 1/3 gambar/sheet storyboard, key server yang
+  // sama) semuanya menghasilkan file 30,0s penuh dan upstream menghormati
+  // aspect_ratio sendiri (input portrait -> output 1280x720); satu-satunya
+  // job yang hasilnya 20,0s adalah yang lewat crop relay ini. Crop server
+  // dipertahankan hanya untuk jalur premium-web non-nexavids (HappyWAN
+  // dst. mengikuti rasio frame sumber).
+  const imagesSiap = images
   // Bentuk body mengikuti docs Premium Generator (POST /api/v1/premium):
   // model + mode + prompt + aspect_ratio + duration_sec, media lewat field
   // bernama (images / reference_videos / previous_video).

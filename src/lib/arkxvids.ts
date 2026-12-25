@@ -75,14 +75,18 @@ export const ARKXVIDS_RATIOS = ['9:16', '16:9', '1:1', '4:3', '3:4', '21:9', '2:
 export const ARKXVIDS_DURATION = { min: 4, max: 30, default: 10 } as const
 
 /**
- * Batas durasi render NYATA per mode di upstream NexaVids (audit live
- * 25 Des 2026): i2v diminta 30 dtk -> file upstream persis 20,0 dtk
- * (480 frame @24fps, job metadata tetap_duration_sec 30), sedangkan t2v
- * 30 dtk -> file 30,0 dtk penuh (720 frame). Jadi cap 20s khusus i2v;
- *  mode lain tetap 30. UI tidak boleh menawarkan yang tidak dirender.
+ * Batas durasi per mode di upstream NexaVids. Audit ulang 25 Des 2026
+ * (API langsung, key server yang sama, tanpa relay kami): t2v 30 dtk ->
+ * file 30,0 dtk; i2v 1 gambar 30 dtk -> 30,0 dtk; i2v 3 gambar 30 dtk ->
+ * 30,0 dtk; i2v sheet storyboard + prompt "Animasikan storyboard tanpa
+ * grid" 30 dtk -> 30,0 dtk. Satu-satunya job yang hasilnya 20 dtk adalah
+ * yang lewat relay kami (gambar di-crop server) — jadi penyebabnya
+ * perlakuan relay, bukan upstream. Semua mode kembali maks 30 dtk dan
+ * relay nexavids sekarang pass-through tanpa crop (lihat route).
  */
 export function arkxvidsMaxDurationSec(mode: string): number {
-  return mode === 'i2v' ? 20 : ARKXVIDS_DURATION.max
+  void mode
+  return ARKXVIDS_DURATION.max
 }
 export const ARKXVIDS_PROMPT_MAX = 12_000
 /** Biaya flat per generate (video maupun gambar). */
