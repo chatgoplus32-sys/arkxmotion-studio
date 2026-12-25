@@ -86,3 +86,5 @@ while :; do
 done
 
 exit $hasil
+
+# Uji auto-deploy webhook 2026-12-25: push ini harus deploy sendiri.
