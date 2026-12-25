@@ -1539,7 +1539,10 @@ export function parseNexabotThrottleSeconds(errText: string): number | null {
  */
 export function nexabotPremiumWebTransientFailure(message: string | null | undefined): boolean {
   const m = String(message || '')
-  return /generation failed\.\s*your premium credit has been refunded/i.test(m)
+  // NexaVids memakai bentuk jamak ("Your premium credits have been
+  // refunded", kasus nyata 25 Des 2026: 4 job i2v gagal di detik ke-91
+  // dengan pesan itu) sedangkan Seedance bentuk tunggal — keduanya sesaat.
+  return /generation failed\.?\s*your premium credits?\s+(?:has|have) been refunded/i.test(m)
 }
 
 /** Jalan ulang `fn` bila gagal dengan kegagalan premium-web sesaat di atas (maks 3x submit, jeda 30 dtk). */
@@ -1927,7 +1930,7 @@ export async function pollNexabotJob(
         ? 'render terlalu lama dan dihentikan upstream (kredit premium/saldo sudah dikembalikan otomatis) — coba lagi, atau kurangi durasi / jumlah gambar'
         : /rejected by the safety filter/i.test(mentah)
           ? 'konten ditolak filter keamanan upstream (paling sering: wajah/identitas orang jelas terlihat, anak-anak, konten 18+, kekerasan, atau karakter/merek berhak cipta) dan kredit sudah dikembalikan otomatis — coba video/gambar atau prompt lain'
-        : /generation failed\.?\s*your premium credit has been refunded/i.test(mentah)
+        : /generation failed\.?\s*your premium credits?\s+(?:has|have) been refunded/i.test(mentah)
           ? 'render gagal di upstream dan kredit Premium sudah dikembalikan otomatis (bukan potongan Anda) — coba lagi dengan durasi lebih pendek atau audio dimatikan; mode bergambar sedang bermasalah di upstream'
           : mentah
       throw Object.assign(new Error(`ARKX Nxbot job gagal: ${pesan}`), { name: 'NexabotJobFailed' })

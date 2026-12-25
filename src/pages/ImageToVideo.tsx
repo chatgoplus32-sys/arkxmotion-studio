@@ -4502,10 +4502,12 @@ export default function ImageToVideoPage() {
 
                 let jobId = ''
                 const isVeo = apiModel === 'veo_t2v' || apiModel === 'veo_i2v'
-                // Retry untuk kegagalan prepare-account sesaat premium-web
-                // (job gagal <±15 dtk dengan refund Premium Credit upstream):
-                // submit → poll → gagal → submit ulang otomatis dengan tiket
-                // saldo yang sama (relay sudah merefund usage yang gagal).
+                // Retry untuk kegagalan sesaat premium-web DAN NexaVids
+                // (job gagal dengan refund Premium Credit upstream — NexaVids:
+                // "generation failed... credits have been refunded", kasus nyata
+                // 25 Des 2026 empat job i2v mati di detik ke-91): submit → poll
+                // → gagal → submit ulang otomatis dengan tiket saldo yang sama
+                // (relay sudah merefund usage yang gagal).
                 const { runWithNexabotPremiumRetry } = await import('@/lib/nexabot')
                 const jalankanSatuJobPremiumWeb = async () => {
                 const submitSatu = isPremiumWebModel
@@ -4700,10 +4702,10 @@ export default function ImageToVideoPage() {
                 addLog(`[3/3] ✅ Selesai ✓ ${finalUrl.slice(0, 60)}...`, 'success', 'nexabot')
                 return finalUrl
                 }
-                const percobaanJob = isPremiumWebModel
+                const percobaanJob = isPremiumWebModel || isNexavidsModel
                   ? () => runWithNexabotPremiumRetry(jalankanSatuJobPremiumWeb, {
                       onRetry: ({ attempt, message }) => {
-                        addLog(`⏳ Premium Generator gagal sesaat di upstream (${message}) — saldo sudah direfund otomatis, submit ulang otomatis (percobaan ${attempt + 1})...`, 'warn', 'nexabot')
+                        addLog(`⏳ ${isNexavidsModel ? 'NexaVids 2.0' : 'Premium Generator'} gagal sesaat di upstream (${message}) — saldo sudah direfund otomatis, submit ulang otomatis (percobaan ${attempt + 1})...`, 'warn', 'nexabot')
                         setStatus((s) => ({ ...s, text: 'Mengulang generate premium...', pct: 15 }))
                       },
                     })

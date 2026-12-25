@@ -69,6 +69,9 @@ test('batas durasi nexavids: semua mode maks 30 dtk — audit ulang 25 Des 2026 
   const halaman = readFileSync(new URL('../src/pages/ImageToVideo.tsx', import.meta.url), 'utf8')
   assert.ok(halaman.includes('arkxvidsMaxDurationSec(nvModeUi)'))
   assert.ok(halaman.includes('max={nvMaxDurasi}'))
+  // Kegagalan sesaat upstream (refund generik) wajib di-retry otomatis juga
+  // untuk NexaVids — sebelumnya retry hanya dipasang untuk Premium Web.
+  assert.ok(halaman.includes('const percobaanJob = isPremiumWebModel || isNexavidsModel'))
   const route = readFileSync(new URL('../server/routes/nexabot.ts', import.meta.url), 'utf8')
   assert.ok(!route.includes('di-clamp ke 20s'), 'clamp i2v 20s sudah dicabut')
   assert.ok(route.includes('const imagesSiap = images'), 'nexavids pass-through tanpa crop server')
