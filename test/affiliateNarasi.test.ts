@@ -484,7 +484,7 @@ test('hanger: frame awal dipotong sebelum probe, gagal potong pakai asli + reaso
   })
   assert.equal(ok.buffer, terpotong)
   assert.equal(probeBuffer, terpotong, 'probe membaca video sesudah dipotong')
-  assert.match(ok.reason || '', /frame awal hanger dipotong 0,4 detik/)
+  assert.match(ok.reason || '', /frame awal hanger dipotong 1 detik/)
   const gagal = await jaminNarasiAffiliate(asli, {
     userId: 1, script: 'Kemeja navy rapi.', cta: 'Klik keranjang.', style: 'Pamer Varian Pegang Hanger', durationSeconds: 15,
   }, {

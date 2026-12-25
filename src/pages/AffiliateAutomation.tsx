@@ -113,7 +113,7 @@ export default function AffiliateAutomationPage() {
   const [countText, setCountText] = useState('5')
   // Anti Overclaim: prompt script diberi aturan bahasa hati-hati + varian
   // yang mengandung klaim berlebihan ditandai peringatan (bisa diedit).
-  const [antiOverclaim, setAntiOverclaim] = useState(true)
+  const [antiOverclaim, setAntiOverclaim] = useState(() => { try { return localStorage.getItem('arkx-anti-overclaim') !== 'off' } catch { return true } })
   const [produk, setProduk] = useState({ url: '', name: '', description: '', price: '', image_url: '', category: '', affiliate_url: '' })
   const [campaign, setCampaign] = useState({ product_id: '', name: '', audience: '', language: 'Indonesia', style: 'UGC Product', character_note: '', character_image_url: '', video_duration: 15, audio_mode: 'voiceover' })
   // Menu pamer varian: baris warna/tipe produk (mis. Kaos Hitam, Kemeja Biru).
@@ -603,7 +603,7 @@ export default function AffiliateAutomationPage() {
           `Buat ${ukuranChunk} variasi konten affiliate gaya "${camp.style}" dalam bahasa ${camp.language}, untuk video vertikal ${durasiScript} detik.`,
           `Produk: ${prod.name}. Deskripsi: ${prod.description || '-'}. Harga: ${prod.price || '-'}. Kategori: ${prod.category || '-'}.`,
           `Target audiens: ${camp.audience || 'umum'}. Catatan karakter: ${camp.character_note || '-'}.`,
-          panduanNarasiAffiliate(camp.style, durasiScript, camp.product_variants),
+          panduanNarasiAffiliate(camp.style, durasiScript, camp.product_variants, { antiOverclaim, harga: prod.price || undefined }),
           gayaHangerAffiliate(camp.style)
             ? 'Setiap varian: hook 1 kalimat pendek (maks 10 kata), script voiceover sebagai satu narasi mengalir (bukan bullet), cta 1 kalimat, caption siap posting, hashtags (8-12, pisah spasi), video_prompt bahasa Inggris singkat untuk video vertikal 9:16 gaya pegang hanger: presenter yang sama wajah besar menghadap kamera dan BERBICARA langsung ke kamera sepanjang video (mulut bergerak jelas lip-sync dari detik pertama sampai CTA selesai) sambil mengangkat pakaian tiap varian di hanger kayu ke depan dada, menukar hanger per varian, dan fase terakhir memegang dua hanger sekaligus kiri-kanan membandingkan dua varian terakhir; outfit presenter sendiri tetap sama sepanjang video, latar sama atau berubah ringan saja. DILARANG outfit presenter ikut berganti, pose senyum mulut tertutup diam, dan pakaian di hanger menutupi wajah/mulut.'
             : gayaPovAffiliate(camp.style)
@@ -614,7 +614,6 @@ export default function AffiliateAutomationPage() {
           'DILARANG membuat klaim produk di luar data di atas (manfaat, garansi, diskon, testimoni). Bahasa natural.',
           `WAJIB BERBEDA ANTARVARIAN — sudut tiap varian PERSIS berurutan: ${daftarSudut}. Pola hook tiap varian PERSIS berurutan dari bank 12 pola: ${daftarPolaHook}. DILARANG hook/script/cta antarvarian yang hanya berganti sinonim, membuka dengan kata atau kalimat pertama yang sama, atau memakai struktur kalimat yang sama; kata pertama hook DAN script tiap varian wajib berbeda satu sama lain, redaksi cta tiap varian juga wajib berbeda. Hook tiap varian wajib memancing penasaran secara spesifik tentang produk ini (pertanyaan/kejutan yang jawabannya ada di video), bukan pembuka generik.`,
           ...(hookLama.length ? [`DILARANG mengulang atau meniru hook/script varian LAMA campaign ini yang sudah pernah dibuat: ${hookLama.map((h) => `“${h}”`).join('; ')}. Sudut, kata pertama, dan redaksi varian baru wajib berbeda dari daftar lama itu.`] : []),
-          ...(antiOverclaim ? [aturanAntiOverclaim()] : []),
         ].join('\n')
         const geminiBody = {
           contents: [{ parts: [{ text: prompt }] }],
@@ -1669,7 +1668,7 @@ export default function AffiliateAutomationPage() {
           <button
             type="button"
             aria-pressed={antiOverclaim}
-            onClick={() => setAntiOverclaim((v) => !v)}
+            onClick={() => setAntiOverclaim((v) => { try { localStorage.setItem('arkx-anti-overclaim', v ? 'off' : 'on') } catch {} return !v })}
             title="Prompt diberi aturan anti overclaim; varian yang mengandung klaim berlebihan ditandai"
             className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-full border px-3.5 text-xs font-bold transition ${antiOverclaim ? 'border-emerald-500 bg-emerald-500/15 text-emerald-400' : 'border-border text-muted-foreground hover:border-emerald-500/60'}`}
           >
