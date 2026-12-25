@@ -35,8 +35,8 @@ router.post('/', (req, res) => {
   deployBerjalan = true
   res.json({ ok: true, deploy: 'dimulai' })
   const cwd = process.cwd()
-  const cmd = 'git pull --ff-only && npm run build && pm2 restart arkxmotion --update-env'
-  const child = spawn('bash', ['-lc', cmd], { cwd, detached: true, stdio: 'ignore' })
+  const cmd = 'git pull --ff-only >> /tmp/deploy-webhook.log 2>&1 && npm run build >> /tmp/deploy-webhook.log 2>&1 && pm2 restart arkxmotion --update-env >> /tmp/deploy-webhook.log 2>&1'
+  const child = spawn('setsid', ['bash', '-lc', cmd], { cwd, detached: true, stdio: 'ignore' })
   child.on('exit', () => { deployBerjalan = false })
   child.on('error', () => { deployBerjalan = false })
   child.unref()
