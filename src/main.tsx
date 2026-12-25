@@ -17,6 +17,27 @@ if (telegramApp.inTelegram) {
   try { sessionStorage.setItem('arkx.telegram.initData', telegramApp.initData) } catch { /* mode privat */ }
 }
 
+// Kirim error klien ke server (maks 5 per sesi) supaya bug member terlihat
+// di log tanpa menunggu laporan manual. sendBeacon: tidak memblokir UI.
+{
+  let terkirim = 0
+  const lapor = (message: string, stack?: string) => {
+    if (terkirim >= 5 || !message) return
+    terkirim++
+    try {
+      const body = JSON.stringify({ message: message.slice(0, 500), stack: (stack || '').slice(0, 1000), url: location.pathname })
+      if (!navigator.sendBeacon?.('/api/public/client-error', new Blob([body], { type: 'application/json' }))) {
+        void fetch('/api/public/client-error', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body, keepalive: true }).catch(() => {})
+      }
+    } catch { /* abaikan */ }
+  }
+  window.addEventListener('error', (e) => lapor(String(e.message || ''), e.error?.stack))
+  window.addEventListener('unhandledrejection', (e) => {
+    const r: any = e.reason
+    lapor(String(r?.message || r || ''), r?.stack)
+  })
+}
+
 restoreIdbVideos().then(() => {
   // Lanjutkan job ARKX Nxbot/ARKX PSbot yang tertinggal dari sesi sebelumnya (tab
   // ditutup saat generate). Hasilnya masuk ke panel generasi & galeri.

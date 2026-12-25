@@ -170,6 +170,23 @@ app.use('/api/public', (req, res, next) => {
   return next()
 })
 
+// Laporan error klien (window.onerror/unhandledrejection): dicatat ke log
+// server supaya bug di HP member terlihat tanpa menunggu laporan manual.
+// Tanpa data pribadi; pesan dipotong, rate-limit publik di atas berlaku.
+app.post('/api/public/client-error', express.json({ limit: '16kb' }), (req, res) => {
+  const b = (req.body ?? {}) as Record<string, unknown>
+  const pesan = String(b.message || '').slice(0, 500)
+  if (pesan) {
+    console.warn('[client-error]', JSON.stringify({
+      message: pesan,
+      url: String(b.url || '').slice(0, 300),
+      stack: String(b.stack || '').slice(0, 1000),
+      ua: String(req.headers['user-agent'] || '').slice(0, 200),
+    }))
+  }
+  res.json({ ok: true })
+})
+
 // Aset mesin watermark video (@pilio/gemini-watermark-remover) disajikan dari
 // node_modules: iframe engine jadi same-origin tanpa menambah ±44 MB aset ke
 // repo. Harus sebelum cors(): browser mengirim Origin untuk setiap import ES
