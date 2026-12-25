@@ -12,7 +12,7 @@ import { Router, Response } from 'express'
 import db from '../db.js'
 import { authenticateToken, AuthRequest } from '../middleware/auth.js'
 import { getLicenseState } from '../lib/license.js'
-import { gabungBatchSelesai, kickAnimasiBatch, type AnimasiInput, type MediaTokoh } from '../lib/animasiWorker.js'
+import { antrekanUlangSceneBatch, gabungBatchSelesai, kickAnimasiBatch, type AnimasiInput, type MediaTokoh } from '../lib/animasiWorker.js'
 import { SHORTS_SUB_COLORS } from '../lib/shortsWorker.js'
 import { cekSaldoUntukGenerate } from './nexabotWallet.js'
 import { bolehRetrySceneDracin, batchMasihMemprosesDracin } from '../../shared/dracinSafety.js'
@@ -267,20 +267,19 @@ router.post('/batches/:id/retry-scene', authenticateToken, requireProDracin, (re
     const semuaStatus = (db.prepare('SELECT status FROM animasi_batch_scene WHERE batch_id = ?').all(id) as any[]).map((x) => x.status)
     const keputusan = bolehRetrySceneDracin(row.status, scene.status, semuaStatus)
     if (!keputusan.boleh) return res.status(409).json({ error: keputusan.alasan })
-    if (scene.usage_id) {
-      const usage = db.prepare('SELECT status FROM nexabot_usage WHERE id = ?').get(scene.usage_id) as { status: string } | undefined
-      if (usage?.status === 'used') {
-        return res.status(409).json({ error: 'Scene ini punya job yang belum jelas hasilnya (saldo belum direfund) — hubungi admin sebelum mengulang.' })
-      }
-    }
-    db.transaction(() => {
-      db.prepare(`UPDATE animasi_batch_scene SET status = 'queued', usage_id = NULL, upstream_job_id = '', upstream_account_id = '', video_url = '', final_url = '', error = '', updated_at = CURRENT_TIMESTAMP WHERE id = ?`).run(scene.id)
-      // Batch yang sedang running tetap running (worker aktif memindai
-      // ulang antrean); batch final/basi dihidupkan lagi jadi queued.
-      db.prepare(`UPDATE animasi_batch SET status = CASE WHEN status = 'running' THEN 'running' ELSE 'queued' END, merged_url = '', error = '', updated_at = CURRENT_TIMESTAMP WHERE id = ?`).run(id)
-    })()
+    // Antre ulang atomik + rencana uangnya:
+    // - scene berbayar berjob (sukses tapi gagal unduh/simpan, timeout
+    //   poll, stop sesudah job dibuat) → REKONSILIASI job yang sama,
+    //   usage/job dipertahankan, tanpa potong/submit baru. Dulu scene
+    //   seperti ini terkunci 409 selamanya: sudah bayar, tanpa video.
+    // - usage sudah direfund/belum dipotong → submit baru.
+    // - usage terpotong tanpa job tercatat → tetap terkunci admin.
+    // Helper memeriksa ulang semua keadaan di dalam satu transaksi,
+    // jadi retry ganda/stop/finalisasi worker tidak bisa menyela.
+    const antre = antrekanUlangSceneBatch(id, idx, { bolehSaatBatchJalan: true })
+    if (antre.ok === false) return res.status(antre.status).json({ error: antre.error })
     kickAnimasiBatch()
-    res.json({ batch: publik(batchMilik(id, userId)) })
+    res.json({ batch: publik(batchMilik(id, userId)), retry_mode: antre.rencana })
   } catch (e: any) {
     res.status(500).json({ error: e?.message || 'Gagal mengulang scene' })
   }

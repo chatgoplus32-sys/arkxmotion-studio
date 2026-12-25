@@ -91,7 +91,11 @@ test('worker animasi server: potong per scene, refund, resume dari job tercatat'
   assert.match(worker, /failsafe|export function startAnimasiWorker/, 'worker harus punya scheduler start')
   const routes = readFileSync(path.join(ROOT, 'server/routes/animasi.ts'), 'utf8')
   assert.match(routes, /retry-scene/, 'endpoint retry scene harus ada')
-  assert.match(routes, /usage\?\.status === 'used'/, 'retry scene ambigu harus ditolak 409')
+  // Scene berbayar berjob direkonsiliasi (job sama, tanpa charge dobel),
+  // bukan terkunci 409; yang tetap terkunci hanya usage terpotong tanpa
+  // job tercatat (rencanaRetryScene di worker, diuji dracinRekonsiliasi).
+  assert.match(routes, /antrekanUlangSceneBatch/, 'retry harus lewat antre ulang atomik+rekonsiliasi worker')
+  assert.match(worker, /rencanaRetryScene/, 'rencana retry (rekonsiliasi/submit-baru/terkunci) harus ada di worker')
   const index = readFileSync(path.join(ROOT, 'server/index.ts'), 'utf8')
   assert.ok(index.includes("app.use('/api/animasi', animasiRoutes)"), 'route animasi harus terpasang')
   assert.ok(index.includes('startAnimasiWorker()'), 'worker animasi harus dinyalakan di boot')

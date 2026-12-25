@@ -317,3 +317,39 @@ test('dracin: foto wajah per tokoh untuk sheet + opening jelas', () => {
     assert.ok(DRACIN_FN.includes(field), `bible ${field} tidak diteruskan ke lanjutan`)
   }
 })
+
+// 18. UI mobile + gabungan jujur: error tampil inline dekat aksi asal
+// (bukan banner atas saja), daftar scene hanya sekali, merge server
+// gagal jatuh ke merge lokal, teks simpan beda lokal vs server.
+test('dracin UI: error dekat aksi, scene tidak dobel, fallback merge lokal, simpan jujur', () => {
+  // Error per-area dirender inline dekat tombol langkah terkait.
+  assert.ok(PAGE.includes('errorDekatDracin'), 'renderer error inline tidak ditemukan')
+  for (const area of ['ide', 'ceritaSendiri', 'tokoh', 'tokohManual', 'fotoKarakter', 'sheet', 'video', 'batch', 'lanjut']) {
+    assert.ok(PAGE.includes(`{errorDekatDracin('${area}')}`), `error inline area ${area} tidak dirender dekat aksinya`)
+    assert.ok(PAGE.includes(`'${area}'`), `area error ${area} tidak dipakai handler`)
+  }
+  assert.ok(PAGE.includes('role="alert"'), 'error inline harus role=alert')
+  assert.ok(PAGE.includes("handleApiError(e, 'Gagal membuat ide cerita Dracin.', 'ide')"), 'error ide harus berarea ide')
+  assert.ok(PAGE.includes("handleApiError(e, 'Gagal membuat episode lanjutan Dracin.', 'lanjut')"), 'error lanjut harus dekat tombol Lanjut')
+  // Daftar scene hanya satu: panel omniScenes kedua yang dobel dibuang,
+  // Copy Semua pindah ke daftar Langkah 4.
+  assert.ok(!PAGE.includes('aria-label="Dialog dan prompt per scene"'), 'panel daftar scene kedua (dobel) masih ada')
+  assert.equal((PAGE.match(/scene siap dicopy/g) || []).length, 1, 'judul daftar scene harus tampil sekali')
+  assert.equal((PAGE.match(/Copy Semua Scene/g) || []).length, 1, 'Copy Semua Scene harus sekali')
+  assert.equal((PAGE.match(/dracinScenes\.map\(\(scene, idx\)/g) || []).length, 1, 'kartu scene Langkah 4 harus sekali')
+  // Merge server gagal -> fallback lokal dengan scene selesai yang sama.
+  const gabungAt = PAGE.indexOf('const gabungkanBatchDracin')
+  assert.ok(gabungAt > 0, 'handler gabungkanBatchDracin tidak ditemukan')
+  const gabungFn = PAGE.slice(gabungAt, PAGE.indexOf('// ── Batch server Drama Cina', gabungAt))
+  assert.ok(gabungFn.includes('/merge`'), 'merge server tidak dicoba dulu')
+  assert.ok(gabungFn.includes('await mergeBatchVideosLokal(doneUrls, catatanServer)'), 'merge server gagal harus lanjut merge lokal')
+  assert.ok(PAGE.includes('onClick={() => void gabungkanBatchDracin()}'), 'tombol gabung harus memakai handler fallback')
+  // Teks simpan jujur: sumber gabungan menentukan klaim server/lokal.
+  assert.ok(PAGE.includes("sumber: 'server' | 'lokal'"), 'sumber gabungan tidak dicatat')
+  assert.ok(PAGE.includes("sumber: 'lokal'"), 'gabungan lokal tidak ditandai lokal')
+  assert.ok(PAGE.includes("omniMerged.sumber === 'lokal'"), 'teks gabungan harus kondisional sumber')
+  assert.ok(PAGE.includes('tidak tersimpan di server — unduh MP4-nya sekarang'), 'gabungan lokal harus menyuruh unduh, bukan klaim server')
+  assert.ok(!PAGE.includes('Hasil disimpan permanen di server'), 'klaim simpan permanen tanpa syarat masih ada')
+  assert.ok(PAGE.includes('tersimpan lokal di browser ini (bukan di server)'), 'simpanan cerita/prompt lokal harus jujur')
+  assert.ok(PAGE.includes('jangan tutup tab sampai selesai'), 'progres merge lokal tidak boleh bilang tab boleh ditutup')
+})

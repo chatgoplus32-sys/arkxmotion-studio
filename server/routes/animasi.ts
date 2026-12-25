@@ -12,7 +12,7 @@ import { Router, Response, NextFunction } from 'express'
 import db from '../db.js'
 import { authenticateToken, AuthRequest } from '../middleware/auth.js'
 import { getLicenseState } from '../lib/license.js'
-import { kickAnimasiBatch, type AnimasiInput } from '../lib/animasiWorker.js'
+import { antrekanUlangSceneBatch, kickAnimasiBatch, type AnimasiInput } from '../lib/animasiWorker.js'
 import { ALLOWED_VOICES, DELIVERY } from '../lib/geminiTts.js'
 import { SHORTS_SUB_COLORS } from '../lib/shortsWorker.js'
 
@@ -158,24 +158,14 @@ router.post('/batches/:id/retry-scene', authenticateToken, requireProAnimasi, (r
     const idx = Number(req.body?.idx)
     const row = batchMilik(id, userId)
     if (!row) return res.status(404).json({ error: 'Batch tidak ditemukan' })
-    if (row.status === 'running' || row.status === 'stopping' || row.status === 'queued') {
-      return res.status(409).json({ error: 'Batch masih berjalan — tunggu selesai dulu untuk mengulang scene.' })
-    }
-    const scene = db.prepare('SELECT * FROM animasi_batch_scene WHERE batch_id = ? AND idx = ?').get(id, idx) as any
-    if (!scene) return res.status(404).json({ error: 'Scene tidak ditemukan' })
-    if (scene.status === 'done') return res.status(400).json({ error: 'Scene ini sudah selesai — tidak perlu diulang.' })
-    if (scene.usage_id) {
-      const usage = db.prepare('SELECT status FROM nexabot_usage WHERE id = ?').get(scene.usage_id) as { status: string } | undefined
-      if (usage?.status === 'used') {
-        return res.status(409).json({ error: 'Scene ini punya job yang belum jelas hasilnya (saldo belum direfund) — hubungi admin sebelum mengulang.' })
-      }
-    }
-    db.transaction(() => {
-      db.prepare(`UPDATE animasi_batch_scene SET status = 'queued', usage_id = NULL, upstream_job_id = '', upstream_account_id = '', video_url = '', final_url = '', error = '', updated_at = CURRENT_TIMESTAMP WHERE id = ?`).run(scene.id)
-      db.prepare(`UPDATE animasi_batch SET status = 'queued', merged_url = '', error = '', updated_at = CURRENT_TIMESTAMP WHERE id = ?`).run(id)
-    })()
+    // Antre ulang atomik yang sama dengan Drama Cina (worker bersama):
+    // scene berbayar berjob direkonsiliasi (poll/unduh job yang sama,
+    // tanpa potong/submit baru), bukan terkunci 409 selamanya. ARKX
+    // Animasi tetap tidak mengantrekan retry selagi batch berjalan.
+    const antre = antrekanUlangSceneBatch(id, idx, { bolehSaatBatchJalan: false })
+    if (antre.ok === false) return res.status(antre.status).json({ error: antre.error })
     kickAnimasiBatch()
-    res.json({ batch: publik(batchMilik(id, userId)) })
+    res.json({ batch: publik(batchMilik(id, userId)), retry_mode: antre.rencana })
   } catch (e: any) {
     res.status(500).json({ error: e?.message || 'Gagal mengulang scene' })
   }

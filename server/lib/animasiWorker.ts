@@ -23,9 +23,22 @@
 //   - job upstream menyatakan gagal → Nxbot sendiri mengembalikan kredit akun
 //     server; wallet member ikut direfund.
 //   - timeout/belum jelas SETELAH job dibuat → TIDAK direfund; scene ditandai
-//     error "belum jelas" untuk rekonsiliasi admin (job bisa tetap jadi).
+//     error dengan usage_id + upstream_job_id UTUH. Retry scene seperti itu
+//     adalah REKONSILIASI: poll/unduh job yang SAMA, tanpa potong saldo dan
+//     tanpa submit baru (antrekanUlangSceneBatch) — bukan terkunci 409
+//     selamanya padahal member sudah membayar dan belum menerima video.
+//     Job yang ternyata gagal saat rekonsiliasi direfund di cabang poll,
+//     sesudah itu retry berikutnya submit baru seperti biasa.
+//   - scene sukses di upstream tetapi gagal diunduh/disimpan → sama:
+//     video_url hasil disimpan sebelum unduh, error mempertahankan
+//     usage/job, Retry mengambil job yang sama tanpa charge dobel.
 // STOP kooperatif: run 'stopping' → scene in-flight dibatalkan (refund bila
-// belum ada job, atau ditandai belum jelas bila sudah), scene antre = stopped.
+// belum ada job, atau error rekonsiliasi bila sudah), scene antre = stopped,
+// scene generating yatim (stop + restart, tidak ada run yang memprosesnya)
+// ditandai error yang bisa di-retry, bukan generating selamanya.
+// Finalisasi batch (failed/done/stopped) atomik terhadap retry: retry yang
+// masuk saat worker memfinalisasi membuat finalisasi batal dan antrean
+// dipindai ulang, bukan scene queued yatim di batch final.
 import db from '../db.js'
 import { potongSaldoNexabotServer } from '../routes/nexabotWallet.js'
 import { autoRefundUsage } from './autoRefund.js'
@@ -207,19 +220,6 @@ function simpanScene(id: number, fields: Partial<Pick<SceneRow, 'status' | 'usag
   db.prepare(`UPDATE animasi_batch_scene SET ${set.join(', ')} WHERE id = ?`).run(...params, id)
 }
 
-function simpanBatch(id: number, fields: Partial<Pick<BatchRow, 'status' | 'merged_url' | 'error'>>): void {
-  const set: string[] = []
-  const params: unknown[] = []
-  for (const [k, v] of Object.entries(fields)) {
-    if (v === undefined) continue
-    set.push(`${k} = ?`)
-    params.push(v)
-  }
-  if (!set.length) return
-  set.push('updated_at = CURRENT_TIMESTAMP')
-  db.prepare(`UPDATE animasi_batch SET ${set.join(', ')} WHERE id = ?`).run(...params, id)
-}
-
 function batchBerhenti(id: number): boolean {
   const row = db.prepare('SELECT status FROM animasi_batch WHERE id = ?').get(id) as { status: string } | undefined
   return !row || row.status === 'stopping' || row.status === 'stopped'
@@ -253,6 +253,206 @@ export function klaimSceneUntukProses(sceneId: number): boolean {
  */
 export function tandaiSceneAntreStopped(batchId: number): void {
   db.prepare("UPDATE animasi_batch_scene SET status = 'stopped', error = CASE WHEN error = '' THEN 'Dihentikan operator.' ELSE error END, updated_at = CURRENT_TIMESTAMP WHERE batch_id = ? AND status = 'queued'").run(batchId)
+}
+
+/**
+ * Rencana retry satu scene error/stopped:
+ * - 'rekonsiliasi': scene sudah membayar (usage 'used') dan job upstream
+ *   tercatat — atau admin tanpa usage tetapi berjob. Retry HANYA
+ *   mem-poll/mengunduh job yang sama; usage_id + upstream_job_id +
+ *   video_url dipertahankan, tidak ada potong saldo/submit baru, jadi
+ *   tidak mungkin charge dobel. Ini jalur scene yang sukses tetapi gagal
+ *   diunduh/disimpan, timeout poll, dan stop sesudah job dibuat — dulu
+ *   semuanya terkunci 409 "hubungi admin" selamanya: berbayar, tanpa
+ *   video, tanpa jalan keluar.
+ * - 'submit-baru': usage sudah direfund (job dinyatakan gagal / gagal
+ *   sebelum job) atau belum pernah dipotong — jejak lama dibersihkan,
+ *   worker memotong + submit seperti percobaan pertama.
+ * - 'terkunci': usage 'used' tetapi job TIDAK tercatat (crash di tengah
+ *   submit: job mungkin terbentuk tanpa id) atau baris usage hilang.
+ *   Submit baru bisa menggandakan job upstream, jadi tetap admin.
+ */
+export type RencanaRetryScene = 'rekonsiliasi' | 'submit-baru' | 'terkunci'
+
+export function rencanaRetryScene(
+  scene: { usage_id: number | null; upstream_job_id: string },
+  statusUsage: string | null | undefined,
+): RencanaRetryScene {
+  if (scene.usage_id) {
+    if (statusUsage === 'used') return scene.upstream_job_id ? 'rekonsiliasi' : 'terkunci'
+    if (statusUsage === 'refunded') return 'submit-baru'
+    return 'terkunci' // baris usage hilang/status tak dikenal: jangan tebak uang member
+  }
+  return scene.upstream_job_id ? 'rekonsiliasi' : 'submit-baru'
+}
+
+export type HasilAntreUlangScene =
+  | { ok: true; rencana: RencanaRetryScene }
+  | { ok: false; status: 404 | 409; error: string }
+
+/**
+ * Antrekan ulang satu scene gagal secara ATOMIK (satu transaksi sinkron:
+ * baca batch+scene, putuskan, tulis — tidak ada await di tengah, jadi
+ * retry ganda / stop / finalisasi worker tidak bisa menyela di antara
+ * cek dan tulis; UPDATE bersyarat menjaga proses lain yang balapan).
+ * Scene hanya berpindah dari error/stopped; pemenang pertama yang
+ * mengantrekan, retry berikutnya melihat queued/generating dan ditolak
+ * 409 — tidak ada jalur yang membersihkan usage/job scene in-flight
+ * lalu memicu potong+submit kedua.
+ */
+export function antrekanUlangSceneBatch(
+  batchId: number,
+  idx: number,
+  opsi: { bolehSaatBatchJalan: boolean },
+): HasilAntreUlangScene {
+  const jalankan = db.transaction((): HasilAntreUlangScene => {
+    const batch = db.prepare('SELECT * FROM animasi_batch WHERE id = ?').get(batchId) as BatchRow | undefined
+    if (!batch) return { ok: false, status: 404, error: 'Batch tidak ditemukan' }
+    const scene = db.prepare('SELECT * FROM animasi_batch_scene WHERE batch_id = ? AND idx = ?').get(batchId, idx) as SceneRow | undefined
+    if (!scene) return { ok: false, status: 404, error: 'Scene tidak ditemukan' }
+    if (scene.status === 'done') {
+      return { ok: false, status: 409, error: 'Scene ini sudah selesai — tidak perlu diulang.' }
+    }
+    if (scene.status === 'queued' || scene.status === 'generating') {
+      return { ok: false, status: 409, error: 'Scene ini sedang dibuat — tunggu hasilnya dulu.' }
+    }
+    if (batch.status === 'stopping') {
+      return { ok: false, status: 409, error: 'Batch sedang dihentikan — tunggu berhenti dulu untuk mengulang scene.' }
+    }
+    if (!opsi.bolehSaatBatchJalan && (batch.status === 'queued' || batch.status === 'running')) {
+      return { ok: false, status: 409, error: 'Batch masih berjalan — tunggu selesai dulu untuk mengulang scene.' }
+    }
+    const statusUsage = scene.usage_id
+      ? (db.prepare('SELECT status FROM nexabot_usage WHERE id = ?').get(scene.usage_id) as { status: string } | undefined)?.status
+      : undefined
+    const rencana = rencanaRetryScene(scene, statusUsage)
+    if (rencana === 'terkunci') {
+      return {
+        ok: false,
+        status: 409,
+        error: 'Saldo scene ini sudah terpotong tetapi job-nya tidak tercatat, jadi hasilnya belum bisa dipastikan tanpa risiko dobel — hubungi admin sebelum mengulang.',
+      }
+    }
+    const ubahScene = rencana === 'rekonsiliasi'
+      // Pertahankan usage_id/upstream_job_id/upstream_account_id/video_url:
+      // worker melanjutkan poll+unduh job yang sama, tanpa potong/submit baru.
+      ? db.prepare("UPDATE animasi_batch_scene SET status = 'queued', final_url = '', error = '', updated_at = CURRENT_TIMESTAMP WHERE id = ? AND status IN ('error','stopped')").run(scene.id)
+      : db.prepare("UPDATE animasi_batch_scene SET status = 'queued', usage_id = NULL, upstream_job_id = '', upstream_account_id = '', video_url = '', final_url = '', error = '', updated_at = CURRENT_TIMESTAMP WHERE id = ? AND status IN ('error','stopped')").run(scene.id)
+    if (ubahScene.changes !== 1) {
+      return { ok: false, status: 409, error: 'Scene ini sedang dibuat — tunggu hasilnya dulu.' }
+    }
+    // Batch running tetap running (worker aktif memindai ulang antrean;
+    // finalisasinya batal bila antrean ini muncul di tengah finalisasi).
+    // Batch final/stopped dihidupkan lagi. Stopping sudah ditolak di atas
+    // dan syarat status di sini menjaga balapan proses lain: bila batch
+    // berubah jadi stopping, seluruh transaksi dibatalkan.
+    const ubahBatch = db.prepare(
+      "UPDATE animasi_batch SET status = CASE WHEN status = 'running' THEN 'running' ELSE 'queued' END, merged_url = '', error = '', updated_at = CURRENT_TIMESTAMP WHERE id = ? AND status != 'stopping'",
+    ).run(batchId)
+    if (ubahBatch.changes !== 1) {
+      throw new Error('__retry_batch_stopping__')
+    }
+    return { ok: true, rencana }
+  })
+  try {
+    return jalankan()
+  } catch (e: any) {
+    if (e?.message === '__retry_batch_stopping__') {
+      return { ok: false, status: 409, error: 'Batch sedang dihentikan — tunggu berhenti dulu untuk mengulang scene.' }
+    }
+    throw e
+  }
+}
+
+/**
+ * Finalisasi STOP satu batch: scene antre → stopped, scene generating
+ * YATIM → error yang bisa di-retry, batch → stopped, dalam satu transaksi.
+ * Prasyarat pemanggil: tidak ada run aktif yang sedang memproses scene
+ * batch ini (worker memanggilnya sesudah antrean run-nya habis, atau saat
+ * tick menemukan batch stopping/stopped tanpa run — mis. sesudah restart).
+ * Tanpa ini, scene generating berjob pada batch yang di-stop lalu server
+ * restart tidak pernah disentuh lagi: batch stopped tidak dipindai tick
+ * dan retry menolak scene generating — yatim selamanya, sudah berbayar.
+ * Jejak usage/job/video_url dipertahankan supaya Retry = rekonsiliasi
+ * job yang sama tanpa charge dobel.
+ */
+export function finalisasiStopBatch(batchId: number): void {
+  db.transaction(() => {
+    tandaiSceneAntreStopped(batchId)
+    const yatim = db.prepare(
+      "SELECT * FROM animasi_batch_scene WHERE batch_id = ? AND status = 'generating'",
+    ).all(batchId) as SceneRow[]
+    for (const scene of yatim) {
+      const pesan = scene.upstream_job_id
+        ? 'Dihentikan operator; job sudah dibuat di ARKX Nxbot sehingga saldo belum direfund — tekan Retry untuk memeriksa/mengambil job yang sama tanpa potong saldo baru.'
+        : scene.usage_id
+          ? 'Dihentikan operator sesudah saldo terpotong tetapi job belum tercatat — hubungi admin sebelum mengulang agar tidak dobel.'
+          : 'Dihentikan operator; job sebelumnya tidak bisa dilacak. Silakan Retry scene ini.'
+      db.prepare("UPDATE animasi_batch_scene SET status = 'error', error = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND status = 'generating'")
+        .run(pesan, scene.id)
+    }
+    db.prepare("UPDATE animasi_batch SET status = 'stopped', updated_at = CURRENT_TIMESTAMP WHERE id = ? AND status IN ('queued','running','stopping','stopped')")
+      .run(batchId)
+  })()
+}
+
+/**
+ * Coba finalisasi batch (done/failed) secara atomik terhadap retry.
+ * Keputusan diambil dari baris TERBARU di dalam transaksi:
+ * - 'antrean': masih ada scene queued/generating (retry masuk saat worker
+ *   memfinalisasi) → batch TIDAK ditandai final; pemanggil memindai ulang
+ *   antrean. Dulu finalisasi menimpa status jadi failed dan scene retry
+ *   tertinggal queued di batch final — tidak dipindai tick, retry menolak
+ *   scene queued, yatim selamanya.
+ * - 'berhenti': batch stopping/stopped (stop masuk saat finalisasi/merge)
+ *   → pemanggil menjalankan finalisasiStopBatch.
+ * - 'final': status batch ditulis dari fields (atau hasil callback atas
+ *   scene terbaru, untuk hitungan selesai/gagal yang tidak basi).
+ */
+export function cobaFinalisasiBatch(
+  batchId: number,
+  fields: Partial<Pick<BatchRow, 'status' | 'merged_url' | 'error'>> | ((scenes: SceneRow[]) => Partial<Pick<BatchRow, 'status' | 'merged_url' | 'error'>>),
+): 'final' | 'antrean' | 'berhenti' {
+  return db.transaction((): 'final' | 'antrean' | 'berhenti' => {
+    const batch = db.prepare('SELECT * FROM animasi_batch WHERE id = ?').get(batchId) as BatchRow | undefined
+    if (!batch || batch.status === 'stopping' || batch.status === 'stopped') return 'berhenti'
+    const scenes = db.prepare('SELECT * FROM animasi_batch_scene WHERE batch_id = ? ORDER BY idx').all(batchId) as SceneRow[]
+    if (scenes.some((x) => x.status === 'queued' || x.status === 'generating')) return 'antrean'
+    const isi = typeof fields === 'function' ? fields(scenes) : fields
+    const set: string[] = []
+    const params: unknown[] = []
+    for (const [k, v] of Object.entries(isi)) {
+      if (v === undefined) continue
+      set.push(`${k} = ?`)
+      params.push(v)
+    }
+    if (!set.length) return 'antrean'
+    set.push('updated_at = CURRENT_TIMESTAMP')
+    const hasil = db.prepare(
+      `UPDATE animasi_batch SET ${set.join(', ')} WHERE id = ? AND status IN ('queued','running')`,
+    ).run(...params, batchId)
+    return hasil.changes === 1 ? 'final' : 'berhenti'
+  })()
+}
+
+/**
+ * Batch yang perlu disentuh tick: yang aktif (queued/running/stopping)
+ * PLUS batch final yang masih menyimpan scene queued/generating (yatim
+ * sisa stop+restart atau race retry-vs-finalisasi dari sebelum perbaikan
+ * ini). Batch stopped yatim difinalisasi stop (scene jadi error/stopped
+ * yang bisa di-retry); batch failed/done yatim diproses lagi antreannya.
+ * Batch final bersih tidak pernah dipilih, jadi tidak ada loop.
+ */
+export function batchPerluDiproses(): BatchRow[] {
+  return db.prepare(
+    `SELECT * FROM animasi_batch
+     WHERE status IN ('queued','running','stopping')
+        OR (status IN ('stopped','failed','done')
+            AND EXISTS (SELECT 1 FROM animasi_batch_scene s
+                        WHERE s.batch_id = animasi_batch.id
+                          AND s.status IN ('queued','generating')))
+     ORDER BY id LIMIT 10`,
+  ).all() as BatchRow[]
 }
 
 /** Batas unduhan media karakter (sheet/foto) — streaming berhenti di sini. */
@@ -331,11 +531,18 @@ async function prosesScene(
   let jobId = scene.upstream_job_id || ''
   let accountId = scene.upstream_account_id || ''
   let sudahPunyaJob = !!jobId
+  // True sesudah poll menyatakan job sukses: kegagalan sesudah titik ini
+  // (unduh/watermark/TTS/ffmpeg/simpan) BUKAN kegagalan render — saldo
+  // tidak direfund, tidak ada auto-retry safety/submit baru; Retry manual
+  // merekonsiliasi job yang sama tanpa charge dobel.
+  let hasilSudahJadi = false
+  const pesanBerhentiBerjob =
+    'Dihentikan operator; job sudah dibuat di ARKX Nxbot sehingga saldo belum direfund — tekan Retry untuk memeriksa/mengambil job yang sama tanpa potong saldo baru.'
 
   try {
     if (batchBerhenti(batch.id)) {
       if (sudahPunyaJob) {
-        simpanScene(scene.id, { status: 'error', error: 'Dihentikan operator; job sudah dibuat di ARKX Nxbot sehingga saldo tidak direfund otomatis.' })
+        simpanScene(scene.id, { status: 'error', error: pesanBerhentiBerjob })
       } else {
         refund(usageId)
         simpanScene(scene.id, { status: 'stopped', error: 'Dihentikan operator; saldo direfund.' })
@@ -445,12 +652,18 @@ async function prosesScene(
     let hasilUrl = ''
     while (true) {
       if (batchBerhenti(batch.id)) {
-        simpanScene(scene.id, { status: 'error', error: 'Dihentikan operator; job sudah dibuat di ARKX Nxbot sehingga saldo tidak direfund otomatis.' })
+        simpanScene(scene.id, { status: 'error', error: pesanBerhentiBerjob })
         return
       }
       const st = await fetchNexabotOmniStatusSession(jobId, accountId)
       if (st.state === 'success') {
         hasilUrl = st.resultUrl
+        hasilSudahJadi = true
+        // Simpan URL hasil SEBELUM unduh: bila proses mati/gagal sesudah
+        // titik ini, scene tetap memegang bukti hasil berbayarnya dan
+        // Retry merekonsiliasi job yang sama (poll ulang + unduh), bukan
+        // submit/potong baru.
+        if (hasilUrl) simpanScene(scene.id, { video_url: hasilUrl })
         break
       }
       if (st.state === 'failed') {
@@ -459,29 +672,42 @@ async function prosesScene(
       }
       gagalBeruntun = st.state === 'unknown' ? gagalBeruntun + 1 : 0
       if (gagalBeruntun >= POLL_GAGAL_MAKS) {
-        // Job mungkin tetap jadi: jangan refund, tandai untuk admin.
-        simpanScene(scene.id, { status: 'error', error: `Status tidak bisa dibaca ${POLL_GAGAL_MAKS}× berturut-turut; job ${jobId} mungkin tetap selesai di ARKX Nxbot. Saldo belum direfund.` })
+        // Job mungkin tetap jadi: jangan refund. Retry = rekonsiliasi
+        // job yang sama (poll lagi); bila ternyata gagal, refund di sana.
+        simpanScene(scene.id, { status: 'error', error: `Status tidak bisa dibaca ${POLL_GAGAL_MAKS}× berturut-turut; job ${jobId} mungkin tetap selesai di ARKX Nxbot. Saldo belum direfund — tekan Retry untuk memeriksa job yang sama tanpa potong saldo baru.` })
         return
       }
       if (Date.now() - mulaiPoll > MAKS_POLL_MS) {
-        simpanScene(scene.id, { status: 'error', error: `Batas waktu pantau habis; job ${jobId} mungkin tetap selesai di ARKX Nxbot. Saldo belum direfund.` })
+        simpanScene(scene.id, { status: 'error', error: `Batas waktu pantau habis; job ${jobId} mungkin tetap selesai di ARKX Nxbot. Saldo belum direfund — tekan Retry untuk memeriksa job yang sama tanpa potong saldo baru.` })
         return
       }
       await tidur(POLL_MS)
     }
 
     // ── Unduh hasil upstream ──
-    let videoBuf: Buffer | null = null
-    if (hasilUrl) {
-      try { videoBuf = await ambilBuffer(hasilUrl) } catch { videoBuf = null }
-    }
-    if (!videoBuf) {
-      const res = await fetchNexabotOmniDownloadSession(jobId, accountId)
-      if (!res || !res.ok) {
-        simpanScene(scene.id, { status: 'error', error: 'Hasil jadi tetapi gagal diunduh dari ARKX Nxbot. Saldo belum direfund — coba Retry.' })
-        return
-      }
-      videoBuf = Buffer.from(await res.arrayBuffer())
+    // Dicoba ulang beberapa kali (URL hasil dulu, lalu endpoint download
+    // sesi) sebelum menyerah: kegagalan jaringan sesaat tidak boleh
+    // mengubah scene berbayar yang sudah jadi menjadi error. Buffer
+    // kosong dianggap gagal. Bila tetap gagal, usage/job/video_url utuh
+    // dan Retry merekonsiliasi job yang sama tanpa charge dobel.
+    let videoBuf: Buffer
+    try {
+      videoBuf = await cobaUlang(3, async () => {
+        if (hasilUrl) {
+          try {
+            const buf = await ambilBuffer(hasilUrl)
+            if (buf.length > 0) return buf
+          } catch { /* lanjut ke endpoint download sesi */ }
+        }
+        const res = await fetchNexabotOmniDownloadSession(jobId, accountId)
+        if (!res || !res.ok) throw new Error('unduhan upstream tidak tersedia')
+        const buf = Buffer.from(await res.arrayBuffer())
+        if (buf.length === 0) throw new Error('unduhan upstream kosong')
+        return buf
+      }, (n) => 1_000 * 2 ** n)
+    } catch {
+      simpanScene(scene.id, { status: 'error', error: 'Hasil sudah jadi di ARKX Nxbot tetapi gagal diunduh. Saldo belum direfund — tekan Retry untuk mengambil job yang sama tanpa potong saldo baru.' })
+      return
     }
 
     // ── Bersihkan watermark upstream (pola Affiliate Automation) ──
@@ -514,8 +740,11 @@ async function prosesScene(
       akhirBuf = await tempelSuaraVideo(videoBuf, wav, { assText, music, musicVolume: input.musicVolume })
     }
 
-    const finalUrl = await simpanVideo(akhirBuf, 'animasi-batch')
-    simpanScene(scene.id, { status: 'done', video_url: hasilUrl, final_url: finalUrl, error: '' })
+    // Simpan permanen dicoba ulang: gagal simpan sesaat (R2/disk) tidak
+    // boleh membuang video berbayar yang sudah terunduh. Bila tetap
+    // gagal, catch menandai error rekonsiliasi (usage/job/video_url utuh).
+    const finalUrl = await cobaUlang(3, () => simpanVideo(akhirBuf, 'animasi-batch'), (n) => 1_000 * 2 ** n)
+    simpanScene(scene.id, { status: 'done', video_url: hasilUrl || scene.video_url || '', final_url: finalUrl, error: '' })
   } catch (e: any) {
     const pesanMentah = String(e?.message || e || 'Gagal membuat video')
     // Refund hanya bila job belum pernah dibuat (kalau sudah, keputusan refund
@@ -530,7 +759,7 @@ async function prosesScene(
     // pernah masuk jalur ini. Selama retry, status scene tetap
     // 'generating' dengan catatan retry (bukan error final) supaya UI
     // menampilkan scene sedang dicoba ulang otomatis.
-    if (input.mode === 'dracin' && ditolakSafetyFilterDracin(pesanMentah) && upayaSafety < MAKS_RETRY_SAFETY_DRACIN && !batchBerhenti(batch.id)) {
+    if (!hasilSudahJadi && input.mode === 'dracin' && ditolakSafetyFilterDracin(pesanMentah) && upayaSafety < MAKS_RETRY_SAFETY_DRACIN && !batchBerhenti(batch.id)) {
       const promptAsli = opsi.promptOverride ?? amankanPromptAwalDracin(input.scenes[scene.idx]?.video_prompt ?? '')
       simpanScene(scene.id, { status: 'generating', usage_id: null, upstream_job_id: '', upstream_account_id: '', error: catatanRetrySafetyDracin(upayaSafety + 1) })
       await prosesScene(
@@ -542,9 +771,14 @@ async function prosesScene(
       )
       return
     }
-    const pesan = input.mode === 'dracin' && ditolakSafetyFilterDracin(pesanMentah)
-      ? PESAN_SAFETY_FINAL_DRACIN
-      : pesanMentah.slice(0, 400)
+    const pesan = hasilSudahJadi
+      // Render sudah sukses+berbayar; yang gagal hanya pengambilan/
+      // penyimpanan hasil. Jangan klaim saldo direfund (tidak) dan
+      // jangan arahkan submit baru: Retry merekonsiliasi job yang sama.
+      ? `Hasil scene sudah jadi di ARKX Nxbot tetapi gagal diambil/disimpan (${pesanMentah.slice(0, 200)}). Saldo belum direfund — tekan Retry untuk mengambil job yang sama tanpa potong saldo baru.`
+      : input.mode === 'dracin' && ditolakSafetyFilterDracin(pesanMentah)
+        ? PESAN_SAFETY_FINAL_DRACIN
+        : pesanMentah.slice(0, 400)
     simpanScene(scene.id, { status: 'error', error: pesan })
   }
 }
@@ -553,7 +787,24 @@ async function prosesScene(
 async function prosesBatch(batch: BatchRow): Promise<void> {
   const input = bacaInput(batch)
   const admin = isAdminUser(batch.user_id)
-  if (batch.status === 'queued') simpanBatch(batch.id, { status: 'running' })
+  // Transisi ke running BERSYARAT: stop yang masuk sesudah tick memilih
+  // batch ini (queued → stopping) tidak boleh ditimpa jadi running.
+  // Batch final yatim (failed/done masih berantrean, sisa race lama)
+  // dihidupkan lagi hanya bila antreannya memang ada.
+  db.prepare(
+    `UPDATE animasi_batch SET status = 'running', updated_at = CURRENT_TIMESTAMP
+     WHERE id = ? AND (status = 'queued'
+       OR (status IN ('failed','done') AND EXISTS (
+         SELECT 1 FROM animasi_batch_scene s
+         WHERE s.batch_id = animasi_batch.id AND s.status IN ('queued','generating'))))`,
+  ).run(batch.id)
+  if (batchBerhenti(batch.id)) {
+    // Batch stopping/stopped tanpa run aktif (stop sebelum tick jalan,
+    // atau stop + restart): finalisasi stop menyembuhkan scene antre
+    // dan generating yatim jadi stopped/error yang bisa di-retry.
+    finalisasiStopBatch(batch.id)
+    return
+  }
 
   const konkurensi = Math.max(1, Math.min(3, input.scenes.length || 1))
   const jalankanScene = async (scene: SceneRow) => {
@@ -571,56 +822,109 @@ async function prosesBatch(batch: BatchRow): Promise<void> {
     await prosesScene(batch, scene, input, admin)
   }
 
-  // Pindai ulang antrean: scene gagal yang diantrekan ulang SAAT batch
-  // masih berjalan (tombol "Ulangi Scene Gagal" untuk scene lain) harus
-  // ikut diproses run ini, bukan yatim setelah batch ditandai failed.
+  // Pindai ulang antrean + finalisasi atomik: scene gagal yang
+  // diantrekan ulang SAAT batch berjalan ATAU saat worker sedang
+  // memfinalisasi (failed/done) harus ikut diproses run ini. Finalisasi
+  // yang menemukan antrean baru batal ('antrean') dan loop memindai
+  // lagi — bukan menimpa batch jadi final dengan scene queued yatim.
   while (true) {
-    const antrean = db.prepare("SELECT * FROM animasi_batch_scene WHERE batch_id = ? AND status IN ('queued','generating') ORDER BY idx").all(batch.id) as SceneRow[]
-    if (antrean.length === 0) break
-    const pekerja = async () => {
-      while (antrean.length > 0) {
-        const scene = antrean.shift() as SceneRow
-        await jalankanScene(scene)
-      }
+    if (batchBerhenti(batch.id)) {
+      // Stop masuk selama drain: scene in-flight run ini sudah selesai
+      // memutuskan nasibnya; sisanya (antre/generating yatim) difinalisasi
+      // stop, bukan dipindai ulang tanpa akhir.
+      finalisasiStopBatch(batch.id)
+      return
     }
-    await Promise.all(Array.from({ length: Math.min(konkurensi, antrean.length || 1) }, pekerja))
-    if (batchBerhenti(batch.id)) break
-  }
+    const antrean = db.prepare("SELECT * FROM animasi_batch_scene WHERE batch_id = ? AND status IN ('queued','generating') ORDER BY idx").all(batch.id) as SceneRow[]
+    if (antrean.length > 0) {
+      const pekerja = async () => {
+        while (antrean.length > 0) {
+          const scene = antrean.shift() as SceneRow
+          await jalankanScene(scene)
+        }
+      }
+      await Promise.all(Array.from({ length: Math.min(konkurensi, antrean.length || 1) }, pekerja))
+      // Antrean snapshot habis, tetapi retry bisa masuk selama drain;
+      // putaran berikut memindai ulang sebelum finalisasi apa pun.
+      continue
+    }
 
-  if (batchBerhenti(batch.id)) {
-    tandaiSceneAntreStopped(batch.id)
-    simpanBatch(batch.id, { status: 'stopped' })
-    return
-  }
+    if (batchBerhenti(batch.id)) {
+      finalisasiStopBatch(batch.id)
+      return
+    }
 
-  const semua = db.prepare('SELECT * FROM animasi_batch_scene WHERE batch_id = ? ORDER BY idx').all(batch.id) as SceneRow[]
-  const selesai = semua.filter((x) => x.status === 'done' && x.final_url)
-  if (selesai.length !== semua.length) {
-    const gagal = semua.filter((x) => x.status === 'error').length
-    simpanBatch(batch.id, { status: 'failed', error: `${selesai.length}/${semua.length} scene berhasil${gagal ? `, ${gagal} gagal` : ''}. Ulangi scene yang gagal atau gabungkan yang jadi.` })
-    return
-  }
+    const semua = db.prepare('SELECT * FROM animasi_batch_scene WHERE batch_id = ? ORDER BY idx').all(batch.id) as SceneRow[]
+    const selesai = semua.filter((x) => x.status === 'done' && x.final_url)
+    if (semua.length === 0 || selesai.length !== semua.length) {
+      const hasil = cobaFinalisasiBatch(batch.id, (scenes) => {
+        const jadi = scenes.filter((x) => x.status === 'done' && x.final_url).length
+        const gagal = scenes.filter((x) => x.status === 'error').length
+        return {
+          status: 'failed',
+          error: scenes.length === 0
+            ? 'Batch tidak punya scene.'
+            : `${jadi}/${scenes.length} scene berhasil${gagal ? `, ${gagal} gagal` : ''}. Ulangi scene yang gagal atau gabungkan yang jadi.`,
+        }
+      })
+      if (hasil === 'final') return
+      if (hasil === 'berhenti') {
+        finalisasiStopBatch(batch.id)
+        return
+      }
+      continue // retry masuk di tengah finalisasi: proses antreannya
+    }
 
-  try {
-    const buffers: Buffer[] = []
-    for (const x of semua) buffers.push(await ambilBuffer(x.final_url))
-    const gabung = buffers.length > 1 ? await gabungVideo(buffers) : buffers[0]
-    const mergedUrl = await simpanVideo(gabung, 'animasi-batch-merged')
-    simpanBatch(batch.id, { status: 'done', merged_url: mergedUrl, error: '' })
-  } catch (e: any) {
-    simpanBatch(batch.id, { status: 'failed', error: `Scene berhasil tetapi gagal digabung: ${String(e?.message || e).slice(0, 300)}` })
+    // Semua scene done: gabung. Selama merge (unduh+ffmpeg+simpan bisa
+    // lama) stop/retry bisa masuk, jadi penulisan status done lewat
+    // cobaFinalisasiBatch yang membaca ulang keadaan terbaru.
+    let mergedUrl: string
+    try {
+      const buffers: Buffer[] = []
+      for (const x of semua) buffers.push(await ambilBuffer(x.final_url))
+      const gabung = buffers.length > 1 ? await gabungVideo(buffers) : buffers[0]
+      mergedUrl = await cobaUlang(3, () => simpanVideo(gabung, 'animasi-batch-merged'), (n) => 1_000 * 2 ** n)
+    } catch (e: any) {
+      const hasil = cobaFinalisasiBatch(batch.id, {
+        status: 'failed',
+        error: `Scene berhasil tetapi gagal digabung: ${String(e?.message || e).slice(0, 300)}`,
+      })
+      if (hasil === 'final') return
+      if (hasil === 'berhenti') {
+        finalisasiStopBatch(batch.id)
+        return
+      }
+      continue
+    }
+    const hasil = cobaFinalisasiBatch(batch.id, { status: 'done', merged_url: mergedUrl, error: '' })
+    if (hasil === 'final') return
+    if (hasil === 'berhenti') {
+      // Stop masuk saat merge: hormati stop (batch stopped), tetapi
+      // hasil gabungan yang sudah jadi tetap disimpan sebagai merged_url.
+      db.prepare("UPDATE animasi_batch SET merged_url = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND status IN ('stopping','stopped')")
+        .run(mergedUrl, batch.id)
+      finalisasiStopBatch(batch.id)
+      return
+    }
+    // 'antrean': scene berubah selama merge; proses antrean lalu gabung ulang.
   }
 }
 
 function jalankanTick(): void {
-  const rows = db.prepare("SELECT * FROM animasi_batch WHERE status IN ('queued','running','stopping') ORDER BY id LIMIT 10").all() as BatchRow[]
-  for (const batch of rows) {
+  for (const batch of batchPerluDiproses()) {
     if (runsAktif.has(batch.id)) continue
     runsAktif.add(batch.id)
     prosesBatch(batch)
       .catch((e) => {
         console.error('[animasi-worker] batch gagal:', e?.message || e)
-        simpanBatch(batch.id, { status: 'failed', error: String(e?.message || e).slice(0, 300) })
+        // Finalisasi kegagalan pun atomik terhadap retry/stop: jangan
+        // menimpa batch jadi failed bila antrean retry baru masuk
+        // (tick berikutnya memprosesnya) atau operator sedang stop.
+        const hasil = cobaFinalisasiBatch(batch.id, {
+          status: 'failed',
+          error: String(e?.message || e).slice(0, 300),
+        })
+        if (hasil === 'berhenti') finalisasiStopBatch(batch.id)
       })
       .finally(() => runsAktif.delete(batch.id))
   }
@@ -644,7 +948,18 @@ export async function gabungBatchSelesai(batchId: number): Promise<string> {
   for (const x of selesai) buffers.push(await ambilBuffer(x.final_url))
   const gabung = await gabungVideo(buffers)
   const mergedUrl = await simpanVideo(gabung, 'animasi-batch-merged')
-  db.prepare("UPDATE animasi_batch SET merged_url = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?").run(mergedUrl, batchId)
+  // Retry yang masuk selama merge mengantrekan scene lagi: merged_url
+  // hasil gabungan sebagian ini basi dan tidak boleh menimpa batch yang
+  // sedang jalan lagi. Worker menggabung ulang sesudah scene itu jadi.
+  const hasil = db.prepare(
+    `UPDATE animasi_batch SET merged_url = ?, updated_at = CURRENT_TIMESTAMP
+     WHERE id = ? AND NOT EXISTS (
+       SELECT 1 FROM animasi_batch_scene s
+       WHERE s.batch_id = animasi_batch.id AND s.status IN ('queued','generating'))`,
+  ).run(mergedUrl, batchId)
+  if (hasil.changes !== 1) {
+    throw new Error('Batch berubah selama penggabungan (ada scene yang diantrekan ulang) — tunggu scene selesai lalu gabungkan lagi.')
+  }
   return mergedUrl
 }
 
