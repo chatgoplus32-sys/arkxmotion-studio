@@ -81,10 +81,16 @@ function seedCampaign(userId: number): { campaignId: number } {
 }
 
 function seedVarian(userId: number, campaignId: number, status = 'draft'): number {
+  // Script wajib lolos template dialog terkunci di /start (7f01eef):
+  // hook = kalimat pertama persis, total script+CTA 23–25 kata (15 detik),
+  // CTA pola klik keranjang. Hook/script/CTA lama ('Hook'/'skrip'/'')
+  // ditolak 400 sebelum saldo dicek.
+  const hook = 'Kulit kering bikin wajah kusam dan terlihat lelah tiap pagi hari.'
+  const script = `${hook} Serum ini melembapkan kulit tanpa rasa lengket sama sekali.`
   return Number(
     db.prepare(
-      "INSERT INTO affiliate_auto_variant (user_id, campaign_id, hook, script, video_prompt, status) VALUES (?, ?, 'Hook', 'skrip', 'prompt video', ?)",
-    ).run(userId, campaignId, status).lastInsertRowid,
+      "INSERT INTO affiliate_auto_variant (user_id, campaign_id, hook, script, cta, video_prompt, status) VALUES (?, ?, ?, ?, 'Klik keranjangnya sekarang juga ya', 'prompt video', ?)",
+    ).run(userId, campaignId, hook, script, status).lastInsertRowid,
   )
 }
 
