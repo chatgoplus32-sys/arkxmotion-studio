@@ -264,7 +264,7 @@ export function AccountStatus() {
                     {planLabel}
                   </span>
                   <span className="text-[10px] text-muted-foreground">
-                    {isAdmin ? 'Akses admin penuh' : isPro ? (proSince ? `Pro sejak ${proSince}` : 'Semua fitur Pro aktif') : '6 fitur premium terkunci'}
+                    {isAdmin ? 'Akses admin penuh' : isPro ? (proSince ? `Pro sejak ${proSince}` : 'Semua fitur Pro aktif') : 'Free: Image to Video + Edit Image'}
                   </span>
                 </div>
               </div>

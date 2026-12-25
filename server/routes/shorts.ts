@@ -14,6 +14,7 @@ import { potongSaldoNexabotServer } from './nexabotWallet.js'
 import { kickShortsJob, SHORTS_MOTION_API, SHORTS_TRANSITION_API, SHORTS_ORIENTATION_API, SHORTS_SUB_COLORS } from '../lib/shortsWorker.js'
 import { listNexabotVoices } from '../lib/arkxNexabot.js'
 import { isAdminUser } from '../lib/nexabotChargeTicket.js'
+import { requirePro } from '../middleware/requirePro.js'
 
 const router = Router()
 
@@ -43,7 +44,7 @@ function publik(row: any) {
   }
 }
 
-router.get('/voices', authenticateToken, async (_req: AuthRequest, res: Response) => {
+router.get('/voices', authenticateToken, requirePro('Shorts Studio'), async (_req: AuthRequest, res: Response) => {
   try {
     const voices = await listNexabotVoices()
     res.json({ voices: voices || [] })
@@ -52,12 +53,12 @@ router.get('/voices', authenticateToken, async (_req: AuthRequest, res: Response
   }
 })
 
-router.get('/jobs', authenticateToken, (req: AuthRequest, res: Response) => {
+router.get('/jobs', authenticateToken, requirePro('Shorts Studio'), (req: AuthRequest, res: Response) => {
   const rows = db.prepare('SELECT * FROM shorts_job WHERE user_id = ? ORDER BY id DESC LIMIT 20').all(req.user!.id) as any[]
   res.json({ jobs: rows.map(publik) })
 })
 
-router.post('/jobs', authenticateToken, (req: AuthRequest, res: Response) => {
+router.post('/jobs', authenticateToken, requirePro('Shorts Studio'), (req: AuthRequest, res: Response) => {
   if (!SHORTS_ENABLED) {
     return res.status(503).json({ error: 'Shorts Studio sedang nonaktif di server' })
   }
@@ -133,7 +134,7 @@ router.post('/jobs', authenticateToken, (req: AuthRequest, res: Response) => {
   res.status(201).json({ job: publik(row), balance, deducted, unlimited, admin })
 })
 
-router.get('/jobs/:id', authenticateToken, (req: AuthRequest, res: Response) => {
+router.get('/jobs/:id', authenticateToken, requirePro('Shorts Studio'), (req: AuthRequest, res: Response) => {
   const id = Number(req.params.id)
   if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ error: 'ID tidak valid' })
   const row = db.prepare('SELECT * FROM shorts_job WHERE id = ? AND user_id = ?').get(id, req.user!.id) as any
@@ -158,7 +159,7 @@ function hapusFileHasil(resultUrl: string): void {
   } catch { /* cleanup file tidak boleh menggagalkan hapus riwayat */ }
 }
 
-router.delete('/jobs/:id', authenticateToken, (req: AuthRequest, res: Response) => {
+router.delete('/jobs/:id', authenticateToken, requirePro('Shorts Studio'), (req: AuthRequest, res: Response) => {
   const id = Number(req.params.id)
   if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ error: 'ID tidak valid' })
   const row = db.prepare('SELECT * FROM shorts_job WHERE id = ? AND user_id = ?').get(id, req.user!.id) as any
@@ -171,7 +172,7 @@ router.delete('/jobs/:id', authenticateToken, (req: AuthRequest, res: Response) 
   res.json({ ok: true })
 })
 
-router.delete('/jobs', authenticateToken, (req: AuthRequest, res: Response) => {
+router.delete('/jobs', authenticateToken, requirePro('Shorts Studio'), (req: AuthRequest, res: Response) => {
   const rows = db.prepare("SELECT result_url FROM shorts_job WHERE user_id = ? AND status NOT IN ('queued','running')")
     .all(req.user!.id) as { result_url: string }[]
   const info = db.prepare("DELETE FROM shorts_job WHERE user_id = ? AND status NOT IN ('queued','running')")
@@ -184,7 +185,7 @@ router.delete('/jobs', authenticateToken, (req: AuthRequest, res: Response) => {
 
 const APP_URL = (process.env.APP_URL || 'https://arkxmotion-studio.win').replace(/\/+$/, '')
 
-router.get('/jobs/:id/download', authenticateToken, async (req: AuthRequest, res: Response) => {
+router.get('/jobs/:id/download', authenticateToken, requirePro('Shorts Studio'), async (req: AuthRequest, res: Response) => {
   const id = Number(req.params.id)
   if (!Number.isInteger(id) || id <= 0) return res.status(400).json({ error: 'ID tidak valid' })
   const row = db.prepare('SELECT * FROM shorts_job WHERE id = ? AND user_id = ?').get(id, req.user!.id) as any

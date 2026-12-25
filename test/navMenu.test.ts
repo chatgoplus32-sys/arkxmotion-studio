@@ -28,7 +28,29 @@ test('pencarian menu paham kata awam & sinonim', () => {
 })
 
 test('bottom nav & shortcut dashboard menunjuk rute menu yang ada', () => {
-  assert.deepEqual(BOTTOM_NAV.map((i) => i.label), ['Beranda','Buat Video','Buat Gambar','Hasil Saya'])
+  assert.deepEqual(BOTTOM_NAV.map((i) => i.label), ['Beranda','Buat Video','Edit Gambar','Hasil Saya'])
   for (const i of [...BOTTOM_NAV, ...DASHBOARD_SHORTCUTS])
     assert.ok(NAV_ITEMS.some((n) => n.href === i.href), i.href)
+})
+
+test('member Free hanya Image to Video + Edit Image, fitur lain Pro', async () => {
+  const { NAV_ITEMS, FREE_FEATURE_HREFS } = await import('../src/lib/navMenu.ts')
+  assert.deepEqual([...FREE_FEATURE_HREFS], ['/generate/image-to-video', '/generate/edit-image'])
+  const akun = new Set(['/dashboard', '/hasil', '/queue', '/my-generation-activity', '/saldo', '/license', '/providers', '/tools/gemini-keys', '/settings'])
+  for (const item of NAV_ITEMS) {
+    if (akun.has(item.href) || FREE_FEATURE_HREFS.includes(item.href as any)) {
+      assert.ok(!item.pro, `${item.href} harus terbuka untuk Free`)
+    } else {
+      assert.ok(item.pro, `${item.href} harus khusus Pro`)
+    }
+  }
+  const { readFileSync } = await import('node:fs')
+  const app = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8')
+  for (const path of ['/generate/affiliate-automation', '/generate/arkx-health', '/generate/dracin', '/generate/shorts', '/generate/motion', '/generate/image-studio', '/generate/auto-content']) {
+    assert.ok(app.includes(`path="${path}" element={<ProRoute>`), `${path} wajib ProRoute`)
+  }
+  assert.ok(app.includes('path="/generate/image-to-video" element={<ImageToVideoPage />}'))
+  assert.ok(app.includes('path="/generate/edit-image" element={<EditImagePage />}'))
+  const shorts = readFileSync(new URL('../server/routes/shorts.ts', import.meta.url), 'utf8')
+  assert.ok(shorts.includes("requirePro('Shorts Studio')"), 'API Shorts wajib gerbang Pro server')
 })

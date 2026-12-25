@@ -408,47 +408,47 @@ export default function App() {
                         <Route path="/my-generation-activity" element={<MyGenerationActivityPage />} />
                         <Route path="/saldo" element={<SaldoLayananPage />} />
                         <Route path="/quick-start" element={<QuickStartPage />} />
-                        <Route path="/command" element={<CommandPage />} />
-                        <Route path="/generate/motion" element={<MotionPage />} />
-                        <Route path="/generate/virtual-tryon" element={<VirtualTryOnPage />} />
-                        <Route path="/generate/travel-photo" element={<TravelPhotoPage />} />
+                        <Route path="/command" element={<ProRoute><CommandPage /></ProRoute>} />
+                        <Route path="/generate/motion" element={<ProRoute><MotionPage /></ProRoute>} />
+                        <Route path="/generate/virtual-tryon" element={<ProRoute><VirtualTryOnPage /></ProRoute>} />
+                        <Route path="/generate/travel-photo" element={<ProRoute><TravelPhotoPage /></ProRoute>} />
                         <Route path="/generate/h3-music-avatar" element={<ProRoute><H3MusicAvatarPage /></ProRoute>} />
-                        <Route path="/generate/watermark-remover" element={<WatermarkRemoverPage />} />
-                        <Route path="/generate/video-upscaler" element={<VideoUpscalerPage />} />
+                        <Route path="/generate/watermark-remover" element={<ProRoute><WatermarkRemoverPage /></ProRoute>} />
+                        <Route path="/generate/video-upscaler" element={<ProRoute><VideoUpscalerPage /></ProRoute>} />
                         <Route path="/generate/edit-video-auto-motion" element={<ProRoute><GeminiToolsPage initialTab="auto-motion" /></ProRoute>} />
                         <Route path="/generate/ugc-pro" element={<ProRoute><GeminiToolsPage initialTab="ugc-pro" /></ProRoute>} />
                         <Route path="/tools/gemini-tools" element={<ProRoute><GeminiToolsPage /></ProRoute>} />
                         <Route path="/upgrade-pro" element={<UpgradeProPage />} />
-                        <Route path="/tools/metadata-cleaner" element={<MetadataCleanerPage />} />
+                        <Route path="/tools/metadata-cleaner" element={<ProRoute><MetadataCleanerPage /></ProRoute>} />
                         <Route path="/generate/song-cover" element={<ProRoute><SongCoverPage /></ProRoute>} />
-                        <Route path="/generate/voice-over" element={<VoiceOverPage />} />
+                        <Route path="/generate/voice-over" element={<ProRoute><VoiceOverPage /></ProRoute>} />
                         {/* Clone Voice disembunyikan sementara: tautan lama tidak 404,
                             tapi member tidak menabrak error engine. Kode tetap disimpan. */}
-                        <Route path="/generate/clone-voice" element={CLONE_VOICE_ENABLED ? <CloneVoicePage /> : <FeaturePausedPage title="Clone Voice sedang dinonaktifkan sementara" description="Fitur Clone Voice ditutup sementara. Voice yang sudah pernah kamu buat dan hasil generate sebelumnya tetap tersimpan." />} />
-                        <Route path="/generate/music-generator" element={<MusicGeneratorPage />} />
-                        <Route path="/generate/arkx-music" element={<ArkxMusicPage />} />
-                        <Route path="/generate/music-studio" element={<MusicStudioPage />} />
-                        <Route path="/generate/suno-music" element={<SunoMusicPage />} />
-                        <Route path="/generate/auto-content" element={<AutoContentPage />} />
-                        <Route path="/generate/upscale-video" element={<UpscaleVideoPage />} />
-                        <Route path="/generate/image-studio" element={<ImageStudioPage />} />
-                        <Route path="/generate/ugc-storyboard" element={<UGCStoryboardPage />} />
-                        <Route path="/generate/upscaler" element={<UpscalerPage />} />
+                        <Route path="/generate/clone-voice" element={CLONE_VOICE_ENABLED ? <ProRoute><CloneVoicePage /></ProRoute> : <FeaturePausedPage title="Clone Voice sedang dinonaktifkan sementara" description="Fitur Clone Voice ditutup sementara. Voice yang sudah pernah kamu buat dan hasil generate sebelumnya tetap tersimpan." />} />
+                        <Route path="/generate/music-generator" element={<ProRoute><MusicGeneratorPage /></ProRoute>} />
+                        <Route path="/generate/arkx-music" element={<ProRoute><ArkxMusicPage /></ProRoute>} />
+                        <Route path="/generate/music-studio" element={<ProRoute><MusicStudioPage /></ProRoute>} />
+                        <Route path="/generate/suno-music" element={<ProRoute><SunoMusicPage /></ProRoute>} />
+                        <Route path="/generate/auto-content" element={<ProRoute><AutoContentPage /></ProRoute>} />
+                        <Route path="/generate/upscale-video" element={<ProRoute><UpscaleVideoPage /></ProRoute>} />
+                        <Route path="/generate/image-studio" element={<ProRoute><ImageStudioPage /></ProRoute>} />
+                        <Route path="/generate/ugc-storyboard" element={<ProRoute><UGCStoryboardPage /></ProRoute>} />
+                        <Route path="/generate/upscaler" element={<ProRoute><UpscalerPage /></ProRoute>} />
                         <Route path="/generate/image-to-video" element={<ImageToVideoPage />} />
                         <Route path="/generate/video-edit" element={<ProRoute><StudioRedirectPage /></ProRoute>} />
                          <Route path="/generate/dracin" element={<ProRoute><DracinPage /></ProRoute>} />
                          <Route path="/generate/arkx-health" element={<ProRoute><HealthAnimPage /></ProRoute>} />
                         <Route path="/generate/affiliate-automation" element={<ProRoute><AffiliateAutomationPage /></ProRoute>} />
-                        <Route path="/generate/shorts" element={<ShortsStudioPage />} />
+                        <Route path="/generate/shorts" element={<ProRoute><ShortsStudioPage /></ProRoute>} />
                         <Route path="/tools/gemini-keys" element={<GeminiKeysPage />} />
-                        <Route path="/generate/sml" element={<SmlStudioPage />} />
+                        <Route path="/generate/sml" element={<ProRoute><SmlStudioPage /></ProRoute>} />
                         <Route path="/generate/muller" element={<Navigate to="/generate/image-to-video" replace />} />
-                        <Route path="/generate/faceless" element={<MullerFacelessMotionPage service="faceless" />} />
-                        <Route path="/generate/motion-grafis" element={<MullerFacelessMotionPage service="motion" />} />
-                        <Route path="/generate/lip-sync" element={<LipSyncPage />} />
-                        <Route path="/tools/riset-tiktok" element={<RisetTiktokPage />} />
+                        <Route path="/generate/faceless" element={<ProRoute><MullerFacelessMotionPage service="faceless" /></ProRoute>} />
+                        <Route path="/generate/motion-grafis" element={<ProRoute><MullerFacelessMotionPage service="motion" /></ProRoute>} />
+                        <Route path="/generate/lip-sync" element={<ProRoute><LipSyncPage /></ProRoute>} />
+                        <Route path="/tools/riset-tiktok" element={<ProRoute><RisetTiktokPage /></ProRoute>} />
                         <Route path="/generate/multi-agent" element={<ProRoute><MultiAgentPage /></ProRoute>} />
-                        <Route path="/generate/image" element={<TextToVideoPage />} />
+                        <Route path="/generate/image" element={<ProRoute><TextToVideoPage /></ProRoute>} />
                         <Route path="/generate/edit-image" element={<EditImagePage />} />
                         <Route path="/providers" element={<ProvidersPage />} />
                         <Route path="/manage/routing" element={<RoutingProviderPage />} />
@@ -458,9 +458,9 @@ export default function App() {
                         <Route path="/generate/muse" element={<Navigate to="/dashboard" replace />} />
                         <Route path="/topup/muse" element={<Navigate to="/saldo" replace />} />
                         <Route path="/topup/nexabot" element={<NexaBotTopupPage />} />
-                        <Route path="/addon-akun" element={<AddonAkunPage />} />
+                        <Route path="/addon-akun" element={<ProRoute><AddonAkunPage /></ProRoute>} />
                         <Route path="/license" element={<LicensePage />} />
-                        <Route path="/tools/affiliate" element={<AffiliateToolsPage />} />
+                        <Route path="/tools/affiliate" element={<ProRoute><AffiliateToolsPage /></ProRoute>} />
                         <Route path="/topup/seavi" element={<SeaviTopupPage />} />
                         <Route path="/topup/posbot" element={<PosBotTopupPage />} />
                         <Route path="/topup/runninghub" element={<RunningHubTopupPage />} />
@@ -476,9 +476,9 @@ export default function App() {
                         <Route path="/topup/clipper" element={<FeaturePausedPage />} />
                         <Route path="/topup/manual" element={<ManualTopupPage />} />
                         {/* Token Bank belum aktif: tautan lama diarahkan ke Saldo Layanan. */}
-                        <Route path="/plugins" element={<PluginsPage />} />
+                        <Route path="/plugins" element={<ProRoute><PluginsPage /></ProRoute>} />
 
-                        <Route path="/tools/clip-genius" element={<ClipGeniusPage />} />
+                        <Route path="/tools/clip-genius" element={<ProRoute><ClipGeniusPage /></ProRoute>} />
                         <Route path="/admin/users" element={<AdminUsersPage />} />
                         <Route path="/admin/member-overview" element={<AdminMemberOverviewPage />} />
                         <Route path="/admin/membership" element={<AdminMembershipPage />} />
@@ -496,7 +496,7 @@ export default function App() {
                         <Route path="/admin/settings" element={<AdminSystemSettingsPage />} />
                         <Route path="/admin/health" element={<AdminSystemHealthPage />} />
                         <Route path="/admin/notifications" element={<AdminNotificationsPage />} />
-                        <Route path="*" element={<NotFoundPage />} />
+                        <Route path="*" element={<ProRoute><NotFoundPage /></ProRoute>} />
                     </KeepAliveRoutes>
                     </div>
                   <div className="h-[calc(56px+env(safe-area-inset-bottom)+12px)] lg:hidden" aria-hidden />
