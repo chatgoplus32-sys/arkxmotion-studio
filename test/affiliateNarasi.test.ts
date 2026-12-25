@@ -29,6 +29,7 @@ const {
   pangkasNarasiAman,
   targetKataNarasiAffiliateServer,
   buatVoiceoverAffiliate,
+  alasanTranskripAffiliate,
 } = await import('../server/lib/affiliateNarasi.ts')
 
 test('teks narasi = script + CTA persis, yang kosong dilewati', () => {
@@ -502,4 +503,43 @@ test('hanger: frame awal dipotong sebelum probe, gagal potong pakai asli + reaso
     probeAudioAsli: async () => ({ adaAudio: true, durasiDetik: 15, meanDb: -20, maxDb: -3, heningDetik: 1 }),
   })
   assert.equal(dipanggil, false)
+})
+
+
+test('transkrip verifikasi: cocok dipertahankan, musik kosong/anomali ekor fallback', async () => {
+  const script = 'Kaos hitam ini nyaman dipakai.'
+  const cta = 'Cek keranjang sekarang.'
+  assert.equal(alasanTranskripAffiliate('kaos hitam ini nyaman dipakai cek keranjang sekarang', `${script} ${cta}`), null)
+  assert.match(alasanTranskripAffiliate('', `${script} ${cta}`)!, /kosong/)
+  assert.match(alasanTranskripAffiliate('la la la musik saja', `${script} ${cta}`)!, /tidak cocok/)
+  assert.match(alasanTranskripAffiliate('kaos hitam ini nyaman dipakai cek keranjang sekarang bahasa planet aneh sekali', `${script} ${cta}`)!, /anomali ekor/)
+
+  const probe = async () => ({ adaAudio: true, durasiDetik: 15, meanDb: -18, maxDb: -1, heningDetik: 1 })
+  // Musik keras tanpa ucapan: volume lolos, transkrip kosong -> fallback.
+  const musik = await jaminNarasiAffiliate(Buffer.from([7]), { userId: 1, script, cta, style: 'Review POV' }, {
+    probeAudioAsli: probe,
+    transkripAudioAsli: async () => '',
+    buatVoiceover: async (_u, text) => Buffer.from([text.length]),
+    campur: async (v, w, c) => Buffer.concat([v, w, c || Buffer.alloc(0)]),
+  })
+  assert.equal(musik.sumber, 'tts-fallback')
+  assert.match(musik.reason || '', /transkrip audio asli kosong/)
+  // Transkrip cocok -> suara asli, TTS tidak dipanggil (lip sync utuh).
+  let tts = false
+  const cocok = await jaminNarasiAffiliate(Buffer.from([7]), { userId: 1, script, cta, style: 'Pamer Varian Pegang Hanger' }, {
+    probeAudioAsli: probe,
+    potongAwalHanger: async (v) => v,
+    transkripAudioAsli: async () => 'Kaos hitam ini nyaman dipakai, cek keranjang sekarang!',
+    buatVoiceover: async () => { tts = true; return Buffer.alloc(0) },
+  })
+  assert.equal(cocok.sumber, 'omni')
+  assert.equal(tts, false)
+  // Gagal transkripsi -> perilaku lama + reason.
+  const gagal = await jaminNarasiAffiliate(Buffer.from([7]), { userId: 1, script, cta, style: 'Review POV' }, {
+    probeAudioAsli: probe,
+    transkripAudioAsli: async () => { throw new Error('HTTP 429') },
+    buatVoiceover: async () => { tts = true; return Buffer.alloc(0) },
+  })
+  assert.equal(gagal.sumber, 'omni')
+  assert.match(gagal.reason || '', /transkripsi verifikasi gagal/)
 })

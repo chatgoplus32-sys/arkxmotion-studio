@@ -577,11 +577,94 @@ export async function probeAudioAsliAffiliate(video: Buffer): Promise<InfoAudioA
   }
 }
 
+
+/** Kata ternormalisasi untuk banding transkrip vs script. */
+export function kataNormalAffiliate(teks: string): string[] {
+  return String(teks || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9\s-]/g, ' ').split(/\s+/).filter(Boolean)
+}
+
+/**
+ * Nilai transkrip audio asli vs script+CTA. Null = cocok (suara asli
+ * dipertahankan, lip sync utuh). String = alasan fallback: transkrip
+ * kosong (musik keras tanpa ucapan), cakupan kata script rendah, atau
+ * kata anomali ekor sesudah CTA. Toleran salah dengar wajar: cakupan
+ * >=60% kata script+CTA muncul berurutan longgar dan ekor <=3 kata.
+ */
+export function alasanTranskripAffiliate(transkrip: string, scriptCta: string): string | null {
+  const kataT = kataNormalAffiliate(transkrip)
+  const kataS = kataNormalAffiliate(scriptCta)
+  if (!kataS.length) return null
+  if (kataT.length < 2) return 'transkrip audio asli kosong (musik/suara tanpa ucapan)'
+  const setT = new Set(kataT)
+  const cocok = kataS.filter((k) => setT.has(k)).length
+  const cakupan = cocok / kataS.length
+  if (cakupan < 0.6) return `transkrip tidak cocok script (cakupan ${Math.round(cakupan * 100)}%)`
+  // Kata anomali ekor: kata sesudah kemunculan terakhir kata CTA/script.
+  const kataTerakhir = kataS[kataS.length - 1]
+  const idxTerakhir = kataT.lastIndexOf(kataTerakhir)
+  if (idxTerakhir >= 0 && kataT.length - idxTerakhir - 1 > 3) {
+    return `kata anomali ekor sesudah CTA (${kataT.slice(idxTerakhir + 1).join(' ').slice(0, 60)})`
+  }
+  if (kataT.length > kataS.length * 1.6 + 4) return 'transkrip jauh lebih panjang dari script (improvisasi/anomali)'
+  return null
+}
+
+/**
+ * Transkripsikan audio asli video via Gemini flash-lite (audio inline,
+ * model yang terbukti lolos audio di kunci server — studioAi.ts).
+ * Ekstrak WAV 16k mono dulu. Melempar bila kunci kosong/upstream gagal;
+ * pemanggil jatuh ke perilaku lama + reason.
+ */
+export async function transkripAudioAsliAffiliate(video: Buffer, userId: number): Promise<string> {
+  const apiKey = studioGeminiKey()
+  if (!apiKey) throw new Error('kunci Gemini kosong')
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'arkx-narasi-stt-'))
+  const inFile = path.join(dir, 'in.mp4')
+  const wavFile = path.join(dir, 'audio.wav')
+  try {
+    fs.writeFileSync(inFile, video)
+    await execFileAsync('ffmpeg', ['-v', 'error', '-y', '-i', inFile, '-vn', '-ac', '1', '-ar', '16000', wavFile],
+      { timeout: 60000, maxBuffer: 4 * 1024 * 1024 })
+    const wav = fs.readFileSync(wavFile)
+    if (!wav.length) throw new Error('ekstrak audio kosong')
+    const model = 'gemini-3.1-flash-lite'
+    const reservasi = reserveStudioUsage(userId, model, 'transkrip-affiliate')
+    if (reservasi.ok === false) throw new Error('batas harian AI Studio tercapai')
+    const mulai = Date.now()
+    let status = 0
+    try {
+      const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
+        body: JSON.stringify({
+          contents: [{ parts: [
+            { text: 'Transkripsikan persis ucapan Bahasa Indonesia di audio ini. Tulis hanya kata-kata yang terdengar, tanpa penjelasan. Bila tidak ada ucapan manusia (hanya musik/suara alam), jawab kosong.' },
+            { inlineData: { mimeType: 'audio/wav', data: wav.toString('base64') } },
+          ] }],
+          generationConfig: { temperature: 0 },
+        }),
+        signal: AbortSignal.timeout(60000),
+      })
+      status = res.status
+      if (!res.ok) throw new Error(`transkripsi gagal (HTTP ${res.status})`)
+      const j: any = await res.json().catch(() => null)
+      const teks = (j?.candidates?.[0]?.content?.parts || []).map((x: any) => x?.text || '').join(' ').trim()
+      return teks
+    } finally {
+      finalizeStudioUsage(reservasi.id, model, status, Date.now() - mulai)
+    }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+}
+
 export interface DepsNarasiAffiliate {
   buatVoiceover?: (userId: number, text: string) => Promise<Buffer>
   campur?: (video: Buffer, wav: Buffer, wavCta?: Buffer) => Promise<Buffer>
   probeAudioAsli?: (video: Buffer) => Promise<InfoAudioAsliAffiliate>
   potongAwalHanger?: (video: Buffer) => Promise<Buffer>
+  transkripAudioAsli?: (video: Buffer, userId: number) => Promise<string>
 }
 
 /** Detik awal hanger yang dibuang: frame foto referensi bocor ~0,3 dtk. */
@@ -698,8 +781,25 @@ export async function jaminNarasiAffiliate(
         }
       }
       const alasan = alasanFallbackTtsAffiliate(info)
-      if (!alasan) return { buffer: video, applied: true, sumber: 'omni', ...(catatanPangkas ? { reason: catatanPangkas } : {}) }
-      return await campurTts('tts-fallback', `fallback TTS overlay: ${alasan}`)
+      if (alasan) return await campurTts('tts-fallback', `fallback TTS overlay: ${alasan}`)
+      // Volume lolos belum membuktikan isi: transkripsikan dan bandingkan
+      // script+CTA. Cocok = suara asli dipertahankan (lip sync utuh).
+      // Kosong/tidak cocok/anomali ekor (termasuk musik keras tanpa
+      // ucapan) = fallback TTS overlay. Gagal transkripsi = perilaku
+      // lama (suara asli) + reason, bukan ditimpa tanpa bukti.
+      try {
+        const transkrip = await (deps.transkripAudioAsli || transkripAudioAsliAffiliate)(video, opts.userId)
+        const alasanTranskrip = alasanTranskripAffiliate(transkrip, teksNarasiAffiliate(rapi.script, rapi.cta))
+        if (!alasanTranskrip) {
+          return { buffer: video, applied: true, sumber: 'omni', reason: [catatanPangkas, 'transkrip audio asli cocok script+CTA'].filter(Boolean).join('; ') }
+        }
+        return await campurTts('tts-fallback', `fallback TTS overlay: ${alasanTranskrip}`)
+      } catch (e: any) {
+        return {
+          buffer: video, applied: true, sumber: 'omni',
+          reason: [catatanPangkas, `transkripsi verifikasi gagal (${String(e?.message || e).slice(0, 140)}) — suara asli Omni dipertahankan`].filter(Boolean).join('; '),
+        }
+      }
     }
     return await campurTts('tts')
   } catch (e: any) {
