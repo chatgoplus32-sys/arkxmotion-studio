@@ -225,6 +225,36 @@ export function nexabotRemainingLabel(u: NexabotUnlimited | null | undefined): s
   return u.days_left > 0 ? `${u.days_left} hari lagi` : ''
 }
 
+/** Tanggal-jam WIB dari timestamp server (UTC tanpa penanda zona). */
+export function formatWaktuWib(value: string | null | undefined): string {
+  if (!value) return '-'
+  const iso = value.includes('T') ? value : value.replace(' ', 'T') + 'Z'
+  const d = new Date(iso)
+  if (!Number.isFinite(d.getTime())) return value
+  return d.toLocaleString('id-ID', { timeZone: 'Asia/Jakarta', dateStyle: 'medium', timeStyle: 'short' })
+}
+
+/**
+ * Label masa berlaku Premium Credit untuk member: saldo + kapan hangus.
+ * Kredit baru berlaku 48 jam (2 hari) sejak lunas; yang ditampilkan expiry
+ * lot terdekat dari server.
+ */
+export function premiumCreditStatusLabel(wallet: NexabotWallet | null | undefined): string {
+  const kredit = wallet?.premium_credits ?? 0
+  if (kredit <= 0) return '0 kredit'
+  const jam = wallet?.premium_credit_hours_left ?? 0
+  const sisa = jam > 0 ? ` · sisa ${jam} jam` : ''
+  return `${kredit.toLocaleString('id-ID')} kredit · berlaku s/d ${formatWaktuWib(wallet?.premium_credit_expires_at)}${sisa}`
+}
+
+/** Label paket Unlimited Premium NexaVids aktif (1 hari) untuk member. */
+export function nexavidsPackageStatusLabel(wallet: NexabotWallet | null | undefined): string {
+  const u = wallet?.nexavids_unlimited
+  if (!u?.active) return ''
+  const sisa = nexabotRemainingLabel(u)
+  return `Unlimited Premium NexaVids 2.0 aktif s/d ${formatWaktuWib(u.expires_at)}${sisa ? ` (${sisa})` : ''}`
+}
+
 /** Harga per generate versi cermin — hanya untuk tampilan sebelum server menjawab. */
 export const NEXABOT_PRICE_FALLBACK = 150
 
@@ -244,6 +274,9 @@ export interface NexabotWallet {
   nexavids_unlimited?: NexabotUnlimited
   /** Saldo Premium Credit model premium (satuan kredit; 0,5–1,5 per generate). */
   premium_credits?: number
+  /** Expiry lot Premium Credit terdekat (48 jam per topup); null bila kosong. */
+  premium_credit_expires_at?: string | null
+  premium_credit_hours_left?: number
   /** Katalog paket Premium Credit versi server. */
   premium_packs?: NexavidsPremiumPack[]
   /** Admin saja: saldo Premium Credit akun NexaBot server di upstream. */
@@ -360,6 +393,8 @@ export async function fetchNexabotWallet(token: string): Promise<NexabotWallet |
       booster_unlimited: data.booster_unlimited || undefined,
       nexavids_unlimited: data.nexavids_unlimited || undefined,
       premium_credits: typeof data.premium_credits === 'number' ? data.premium_credits : 0,
+      premium_credit_expires_at: data.premium_credit_expires_at ?? null,
+      premium_credit_hours_left: typeof data.premium_credit_hours_left === 'number' ? data.premium_credit_hours_left : 0,
       premium_packs: Array.isArray(data.premium_packs) && data.premium_packs.length > 0
         ? data.premium_packs
         : NEXAVIDS_PREMIUM_PACK_FALLBACKS,

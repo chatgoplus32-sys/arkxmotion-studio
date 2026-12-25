@@ -13,7 +13,7 @@ import { buildSeaviPayload, generateSeaviImage, fetchSeaviBalance, getSeaviSpec 
 import { useProviderPricing } from '@/lib/effectivePricing'
 import { FREEBEAT_IMAGE_MODELS, buildFreebeatImageItem, createFreebeatImageBatch, pollFreebeatBatch, getFreebeatModel } from '@/lib/freebeat'
 import { chargeSeaviWallet, refundSeaviWallet, fetchSeaviWallet } from '@/lib/seaviWallet'
-import { fetchNexabotWallet, chargeNexabotWallet, refundNexabotWallet, nexabotRemainingLabel, nexabotFreeForModel, nexabotPreferServerKey, NEXABOT_PRICE_FALLBACK, type NexabotWallet } from '@/lib/nexabotWallet'
+import { fetchNexabotWallet, chargeNexabotWallet, refundNexabotWallet, nexabotRemainingLabel, premiumCreditStatusLabel, nexavidsPackageStatusLabel, nexabotFreeForModel, nexabotPreferServerKey, NEXABOT_PRICE_FALLBACK, type NexabotWallet } from '@/lib/nexabotWallet'
 import { fetchKieWallet, chargeKieWallet, refundKieWallet, kiePreferServerKey, type KieWallet } from '@/lib/kieWallet'
 import { KIE_IMAGE_MODELS, KIE_IMAGE_ASPECTS, KIE_IMAGE_QUALITIES, KIE_IMAGE_FORMATS, augmentKieImageEditPrompt, buildKieImagePayload, kieImageModelCharge, uploadKieImageReference, submitKieImageTask, pollKieImageTask } from '@/lib/kieImage'
 import { formatRp } from '@/lib/payment'
@@ -353,7 +353,17 @@ export default function EditImagePage() {
 
   useEffect(() => {
     if (provider !== 'nexabot' || !authToken) { if (provider !== 'nexabot') setNbWallet(null); return }
-    fetchNexabotWallet(authToken).then((w) => { if (w) setNbWallet(w) }).catch(() => {})
+    const muat = () => fetchNexabotWallet(authToken).then((w) => { if (w) setNbWallet(w) }).catch(() => {})
+    muat()
+    // Baru beli Premium Credit / paket NexaVids di tab lain → status
+    // langsung segar saat kembali ke halaman ini.
+    const segarkan = () => { if (document.visibilityState === 'visible') muat() }
+    window.addEventListener('focus', segarkan)
+    document.addEventListener('visibilitychange', segarkan)
+    return () => {
+      window.removeEventListener('focus', segarkan)
+      document.removeEventListener('visibilitychange', segarkan)
+    }
   }, [provider, authToken])
 
   useEffect(() => {
@@ -1924,8 +1934,8 @@ export default function EditImagePage() {
                   ) : provider === 'nexabot' ? (
                     <>
                       <div>• 💰 {formatRp(nbWallet?.price ?? NEXABOT_PRICE_FALLBACK)}/gambar dari saldo ARKX Nxbot</div>
-                      <div>• 💎 Premium Credit ARKXVids: <b>{(nbWallet?.premium_credits ?? 0).toLocaleString('id-ID')} kredit</b> (khusus ARKXVids 2.0, 0,5/generate — top up di halaman Top Up ARKX Nxbot)</div>
-                      {nbWallet?.nexavids_unlimited?.active && <div>• ♾️ Unlimited Premium NexaVids 2.0 aktif — ARKXVids 2.0 gratis ({nexabotRemainingLabel(nbWallet.nexavids_unlimited)})</div>}
+                      <div>• 💎 Premium Credit: <b>{premiumCreditStatusLabel(nbWallet)}</b> (0,5/generate; kredit baru berlaku 48 jam — top up di jalur Premium)</div>
+                      {nbWallet?.nexavids_unlimited?.active && <div>• ♾️ {nexavidsPackageStatusLabel(nbWallet)} — ARKXVids 2.0 gratis</div>}
                       {nbWallet?.unlimited?.active ? (
                         <div>• ♾️ Unlimited aktif — gratis model reguler ({nexabotRemainingLabel(nbWallet.unlimited)}); ARKXVids 2.0 gratis hanya dengan Paket Unlimited Premium NexaVids 2.0 Rp15.000/hari</div>
                       ) : nbFreeForCurrentModel ? (

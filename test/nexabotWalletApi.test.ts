@@ -680,3 +680,22 @@ test('paket Unlimited Premium NexaVids 2.0: beli Rp15.000/hari, ARKXVIDS gratis,
     assert.equal(ditagih.status, 400, `${model} tetap berbayar`)
   }
 })
+
+test('beli Premium Credit: saldo + masa berlaku 48 jam tampil di /balance', async () => {
+  const beli = await api('POST', '/api/nexabot/premium-topup', {
+    token: userToken,
+    body: { slug: 'nexavids_10', proof_note: 'an. Sari' },
+  })
+  assert.equal(beli.status, 201)
+  const approve = await api('PATCH', '/api/admin/topup/approve', {
+    token: adminToken,
+    body: { provider: 'nexabot', id: beli.body.topup.id },
+  })
+  assert.equal(approve.status, 200)
+
+  const { body } = await api('GET', '/api/nexabot/balance', { token: userToken })
+  assert.equal(body.premium_credits, 10)
+  assert.ok(body.premium_credit_expires_at, 'expiry kredit harus dikirim ke member')
+  assert.ok(body.premium_credit_hours_left > 47 && body.premium_credit_hours_left <= 48,
+    `sisa jam kredit baru harus ~48, dapat ${body.premium_credit_hours_left}`)
+})

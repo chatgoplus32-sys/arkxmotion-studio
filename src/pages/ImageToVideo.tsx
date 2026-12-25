@@ -54,7 +54,7 @@ import VideoPlayer from './image-to-video/VideoPlayer'
 import ModelPicker from './image-to-video/ModelPicker'
 import { priceRangeLabel } from './image-to-video/modelPicker'
 import { nexabotPathPill } from './image-to-video/nexabotPathPill'
-import { fetchNexabotWallet, chargeNexabotWallet, refundNexabotWallet, nexabotRemainingLabel, nexabotFreeForModel, nexabotPreferServerKey, isPremiumCreditModelName, isPremiumWebModelName, premiumUnitsForModel, NEXABOT_PRICE_FALLBACK, NEXABOT_BOOSTER_COMING_SOON, type NexabotWallet } from '@/lib/nexabotWallet'
+import { fetchNexabotWallet, chargeNexabotWallet, refundNexabotWallet, nexabotRemainingLabel, premiumCreditStatusLabel, nexavidsPackageStatusLabel, nexabotFreeForModel, nexabotPreferServerKey, isPremiumCreditModelName, isPremiumWebModelName, premiumUnitsForModel, NEXABOT_PRICE_FALLBACK, NEXABOT_BOOSTER_COMING_SOON, type NexabotWallet } from '@/lib/nexabotWallet'
 import { fetchSeaviWallet, chargeSeaviWallet, refundSeaviWallet } from '@/lib/seaviWallet'
 import { fetchPosbotWallet, chargePosbotWallet, refundPosbotWallet, type PosbotWallet } from '@/lib/posbotWallet'
 import { fetchDirghiWallet, chargeDirghiWallet, refundDirghiWallet, type DirghiWallet } from '@/lib/dirghiWallet'
@@ -1149,6 +1149,15 @@ export default function ImageToVideoPage() {
     // kunci server tersedia SEBELUM user memilihnya, supaya status "Siap
     // dipakai" tidak baru muncul setelah diklik.
     fetchNexabotWallet(authToken).then((w) => { if (w) setNbWallet(w) }).catch(() => {})
+    // Member yang baru beli Premium Credit / paket NexaVids di tab lain
+    // harus langsung melihat saldo & status aktifnya saat kembali ke sini.
+    const segarkanWallet = () => {
+      if (document.visibilityState === 'visible') {
+        fetchNexabotWallet(authToken).then((w) => { if (w) setNbWallet(w) }).catch(() => {})
+      }
+    }
+    window.addEventListener('focus', segarkanWallet)
+    document.addEventListener('visibilitychange', segarkanWallet)
     fetchSeaviWallet(authToken).then((w) => setSeaviServerReady(!!w?.server_key?.available)).catch(() => {})
     fetchPosbotWallet(authToken).then((w) => {
       setPosbotServerReady(!!w?.server_key?.available)
@@ -1165,6 +1174,10 @@ export default function ImageToVideoPage() {
       if (w) setUniverseAiWallet(w)
     }).catch(() => {})
     mullerWallet(authToken).then((w) => { if (w) setMullerSaldo(w) }).catch(() => {})
+    return () => {
+      window.removeEventListener('focus', segarkanWallet)
+      document.removeEventListener('visibilitychange', segarkanWallet)
+    }
   }, [provider, authToken])
 
   useEffect(() => {
@@ -5485,8 +5498,9 @@ export default function ImageToVideoPage() {
                 </span>
                 {nbWallet && (
                   <span className="mt-1 block text-[11px] text-muted-foreground">
-                    💎 Saldo Premium Credit kamu: <b className="text-foreground">{nvSaldoPremium.toLocaleString('id-ID')} kredit</b>
+                    💎 Premium Credit kamu: <b className="text-foreground">{premiumCreditStatusLabel(nbWallet)}</b>
                     {' '}· saldo Rupiah {formatRp(nvSaldoRupiah)}
+                    {nvPaketAktif && <span className="block font-semibold text-success">♾️ {nexavidsPackageStatusLabel(nbWallet)} — ARKXVIDS gratis</span>}
                   </span>
                 )}
               </span>
@@ -5721,7 +5735,8 @@ export default function ImageToVideoPage() {
               )}
             </div>
             <div className="mt-2 text-[11px] text-muted-foreground">
-              💎 Premium Credit: <b className="text-foreground">{(nbWallet?.premium_credits ?? 0).toLocaleString('id-ID')} kredit</b> (khusus jalur ◆ Premium ARKXVids 2.0 di langkah 1, 0,5/generate)
+              💎 Premium Credit: <b className="text-foreground">{premiumCreditStatusLabel(nbWallet)}</b> (jalur ◆ Premium, 0,5/generate; kredit baru berlaku 48 jam)
+              {nvPaketAktif && <span className="block font-semibold text-success">♾️ {nexavidsPackageStatusLabel(nbWallet)}</span>}
             </div>
             {user?.role !== 'admin' && !nbFreeForCurrentMode && (nbWallet?.balance ?? 0) < (nbWallet?.price ?? NEXABOT_PRICE_FALLBACK) && (
               <div className="mt-2 text-[11px]">
@@ -5923,7 +5938,7 @@ export default function ImageToVideoPage() {
         <div className="-mt-2 mb-4 flex flex-wrap items-center gap-2">
           <span className="rounded-full border border-amber-400/50 bg-amber-400/15 px-2 py-0.5 text-[11px] font-bold tracking-wide text-amber-600 dark:text-amber-300">PAKET PREMIUM</span>
           <span className="rounded-full border border-border bg-background/60 px-2 py-0.5 text-[11px] text-muted-foreground">
-            💎 Saldo Premium: <b className="text-foreground">{nvSaldoPremium.toLocaleString('id-ID')} kredit</b> · saldo Rupiah {formatRp(nvSaldoRupiah)}{nvPaketAktif ? ' · ♾️ Unlimited Premium NexaVids 2.0 aktif' : ' · Paket Unlimited Premium NexaVids 2.0 Rp15.000/hari'}
+            💎 Premium Credit: <b className="text-foreground">{premiumCreditStatusLabel(nbWallet)}</b> · saldo Rupiah {formatRp(nvSaldoRupiah)}{nvPaketAktif ? ` · ♾️ ${nexavidsPackageStatusLabel(nbWallet)}` : ' · Unlimited Premium NexaVids 2.0 Rp15.000/hari di Top Up jalur Premium'}
           </span>
           <button
             type="button"

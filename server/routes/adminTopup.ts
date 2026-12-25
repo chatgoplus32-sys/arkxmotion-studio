@@ -6,6 +6,7 @@ import { getNexabotPricing } from './nexabotWallet.js'
 import { activateClipperUnlimited, ensureClipperTables } from '../lib/clipperDb.js'
 import { arkxApiTopupCredit } from '../lib/arkxApi.js'
 import { creditRecurringCommission } from '../lib/affiliate.js'
+import { kreditPremiumTopup, premiumCreditExpiry } from '../lib/nexabotPremium.js'
 
 ensureClipperTables()
 
@@ -127,6 +128,7 @@ router.patch('/approve', authenticateToken, requireAdmin, (req: AuthRequest, res
       | { kind: 'not_found' }
       | { kind: 'unlimited'; topup: any; isClipper: boolean; act: { name: string; expires_at: string | null; days_left: number }; balance: number }
       | { kind: 'credit'; topup: any; credit: number; balance: number }
+      | { kind: 'premium'; topup: any; credits: number; premiumCredits: number; expiresAt: string | null; balance: number }
 
     const result = db.transaction((): ApproveResult => {
       const topup = db.prepare(`SELECT * FROM ${w.topup} WHERE id = ? AND status = ?`).get(id, 'pending') as any
@@ -151,6 +153,23 @@ router.patch('/approve', authenticateToken, requireAdmin, (req: AuthRequest, res
         })
         const balance = db.prepare(`SELECT balance FROM ${w.balance} WHERE user_id = ?`).get(topup.user_id) as { balance: number } | undefined
         return { kind: 'unlimited', topup, isClipper, act, balance: balance?.balance || 0 }
+      }
+
+      // Premium Credit NexaVids (slug nexavids_*): approve manual harus
+      // mengkredit lot Premium Credit (48 jam), BUKAN saldo Rupiah —
+      // sama seperti verifikasi otomatis QRIS. Tanpa cabang ini member
+      // membayar paket kredit tapi saldo Premium-nya tidak bertambah.
+      if (w.topup === 'nexabot_topup' && String(topup.package_slug || '').startsWith('nexavids_')) {
+        const hasil = kreditPremiumTopup(topup, admin_note || 'Disetujui admin')
+        const bal = db.prepare('SELECT balance FROM nexabot_balance WHERE user_id = ?').get(topup.user_id) as { balance: number } | undefined
+        return {
+          kind: 'premium' as const,
+          topup,
+          credits: hasil.credits,
+          premiumCredits: hasil.balanceUnits / 4,
+          expiresAt: premiumCreditExpiry(topup.user_id).expires_at,
+          balance: bal?.balance || 0,
+        }
       }
 
       const approvedInfo = db.prepare(`UPDATE ${w.topup} SET status = 'approved', admin_note = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND status = 'pending'`).run(admin_note || '', id)
@@ -235,6 +254,22 @@ router.patch('/approve', authenticateToken, requireAdmin, (req: AuthRequest, res
         message: `Paket ${result.act.name} aktif sampai ${result.act.expires_at || '-'}`,
         balance: result.balance,
         unlimited: { active: true, expires_at: result.act.expires_at, days_left: result.act.days_left },
+      })
+    }
+
+    if (result.kind === 'premium') {
+      try {
+        db.prepare("INSERT INTO notifications (title, message, type, target, user_id) VALUES (?, ?, 'success', 'users', ?)").run(
+          'Premium Credit Masuk ✅',
+          `${result.credits} Premium Credit sudah masuk (total ${result.premiumCredits} kredit), berlaku 48 jam s/d ${result.expiresAt || '-'}.`,
+          result.topup.user_id,
+        )
+      } catch (e) { console.warn('[adminTopup] Gagal kirim notifikasi premium:', e) }
+      return res.json({
+        message: `${result.credits} Premium Credit aktif s/d ${result.expiresAt || '-'}`,
+        balance: result.balance,
+        premium_credits: result.premiumCredits,
+        premium_credit_expires_at: result.expiresAt,
       })
     }
 

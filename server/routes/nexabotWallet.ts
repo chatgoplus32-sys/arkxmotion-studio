@@ -61,6 +61,7 @@ import { serverAccounts, serverCookieEligible, serverKeyEligible } from '../lib/
 import { isAdminUser } from '../lib/providerMasterKey.js'
 import {
   premiumCredits,
+  premiumCreditExpiry,
   premiumUnits,
   consumePremiumUnits,
   restorePremiumUnits,
@@ -382,6 +383,10 @@ router.get('/balance', authenticateToken, async (req: AuthRequest, res: Response
       // Saldo Premium Credit khusus NexaVids 2.0 (dalam satuan kredit;
       // 1 generate = 0,5 kredit) + katalog paket topup-nya.
       premium_credits: premiumCredits(walletUserId),
+      // Masa berlaku kredit aktif (lot terdekat, 48 jam per topup) supaya
+      // member tahu kapan hangus tanpa menebak.
+      premium_credit_expires_at: premiumCreditExpiry(walletUserId).expires_at,
+      premium_credit_hours_left: premiumCreditExpiry(walletUserId).hours_left,
       premium_packs: NEXAVIDS_PREMIUM_PACKS,
       // Khusus admin: saldo Premium Credit akun NexaBot server di upstream,
       // supaya operator tahu kapan harus top up lagi di nexabot.id.

@@ -42,6 +42,23 @@ export function premiumCredits(walletUserId: number): number {
 }
 
 /**
+ * Masa berlaku Premium Credit aktif: expiry lot terdekat (yang dipakai
+ * duluan, FIFO) supaya member tahu kapan kreditnya hangus. Tiap topup
+ * berlaku 48 jam sejak lunas; lot berbeda bisa beda expiry.
+ */
+export function premiumCreditExpiry(walletUserId: number): { expires_at: string | null; hours_left: number } {
+  const row = db.prepare(
+    `SELECT MIN(expires_at) AS expires_at FROM nexabot_premium_lot
+     WHERE user_id = ? AND units_remaining > 0 AND datetime(expires_at) > datetime('now')`,
+  ).get(walletUserId) as { expires_at: string | null } | undefined
+  const expiresAt = row?.expires_at || null
+  if (!expiresAt) return { expires_at: null, hours_left: 0 }
+  const end = new Date(expiresAt.replace(' ', 'T') + 'Z').getTime()
+  const hours = Number.isFinite(end) ? Math.max(0, Math.ceil((end - Date.now()) / 3600000)) : 0
+  return { expires_at: expiresAt, hours_left: hours }
+}
+
+/**
  * Pakai `jumlah` unit dari lot yang paling cepat kedaluwarsa. Mengembalikan id
  * lot asal (untuk refund) atau null bila kredit aktif tidak cukup.
  */

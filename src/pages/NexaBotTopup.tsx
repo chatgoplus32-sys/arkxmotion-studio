@@ -18,6 +18,8 @@ import { QrisPanel, VelianpayCheckoutButton } from '@/components/QrisPayment'
 import {
   fetchNexabotWallet,
   nexabotRemainingLabel,
+  premiumCreditStatusLabel,
+  nexavidsPackageStatusLabel,
   nexabotUnlimitedSuccessRemark,
   isBoosterPackage,
   isNexavidsPackage,
@@ -167,6 +169,12 @@ export default function NexaBotTopupPage() {
   // (di-update polling) supaya layar konfirmasi ikut berubah saat lunas.
   const statusDiajukan = submitted ? topups.find((t) => t.id === submitted.id)?.status ?? submitted.status : null
   const lunas = statusDiajukan === 'approved'
+  // Begitu pembayaran lunas, tarik ulang saldo/paket supaya angka yang
+  // dilihat member langsung yang terbaru (Premium Credit / paket aktif).
+  useEffect(() => {
+    if (lunas) { fetchBalance(); fetchTopups() }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lunas])
 
   const submit = async (endpoint: 'topup' | 'package' | 'premium-topup') => {
     if (endpoint === 'package' && sedangBooster && NEXABOT_BOOSTER_COMING_SOON) {
@@ -318,8 +326,8 @@ export default function NexaBotTopupPage() {
       untuk: 'Khusus model premium. Di dalam jalur ini pilih: beli Premium Credit per kredit, atau Unlimited Premium NexaVids 2.0 Rp15.000/hari.',
       contoh: 'Premium Credit hangus 48 jam. Unlimited NexaVids: ARKXVIDS 2.0 semua mode gratis selama masa aktif.',
       status: nexavidsPass?.active
-        ? `Unlimited Premium NexaVids aktif s/d ${formatDate(nexavidsPass.expires_at)} · Premium Credit ${formatCredit(premiumCredits)} kredit`
-        : `Premium Credit kamu sekarang: ${formatCredit(premiumCredits)} kredit`,
+        ? `${nexavidsPackageStatusLabel(wallet)} · Premium Credit ${premiumCreditStatusLabel(wallet)}`
+        : `Premium Credit kamu: ${premiumCreditStatusLabel(wallet)}`,
     },
   ]
 
@@ -357,7 +365,13 @@ export default function NexaBotTopupPage() {
         <div className="rounded-2xl border border-primary/30 bg-primary/5 p-3 sm:p-4">
           <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground"><Gem className="h-3.5 w-3.5" /> Premium Credit</div>
           <div className="mt-1 text-lg sm:text-2xl font-bold text-primary">{formatCredit(premiumCredits)} <span className="text-sm font-medium">kredit</span></div>
-          <div className="text-[11px] text-muted-foreground">{nexavidsPass?.active ? `♾️ Unlimited NexaVids s/d ${formatDate(nexavidsPass.expires_at)}` : 'Model premium · kredit hangus 48 jam'}</div>
+          <div className="text-[11px] text-muted-foreground">
+            {nexavidsPass?.active
+              ? `♾️ ${nexavidsPackageStatusLabel(wallet)}`
+              : premiumCredits > 0
+                ? `Berlaku s/d ${formatDate(wallet?.premium_credit_expires_at ?? null)} · sisa ${wallet?.premium_credit_hours_left ?? 0} jam`
+                : 'Kredit baru berlaku 48 jam (2 hari)'}
+          </div>
         </div>
       </div>
       {wallet?.server_premium_credits !== undefined && (
@@ -737,7 +751,7 @@ export default function NexaBotTopupPage() {
                   : mode === 'package'
                     ? 'Pembayaran terverifikasi otomatis — paket sudah aktif dan siap dipakai.'
                     : mode === 'premium'
-                    ? `Pembayaran terverifikasi otomatis — Premium Credit sekarang ${formatCredit(premiumCredits)} kredit, berlaku 48 jam sejak lunas. Pakai sebelum hangus ya.`
+                    ? `Pembayaran terverifikasi otomatis — Premium Credit kamu sekarang ${premiumCreditStatusLabel(wallet)} (48 jam/2 hari sejak lunas). Pakai sebelum hangus ya.`
                     : `Pembayaran terverifikasi otomatis — saldo sekarang ${formatRp(wallet?.balance ?? 0)}, siap dipakai generate.`
                 : sedangNexavids
                   ? 'Unlimited Premium NexaVids 2.0 aktif setelah pembayaran terdeteksi (verifikasi otomatis).'
