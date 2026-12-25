@@ -194,7 +194,7 @@ test('poll: tahap sama terus tanpa kemajuan → berhenti sebagai macet (bukan me
 
   await assert.rejects(
     () => pollNexabotJob('job-stuck', AUTH, undefined, { ...FAST, stuckMs: 40 }),
-    /macet di tahap "Submitting to model…"/,
+    /masih memproses di tahap "Submitting to model…"/,
   )
   assert.ok(calls.length < 200, 'harus berhenti jauh sebelum antrean respons habis')
 })
@@ -221,7 +221,7 @@ test('poll: siklus teks submit upstream (Trying↔Submitting↔Waking) terdeteks
 
   await assert.rejects(
     () => pollNexabotJob('job-loop', AUTH, undefined, { ...FAST, stuckMs: 40 }),
-    /macet di tahap/,
+    /masih memproses di tahap/,
   )
   assert.ok(calls.length < 200, 'harus berhenti jauh sebelum antrean respons habis')
 })
@@ -388,4 +388,14 @@ test('submit: 402 → kredit tidak cukup', async () => {
   queue.push(() => jsonResponse({ ok: false, error: 'insufficient' }, 402))
 
   await assert.rejects(() => submitNexabot({ mode: 't2v', prompt: 'x' }, AUTH, FAST), /Kredit tidak cukup/)
+})
+
+test('poll: Trying to submit -> Submitting to NexaVids adalah kemajuan, timer macet reset (kasus 25 Des 2026)', async () => {
+  // Job nyata: Trying 151s lalu Submitting, masih jalan di web Nexabot,
+  // tapi dinyatakan error di 304s. Transisi maju harus me-reset timer.
+  for (let i = 0; i < 15; i++) queue.push(() => jsonResponse({ ok: true, job: { id: 'job-maju', status: 'processing', stage: 'submitting', progress: 'Trying to submit...', mode: 'i2v' } }))
+  for (let i = 0; i < 15; i++) queue.push(() => jsonResponse({ ok: true, job: { id: 'job-maju', status: 'processing', stage: 'submitting', progress: 'Submitting to NexaVids...', mode: 'i2v' } }))
+  queue.push(() => jsonResponse(DONE_JOB))
+  const job = await pollNexabotJob('job-maju', AUTH, undefined, { ...FAST, stuckMs: 60 })
+  assert.equal(job.status, 'done')
 })

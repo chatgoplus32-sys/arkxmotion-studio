@@ -1758,6 +1758,14 @@ export async function pollNexabotJob(
   let pernahRender = false
   let regresiRender = 0
   let pollSebelumnyaSubmitLoop = false
+  // Kategori tahap pengiriman: 'pra-submit' (trying/waking/server busy)
+  // -> 'terkirim' (submitting to NexaVids/model) adalah KEMAJUAN, bukan
+  // macet (kasus nyata 25 Des 2026: Trying 151s lalu Submitting, job
+  // masih jalan di web Nexabot tapi dinyatakan error di 304s). Timer
+  // macet di-reset sekali saat maju pra-submit -> terkirim; bolak-balik
+  // kategori sesudahnya adalah loop dan tidak me-reset lagi.
+  let kategoriSubmit = ''
+  let gantiKategoriSubmit = 0
 
   /** Satu kegagalan transient: tunggu lalu lanjut, atau menyerah kalau kebanyakan. */
   const retryLater = (info: { status: number | null; message: string; retryAfterHeader?: string | null }) => {
@@ -1914,18 +1922,24 @@ export async function pollNexabotJob(
         }
       }
       pollSebelumnyaSubmitLoop = true
+      const kategori = /submitting/.test(loopText) ? 'terkirim' : 'pra-submit'
+      if (kategori !== kategoriSubmit) {
+        if (kategoriSubmit) gantiKategoriSubmit++
+        const maju = kategoriSubmit === 'pra-submit' && kategori === 'terkirim' && gantiKategoriSubmit <= 1
+        kategoriSubmit = kategori
+        if (maju) stuckSince = Date.now()
+      }
       if (stuckKey !== 'submit-loop') {
         stuckKey = 'submit-loop'
         stuckSince = Date.now()
       } else if (Date.now() - stuckSince >= stuckMs) {
+        // Job BELUM tentu gagal — di web Nexabot bisa masih berjalan.
+        // Jangan tandai tracking failed supaya resume/Hasil Saya bisa
+        // mengambil hasilnya; member jangan generate ulang (dobel bayar).
         const errStuck = new Error(
-          `ARKX Nxbot job macet di tahap "${lastProgress || String((job as any).stage || status)}" selama ${Math.round((Date.now() - stuckSince) / 1000)}s tanpa masuk ke render (job ${jobId.slice(0, 8)}…) — upstream kemungkinan bermasalah. Kredit direfund otomatis bila job gagal di upstream; coba lagi nanti.`,
+          `ARKX Nxbot masih memproses di tahap "${lastProgress || String((job as any).stage || status)}" selama ${Math.round((Date.now() - stuckSince) / 1000)}s (job ${jobId.slice(0, 8)}…) — job ini mungkin masih berjalan di Nexabot, jadi JANGAN generate ulang. Cek Hasil Saya / nexabot.id beberapa menit lagi; kredit direfund otomatis hanya bila job benar-benar gagal di upstream.`,
         )
-        if (typeof window !== 'undefined') {
-          void import('./jobTracking').then(({ finishGenerationJob }) =>
-            finishGenerationJob({ provider: 'nexabot', jobId, status: 'failed', error: errStuck.message })).catch(() => {})
-        }
-        throw Object.assign(errStuck, { name: 'NexabotJobFailed' })
+        throw Object.assign(errStuck, { name: 'NexabotJobStuck' })
       }
     } else {
       if (/processing|rendering|generating/.test(loopText)) pernahRender = true
