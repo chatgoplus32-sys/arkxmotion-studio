@@ -247,7 +247,7 @@ test('gender karakter mengikuti foto/catatan: laki-laki tidak jadi wanita (keluh
   assert.doesNotMatch(pria, /Catatan karakter:[^\n]*\bpria\b/)
   assert.equal(promptKonsistensiAffiliateServer({ ...dasar, style: 'Pamer Varian Model Berjalan', productVariants: varian, catatanKarakter: 'model Yogi, pria 30an' }), pria, 'paritas server')
   const hangerPria = promptKonsistensiAffiliate({ ...dasar, style: 'Pamer Varian Pegang Hanger', productVariants: varian, catatanKarakter: 'pria 28 tahun' })
-  assert.match(hangerPria, /Orang yang sama persis seperti di foto referensi pertama menjadi presenter yang berbicara/, 'hanger: subjeknya orang di foto')
+  assert.match(hangerPria, /Orang yang sama persis seperti di foto referensi pertama menjadi presenter yang BERJALAN santai/, 'hanger: subjeknya orang di foto')
   assert.doesNotMatch(hangerPria, /presenter pria|Seorang presenter Indonesia/)
   // Tanpa foto tapi catatan pria: tetap pria (bukan default wanita).
   const tanpaFoto = promptKonsistensiAffiliate({ ...dasar, adaKarakter: false, adaProduk: false, catatanKarakter: 'pria 25 tahun' })
@@ -894,14 +894,14 @@ test('pamer varian pegang hanger: angkat hanger per varian, dua hanger pembandin
   // Contoh Citra: marun di hanger -> hijau sage di hanger -> dua hanger
   // kiri-kanan membandingkan sambil CTA, satu klip natural.
   const dua = promptKonsistensiAffiliate({ ...dasar, style: 'Pamer Varian Pegang Hanger', productVariants: ['Kemeja Marun', 'Kemeja Hijau Sage'] })
-  assert.ok(dua.includes('Video vertikal 9:16 selama 15 detik, satu klip utuh. Orang yang sama persis seperti di foto referensi pertama menjadi presenter yang berbicara langsung ke kamera'), 'hanger: subjek foto membuka prompt')
+  assert.ok(dua.includes('Video vertikal 9:16 selama 15 detik, satu klip utuh. Orang yang sama persis seperti di foto referensi pertama menjadi presenter yang BERJALAN santai natural di teras rooftop'), 'hanger: subjek foto membuka prompt')
   assert.match(dua, /HANGER LOCK: pakaian varian HANYA tergantung di hanger yang dipegang tangan[\s\S]*TIDAK PERNAH memakai pakaian varian di badannya/)
-  assert.match(dua, /Latar .* yang sama sepanjang video, cahaya berubah ringan saja/)
+  assert.match(dua, /terus berjalan santai melewati sudut rooftop yang berganti/)
   // Beat satuan berbagi 70% pertama, pembanding 30% terakhir
   // (detik 10,5–15): bukti live 25 Des 2026 varian terakhir tidak
   // tampil tunggal jelas dengan satuan 60%.
   assert.match(dua, /Dari detik 0 sampai 5,3, ia mengangkat Kemeja Marun \(kemeja berkerah berkancing di depan, bukan kaos\) di hanger kayu ke depan dada dengan satu tangan memegang bahu hanger — satu-satunya hanger di frame, kait hanger terlihat di tangannya, pakaian tergantung longgar dengan lengan kosong menjuntai/)
-  assert.match(dua, /Tepat di detik ke-5,3, tanpa berhenti berbicara, ia menurunkan hanger sebelumnya dan menukar dengan Kemeja Hijau Sage \(kemeja berkerah berkancing di depan, bukan kaos\) di hanger kayu yang ia angkat TUNGGAL/)
+  assert.match(dua, /Tepat di detik ke-5,3, tanpa berhenti berjalan dan berbicara, ia menurunkan hanger sebelumnya dan menukar dengan Kemeja Hijau Sage \(kemeja berkerah berkancing di depan, bukan kaos\) di hanger kayu yang ia angkat TUNGGAL/)
   assert.match(dua, /Tepat di detik ke-10,5, tanpa berhenti berbicara, ia memegang TEPAT dua hanger kayu sekaligus, satu di tangan kiri dan satu di tangan kanan, setinggi dada untuk membandingkan: di kiri Kemeja Marun .* di kanan Kemeja Hijau Sage/)
   assert.match(dua, /presenter berkata: "Cari kemeja yang rapi buat harian\?"/, 'fase pertama = hook + nama varian pertama')
   assert.match(dua, /presenter berkata: "[^"]*Cek keranjang kuning sekarang\."/)
@@ -1707,9 +1707,9 @@ test('bukti live Rivilla 25 Des 2026: script 15 kata diisi tempo terukur, hook t
     namaProduk: 'Kemeja Rivilla', adaKarakter: true, adaProduk: true,
     style: 'Pamer Varian Pegang Hanger', productVariants: varian,
   })
-  assert.match(hanger, /Tepat di detik ke-7, tanpa berhenti berbicara, ia menurunkan hanger sebelumnya dan menukar dengan Kemeja Mint .* yang ia angkat TUNGGAL/)
+  assert.match(hanger, /Tepat di detik ke-7, tanpa berhenti berjalan dan berbicara, ia menurunkan hanger sebelumnya dan menukar dengan Kemeja Mint .* yang ia angkat TUNGGAL/)
   assert.match(hanger, /varian terakhir ini WAJIB tampil tunggal dulu satu fase penuh sebelum dua hanger penutup/)
-  assert.match(hanger, /Tepat di detik ke-10,5, tanpa berhenti berbicara, ia memegang TEPAT dua hanger/)
+  assert.match(hanger, /Tepat di detik ke-10,5, sambil berjalan pelan lalu berhenti di spot terakhir, tanpa berhenti berbicara, ia memegang TEPAT dua hanger/)
   assert.match(hanger, /FIRST spoken word at second 0 is the first word/)
   assert.match(hanger, /no greeting, no introduction, no extra word before it/)
   // Berjalan: prompt sama-sama melarang sapaan + tempo terukur.
@@ -1859,7 +1859,7 @@ test('dialog natural satu napas: katalog kaku dibangun ulang, prompt ringkas', a
   const berjalan = susunPromptBerorangAffiliate({ ...base, berjalan: true })
   const hanger = susunPromptBerorangAffiliate({ ...base, hanger: true })
   assert.ok(berjalan.length < 5900, `prompt berjalan ringkas: ${berjalan.length}`)
-  assert.ok(hanger.length < 6500, `prompt hanger ringkas: ${hanger.length}`)
+  assert.ok(hanger.length < 7000, `prompt hanger ringkas: ${hanger.length}`)
   assert.equal((berjalan.match(/presenter berkata:/g) || []).length, 3, 'dialog hanya sekali, tidak diulang tiga lapis')
   assert.match(berjalan, /shot samping profil/)
   assert.match(berjalan, /kacamata hitam\/biasa\/topi/)
