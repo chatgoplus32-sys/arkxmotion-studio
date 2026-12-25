@@ -40,7 +40,7 @@ export function gayaHangerAffiliate(style?: string | null): boolean {
  * narasi terdengar voiceover. Wajah harus BESAR di frame dan model
  * BERBICARA ke kamera, bukan berpose.
  */
-export function stagingLipSyncAffiliate(opts?: { berjalan?: boolean; pamerVarian?: boolean }): string {
+export function stagingLipSyncAffiliate(opts?: { berjalan?: boolean; pamerVarian?: boolean; hanger?: boolean }): string {
   const inti = 'She SPEAKS directly to the camera for the WHOLE video: her mouth opens and closes clearly, articulating every syllable in natural lip-sync from the very first second until the final CTA word ends. '
     + 'Her face stays turned toward the camera and her mouth stays clearly visible and uncovered the whole time. '
     + 'STRICTLY NO silent posing: never a closed-mouth smile, never a still/frozen mouth, never looking away from the camera for more than a brief glance, never turning her back to the camera. '
@@ -69,7 +69,7 @@ export function stagingLipSyncAffiliate(opts?: { berjalan?: boolean; pamerVarian
  * Aturan lip-sync PENUTUP prompt (pengulangan di akhir, paling diingat
  * model bersama SAY EXACTLY THIS). Pasangan stagingLipSyncAffiliate.
  */
-export function aturanLipSyncAffiliate(opts?: { berjalan?: boolean; pamerVarian?: boolean }): string {
+export function aturanLipSyncAffiliate(opts?: { berjalan?: boolean; pamerVarian?: boolean; hanger?: boolean }): string {
   return 'LIP-SYNC IS MANDATORY: '
     + (opts?.berjalan
       ? 'in the waist-up medium shot she keeps walking slowly toward the camera, face large and facing the camera, '
