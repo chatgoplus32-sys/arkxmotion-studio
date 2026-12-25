@@ -910,6 +910,31 @@ export async function siapkanMediaBulk(
   // ke jalur foto satuan/grid biasa di bawah.
   const storyboardUrl = (product.storyboard_url || '').trim()
   let gagalStoryboard: string | undefined
+  // POV: storyboard/poster TIDAK PERNAH dikirim sebagai media — bukti
+  // live 25 Des 2026 model menganimasikan posternya utuh (grid, teks,
+  // ikon keranjang) tanpa tangan sama sekali, prompt anti-grid kalah
+  // oleh kondisioning gambar. POV memakai maks SATU foto produk bersih
+  // sebagai referensi bentuk; tanpa foto bersih -> t2v, warna/tipe
+  // varian dikunci teks prompt. Stabil > fidelitas poster.
+  if (pov) {
+    const satuFoto = daftarProduk.slice(0, 1)
+    const produkSatu = await Promise.all(satuFoto.map((url) => deps.ambilMedia(url, 'Foto produk')))
+    const gagal = produkSatu.map((x) => x.gagal).filter((g): g is string => !!g)
+    if (gagal.length) {
+      return {
+        karakter: undefined, produk: undefined, produkList: [],
+        digabungFotoProduk: false, storyboard: false, jumlahFotoProduk: 0,
+        media: [], gagal,
+        gagalFatal: `${gagal.join('; ')} — perbaiki URL foto lalu jalankan lagi (generate tidak dilanjutkan supaya label varian tidak bergeser).`,
+      }
+    }
+    const produkList = produkSatu.map((x) => x.media).filter((m): m is string => !!m)
+    return {
+      karakter: undefined, produk: produkList[0], produkList,
+      digabungFotoProduk: false, storyboard: false,
+      jumlahFotoProduk: produkList.length, media: produkList, gagal,
+    }
+  }
   if (storyboardUrl) {
     const [karakter, board] = await Promise.all([
       ambilKarakter(),

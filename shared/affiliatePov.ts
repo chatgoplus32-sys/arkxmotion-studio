@@ -143,7 +143,7 @@ export function stagingPovAffiliate(style?: string | null, latarSeed?: number): 
     + `POV SHOT (first-person view): the camera is the creator's own eyes looking at ${latarPov} where the product sits. `
     + 'ONLY the creator\'s two hands (and forearms if needed) enter the frame, with natural relaxed hand movements. '
     + urutan
-    + 'Camera work is dynamic and alive the whole time: smooth handheld micro-movement, dolly-in, arc/orbit, pan, tilt, macro push-in and pull-back — NEVER one static top-down shot for the whole video, never a frozen product on a table. '
+    + 'Camera work is dynamic and alive the whole time: smooth handheld micro-movement, dolly-in, arc/orbit, pan, tilt, macro push-in and pull-back — NEVER one static top-down shot for the whole video, never a frozen product on a table. The hands are visible holding or touching the product in EVERY shot; the product never floats by itself, never sits on a display podium, and there is never a shopping-cart icon, price tag, headline, or advertising poster layout. '
     + 'The product is the main focus and stays large, sharp, and clearly readable in the center of the frame the whole time. '
     + 'Bright clean lighting typical of affiliate product videos, tidy uncluttered background.',
     'STRICTLY NO person visible: no face, no head, no body, no torso, no legs, no other people, and no mirror or reflective surface showing a face. '

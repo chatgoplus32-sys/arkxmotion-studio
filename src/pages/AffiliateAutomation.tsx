@@ -770,6 +770,23 @@ export default function AffiliateAutomationPage() {
     // terkirim sebagai satu media produk. Gagal -> jalur foto satuan/grid.
     const storyboardUrl = (prod?.storyboard_url || '').trim()
     let gagalStoryboard: string | undefined
+    // POV: storyboard/poster tidak pernah dikirim (model menganimasikan
+    // posternya utuh tanpa tangan — bukti live 25 Des 2026). Maks satu
+    // foto produk bersih; tanpa itu t2v, varian dikunci teks prompt.
+    if (gayaPovAffiliate(camp?.style)) {
+      const satuFoto = daftarFoto.slice(0, 1)
+      const produkSatu = await Promise.all(satuFoto.map((url) => mediaFoto(url, 'Foto produk')))
+      if (satuFoto.length && produkSatu[0]?.gagal) {
+        throw new Error(`Generate dibatalkan sebelum saldo dipotong: ${produkSatu[0].gagal}. Perbaiki/hapus foto itu di panel campaign, lalu coba lagi.`)
+      }
+      const produkList = produkSatu.map((x) => x.media).filter((m): m is string => !!m)
+      return {
+        karakter: undefined, produk: produkList[0], produkList,
+        digabungFotoProduk: false, storyboard: false,
+        jumlahFotoProduk: produkList.length, gagal: [] as string[],
+        media: produkList,
+      }
+    }
     if (storyboardUrl) {
       const [karakter, board] = await Promise.all([
         ambilKarakter(),

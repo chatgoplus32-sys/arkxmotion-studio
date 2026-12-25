@@ -122,7 +122,7 @@ test('siapkanMediaBulk: foto produk jamak maks 3 urut varian + karakter konsiste
     { image_url: 'https://x/1.jpg', image_urls: JSON.stringify(['https://x/1.jpg', 'https://x/2.jpg']) },
     deps,
   )
-  assert.deepEqual(pov.media, ['data:https://x/1.jpg', 'data:https://x/2.jpg'], 'POV: karakter tidak ikut, hanya foto produk')
+  assert.deepEqual(pov.media, ['data:https://x/1.jpg'], 'POV: karakter tidak ikut, maks satu foto produk bersih')
 
   const lama = await siapkanMediaBulk(
     { character_image_url: 'https://x/karakter.jpg', style: 'Pamer Varian Pegang Hanger' },
@@ -153,15 +153,15 @@ test('siapkanMediaBulk: total media >2 digabung grid jadi <=2 media terkirim (ba
     { image_url: 'https://x/1.jpg', image_urls: JSON.stringify(['https://x/1.jpg', 'https://x/2.jpg', 'https://x/3.jpg']) },
     deps,
   )
-  assert.equal(pov.media.length, 1, 'POV: hanya grid produk')
-  assert.equal(pov.digabungFotoProduk, true)
+  assert.equal(pov.media.length, 1, 'POV: satu foto produk bersih, tanpa grid')
+  assert.equal(pov.digabungFotoProduk, false)
 
   const duaPov = await siapkanMediaBulk(
     { character_image_url: '', style: 'Review POV' },
     { image_url: 'https://x/1.jpg', image_urls: JSON.stringify(['https://x/1.jpg', 'https://x/2.jpg']) },
     deps,
   )
-  assert.equal(duaPov.media.length, 2, 'total 2 tidak perlu digabung')
+  assert.equal(duaPov.media.length, 1, 'POV maks satu foto produk')
   assert.equal(duaPov.digabungFotoProduk, false)
 })
 
@@ -191,17 +191,17 @@ test('siapkanMediaBulk: storyboard upload diutamakan sebagai satu media produk; 
     { image_url: '', image_urls: '', storyboard_url: 'https://x/board.jpg' },
     deps,
   )
-  assert.equal(povBoard.media.length, 1, 'POV storyboard saja = 1 media')
-  assert.equal(povBoard.jumlahFotoProduk, 1, 'storyboard POV juga 1 gambar apa adanya')
+  assert.equal(povBoard.media.length, 0, 'POV storyboard saja = tanpa media (poster tidak dikirim, t2v)')
+  assert.equal(povBoard.storyboard, false)
+  assert.equal(povBoard.jumlahFotoProduk, 0)
 
   const rusak = await siapkanMediaBulk(
     { character_image_url: '', style: 'Review POV' },
     { image_url: 'https://x/1.jpg', image_urls: JSON.stringify(['https://x/1.jpg', 'https://x/2.jpg']), storyboard_url: 'https://x/board-rusak.jpg' },
     deps,
   )
-  assert.equal(rusak.storyboard, false, 'storyboard gagal ambil -> fallback')
-  assert.equal(rusak.media.length, 2, 'fallback ke 2 foto satuan')
-  assert.ok(rusak.gagal.some((g) => g.includes('storyboard')), 'kegagalan storyboard tercatat')
+  assert.equal(rusak.storyboard, false, 'POV tidak pernah memakai storyboard')
+  assert.equal(rusak.media.length, 1, 'POV satu foto produk bersih saja')
 })
 
 /** Seed baris job per varian (sumber kebenaran resume/stop paralel). */
