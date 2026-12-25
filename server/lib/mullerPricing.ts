@@ -13,6 +13,7 @@
 // - baris `available: false` (107) tidak boleh ikut pool harga;
 // - resolusi tidak konsisten kapitalnya ('1k' di pricing, '1K' di label UI).
 import { masterKey } from './providerMasterKey.js'
+import { durasiMediaDariUrl } from './mediaDuration.js'
 
 const MULLER_BASE = (process.env.MULLER_BASE || 'https://mullerai.id/api/open/v1').replace(/\/+$/, '')
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
@@ -22,13 +23,29 @@ export interface HargaMullerInput {
   mode?: string
   duration?: number
   resolution?: string
-  /** Durasi video/suara acuan untuk model per-detik. */
+  /**
+   * URL media acuan (audio Lip Sync / video Motion & Upscale) yang sudah
+   * diunggah klien ke CDN. Untuk model per_second server mengukur durasi
+   * dari URL ini sendiri (mediaDuration.ts) — satu-satunya angka yang
+   * ditagih. Model bukan per_second mengabaikannya (tidak diunduh).
+   */
+  mediaUrl?: string
+  /**
+   * @deprecated Angka durasi dari klien TIDAK dipercaya lagi (undercharge:
+   * audio panjang bisa mengaku pendek). Diterima hanya agar pemanggil lama
+   * tidak pecah; selalu diabaikan.
+   */
   mediaSeconds?: number
 }
 
 export type HargaMullerResult =
-  | { ok: true; price: number; label: string; unit: string; estimate: boolean }
+  | { ok: true; price: number; label: string; unit: string; estimate: boolean; mediaSeconds?: number }
   | { ok: false; error: string }
+
+/** Dependensi yang bisa diinjeksi di test (probe durasi media). */
+export interface HargaMullerDeps {
+  probeDurasiMedia?: (url: string) => Promise<number>
+}
 
 /** Mode yang dinyatakan satu baris harga (mode tunggal + modes[]). */
 function modeBaris(r: any): string[] {
@@ -82,7 +99,7 @@ export function pilihBarisHarga(rows: any[], input: HargaMullerInput): any | nul
  * baris estimate angka ini adalah jumlah yang DITAHAN — biaya akhir
  * direkonsiliasi saat task selesai.
  */
-export async function hargaMuller(input: HargaMullerInput): Promise<HargaMullerResult> {
+export async function hargaMuller(input: HargaMullerInput, deps: HargaMullerDeps = {}): Promise<HargaMullerResult> {
   if (!input.model) return { ok: false, error: 'Model wajib diisi' }
   const kunci = masterKey('muller')
   if (!kunci) return { ok: false, error: 'Kunci server ARKX Muller belum diatur admin di System Settings' }
@@ -106,15 +123,27 @@ export async function hargaMuller(input: HargaMullerInput): Promise<HargaMullerR
   if (!Number.isFinite(price) || price <= 0) return { ok: false, error: 'Harga model Muller tidak terbaca' }
   const unit = String(row.unit || 'per_video')
   let total = price
+  let detikTagih: number | undefined
   if (unit === 'per_second') {
-    // Durasi media acuan WAJIB diisi member: tanpa itu tagihan jatuh ke
-    // minimum dan operator menanggung selisih media yang panjang.
-    const media = Math.floor(Number(input.mediaSeconds) || 0)
-    if (!Number.isFinite(media) || media < 1) {
-      return { ok: false, error: 'Model ini ditagih per detik media acuan — isi durasi video/suara (detik) dulu' }
+    // Durasi media acuan diukur SERVER dari mediaUrl — angka detik dari
+    // klien (mediaSeconds) sengaja tidak dibaca sama sekali, supaya media
+    // panjang tidak bisa mengaku pendek. Tanpa URL / durasi tak terbaca:
+    // tolak SEBELUM saldo dipotong, jangan jatuh ke minimum/angka klien.
+    const mediaUrl = String(input.mediaUrl || '').trim()
+    if (!mediaUrl) {
+      return { ok: false, error: 'Model ini ditagih per detik media acuan — unggah media dulu agar durasinya dibaca server' }
     }
-    const detik = Math.max(Number(row.min_billable_seconds) || 5, media)
-    total = price * detik
+    let durasiServer: number
+    try {
+      durasiServer = await (deps.probeDurasiMedia || durasiMediaDariUrl)(mediaUrl)
+    } catch (e: any) {
+      return { ok: false, error: e?.message || 'Durasi media acuan tidak terbaca server — unggah ulang medianya' }
+    }
+    if (!Number.isFinite(durasiServer) || durasiServer <= 0) {
+      return { ok: false, error: 'Durasi media acuan tidak terbaca server — unggah ulang medianya' }
+    }
+    detikTagih = Math.max(Number(row.min_billable_seconds) || 5, Math.floor(durasiServer))
+    total = price * detikTagih
   }
   return {
     ok: true,
@@ -122,5 +151,6 @@ export async function hargaMuller(input: HargaMullerInput): Promise<HargaMullerR
     label: String(row.price_label || ''),
     unit,
     estimate: String(row.price_type || '') === 'estimate',
+    ...(detikTagih != null ? { mediaSeconds: detikTagih } : {}),
   }
 }

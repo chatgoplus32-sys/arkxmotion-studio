@@ -184,9 +184,10 @@ export type ReservasiStudio =
  * transaksi IMMEDIATE, jadi request paralel tidak bisa sama-sama lolos
  * melewati cap (dulu: cek count → upstream → catat, celah balapan).
  * Baris reservasi langsung terhitung kuota; status/ms/model final diisi
- * finalizeStudioUsage sesudah upstream menjawab. Gagal upstream tetap
- * tercatat (perilaku lama) dan proses yang mati di tengah tetap memakan
- * slot — konservatif untuk kunci server operator.
+ * finalizeStudioUsage sesudah upstream menjawab. Pemanggil yang gagal
+ * sebelum hasil didapat mengembalikan slot lewat refundStudioUsage;
+ * tanpa refund (mis. proses mati di tengah) baris tetap memakan slot —
+ * konservatif untuk kunci server operator.
  */
 export function reserveStudioUsage(userId: number, model: string, method: string): ReservasiStudio {
   const batas = studioDailyCap()
@@ -199,6 +200,27 @@ export function reserveStudioUsage(userId: number, model: string, method: string
     return { ok: true, id: Number(info.lastInsertRowid), terpakai: terpakai + 1, batas }
   })
   return reservasi.immediate()
+}
+
+/**
+ * Kembalikan slot kuota reservasi yang gagal (upstream non-2xx sesudah
+ * fallback habis, exception, tidak ada upstream): baris reservasi dihapus
+ * supaya tidak terhitung pemakaian harian. Idempoten dan aman diulang —
+ * baris yang sudah terhapus tidak terhapus lagi, dan baris yang sudah
+ * terfinalisasi sukses (status 2xx) tidak pernah dihapus, jadi refund
+ * yang terlambat/terduplikasi tidak bisa menghapus pemakaian yang sah.
+ * Mengembalikan true hanya bila baris benar-benar terhapus kali ini.
+ */
+export function refundStudioUsage(id: number): boolean {
+  try {
+    const info = db.prepare(
+      'DELETE FROM studio_ai_usage WHERE id = ? AND NOT (status BETWEEN 200 AND 299)',
+    ).run(id)
+    return info.changes > 0
+  } catch (err) {
+    console.error('[studio-ai] gagal mengembalikan reservasi pemakaian:', (err as Error)?.message)
+    return false
+  }
 }
 
 /** Isi hasil akhir baris reservasi (model yang benar-benar menjawab, status, durasi). */

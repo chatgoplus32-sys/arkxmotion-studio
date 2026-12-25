@@ -23,7 +23,15 @@ process.env.GEMINI_API_KEY = ''
 
 const db = (await import('../server/db.js')).default as any
 const studioRoutes = (await import('../server/routes/studioAi.js')).default
-const { resetStudioModelCooldown, STUDIO_FALLBACK_MODELS, studioQuotaStatus, pesanBatasStudioAi } = await import('../server/lib/studioAi.js')
+const {
+  resetStudioModelCooldown,
+  STUDIO_FALLBACK_MODELS,
+  studioQuotaStatus,
+  pesanBatasStudioAi,
+  reserveStudioUsage,
+  finalizeStudioUsage,
+  refundStudioUsage,
+} = await import('../server/lib/studioAi.js')
 
 const FREE_ID = 11
 const PRO_ID = 12
@@ -293,4 +301,116 @@ test('status kuota AI Studio per member: tercapai vs belum, pesan sama dengan 42
   const json = (await res.json()) as any
   assert.equal(res.status, 429)
   assert.equal(json.error.message, pesanBatasStudioAi(2, 2))
+})
+
+// ─── Refund reservasi: job gagal tidak memakan kuota harian ─────────────────
+
+function countUsage(userId: number): number {
+  const row = db
+    .prepare('SELECT COUNT(*) AS n FROM studio_ai_usage WHERE user_id = ?')
+    .get(userId) as { n: number }
+  return Number(row.n)
+}
+
+test('upstream non-2xx di-refund: slot kuota bisa dipakai lagi', async () => {
+  db.prepare(
+    "INSERT INTO app_settings (key, value, updated_at) VALUES ('studio_ai_daily_cap', '1', CURRENT_TIMESTAMP)",
+  ).run()
+  upstreamReply = () =>
+    new Response(JSON.stringify({ error: { code: 400, message: 'API key not valid' } }), {
+      status: 400,
+      headers: { 'Content-Type': 'application/json' },
+    })
+  const gagal = await post('gemini-3-flash-preview:generateContent', proToken)
+  assert.equal(gagal.status, 400)
+  await gagal.text()
+  assert.equal(countUsage(PRO_ID), 0)
+
+  // Cap 1: bila kegagalan tadi tetap terhitung, panggilan ini kena 429.
+  upstreamReply = () =>
+    new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: 'halo' }] } }] }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    })
+  const sukses = await post('gemini-3-flash-preview:generateContent', proToken)
+  assert.equal(sukses.status, 200)
+  await sukses.text()
+  assert.equal(countUsage(PRO_ID), 1)
+})
+
+test('semua model cadangan habis ditolak: tetap di-refund', async () => {
+  upstreamReply = () =>
+    new Response(JSON.stringify({ error: { code: 429, message: 'quota' } }), {
+      status: 429,
+      headers: { 'Content-Type': 'application/json' },
+    })
+  const res = await post('gemini-3-flash-preview:generateContent', proToken)
+  assert.equal(res.status, 429)
+  await res.text()
+  // Model diminta + seluruh fallback dicoba, lalu menyerah.
+  assert.equal(upstreamCalls.length, 1 + STUDIO_FALLBACK_MODELS.length)
+  assert.equal(countUsage(PRO_ID), 0)
+})
+
+test('exception saat menghubungi upstream di-refund dan dijawab 502', async () => {
+  upstreamReply = () => {
+    throw new Error('jaringan putus')
+  }
+  const res = await post('gemini-3-flash-preview:generateContent', proToken)
+  const json = (await res.json()) as any
+  assert.equal(res.status, 502)
+  assert.match(json.error.message, /Gagal menghubungi Gemini/)
+  assert.equal(countUsage(PRO_ID), 0)
+})
+
+test('stream non-2xx di-refund, stream 2xx tetap tercatat sukses', async () => {
+  upstreamReply = () =>
+    new Response('data: {"error":{"code":400,"message":"bad"}}\n\n', {
+      status: 400,
+      headers: { 'Content-Type': 'text/event-stream' },
+    })
+  const gagal = await post('gemini-3-flash-preview:streamGenerateContent', proToken)
+  assert.equal(gagal.status, 400)
+  assert.match(await gagal.text(), /bad/)
+  assert.equal(countUsage(PRO_ID), 0)
+
+  upstreamReply = () =>
+    new Response('data: {"candidates":[]}\n\n', {
+      status: 200,
+      headers: { 'Content-Type': 'text/event-stream' },
+    })
+  const sukses = await post('gemini-3-flash-preview:streamGenerateContent', proToken)
+  assert.equal(sukses.status, 200)
+  assert.match(await sukses.text(), /candidates/)
+  assert.equal(countUsage(PRO_ID), 1)
+  const row = db
+    .prepare('SELECT status FROM studio_ai_usage WHERE user_id = ?')
+    .get(PRO_ID) as { status: number }
+  assert.equal(row.status, 200)
+})
+
+test('refundStudioUsage idempoten dan tidak menghapus pemakaian sukses', () => {
+  const gagal = reserveStudioUsage(PRO_ID, 'gemini-3-flash-preview', 'generateContent')
+  assert.equal(gagal.ok, true)
+  if (!gagal.ok) return
+  assert.equal(refundStudioUsage(gagal.id), true)
+  // Panggilan kedua: baris sudah hilang, no-op (bukan error, bukan hapus lain).
+  assert.equal(refundStudioUsage(gagal.id), false)
+  assert.equal(countUsage(PRO_ID), 0)
+
+  const sukses = reserveStudioUsage(PRO_ID, 'gemini-3-flash-preview', 'generateContent')
+  assert.equal(sukses.ok, true)
+  if (!sukses.ok) return
+  finalizeStudioUsage(sukses.id, 'gemini-3-flash-preview', 200, 12)
+  assert.equal(refundStudioUsage(sukses.id), false)
+  assert.equal(countUsage(PRO_ID), 1)
+
+  // Sudah terfinalisasi gagal pun masih bisa di-refund tepat sekali.
+  const terfinalGagal = reserveStudioUsage(PRO_ID, 'gemini-3-flash-preview', 'generateContent')
+  assert.equal(terfinalGagal.ok, true)
+  if (!terfinalGagal.ok) return
+  finalizeStudioUsage(terfinalGagal.id, 'gemini-3-flash-preview', 503, 12)
+  assert.equal(refundStudioUsage(terfinalGagal.id), true)
+  assert.equal(refundStudioUsage(terfinalGagal.id), false)
+  assert.equal(countUsage(PRO_ID), 1)
 })

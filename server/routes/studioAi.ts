@@ -15,6 +15,7 @@ import {
   finalizeStudioUsage,
   markStudioModelUnavailable,
   parseStudioTarget,
+  refundStudioUsage,
   reserveStudioUsage,
   studioDailyCap,
   studioEntitlement,
@@ -135,30 +136,47 @@ router.post('/v1beta/models/:target', authenticateToken, async (req: AuthRequest
       console.warn(`[studio-ai] model ${model} ditolak (HTTP ${attempt.status}) — mencoba ${models[i + 1]}`)
     }
     if (!upstream) {
-      finalizeStudioUsage(reservasi.id, usedModel, 0, Date.now() - startedAt)
+      // Tidak ada model yang menjawab: job gagal, slot kuota dikembalikan.
+      refundStudioUsage(reservasi.id)
       return res
         .status(502)
         .json(geminiError(502, 'Semua model Gemini untuk AI Studio sedang menolak permintaan.', 'UNAVAILABLE'))
     }
 
-    const ms = Date.now() - startedAt
-    finalizeStudioUsage(reservasi.id, usedModel, upstream.status, ms)
-
     const contentType = upstream.headers.get('content-type') || 'application/json'
-    res.status(upstream.status)
-    res.setHeader('Content-Type', contentType)
-    res.setHeader('Cache-Control', 'no-store')
-
     const isStream = contentType.includes('text/event-stream') || target.method === 'streamGenerateContent'
     if (isStream && upstream.body) {
+      // Stream 2xx mulai mengalir = pemakaian sah, finalkan sekarang;
+      // stream non-2xx adalah body error, slot dikembalikan.
+      if (upstream.ok) {
+        finalizeStudioUsage(reservasi.id, usedModel, upstream.status, Date.now() - startedAt)
+      } else {
+        refundStudioUsage(reservasi.id)
+      }
+      res.status(upstream.status)
+      res.setHeader('Content-Type', contentType)
+      res.setHeader('Cache-Control', 'no-store')
       Readable.fromWeb(upstream.body as any).pipe(res)
       return
     }
+
+    // Baca body dulu sebelum finalisasi: exception di sini masuk catch
+    // dan ter-refund, bukan terlanjur tercatat sukses.
     const text = await upstream.text()
+    if (upstream.ok) {
+      finalizeStudioUsage(reservasi.id, usedModel, upstream.status, Date.now() - startedAt)
+    } else {
+      // Non-2xx final (fallback sudah habis di loop di atas): refund.
+      refundStudioUsage(reservasi.id)
+    }
+    res.status(upstream.status)
+    res.setHeader('Content-Type', contentType)
+    res.setHeader('Cache-Control', 'no-store')
     res.send(text)
   } catch (err) {
-    const ms = Date.now() - startedAt
-    finalizeStudioUsage(reservasi.id, usedModel, 0, ms)
+    // Exception (fetch gagal, body putus, dsb.): refund idempoten —
+    // no-op bila baris sudah ter-refund atau sudah sukses terfinalisasi.
+    refundStudioUsage(reservasi.id)
     console.error('[studio-ai] upstream error:', (err as Error)?.message)
     res
       .status(502)

@@ -74,14 +74,43 @@ test('hargaMuller: per_video persis, per_second × detik media, model asing dito
     const video = await hargaMuller({ model: 'kling-4-0', mode: 't2v', duration: 5, resolution: '720p' })
     assert.deepEqual(video.ok && { price: video.price, unit: video.unit }, { price: 1000, unit: 'per_video' })
 
-    const perDetik = await hargaMuller({ model: 'muller-motion', mediaSeconds: 12.9 })
+    // Per detik: durasi diukur server dari mediaUrl. Angka mediaSeconds
+    // dari klien (mengaku 1 detik) diabaikan — yang ditagih 12 detik probe.
+    const probe12 = async () => 12.9
+    const perDetik = await hargaMuller(
+      { model: 'muller-motion', mediaSeconds: 1, mediaUrl: 'https://cdn.example/audio.mp3' },
+      { probeDurasiMedia: probe12 },
+    )
     assert.equal(perDetik.ok && perDetik.price, 295 * 12)
+    assert.equal(perDetik.ok && perDetik.mediaSeconds, 12)
 
-    const lantai = await hargaMuller({ model: 'muller-motion', mediaSeconds: 2 })
+    const lantai = await hargaMuller(
+      { model: 'muller-motion', mediaUrl: 'https://cdn.example/audio.mp3' },
+      { probeDurasiMedia: async () => 2 },
+    )
     assert.equal(lantai.ok && lantai.price, 295 * 5)
 
-    const tanpaDetik = await hargaMuller({ model: 'muller-motion' })
-    assert.equal(tanpaDetik.ok, false)
+    // Tanpa mediaUrl: ditolak walau klien mengirim mediaSeconds besar/kecil
+    // — tidak ada fallback ke angka klien.
+    const tanpaUrl = await hargaMuller({ model: 'muller-motion', mediaSeconds: 120 })
+    assert.equal(tanpaUrl.ok, false)
+    assert.match(!tanpaUrl.ok ? tanpaUrl.error : '', /mediaUrl|diunggah|dibaca server/)
+
+    // Durasi server tidak terbaca (probe gagal): tolak sebelum charge.
+    const probeGagal = await hargaMuller(
+      { model: 'muller-motion', mediaSeconds: 5, mediaUrl: 'https://cdn.example/rusak.mp3' },
+      { probeDurasiMedia: async () => { throw new Error('Durasi media tidak terbaca server') } },
+    )
+    assert.equal(probeGagal.ok, false)
+
+    // Model bukan per_second: mediaUrl tidak diunduh/di-probe sama sekali.
+    let probeDipanggil = false
+    const flat = await hargaMuller(
+      { model: 'kling-4-0', mode: 't2v', duration: 5, resolution: '720p', mediaUrl: 'https://cdn.example/x.mp4' },
+      { probeDurasiMedia: async () => { probeDipanggil = true; return 99 } },
+    )
+    assert.equal(flat.ok && flat.price, 1000)
+    assert.equal(probeDipanggil, false)
 
     const asing = await hargaMuller({ model: 'model-hantu' })
     assert.equal(asing.ok, false)

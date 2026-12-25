@@ -111,7 +111,7 @@ export default function LipSyncPage() {
     if (modeMeta.images.min > 0 && !foto) { setError('Upload foto wajah dulu.'); return }
     if (modeMeta.audio.required && !audio) { setError('Upload audio (suara/nyanyian) dulu.'); return }
     if (modeMeta.prompt === 'required' && !prompt.trim()) { setError('Isi prompt dulu.'); return }
-    if (perDetik && detik < 1) { setError('Durasi audio belum terbaca — isi durasi (detik) manual atau pilih ulang file audionya.'); return }
+    if (perDetik && !audio) { setError('Upload audio dulu — model ini ditagih per detik audio dan durasinya dibaca server dari file yang diunggah.'); return }
     if (maxAudioDetik > 0 && detik > maxAudioDetik) { setError(`Audio maksimal ${maxAudioDetik} detik untuk mode ini.`); return }
     setBusy(true)
     setError(null)
@@ -129,7 +129,9 @@ export default function LipSyncPage() {
       if (aspect) body.aspect_ratio = aspect
       if (modeMeta.prompt !== 'not_used' && prompt.trim()) body.prompt = prompt.trim()
 
-      const potong = await mullerDeduct(token, { model: model.id, mode: modeMeta.mode, mediaSeconds: perDetik ? detik : undefined })
+      // Per detik: server mengukur durasi dari URL audio terunggah ini;
+      // angka detik lokal hanya estimasi tampilan, tidak ikut ditagih.
+      const potong = await mullerDeduct(token, { model: model.id, mode: modeMeta.mode, mediaUrl: perDetik ? upAudio?.url : undefined })
       usageId = potong.usage_id
       setSaldo(potong.balance)
       setDipotong(potong.deducted)
@@ -274,7 +276,7 @@ export default function LipSyncPage() {
 
                 {perDetik && (
                   <div className="mt-3">
-                    <Label htmlFor="lipsync-detik" hint="Otomatis terbaca dari file audio — koreksi bila terbaca berbeda">Durasi audio (detik)</Label>
+                    <Label htmlFor="lipsync-detik" hint="Estimasi saja — potongan dihitung server dari durasi file audio yang diunggah">Durasi audio (detik)</Label>
                     <Input id="lipsync-detik" type="number" min={1} value={audioDetik} onChange={(e) => setAudioDetik(e.target.value)} placeholder="mis. 12" className="mt-1.5 tabular-nums" disabled={busy} />
                     {tarif > 0 && detik > 0 && (
                       <p className="mt-1 text-[11px] text-muted-foreground">Estimasi potongan: ~{estimasi.toLocaleString('id-ID')} Kredit ({tarif.toLocaleString('id-ID')}/detik × {Math.max(detik, Number(model?.raw?.min_billable_seconds) || 5)} dtk)</p>

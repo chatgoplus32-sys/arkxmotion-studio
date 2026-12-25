@@ -1191,14 +1191,13 @@ export default function MotionPage() {
           let taskCreated = false
           try {
             // Muller Motion ditagih per detik video acuan: mode dipilih dari
-            // panjang video (≤23 dtk → 23s, selebihnya 30s), durasi dibaca
-            // dari file lokal. Model MC lain flat per video (durasi variant).
+            // panjang video (≤23 dtk → 23s, selebihnya 30s) dari file lokal;
+            // detik yang DITAGIH diukur server dari mediaUrl (videoUrl).
+            // Model MC lain flat per video (durasi variant).
             let mode = mullerModeMeta(mObj)?.mode || undefined
-            let mediaSeconds: number | undefined
             if (isPerSecond) {
               const dtk = slot.video ? Math.floor((await deteksiDurasiMedia(slot.video)) ?? 0) : 0
               if (dtk < 3) throw new Error('Durasi video referensi tidak terbaca / di bawah 3 detik untuk Muller Motion')
-              mediaSeconds = dtk
               if (mObj.id === 'muller-motion') mode = dtk <= 23 ? '23s' : '30s'
             }
             const modeMeta = mullerModeMeta(mObj, mode)
@@ -1215,7 +1214,7 @@ export default function MotionPage() {
             if (duration != null) body.duration = duration
             if (resolution) body.resolution = resolution
 
-            const potong = await mullerDeduct(authToken, { model: mObj.id, mode, duration, resolution, mediaSeconds })
+            const potong = await mullerDeduct(authToken, { model: mObj.id, mode, duration, resolution, mediaUrl: isPerSecond ? videoUrl : undefined })
             usageId = potong.usage_id
             if (authRole !== 'admin') {
               setMullerBalance(potong.balance)

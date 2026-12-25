@@ -218,7 +218,7 @@ export default function UpscaleVideoPage() {
       let muUsageId: number | undefined
       try {
         const potong = await mullerDeduct(authToken, {
-          model: mullerObj.id, mode: mullerMode0?.mode, resolution: mullerResolution, mediaSeconds: mullerDetik,
+          model: mullerObj.id, mode: mullerMode0?.mode, resolution: mullerResolution, mediaUrl: videoUrl,
         })
         muUsageId = potong.usage_id
         mullerChargeRef.current = muUsageId

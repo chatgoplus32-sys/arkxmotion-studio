@@ -132,6 +132,7 @@ router.post('/deduct', authenticateToken, async (req: AuthRequest, res: Response
     let cost = 0
     let estimate = false
     let labelHarga = ''
+    let detikTagih: number | undefined
     if (!admin && script) {
       cost = script.price
     } else if (!admin && riset) {
@@ -140,15 +141,20 @@ router.post('/deduct', authenticateToken, async (req: AuthRequest, res: Response
       const amt = Number(req.body?.amount)
       cost = Number.isInteger(amt) && amt >= 300 && amt <= 30000 && amt % 300 === 0 ? amt : 300
     } else if (!admin) {
+      // Model per_second: klien mengirim mediaUrl (media yang sudah
+      // diunggah ke CDN) dan server mengukur durasinya sendiri sebelum
+      // memotong saldo. mediaSeconds dari klien TIDAK diteruskan — angka
+      // itu bisa dikecilkan untuk undercharge (lihat mullerPricing.ts).
       const harga = await hargaMuller({
         model,
         mode: req.body?.mode ? String(req.body.mode) : undefined,
         duration: Number(req.body?.duration) || undefined,
         resolution: req.body?.resolution ? String(req.body.resolution) : undefined,
-        mediaSeconds: Number(req.body?.mediaSeconds) || undefined,
+        mediaUrl: typeof req.body?.mediaUrl === 'string' ? req.body.mediaUrl.trim().slice(0, 2048) : undefined,
       })
       if (!harga.ok) return res.status(400).json({ error: 'error' in harga ? harga.error : 'Harga model tidak terbaca' })
       cost = harga.price * units
+      detikTagih = harga.mediaSeconds
       // Harga estimate (±) hanya ditahan: kelebihan biaya akhir kembali ke
       // wallet ini saat task selesai, kekurangan ditanggung operator
       // (kebijakan owner 2026-12-18, lihat mullerSettle.ts).
@@ -171,7 +177,7 @@ router.post('/deduct', authenticateToken, async (req: AuthRequest, res: Response
     if (scriptService && scriptId) {
       tandaiScriptMuller(scriptService, scriptId, { usageId: Number(insert.lastInsertRowid) })
     }
-    res.json({ balance: ensureBalance(walletUserId), deducted: cost, usage_id: Number(insert.lastInsertRowid), admin, estimate, label: labelHarga })
+    res.json({ balance: ensureBalance(walletUserId), deducted: cost, usage_id: Number(insert.lastInsertRowid), admin, estimate, label: labelHarga, ...(detikTagih != null ? { media_seconds: detikTagih } : {}) })
   } catch (error) {
     console.error('ARKX Muller deduct error:', error)
     res.status(500).json({ error: 'Internal server error' })

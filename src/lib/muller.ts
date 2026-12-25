@@ -458,11 +458,15 @@ export async function mullerWallet(token: string): Promise<{ balance: number; se
   return data as { balance: number; server_key?: { available: boolean; reason?: string } }
 }
 
-/** Potong wallet dari harga live Muller (mode/durasi/resolusi ikut). */
+/**
+ * Potong wallet dari harga live Muller (mode/durasi/resolusi ikut).
+ * Model per_second: kirim `mediaUrl` (URL media acuan yang sudah diunggah)
+ * — server mengukur durasinya sendiri; detik dari klien tidak ditagih.
+ */
 export async function mullerDeduct(
   token: string,
-  input: { model: string; mode?: string; duration?: number; resolution?: string; mediaSeconds?: number },
-): Promise<{ usage_id: number; deducted: number; balance: number; estimate?: boolean; label?: string }> {
+  input: { model: string; mode?: string; duration?: number; resolution?: string; mediaUrl?: string },
+): Promise<{ usage_id: number; deducted: number; balance: number; estimate?: boolean; label?: string; media_seconds?: number }> {
   const res = await fetch('/api/muller/deduct', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
@@ -470,7 +474,7 @@ export async function mullerDeduct(
   })
   const data = await res.json().catch(() => null)
   if (!res.ok) throw new Error(data?.error || `HTTP ${res.status}`)
-  return data as { usage_id: number; deducted: number; balance: number; estimate?: boolean; label?: string }
+  return data as { usage_id: number; deducted: number; balance: number; estimate?: boolean; label?: string; media_seconds?: number }
 }
 
 /** Kembalikan tiket yang belum sempat jadi job. */
