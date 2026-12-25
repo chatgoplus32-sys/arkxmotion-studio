@@ -1426,10 +1426,12 @@ export function susunPromptBerorangAffiliate(opts: {
     + (hanger
       ? `${subjekHanger} berbicara langsung ke kamera, wajah besar jelas. Pakaian presenter sendiri tetap sama persis sepanjang video; yang berganti hanya pakaian di hanger kayu. Latar ${LATAR_NATURAL_VARIAN[latarSeedIdx]} yang sama sepanjang video, cahaya berubah ringan saja. `
       : berjalan
-      // Bukti live 17:27 WIB: framing pinggang ke atas diam di tengah,
-      // jalan tidak terlihat. Lutut ke atas: langkah kaki terlihat
-      // bergantian, tubuh bergerak maju, wajah tetap besar di atas.
-      ? `${subjek} berjalan pelan ke arah kamera sambil berbicara langsung ke kamera, seluruh badannya dari kepala sampai kaki utuh di dalam frame (kaki dan langkahnya tidak terpotong tepi bawah frame), wajahnya tetap besar dan jelas di bagian atas frame, kedua kakinya terlihat melangkah bergantian dan tubuhnya bergerak maju mendekat, latar bergerak melewatinya, kamera mundur mengikuti — benar-benar berjalan, bukan diam. `
+      // Konsep contoh video user 25 Des 2026: pamer varian berjalan
+      // multi-scene natural di teras rooftop — banyak angle (depan,
+      // samping profil, tiga perempat), kamera tracking/panning
+      // mengikuti langkah, gestur mempersembahkan pakaian, bukan
+      // hanya berjalan lurus menghadap kamera satu angle.
+      ? `${subjek} berjalan santai natural di teras rooftop modern berlatar skyline kota sambil berbicara ke kamera, banyak scene, angle berganti depan/samping profil/tiga perempat — tidak pernah hanya dari depan. Kamera tracking/panning mengikuti langkahnya, medium shot pinggang-lutut ke atas, wajah besar jelas, pakaian terbaca jelas dari depan dan samping, gestur natural mempersembahkan pakaiannya. `
       : `${subjek} berbicara langsung ke kamera, wajahnya besar dan jelas, produk ditunjukkan di samping wajahnya tanpa menutupi mulut. `)
 
   let adegan: string
@@ -1489,18 +1491,51 @@ export function susunPromptBerorangAffiliate(opts: {
     // saat pakaian itu dipakai, CTA utuh menutup fase terakhir.
     const kataCta = ctaRapi ? ctaRapi.split(/\s+/).filter(Boolean).length : 0
     const potongan = dialog ? bagiDialogPerFaseAffiliate(dialog, segmen.length, kataCta, varian, { durasiDetik: durasi, seed: opts.latarSeed, totalVarian: varianSemua.length }) : []
+    // Berjalan multi-scene: tiap fase varian = dua shot angle berbeda
+    // (depan/samping/tiga perempat) di sudut rooftop yang berbeda,
+    // dialog fase mengalir melewati potongan shot. Pakaian sama dalam
+    // satu fase, berganti tepat di batas fase berikutnya.
+    const SUDUT_ROOFTOP = [
+      'tepi railing rooftop dengan skyline kota senja',
+      'koridor kaca gedung dengan lampu dinding hangat',
+      'area lounge rooftop dengan lampu gantung malam',
+      'teras kayu rooftop dengan pemandangan kota',
+      'sudut rooftop dekat jendela kaca besar',
+      'area duduk rooftop berlampu hangat',
+    ]
+    const SHOT_BERJALAN: Array<[string, string]> = [
+      ['shot depan tracking mundur: berjalan mendekati kamera, gestur tangan terbuka mempersembahkan pakaiannya',
+       'shot samping profil tracking sejajar: berjalan melewati kamera, detail samping pakaian jelas, wajah menoleh sedikit ke kamera, mulut terlihat'],
+      ['shot tiga perempat: berjalan diagonal mendekati kamera, tangan menyentuh kerah/dada pakaiannya',
+       'shot samping profil arah berlawanan, kamera panning: berjalan melewati kamera, potongan samping pakaian jelas, menoleh ke kamera'],
+      ['shot depan dekat: berjalan mendekati kamera sambil menunjuk pakaiannya',
+       'shot tiga perempat samping: berjalan melewati kamera sambil merapikan lengan pakaian, lalu menoleh ke kamera'],
+    ]
     const fase = segmen.map((sg, i) => {
       const pakaian = `pakaiannya ${sg.varian} (${ciriSingkatVarianId(sg.varian)})`
       const geserLatar = Math.abs(Math.floor(opts.latarSeed || 0)) % LATAR_NATURAL_VARIAN.length
       const latar = LATAR_NATURAL_VARIAN[(i * 3 + geserLatar) % LATAR_NATURAL_VARIAN.length]
       if (potongan[i]) barisDialog.push(`${formatDetikId(sg.mulai)}–${formatDetikId(sg.selesai)} dtk: presenter berkata: "${potongan[i]}"`)
+      if (berjalan) {
+        const tengah = Math.round(((sg.mulai + sg.selesai) / 2) * 10) / 10
+        const [shotA, shotB] = SHOT_BERJALAN[(i + geserLatar) % SHOT_BERJALAN.length]
+        const sudutA = SUDUT_ROOFTOP[(i * 2 + geserLatar) % SUDUT_ROOFTOP.length]
+        const sudutB = SUDUT_ROOFTOP[(i * 2 + 1 + geserLatar) % SUDUT_ROOFTOP.length]
+        const awal = i === 0
+          ? `Dari detik 0 sampai ${formatDetikId(tengah)}, ${pakaian}`
+          : `Tepat di detik ke-${formatDetikId(sg.mulai)}, tanpa berhenti berjalan dan berbicara, ${pakaian.replace(/^pakaiannya/, 'pakaiannya berubah menjadi')}`
+        return `${awal}: ${shotA} di ${sudutA}. Tepat di detik ke-${formatDetikId(tengah)} potong ke ${shotB} di ${sudutB}, pakaian tetap sama persis, dialog berlanjut tanpa putus.`
+      }
       if (i === 0) {
         return `Dari detik 0 sampai ${formatDetikId(sg.selesai)}, ${pakaian} dengan latar ${latar}.`
       }
-      return `Tepat di detik ke-${formatDetikId(sg.mulai)}, tanpa berhenti ${berjalan ? 'berjalan dan ' : ''}berbicara, ${pakaian.replace(/^pakaiannya/, 'pakaiannya berubah mulus menjadi')} dan latarnya berubah total menjadi ${latar} (lokasi benar-benar berbeda, latar sebelumnya hilang sepenuhnya, tanpa papan tulisan, logo, atau teks apa pun di latar).`
+      return `Tepat di detik ke-${formatDetikId(sg.mulai)}, tanpa berhenti berbicara, ${pakaian.replace(/^pakaiannya/, 'pakaiannya berubah mulus menjadi')} dan latarnya berubah total menjadi ${latar} (lokasi benar-benar berbeda, latar sebelumnya hilang sepenuhnya, tanpa papan tulisan, logo, atau teks apa pun di latar).`
     }).join(' ')
     adegan = fase
-      + ' Wajah, rambut, tubuh, dan aksesori dari foto referensi (kacamata hitam/biasa/topi bila ada) sama persis tiap frame, tidak pernah hilang; hanya pakaian/latar berubah, tidak ada pakaian lain di luar yang disebut itu, pakaian lain apa pun tidak boleh muncul sama sekali; Tiap fase lokasi latarnya benar-benar berbeda dari fase lain, latar melompat kategori tiap fase.'
+      + ' Wajah, rambut, tubuh, dan aksesori dari foto referensi (kacamata hitam/biasa/topi bila ada) sama persis tiap frame, tidak pernah hilang; hanya pakaian/latar berubah, tidak ada pakaian lain di luar yang disebut itu, pakaian lain apa pun tidak boleh muncul sama sekali; '
+      + (berjalan
+        ? 'Banyak scene satu kompleks rooftop, angle berganti tiap shot, tidak pernah membelakangi kamera, mulut selalu terlihat, tanpa tulisan/logo di latar.'
+        : 'Tiap fase lokasi latarnya benar-benar berbeda dari fase lain, latar melompat kategori tiap fase.')
   } else if (outfit) {
     adegan = `Ia memakai ${potongRingkas(outfit, 200)} sepanjang video, pakaiannya tidak berubah.`
   } else {

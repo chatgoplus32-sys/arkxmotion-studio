@@ -233,7 +233,7 @@ test('gender karakter mengikuti foto/catatan: laki-laki tidak jadi wanita (keluh
   const varian = ['Kaos Hitam', 'Kaos Putih']
   // Foto karakter ada (tanpa catatan): subjek = orang di foto, tidak ada "wanita".
   const fotoSaja = promptKonsistensiAffiliate({ ...dasar, style: 'Pamer Varian Model Berjalan', productVariants: varian })
-  assert.ok(fotoSaja.includes('Video vertikal 9:16 selama 15 detik, satu klip utuh. Orang yang sama persis seperti di foto referensi pertama berjalan pelan'))
+  assert.ok(fotoSaja.includes('Video vertikal 9:16 selama 15 detik, satu klip utuh. Orang yang sama persis seperti di foto referensi pertama berjalan santai natural'))
   assert.doesNotMatch(fotoSaja, /Seorang wanita/)
   assert.match(fotoSaja, /orangnya sama persis, tidak berubah/)
   assert.match(fotoSaja, /ALL speech finished by second 14/, 'deadline ucapan = durasi-1,0')
@@ -242,7 +242,7 @@ test('gender karakter mengikuti foto/catatan: laki-laki tidak jadi wanita (keluh
   // Catatan tetap ikut masuk prompt (sebelumnya catatanKarakter tidak
   // pernah masuk builder berorang sama sekali).
   const pria = promptKonsistensiAffiliate({ ...dasar, style: 'Pamer Varian Model Berjalan', productVariants: varian, catatanKarakter: 'model Yogi, pria 30an' })
-  assert.ok(pria.includes('Video vertikal 9:16 selama 15 detik, satu klip utuh. Orang yang sama persis seperti di foto referensi pertama berjalan pelan'))
+  assert.ok(pria.includes('Video vertikal 9:16 selama 15 detik, satu klip utuh. Orang yang sama persis seperti di foto referensi pertama berjalan santai natural'))
   assert.ok(pria.includes('Catatan karakter: model Yogi, 30an (gender mengikuti foto)'), 'kata gender catatan dibuang agar tidak bertabrakan foto')
   assert.doesNotMatch(pria, /Catatan karakter:[^\n]*\bpria\b/)
   assert.equal(promptKonsistensiAffiliateServer({ ...dasar, style: 'Pamer Varian Model Berjalan', productVariants: varian, catatanKarakter: 'model Yogi, pria 30an' }), pria, 'paritas server')
@@ -259,14 +259,14 @@ test('5 video berjalan tidak boleh kembar: latar digeser per varian + tanda dupl
   const varian = ['Kaos Hitam', 'Kaos Putih', 'Kemeja Biru']
   const seed0 = promptKonsistensiAffiliate({ ...dasar, style: 'Pamer Varian Model Berjalan', productVariants: varian, latarSeed: 0 })
   const seed1 = promptKonsistensiAffiliate({ ...dasar, style: 'Pamer Varian Model Berjalan', productVariants: varian, latarSeed: 1 })
-  assert.match(seed0, /Kaos Hitam .* dengan latar dinding studio krem polos/)
-  assert.match(seed1, /Kaos Hitam .* dengan latar taman hijau terbuka/)
+  assert.match(seed0, /Kaos Hitam .*tepi railing rooftop dengan skyline kota senja/)
+  assert.match(seed1, /Kaos Hitam .*koridor kaca gedung dengan lampu dinding hangat/)
   assert.match(seed1, /menjadi Kemeja Biru .* latar/)
   assert.notEqual(seed0, seed1)
   assert.equal(promptKonsistensiAffiliateServer({ ...dasar, style: 'Pamer Varian Model Berjalan', productVariants: varian, latarSeed: 1 }), seed1, 'paritas server')
   // Kelipatan jumlah latar kembali ke urutan awal (rotasi penuh).
   const seed8 = promptKonsistensiAffiliate({ ...dasar, style: 'Pamer Varian Model Berjalan', productVariants: varian, latarSeed: 8 })
-  assert.match(seed8, /Kaos Hitam .* dengan latar dinding studio krem polos/, 'rotasi latar penuh kembali ke awal')
+  assert.match(seed8, /Kaos Hitam .*tepi railing rooftop/, 'rotasi sudut rooftop penuh kembali ke awal')
 
   const t1 = tandaDuplikatScriptAffiliate('Bahan kaos ini adem dan lembut dipakai seharian penuh', 'Hook A')
   const t2 = tandaDuplikatScriptAffiliate('bahan kaos INI adem dan lembut dipakai seharian, dengan jahitan rapi!', 'Hook Beda')
@@ -868,11 +868,13 @@ test('pamer varian model berjalan: medium shot berbicara ganti outfit tiap varia
   const jalan = promptKonsistensiAffiliate({ ...dasar, style: 'Pamer Varian Model Berjalan', productVariants: varian })
   // Prompt NATURAL: wanita sama jalan pelan sambil bicara, transisi
   // outfit mulus di detik ke-5/ke-10 tanpa berhenti, dialog persis.
-  assert.ok(jalan.includes('Video vertikal 9:16 selama 15 detik, satu klip utuh. Orang yang sama persis seperti di foto referensi pertama berjalan pelan ke arah kamera sambil berbicara langsung ke kamera'), 'adegan natural membuka prompt (subjek mengikuti foto referensi, bukan hardcoded wanita)')
-  assert.match(jalan, /dari kepala sampai kaki utuh di dalam frame \(kaki dan langkahnya tidak terpotong tepi bawah frame\), wajahnya tetap besar dan jelas di bagian atas frame, kedua kakinya terlihat melangkah bergantian/)
-  assert.match(jalan, /Dari detik 0 sampai 5, pakaiannya Kaos Hitam \(kaos polos kerah bulat lengan pendek tanpa kancing\) dengan latar dinding studio krem polos/)
-  assert.match(jalan, /Tepat di detik ke-5, tanpa berhenti berjalan dan berbicara, pakaiannya berubah mulus menjadi Kaos Putih/)
-  assert.match(jalan, /Tepat di detik ke-10, tanpa berhenti berjalan dan berbicara, pakaiannya berubah mulus menjadi Kemeja Biru \(kemeja berkerah berkancing di depan, bukan kaos\) dan latarnya berubah total menjadi/)
+  assert.ok(jalan.includes('Video vertikal 9:16 selama 15 detik, satu klip utuh. Orang yang sama persis seperti di foto referensi pertama berjalan santai natural di teras rooftop modern'), 'adegan multi-scene membuka prompt (subjek mengikuti foto referensi, bukan hardcoded wanita)')
+  assert.match(jalan, /banyak scene, angle berganti depan\/samping profil\/tiga perempat — tidak pernah hanya dari depan/)
+  assert.match(jalan, /shot samping profil tracking sejajar: berjalan melewati kamera, detail samping pakaian jelas/)
+  assert.match(jalan, /shot tiga perempat/)
+  assert.match(jalan, /Dari detik 0 sampai 2,5, pakaiannya Kaos Hitam \(kaos polos kerah bulat lengan pendek tanpa kancing\): shot depan/)
+  assert.match(jalan, /Tepat di detik ke-5, tanpa berhenti berjalan dan berbicara, pakaiannya berubah menjadi Kaos Putih/)
+  assert.match(jalan, /Tepat di detik ke-10, tanpa berhenti berjalan dan berbicara, pakaiannya berubah menjadi Kemeja Biru \(kemeja berkerah berkancing di depan, bukan kaos\)/)
   assert.match(jalan, /Wajah, rambut, tubuh, dan aksesori dari foto referensi/)
   assert.match(jalan, /presenter berkata: "Warnanya lengkap\./)
   assert.match(jalan, /presenter berkata: "[^"]*Cek keranjang kuning"/)
@@ -965,10 +967,10 @@ test('prompt natural berorang: adegan mengalir, transisi outfit, dialog persis, 
   // bicara, wajah besar, transisi outfit di detiknya, dialog persis.
   const jalan = promptKonsistensiAffiliate({ ...dasar, style: 'Pamer Varian Model Berjalan', productVariants: varian })
   assert.ok(jalan.includes('Video vertikal 9:16 selama 15 detik, satu klip utuh.'), 'adegan natural membuka prompt')
-  assert.match(jalan, /berjalan pelan ke arah kamera sambil berbicara langsung ke kamera/)
-  assert.match(jalan, /dari kepala sampai kaki utuh di dalam frame.*wajahnya tetap besar dan jelas/)
-  assert.match(jalan, /Tepat di detik ke-5, tanpa berhenti berjalan dan berbicara, pakaiannya berubah mulus menjadi Kaos Putih/)
-  assert.match(jalan, /Tepat di detik ke-10, tanpa berhenti berjalan dan berbicara, pakaiannya berubah mulus menjadi Kemeja Biru/)
+  assert.match(jalan, /berjalan santai natural di teras rooftop modern berlatar skyline kota sambil berbicara ke kamera, banyak scene/)
+  assert.match(jalan, /medium shot pinggang-lutut ke atas, wajah besar jelas/)
+  assert.match(jalan, /Tepat di detik ke-5, tanpa berhenti berjalan dan berbicara, pakaiannya berubah menjadi Kaos Putih/)
+  assert.match(jalan, /Tepat di detik ke-10, tanpa berhenti berjalan dan berbicara, pakaiannya berubah menjadi Kemeja Biru/)
   assert.doesNotMatch(jalan, /SCENE STAGE|HARD RULES|CONTINUITY LOCK|WARDROBE LOCK|ACTION TIMELINE/, 'tanpa blok meta')
   assert.ok(jalan.length < 7000, `prompt natural ringkas: ${jalan.length} karakter`)
   // Dialog Indonesia persis per fase outfit dalam tanda kutip, CTA
@@ -977,8 +979,8 @@ test('prompt natural berorang: adegan mengalir, transisi outfit, dialog persis, 
   assert.match(jalan, /presenter berkata:/)
   assert.match(jalan, /presenter berkata: "[^"]*Cek keranjang kuning sekarang"/)
   assert.match(jalan, /Do not improvise, paraphrase, add, remove, or repeat any word/)
-  assert.match(jalan, /latarnya berubah total menjadi/)
-  assert.match(jalan, /kedua kakinya terlihat melangkah bergantian dan tubuhnya bergerak maju mendekat/)
+  assert.match(jalan, /Banyak scene satu kompleks rooftop/)
+  assert.match(jalan, /Kamera tracking\/panning mengikuti langkahnya/)
   assert.match(jalan, /lips move in lip-sync with the presenter\'s own voice/)
   assert.doesNotMatch(jalan, /VOICEOVER — SAY EXACTLY/)
   assert.equal(promptKonsistensiAffiliateServer({ ...dasar, style: 'Pamer Varian Model Berjalan', productVariants: varian }), jalan)
@@ -1041,17 +1043,17 @@ test('segmen varian berwaktu: timeline per jumlah varian/durasi, outfit+latar+li
   // Berjalan 15 dtk: transisi natural di detik ke-5/ke-10, outfit persis
   // variannya + latar berbeda, jalan+bicara tidak berhenti.
   const jalan = promptKonsistensiAffiliate({ ...dasar, style: 'Pamer Varian Model Berjalan', productVariants: varian, durationSeconds: 15 })
-  assert.match(jalan, /Dari detik 0 sampai 5, pakaiannya Kaos Hitam \(kaos polos kerah bulat lengan pendek tanpa kancing\) dengan latar dinding studio krem polos/)
-  assert.match(jalan, /Tepat di detik ke-5, tanpa berhenti berjalan dan berbicara, pakaiannya berubah mulus menjadi Kaos Putih \(kaos polos kerah bulat lengan pendek tanpa kancing\) dan latarnya berubah total menjadi/)
-  assert.match(jalan, /Tepat di detik ke-10, tanpa berhenti berjalan dan berbicara, pakaiannya berubah mulus menjadi Kemeja Biru \(kemeja berkerah berkancing di depan, bukan kaos\) dan latarnya berubah total menjadi/)
+  assert.match(jalan, /Dari detik 0 sampai 2,5, pakaiannya Kaos Hitam \(kaos polos kerah bulat lengan pendek tanpa kancing\): shot depan/)
+  assert.match(jalan, /Tepat di detik ke-5, tanpa berhenti berjalan dan berbicara, pakaiannya berubah menjadi Kaos Putih \(kaos polos kerah bulat lengan pendek tanpa kancing\): shot tiga perempat/)
+  assert.match(jalan, /Tepat di detik ke-10, tanpa berhenti berjalan dan berbicara, pakaiannya berubah menjadi Kemeja Biru \(kemeja berkerah berkancing di depan, bukan kaos\)/)
   assert.match(jalan, /pakaian mengikuti perubahan di atas/)
   assert.doesNotMatch(jalan, /hard-cut|HARD CUT|ACTION TIMELINE|WARDROBE LOCK/)
   assert.ok(jalan.length < 7000, `prompt natural ringkas: ${jalan.length} karakter`)
   assert.equal(promptKonsistensiAffiliateServer({ ...dasar, style: 'Pamer Varian Model Berjalan', productVariants: varian, durationSeconds: 15 }), jalan)
   // Durasi lain ikut timeline-nya (10 dtk 2 varian = 0-5/5-10).
   const jalan10 = promptKonsistensiAffiliate({ ...dasar, style: 'Pamer Varian Model Berjalan', productVariants: ['Kaos Hitam', 'Kemeja Biru'], durationSeconds: 10 })
-  assert.match(jalan10, /selama 10 detik[\s\S]*Dari detik 0 sampai 5, pakaiannya Kaos Hitam/)
-  assert.match(jalan10, /Tepat di detik ke-5, tanpa berhenti berjalan dan berbicara, pakaiannya berubah mulus menjadi Kemeja Biru/)
+  assert.match(jalan10, /selama 10 detik[\s\S]*Dari detik 0 sampai 2,5, pakaiannya Kaos Hitam/)
+  assert.match(jalan10, /Tepat di detik ke-5, tanpa berhenti berjalan dan berbicara, pakaiannya berubah menjadi Kemeja Biru/)
   assert.equal(promptKonsistensiAffiliateServer({ ...dasar, style: 'Pamer Varian Model Berjalan', productVariants: ['Kaos Hitam', 'Kemeja Biru'], durationSeconds: 10 }), jalan10)
   // Berorang pamer varian (bukan berjalan): segmen sama, tanpa jalan,
   // lip-sync + outfit + latar tetap wajib tiap segmen.
@@ -1177,7 +1179,7 @@ test('audit final: rapikan narasi AI, outfit tak tabrakan varian, berjalan tanpa
   assert.doesNotMatch(pamer, /Blazer krem elegan/, 'preset outfit tidak bocor ke pamer varian')
   // Berjalan tanpa varian: satu outfit konsisten, bukan janji ganti outfit.
   const jalanPolos = promptKonsistensiAffiliate({ ...dasar, style: 'Pamer Varian Model Berjalan' })
-  assert.match(jalanPolos, /berjalan pelan ke arah kamera sambil berbicara langsung ke kamera/)
+  assert.match(jalanPolos, /berjalan santai natural di teras rooftop modern/)
   assert.doesNotMatch(jalanPolos, /berubah mulus menjadi|Tepat di detik ke-/)
   assert.equal(promptKonsistensiAffiliateServer({ ...dasar, style: 'Pamer Varian Model Berjalan' }), jalanPolos)
   // Seal: rapikan dipakai sebelum simpan script, CTA bisa diedit, loudnorm
@@ -1352,10 +1354,10 @@ test('audit final prompt: hanger tepat dua, berjalan kaki utuh latar berubah tot
     script: 'Pilihannya ada Kaos Hitam, Kaos Putih, dan Kemeja Biru.',
     productVariants: ['Kaos Hitam', 'Kaos Putih', 'Kemeja Biru'],
   })
-  assert.match(jalan, /kepala sampai kaki utuh/)
-  assert.match(jalan, /kaki dan langkahnya tidak terpotong/)
-  assert.match(jalan, /latarnya berubah total menjadi/)
-  assert.match(jalan, /latar sebelumnya hilang sepenuhnya/)
+  assert.match(jalan, /banyak scene, angle berganti depan\/samping profil\/tiga perempat/)
+  assert.match(jalan, /shot samping profil/)
+  assert.match(jalan, /Banyak scene satu kompleks rooftop/)
+  assert.match(jalan, /tidak pernah membelakangi kamera/)
 })
 
 
@@ -1779,7 +1781,7 @@ test('storyboard pemicu iklan generik: referensi diam, kunci dialog awal+akhir, 
     jumlahFotoProduk: 3, fotoStoryboard: true, style: 'Pamer Varian Model Berjalan', productVariants: varian,
     script: 'Jangan checkout Kemeja Navy dulu. Lalu Kemeja Maroon. Terakhir Kemeja Mint.', cta: 'Klik keranjang bawah sekarang juga.',
   })
-  assert.match(jalan, /latarnya berubah total menjadi .*lokasi benar-benar berbeda.*tanpa papan tulisan, logo, atau teks apa pun di latar/)
+  assert.match(jalan, /Banyak scene satu kompleks rooftop.*tanpa tulisan\/logo di latar/)
   const hanger = promptKonsistensiAffiliate({
     videoPrompt: '', durationSeconds: 15, namaProduk: 'Kemeja Rivilla', adaKarakter: true, adaProduk: true,
     jumlahFotoProduk: 3, fotoStoryboard: true, style: 'Pamer Varian Pegang Hanger', productVariants: varian,
@@ -1809,7 +1811,7 @@ test('CTA kalimat terakhir persis, diam setelah deadline, kacamata terkunci, lat
     jumlahFotoProduk: 3, fotoStoryboard: true, style: 'Pamer Varian Model Berjalan', productVariants: varian,
     script: 'Rahasia Kemeja Navy belum selesai. Kemeja Maroon berikutnya, Kemeja Mint terakhir.', cta: 'Klik keranjang bawah sekarang juga.',
   })
-  assert.match(jalan, /Tiap fase lokasi latarnya benar-benar berbeda dari fase lain/)
+  assert.match(jalan, /Banyak scene satu kompleks rooftop, angle berganti tiap shot/)
   const hanger = promptKonsistensiAffiliate({
     videoPrompt: '', durationSeconds: 15, namaProduk: 'Kemeja Rivilla', adaKarakter: true, adaProduk: true,
     jumlahFotoProduk: 3, fotoStoryboard: true, style: 'Pamer Varian Pegang Hanger', productVariants: varian,
@@ -1865,10 +1867,10 @@ test('dialog natural satu napas: katalog kaku dibangun ulang, prompt ringkas', a
   }
   const berjalan = susunPromptBerorangAffiliate({ ...base, berjalan: true })
   const hanger = susunPromptBerorangAffiliate({ ...base, hanger: true })
-  assert.ok(berjalan.length < 5000, `prompt berjalan ringkas: ${berjalan.length}`)
+  assert.ok(berjalan.length < 5900, `prompt berjalan ringkas: ${berjalan.length}`)
   assert.ok(hanger.length < 5500, `prompt hanger ringkas: ${hanger.length}`)
   assert.equal((berjalan.match(/presenter berkata:/g) || []).length, 3, 'dialog hanya sekali, tidak diulang tiga lapis')
-  assert.match(berjalan, /latarnya berubah total menjadi/)
+  assert.match(berjalan, /shot samping profil/)
   assert.match(berjalan, /kacamata hitam\/biasa\/topi/)
   assert.match(hanger, /Kemeja Mint \(kemeja berkerah berkancing di depan, bukan kaos\) di hanger kayu yang ia angkat TUNGGAL/)
   assert.match(hanger, /TEPAT dua hanger/)
