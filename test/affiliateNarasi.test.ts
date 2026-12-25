@@ -471,3 +471,35 @@ test('audit: kuota TTS reservasi atomik — cap tercapai ditolak sebelum upstrea
     db.prepare("DELETE FROM app_settings WHERE key IN ('studio_ai_daily_cap', 'studio_gemini_key')").run()
   }
 })
+
+test('hanger: frame awal dipotong sebelum probe, gagal potong pakai asli + reason', async () => {
+  const asli = Buffer.from([1, 2, 3])
+  const terpotong = Buffer.from([9, 9])
+  let probeBuffer: Buffer | null = null
+  const ok = await jaminNarasiAffiliate(asli, {
+    userId: 1, script: 'Kemeja navy rapi.', cta: 'Klik keranjang.', style: 'Pamer Varian Pegang Hanger', durationSeconds: 15,
+  }, {
+    potongAwalHanger: async () => terpotong,
+    probeAudioAsli: async (b) => { probeBuffer = b; return { adaAudio: true, durasiDetik: 14.6, meanDb: -20, maxDb: -3, heningDetik: 1 } },
+  })
+  assert.equal(ok.buffer, terpotong)
+  assert.equal(probeBuffer, terpotong, 'probe membaca video sesudah dipotong')
+  assert.match(ok.reason || '', /frame awal hanger dipotong 0,4 detik/)
+  const gagal = await jaminNarasiAffiliate(asli, {
+    userId: 1, script: 'Kemeja navy rapi.', cta: 'Klik keranjang.', style: 'Pamer Varian Pegang Hanger', durationSeconds: 15,
+  }, {
+    potongAwalHanger: async () => { throw new Error('ffmpeg macet') },
+    probeAudioAsli: async () => ({ adaAudio: true, durasiDetik: 15, meanDb: -20, maxDb: -3, heningDetik: 1 }),
+  })
+  assert.equal(gagal.buffer, asli)
+  assert.match(gagal.reason || '', /potong frame awal hanger gagal.*video asli dipakai/)
+  // Gaya lain tidak dipotong.
+  let dipanggil = false
+  await jaminNarasiAffiliate(asli, {
+    userId: 1, script: 'Kemeja navy rapi.', cta: 'Klik keranjang.', style: 'Pamer Varian Model Berjalan', durationSeconds: 15,
+  }, {
+    potongAwalHanger: async () => { dipanggil = true; return terpotong },
+    probeAudioAsli: async () => ({ adaAudio: true, durasiDetik: 15, meanDb: -20, maxDb: -3, heningDetik: 1 }),
+  })
+  assert.equal(dipanggil, false)
+})

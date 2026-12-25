@@ -1511,8 +1511,18 @@ export function susunPromptBerorangAffiliate(opts: {
     const daftar = varian.length
       ? varian.map((v) => `${v} (${ciriSingkatVarianId(v)})`).join(', lalu ')
       : 'produk ini'
+    // Timing eksplisit sama lama (audit live: mint solo kependekan,
+    // penutup kepanjangan): 80% awal dibagi rata per varian solo,
+    // 20% terakhir penutup dua hanger. 15 dtk 3 varian = 0-4/4-8/8-12,
+    // dua hanger 12-15.
+    const tutupMulai = Math.round(durasi * 0.8 * 10) / 10
+    const jadwal = varian.map((v, i) => {
+      const mulai = Math.round((tutupMulai * i / varian.length) * 10) / 10
+      const selesai = i === varian.length - 1 ? tutupMulai : Math.round((tutupMulai * (i + 1) / varian.length) * 10) / 10
+      return `detik ${formatDetikId(mulai)}-${formatDetikId(selesai)} hanya ${v} (${ciriSingkatVarianId(v)})`
+    }).join(', ')
     const urutan = varian.length >= 2
-      ? `Frame pertama sudah adegan ruangan ini (bukan foto referensi, bukan luar ruangan), tangannya memegang kait hanger kayu berisi ${daftar}, bergantian satu per satu di samping badannya, hanya satu hanger terlihat pada satu waktu sebelum penutup, tiap varian tampil sama lama. Di akhir ia memegang tepat dua hanger sekaligus, satu di tangan kiri dan satu di tangan kanan: di kiri ${varian[varian.length - 2]}, di kanan ${varian[varian.length - 1]}, keduanya tetap terangkat kiri-kanan sampai frame terakhir, tidak diturunkan, tidak ada hanger ketiga.`
+      ? `Frame pertama sudah adegan ruangan ini (bukan foto referensi, bukan luar ruangan), tangannya memegang kait hanger kayu di samping badannya, bergantian satu per satu tepat jadwal: ${jadwal}. Hanya satu hanger terlihat sebelum penutup. Detik ${formatDetikId(tutupMulai)}-${formatDetikId(durasi)} penutup: tepat dua hanger sekaligus, satu di tangan kiri dan satu di tangan kanan: di kiri ${varian[varian.length - 2]}, di kanan ${varian[varian.length - 1]}, keduanya tetap terangkat kiri-kanan sampai frame terakhir, tidak diturunkan, tidak ada hanger ketiga.`
       : `Dari frame pertama sampai frame terakhir ia memegang hanger kayu berisi ${daftar} di samping badannya.`
     const catatan = catatanKarakterAmanAffiliate(opts.catatanKarakter, opts.adaKarakter)
     const pemetaan = (opts.jumlahFotoProduk || 0) > 1 && pamerVarian

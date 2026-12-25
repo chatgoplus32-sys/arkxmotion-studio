@@ -40,7 +40,7 @@ import path from 'node:path'
 import { promisify } from 'node:util'
 import { MAX_TEXT_CHARS, TTS_MODEL, mintaGeminiTts, wavDariJawabanTts } from './geminiTts.js'
 import { finalizeStudioUsage, pesanBatasStudioAi, reserveStudioUsage, studioGeminiKey } from './studioAi.js'
-import { gayaPovAffiliate } from '../../shared/affiliatePov.js'
+import { gayaHangerAffiliate, gayaPovAffiliate } from '../../shared/affiliatePov.js'
 
 const execFileAsync = promisify(execFile)
 
@@ -581,6 +581,44 @@ export interface DepsNarasiAffiliate {
   buatVoiceover?: (userId: number, text: string) => Promise<Buffer>
   campur?: (video: Buffer, wav: Buffer, wavCta?: Buffer) => Promise<Buffer>
   probeAudioAsli?: (video: Buffer) => Promise<InfoAudioAsliAffiliate>
+  potongAwalHanger?: (video: Buffer) => Promise<Buffer>
+}
+
+/** Detik awal hanger yang dibuang: frame foto referensi bocor ~0,3 dtk. */
+export const POTONG_AWAL_HANGER_DETIK = 0.4
+
+/**
+ * Potong 0,4 detik pertama video hanger (frame foto referensi/close-up
+ * luar ruangan bocor di frame 0, audit live 25 Des 2026) via
+ * trim+atrim re-encode. Audio ikut dipotong supaya sinkron; video
+ * tanpa audio tetap jalan (atrim opsional lewat probe dulu).
+ * Hasil 15 dtk -> ~14,6 dtk.
+ */
+export async function potongAwalHangerAffiliate(video: Buffer): Promise<Buffer> {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'arkx-hanger-trim-'))
+  const inFile = path.join(dir, 'in.mp4')
+  const outFile = path.join(dir, 'out.mp4')
+  try {
+    fs.writeFileSync(inFile, video)
+    const info = await probeMedia(inFile)
+    if (!(info.duration > POTONG_AWAL_HANGER_DETIK + 1)) throw new Error(`durasi video ${info.duration} detik terlalu pendek untuk dipotong`)
+    const s = POTONG_AWAL_HANGER_DETIK.toFixed(1)
+    const filter = info.hasAudio
+      ? `[0:v]trim=start=${s},setpts=PTS-STARTPTS[v];[0:a]atrim=start=${s},asetpts=PTS-STARTPTS[a]`
+      : `[0:v]trim=start=${s},setpts=PTS-STARTPTS[v]`
+    await execFileAsync('ffmpeg', [
+      '-v', 'error', '-y', '-i', inFile,
+      '-filter_complex', filter,
+      '-map', '[v]', ...(info.hasAudio ? ['-map', '[a]', '-c:a', 'aac', '-b:a', '160k'] : []),
+      '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', '-pix_fmt', 'yuv420p',
+      '-movflags', '+faststart', outFile,
+    ], { timeout: 5 * 60 * 1000, maxBuffer: 4 * 1024 * 1024 })
+    const hasil = fs.readFileSync(outFile)
+    if (!hasil.length) throw new Error('Hasil potong awal hanger kosong')
+    return hasil
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
 }
 
 /**
@@ -600,9 +638,21 @@ export async function jaminNarasiAffiliate(
   opts: { userId: number; script?: string | null; cta?: string | null; style?: string | null; mode?: ModeNarasiAffiliate; durationSeconds?: number | null; audioMode?: string | null },
   deps: DepsNarasiAffiliate = {},
 ): Promise<HasilNarasiAffiliate> {
-  if (String(opts.audioMode || '').trim() === 'sinematik') return { buffer: video, applied: true, sumber: 'omni', reason: 'mode sinematik: musik latar saja, tanpa voiceover/TTS' }
+  // Hanger: buang frame foto referensi bocor dulu, sebelum probe/
+  // fallback, supaya semua jalur sesudahnya memakai video bersih.
+  // Gagal potong = video asli + reason tercatat, bukan gagal total.
+  let catatanPotong = ''
+  if (gayaHangerAffiliate(opts.style)) {
+    try {
+      video = await (deps.potongAwalHanger || potongAwalHangerAffiliate)(video)
+      catatanPotong = `frame awal hanger dipotong ${String(POTONG_AWAL_HANGER_DETIK).replace('.', ',')} detik (foto referensi bocor)`
+    } catch (e: any) {
+      catatanPotong = `potong frame awal hanger gagal (${String(e?.message || e).slice(0, 160)}) — video asli dipakai`
+    }
+  }
+  if (String(opts.audioMode || '').trim() === 'sinematik') return { buffer: video, applied: true, sumber: 'omni', reason: [catatanPotong, 'mode sinematik: musik latar saja, tanpa voiceover/TTS'].filter(Boolean).join('; ') }
   const teks = teksNarasiAffiliate(opts.script, opts.cta)
-  if (!teks) return { buffer: video, applied: false, sumber: 'asli', reason: 'script+CTA kosong — tidak ada narasi untuk diucapkan' }
+  if (!teks) return { buffer: video, applied: false, sumber: 'asli', reason: [catatanPotong, 'script+CTA kosong — tidak ada narasi untuk diucapkan'].filter(Boolean).join('; ') }
   // Kepanjangan untuk durasinya: pangkas script saja, CTA utuh; CTA
   // sendiri kepanjangan -> tolak jelas (bukan terpotong diam-diam).
   // Penolakan utama tetap di /start & bulk sebelum potong saldo; ini
@@ -611,13 +661,13 @@ export async function jaminNarasiAffiliate(
   if (!rapi) {
     return {
       buffer: video, applied: false, sumber: 'asli',
-      reason: `CTA kepanjangan untuk video ${opts.durationSeconds} detik (maks ${maksKataNarasiAffiliateServer(Number(opts.durationSeconds))} kata termasuk script) — persingkat CTA lalu Retry`,
+      reason: [catatanPotong, `CTA kepanjangan untuk video ${opts.durationSeconds} detik (maks ${maksKataNarasiAffiliateServer(Number(opts.durationSeconds))} kata termasuk script) — persingkat CTA lalu Retry`].filter(Boolean).join('; '),
     }
   }
   const mode = opts.mode || modeNarasiAffiliate(opts.style)
-  const catatanPangkas = rapi.dipangkas
+  const catatanPangkas = [catatanPotong, rapi.dipangkas
     ? `narasi dipangkas aman ke ${rapi.kata}/${rapi.maks} kata (CTA utuh)`
-    : ''
+    : ''].filter(Boolean).join('; ')
   const campurTts = async (sumber: 'tts' | 'tts-fallback', alasan?: string): Promise<HasilNarasiAffiliate> => {
     const buatVo = deps.buatVoiceover || buatVoiceoverAffiliate
     // Script dan CTA di-TTS terpisah supaya CTA bisa ditempatkan pasti
@@ -644,7 +694,7 @@ export async function jaminNarasiAffiliate(
           buffer: video,
           applied: true,
           sumber: 'omni',
-          reason: `probe audio asli gagal (${String(e?.message || e).slice(0, 160)}) — suara asli Omni dipertahankan tanpa TTS overlay`,
+          reason: [catatanPangkas, `probe audio asli gagal (${String(e?.message || e).slice(0, 160)}) — suara asli Omni dipertahankan tanpa TTS overlay`].filter(Boolean).join('; '),
         }
       }
       const alasan = alasanFallbackTtsAffiliate(info)
@@ -653,6 +703,6 @@ export async function jaminNarasiAffiliate(
     }
     return await campurTts('tts')
   } catch (e: any) {
-    return { buffer: video, applied: false, sumber: 'asli', reason: String(e?.message || e).slice(0, 300) }
+    return { buffer: video, applied: false, sumber: 'asli', reason: [catatanPotong, String(e?.message || e).slice(0, 300)].filter(Boolean).join('; ') }
   }
 }
