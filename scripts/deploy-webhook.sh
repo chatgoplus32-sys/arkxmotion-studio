@@ -1,0 +1,88 @@
+#!/bin/bash
+# Deploy otomatis dari webhook GitHub — dirancang supaya lancar tiap push:
+# 1. Lock (flock): dua deploy tidak pernah jalan bersamaan.
+# 2. Antrean: push yang datang saat deploy berjalan menandai pending,
+#    lalu deploy diulang sekali lagi sampai HEAD = origin/main terbaru.
+#    (Dulu push saat deploy berjalan dibuang diam-diam.)
+# 3. reset --hard origin/main: file tracked kotor hasil build di server
+#    (mis. sitemap lastmod) tidak menggagalkan deploy. File untracked
+#    (.env, upload, catatan) TIDAK disentuh.
+# 4. npm ci hanya bila package-lock.json berubah.
+# 5. Health check sesudah pm2 restart; hasil dicatat ke log + status file.
+set -u
+cd "$(dirname "$0")/.." || exit 1
+
+LOG="${DEPLOY_LOG:-/tmp/deploy-webhook.log}"
+LOCK="/tmp/arkx-deploy.lock"
+PENDING="/tmp/arkx-deploy.pending"
+STATUS="/tmp/arkx-deploy.status"
+exec >>"$LOG" 2>&1
+
+log() { echo "[$(date '+%Y-%m-%d %H:%M:%S %Z')] $*"; }
+
+# Antrean: kalau deploy lain sedang jalan, tandai pending dan keluar.
+# Deploy yang berjalan akan mengulang putaran untuk mengambil push ini.
+exec 9>"$LOCK"
+if ! flock -n 9; then
+  touch "$PENDING"
+  log "deploy lain berjalan — push ini diantrekan (pending)"
+  exit 0
+fi
+
+deploy_sekali() {
+  local sebelum sesudah lock_sebelum lock_sesudah
+  sebelum=$(git rev-parse HEAD 2>/dev/null || echo none)
+  lock_sebelum=$(md5sum package-lock.json 2>/dev/null | cut -d' ' -f1)
+
+  log "fetch origin/main (HEAD sekarang: $sebelum)"
+  git fetch origin main || return 1
+  git reset --hard origin/main || return 1
+  sesudah=$(git rev-parse HEAD)
+  log "HEAD sesudah reset: $sesudah"
+
+  lock_sesudah=$(md5sum package-lock.json 2>/dev/null | cut -d' ' -f1)
+  if [ "$lock_sebelum" != "$lock_sesudah" ]; then
+    log "package-lock berubah — npm ci"
+    npm ci --no-audit --no-fund || return 1
+  fi
+
+  log "build"
+  npm run build || return 1
+
+  log "pm2 restart arkxmotion"
+  pm2 restart arkxmotion --update-env || return 1
+
+  # Health check: tunggu server sehat maks ~60 detik.
+  local i
+  for i in $(seq 1 20); do
+    if curl -fsS --max-time 5 http://127.0.0.1:${PORT:-3000}/api/health >/dev/null 2>&1 \
+       || curl -fsS --max-time 5 https://arkxmotion-studio.win/api/health >/dev/null 2>&1; then
+      log "health ok (percobaan $i) — deploy $sesudah selesai"
+      echo "ok $sesudah $(date -Is)" > "$STATUS"
+      return 0
+    fi
+    sleep 3
+  done
+  log "PERINGATAN: health belum ok 60 detik sesudah restart ($sesudah)"
+  echo "health-gagal $sesudah $(date -Is)" > "$STATUS"
+  return 1
+}
+
+while :; do
+  rm -f "$PENDING"
+  if deploy_sekali; then
+    hasil=0
+  else
+    hasil=1
+    log "deploy GAGAL — lihat log di atas"
+    echo "gagal $(git rev-parse HEAD 2>/dev/null) $(date -Is)" > "$STATUS"
+  fi
+  # Ada push baru yang masuk selama deploy tadi? Ulangi sampai bersih.
+  if [ -f "$PENDING" ]; then
+    log "ada push antre — deploy ulang"
+    continue
+  fi
+  break
+done
+
+exit $hasil

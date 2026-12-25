@@ -10,8 +10,6 @@ export function verifikasiSignatureGithub(rawBody: Buffer, signature: string, se
   return a.length === b.length && crypto.timingSafeEqual(a, b)
 }
 
-let deployBerjalan = false
-
 const router = Router()
 
 // Webhook deploy GitHub: push ke main -> git pull -> build -> pm2 restart.
@@ -31,14 +29,15 @@ router.post('/', (req, res) => {
   if (event !== 'push' || payload?.ref !== 'refs/heads/main') {
     return res.json({ ok: true, dilewati: true })
   }
-  if (deployBerjalan) return res.json({ ok: true, antre: true })
-  deployBerjalan = true
   res.json({ ok: true, deploy: 'dimulai' })
-  const cwd = process.cwd()
-  const cmd = 'git pull --ff-only >> /tmp/deploy-webhook.log 2>&1 && npm run build >> /tmp/deploy-webhook.log 2>&1 && pm2 restart arkxmotion --update-env >> /tmp/deploy-webhook.log 2>&1'
-  const child = spawn('setsid', ['bash', '-lc', cmd], { cwd, detached: true, stdio: 'ignore' })
-  child.on('exit', () => { deployBerjalan = false })
-  child.on('error', () => { deployBerjalan = false })
+  // Script deploy mengurus lock + antrean push + reset ke origin/main +
+  // health check (scripts/deploy-webhook.sh). Di-spawn detached supaya
+  // pm2 restart di tengah deploy tidak membunuh proses deploy itu sendiri.
+  const child = spawn('setsid', ['bash', 'scripts/deploy-webhook.sh'], {
+    cwd: process.cwd(),
+    detached: true,
+    stdio: 'ignore',
+  })
   child.unref()
 })
 
