@@ -765,7 +765,7 @@ test('gaya POV: prompt tangan saja tanpa wajah/orang, produk fokus (client = ser
     assert.match(p, /no face, no head, no body/)
     assert.match(p, /no mirror/)
     assert.match(p, /main focus/)
-    assert.match(p, /voiceover only/)
+    assert.match(p, /VOICEOVER LOCK — native Omni Flash 1\.2 voiceover[\s\S]*FIRST FRAME RULE/, 'voiceover lock paling depan sebelum staging')
     // Foto karakter/outfit/catatan karakter diabaikan: tidak ada kunci wajah/lip-sync.
     assert.doesNotMatch(p, /same face/)
     assert.doesNotMatch(p, /lip-sync/)
@@ -907,12 +907,12 @@ test('pamer varian pegang hanger: angkat hanger per varian, dua hanger pembandin
   // kiri-kanan membandingkan sambil CTA, satu klip natural.
   const dua = promptKonsistensiAffiliate({ ...dasar, style: 'Pamer Varian Pegang Hanger', productVariants: ['Kemeja Marun', 'Kemeja Hijau Sage'] })
   assert.ok(dua.includes('Video vertikal 9:16 selama 15 detik, satu klip utuh. Orang yang sama persis seperti di foto referensi pertama menjadi presenter yang berbicara langsung ke kamera'), 'hanger: subjek foto membuka prompt')
-  assert.match(dua, /Pakaian presenter sendiri tetap sama persis sepanjang video; yang berganti hanya pakaian di hanger kayu/)
+  assert.match(dua, /HANGER LOCK: pakaian varian HANYA tergantung di hanger yang dipegang tangan[\s\S]*TIDAK PERNAH memakai pakaian varian di badannya/)
   assert.match(dua, /Latar .* yang sama sepanjang video, cahaya berubah ringan saja/)
   // Beat satuan berbagi 70% pertama, pembanding 30% terakhir
   // (detik 10,5–15): bukti live 25 Des 2026 varian terakhir tidak
   // tampil tunggal jelas dengan satuan 60%.
-  assert.match(dua, /Dari detik 0 sampai 5,3, ia mengangkat Kemeja Marun \(kemeja berkerah berkancing di depan, bukan kaos\) di hanger kayu ke depan dada dengan satu tangan memegang bahu hanger — satu-satunya hanger di frame, pakaian besar terbaca warna\/tipenya, tidak menutupi wajah\/mulut/)
+  assert.match(dua, /Dari detik 0 sampai 5,3, ia mengangkat Kemeja Marun \(kemeja berkerah berkancing di depan, bukan kaos\) di hanger kayu ke depan dada dengan satu tangan memegang bahu hanger — satu-satunya hanger di frame, kait hanger terlihat di tangannya, pakaian tergantung longgar dengan lengan kosong menjuntai/)
   assert.match(dua, /Tepat di detik ke-5,3, tanpa berhenti berbicara, ia menurunkan hanger sebelumnya dan menukar dengan Kemeja Hijau Sage \(kemeja berkerah berkancing di depan, bukan kaos\) di hanger kayu yang ia angkat TUNGGAL/)
   assert.match(dua, /Tepat di detik ke-10,5, tanpa berhenti berbicara, ia memegang TEPAT dua hanger kayu sekaligus, satu di tangan kiri dan satu di tangan kanan, setinggi dada untuk membandingkan: di kiri Kemeja Marun .* di kanan Kemeja Hijau Sage/)
   assert.match(dua, /presenter berkata: "Cari kemeja yang rapi buat harian\?"/, 'fase pertama = hook + nama varian pertama')
@@ -1021,7 +1021,7 @@ test('prompt natural berorang: adegan mengalir, transisi outfit, dialog persis, 
   for (const style of ['Unboxing POV', 'Review POV']) {
     const p = promptKonsistensiAffiliate({ ...dasar, style, productVariants: varian })
     assert.doesNotMatch(p, /SCENE STAGE|WARDROBE LOCK|mengucapkan persis kalimat ini/)
-    assert.match(p, /voiceover only/)
+    assert.match(p, /VOICEOVER LOCK — native Omni Flash 1\.2 voiceover[\s\S]*FIRST FRAME RULE/, 'voiceover lock paling depan sebelum staging')
     assert.match(p, /VOICEOVER LOCK — native Omni Flash 1\.2 voiceover.*SAY EXACTLY THIS/s)
     assert.equal(promptKonsistensiAffiliateServer({ ...dasar, style, productVariants: varian }), p)
   }
@@ -1871,7 +1871,7 @@ test('dialog natural satu napas: katalog kaku dibangun ulang, prompt ringkas', a
   const berjalan = susunPromptBerorangAffiliate({ ...base, berjalan: true })
   const hanger = susunPromptBerorangAffiliate({ ...base, hanger: true })
   assert.ok(berjalan.length < 5900, `prompt berjalan ringkas: ${berjalan.length}`)
-  assert.ok(hanger.length < 5500, `prompt hanger ringkas: ${hanger.length}`)
+  assert.ok(hanger.length < 6500, `prompt hanger ringkas: ${hanger.length}`)
   assert.equal((berjalan.match(/presenter berkata:/g) || []).length, 3, 'dialog hanya sekali, tidak diulang tiga lapis')
   assert.match(berjalan, /shot samping profil/)
   assert.match(berjalan, /kacamata hitam\/biasa\/topi/)

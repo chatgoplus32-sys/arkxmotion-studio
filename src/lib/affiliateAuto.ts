@@ -153,7 +153,10 @@ export function promptKonsistensiAffiliate(opts: {
   }
   const baris: string[] = intiVarian
     ? [promptIntiVarianBerorangAffiliate(varianProduk, { berjalan, durasiDetik: opts.durationSeconds })]
-    : lipSyncBerorang ? [stagingLipSyncAffiliate({ berjalan, pamerVarian })] : []
+    : lipSyncBerorang ? [stagingLipSyncAffiliate({ berjalan, pamerVarian })]
+    // POV: VOICEOVER LOCK paling depan — bukti live 25 Des 2026 voiceover
+    // hilang (audio musik saja) saat blok ucapan hanya di akhir prompt.
+    : [blokUcapanAffiliate({ script: opts.script, cta: opts.cta, durasiDetik: opts.durationSeconds, pov, berjalan, pamerVarian: intiVarian })]
   // POV: video_prompt AI tidak disertakan (kutipan/nama asing di dalamnya
   // bisa menyisipkan dialog/brand lain); adegan cukup staging + referensi.
   if (!intiVarian && !pov) baris.push(opts.videoPrompt.trim())
@@ -204,7 +207,7 @@ export function promptKonsistensiAffiliate(opts: {
   // Ucapan dikunci PERSIS di akhir prompt (paling diingat model).
   // Berorang: dialog native Omni 1.2 diucapkan model sendiri supaya
   // mulut+suara satu sumber (lip-sync bagus); POV: voiceover native Omni.
-  baris.push(blokUcapanAffiliate({
+  if (!pov) baris.push(blokUcapanAffiliate({
     script: opts.script,
     cta: opts.cta,
     durasiDetik: opts.durationSeconds,
