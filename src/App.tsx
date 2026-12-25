@@ -199,6 +199,22 @@ export default function App() {
     return () => mq.removeEventListener('change', onChange)
   }, [])
 
+  // Prefetch chunk dua fitur utama (Image to Video + Edit Image) saat
+  // browser idle sesudah login — klik menu terasa instan tanpa membebani
+  // muatan awal. Koneksi lambat/hemat data dilewati.
+  useEffect(() => {
+    const conn = (navigator as any).connection
+    if (conn?.saveData || /2g/.test(String(conn?.effectiveType || ''))) return
+    const idle = (window as any).requestIdleCallback as ((cb: () => void, opts?: any) => number) | undefined
+    const run = () => {
+      void import('@/pages/ImageToVideo').catch(() => {})
+      void import('@/pages/EditImage').catch(() => {})
+    }
+    if (idle) { const id = idle(run, { timeout: 4000 }); return () => (window as any).cancelIdleCallback?.(id) }
+    const t = setTimeout(run, 2500)
+    return () => clearTimeout(t)
+  }, [])
+
   // Drawer mobile: pindahkan fokus ke menu saat dibuka, kembalikan ke tombol
   // toggle saat ditutup. Di desktop sidebar tetap interaktif walau "collapsed".
   useEffect(() => {

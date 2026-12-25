@@ -5,8 +5,23 @@
 // Cuplik). Ini pratinjau perkiraan di browser: subtitle dibakar server
 // Cuplik saat render, jadi bentuk akhir bisa sedikit berbeda, tapi gaya/
 // animasi/font/warna yang dipilih sama persis dengan yang dikirim ke API.
-import { Fragment } from 'react'
+import { Fragment, useEffect } from 'react'
 import { Sparkles, Play } from 'lucide-react'
+
+
+/** 26 font caption dimuat hanya saat pratinjau Clipper dibuka — dulu
+ *  @import di CSS utama memblokir render SEMUA halaman. */
+const CAPTION_FONT_CSS = 'https://fonts.googleapis.com/css2?family=Anton&family=Archivo+Black&family=Bangers&family=Baloo+2:wght@800&family=Bebas+Neue&family=Bricolage+Grotesque:wght@800&family=Caveat:wght@700&family=DM+Sans:wght@900&family=Fredoka:wght@600&family=Inter:wght@900&family=Kanit:wght@800&family=Lato:wght@900&family=Luckiest+Guy&family=Montserrat:wght@800&family=Nunito:wght@900&family=Oswald:wght@700&family=Permanent+Marker&family=Plus+Jakarta+Sans:wght@800&family=Poppins:wght@800;900&family=Raleway:wght@900&family=Righteous&family=Roboto:wght@900&family=Rubik:wght@800&family=Russo+One&family=Space+Grotesk:wght@700&display=swap'
+function useCaptionFonts() {
+  useEffect(() => {
+    if (document.querySelector('link[data-caption-fonts]')) return
+    const link = document.createElement('link')
+    link.rel = 'stylesheet'
+    link.href = CAPTION_FONT_CSS
+    link.dataset.captionFonts = '1'
+    document.head.appendChild(link)
+  }, [])
+}
 
 export interface PresetOption { value: string; label: string; desc?: string }
 
@@ -240,6 +255,7 @@ export function CaptionSample({
   loopKey?: string
   custom?: CaptionCustomStyle
 }) {
+  useCaptionFonts()
   const words = text.replace(/\s+/g, ' ').trim().split(' ').filter(Boolean).slice(0, 14)
   if (words.length === 0) return null
   const active = Math.min(1, words.length - 1)
@@ -439,6 +455,7 @@ function SilhouetteScene() {
  * halaman Clipping — bukan hasil render server (itu baru dibuat saat Export).
  */
 export function ClipperPhonePreview(p: PhonePreviewProps) {
+  useCaptionFonts()
   const aspectCls = p.aspect === '1:1'
     ? 'aspect-square w-full max-w-[420px]'
     : p.aspect === '16:9'

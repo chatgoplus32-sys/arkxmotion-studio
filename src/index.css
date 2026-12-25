@@ -1,9 +1,6 @@
 /* Batasi pemindaian kelas ke source aplikasi. Tanpa ini Tailwind memindai
    seluruh file di root proyek, sehingga file sisa/asing di VPS bisa mengubah
    CSS produksi dan hash asetnya. */
-/* 26 font caption Cuplik (pratinjau font di editor Clipping). Dimuat sebagai
-   satu stylesheet Google Fonts; browser hanya mengunduh subset terpakai. */
-@import url('https://fonts.googleapis.com/css2?family=Anton&family=Archivo+Black&family=Bangers&family=Baloo+2:wght@800&family=Bebas+Neue&family=Bricolage+Grotesque:wght@800&family=Caveat:wght@700&family=DM+Sans:wght@900&family=Fredoka:wght@600&family=Inter:wght@900&family=Kanit:wght@800&family=Lato:wght@900&family=Luckiest+Guy&family=Montserrat:wght@800&family=Nunito:wght@900&family=Oswald:wght@700&family=Permanent+Marker&family=Plus+Jakarta+Sans:wght@800&family=Poppins:wght@800;900&family=Raleway:wght@900&family=Righteous&family=Roboto:wght@900&family=Rubik:wght@800&family=Russo+One&family=Space+Grotesk:wght@700&display=swap');
 @import "tailwindcss" source(none);
 @source "../index.html";
 @source "./**/*.{ts,tsx}";
