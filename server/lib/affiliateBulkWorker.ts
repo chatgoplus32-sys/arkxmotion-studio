@@ -93,7 +93,7 @@ import {
   STALE_GENERATING_MINUTES,
 } from '../routes/affiliateAuto.js'
 import { deteksiOverclaimDenganProduk } from '../../shared/affiliateOverclaim.js'
-import { gayaPovAffiliate, stagingPovAffiliate, gayaBerjalanAffiliate, gayaHangerAffiliate, stagingBerjalanAffiliate, stagingLipSyncAffiliate, blokUcapanAffiliate, parseVarianProdukAffiliate, stagingVarianProdukAffiliate, promptIntiVarianBerorangAffiliate, susunPromptBerorangAffiliate, parseFotoProdukAffiliate } from '../../shared/affiliatePov.js'
+import { gayaPovAffiliate, stagingPovAffiliate, gayaBerjalanAffiliate, gayaHangerAffiliate, stagingBerjalanAffiliate, stagingLipSyncAffiliate, blokUcapanAffiliate, parseVarianProdukAffiliate, stagingVarianProdukAffiliate, promptIntiVarianBerorangAffiliate, susunPromptBerorangAffiliate, parseFotoProdukAffiliate, validasiTemplateDialogAffiliate } from '../../shared/affiliatePov.js'
 import { outfitUntukUrutan } from '../../shared/affiliateOutfit.js'
 import { isAdminUser } from './nexabotChargeTicket.js'
 import { gabungFotoJadiGrid } from './aspectCrop.js'
@@ -1023,7 +1023,7 @@ async function prosesSatuVarianBulkDalam(
   variant: VarianBulk,
   media: MediaBulk,
   campaign: { name: string; character_note: string; video_duration?: number; style?: string; product_variants?: string },
-  product: { name: string; description: string },
+  product: { name: string; description: string; price?: string },
   deps: BulkDeps,
 ): Promise<'selesai' | 'gagal' | 'dilewati'> {
   const run = ambilBulkRun(runId)
@@ -1102,6 +1102,16 @@ async function prosesSatuVarianBulkDalam(
     const klaimOc: string[] = deteksiOverclaimDenganProduk([variant.hook, variant.script, variant.cta, variant.caption, variant.hashtags], `${product.name} ${product.description || ''}`)
     if (klaimOc.length) {
       tambahLogBulkRun(runId, `⚠ Overclaim terdeteksi (${klaimOc.join(', ')}): ${label}`)
+    }
+    const salahTemplate = validasiTemplateDialogAffiliate({
+      script: variant.script, cta: variant.cta, hook: variant.hook, gaya: campaign.style,
+      varian: campaign.product_variants, durasiDetik: durasiVarian, harga: product.price, namaProduk: product.name,
+    })
+    if (salahTemplate.length) {
+      const pesan = `Template dialog terkunci menolak generate: ${salahTemplate.join('; ')}. Buat ulang script AI.`
+      gagalkanVarian(variant.id, userId, pesan)
+      tambahLogBulkRun(runId, `Gagal: ${label} — ${pesan}`)
+      return 'gagal'
     }
     const narasiLebih = narasiKepanjanganServer(variant.script, variant.cta, durasiVarian)
     if (narasiLebih) {

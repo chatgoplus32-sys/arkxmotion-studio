@@ -41,8 +41,11 @@ function seedCampaign(jumlahVarian = 3, statusVarian = 'draft') {
   const ids: number[] = []
   for (let i = 0; i < jumlahVarian; i++) {
     const id = Number(db.prepare(
-      "INSERT INTO affiliate_auto_variant (user_id, campaign_id, hook, script, video_prompt, status) VALUES (?, ?, ?, 'skrip', 'prompt video', ?)",
-    ).run(userId, campaignId, `Hook ${i + 1}`, statusVarian).lastInsertRowid)
+      "INSERT INTO affiliate_auto_variant (user_id, campaign_id, hook, script, cta, video_prompt, status) VALUES (?, ?, ?, ?, ?, 'prompt video', ?)",
+    ).run(userId, campaignId,
+      'Stop checkout, Produk bukan yang terakhir!',
+      'Stop checkout, Produk bukan yang terakhir! Ini enak buat ganti suasana, terus lihat detailnya dekat, nah terakhirnya jangan kelewatan ya.',
+      'Klik keranjang bawah sekarang juga.', statusVarian).lastInsertRowid)
     ids.push(id)
   }
   return { userId, productId, campaignId, ids }
@@ -276,7 +279,7 @@ test('bulk run sukses: 3 varian selesai, saldo dipotong 3x, tanpa refund', async
     assert.equal(v.result_url, 'https://bucket.test.r2.dev/video.mp4')
   }
   const tampil = bacaBulkRunUntukKlien(akhir)
-  assert.ok(tampil.log_lines.some((l) => l.includes('Selesai: Hook 1')))
+  assert.ok(tampil.log_lines.some((l) => l.includes('Selesai: Stop checkout')))
 })
 
 test('durasi video mengikuti campaign: 10 detik disubmit ke NexaBot, nilai lama 30 ternormalisasi ke 15, default 15 detik', async () => {
@@ -300,6 +303,10 @@ test('durasi video mengikuti campaign: 10 detik disubmit ke NexaBot, nilai lama 
   // Campaign 10 detik (valid) diteruskan apa adanya.
   const seed10 = seedCampaign(1)
   db.prepare('UPDATE affiliate_auto_campaign SET video_duration = 10 WHERE id = ?').run(seed10.campaignId)
+  db.prepare("UPDATE affiliate_auto_variant SET hook = ?, script = ?, cta = ? WHERE id = ?").run(
+    'Stop checkout, lihat Produk dulu!',
+    'Stop checkout, lihat Produk dulu! enak buat ganti suasana, nah lihat akhirnya.',
+    'Klik keranjang sekarang juga.', seed10.ids[0])
   const run10 = buatBulkRun(seed10.userId, seed10.campaignId, 1)
   const payloads10: Record<string, unknown>[] = []
   const stub10 = depsStub({
@@ -878,10 +885,10 @@ test('segel lipsync: prompt builder menyuruh karakter bicara ke kamera (dengan &
     adaProduk: true,
   })
   assert.ok(dgnKarakter.includes('lip-sync'), 'prompt dengan karakter wajib menyebut lip-sync')
-  assert.ok(dgnKarakter.includes('DIALOGUE (spoken language: Indonesian / Bahasa Indonesia). Say exactly these lines and nothing more:'), 'ucapan harus dikunci persis')
+  assert.ok(dgnKarakter.includes('DIALOGUE LOCK (the ONLY words spoken, word for word):'), 'ucapan harus dikunci persis')
   assert.ok(dgnKarakter.includes('"Lapar tapi mager keluar? Ambil Fukumi saja."'), 'dialog dikutip utuh satu kutipan')
-  assert.ok(dgnKarakter.includes('no English speech'), 'kunci bahasa Indonesia')
-  assert.ok(/SPOKEN LANGUAGE LOCK/.test(dgnKarakter) && /NEGATIVE PROMPT/.test(dgnKarakter), 'pola Dracin: kunci bahasa + negative prompt')
+  assert.ok(dgnKarakter.includes('no English'), 'kunci bahasa Indonesia')
+  assert.ok(/SPOKEN LANGUAGE LOCK/.test(dgnKarakter) && /NEGATIVE PROMPT \(strict\):/.test(dgnKarakter), 'kunci bahasa + negative ringkas')
   const tanpaKarakter = promptKonsistensiAffiliateServer({
     videoPrompt: 'Vertical 9:16 video. Product on table.',
     script: 'Narasi produk ini bagus.',
@@ -890,7 +897,7 @@ test('segel lipsync: prompt builder menyuruh karakter bicara ke kamera (dengan &
     adaProduk: true,
   })
   assert.ok(tanpaKarakter.includes('Video vertikal 9:16 selama 15 detik'), 'tanpa foto karakter: gaya berorang tetap presenter berbicara')
-  assert.ok(tanpaKarakter.includes('DIALOGUE (spoken language: Indonesian / Bahasa Indonesia). Say exactly these lines and nothing more:'), 'tanpa karakter: dialog natural, bukan voiceover')
+  assert.ok(tanpaKarakter.includes('DIALOGUE LOCK (the ONLY words spoken, word for word):'), 'tanpa karakter: dialog natural, bukan voiceover')
   assert.ok(!tanpaKarakter.includes('VOICEOVER — SAY EXACTLY'), 'berorang tidak memakai blok voiceover')
   assert.ok(tanpaKarakter.includes('"Narasi produk ini bagus."'), 'tanpa karakter: ucapan tetap dikunci persis')
 })
@@ -1098,13 +1105,16 @@ test('audit HTTP: guard generating, /start cek panjang, /fail refund idempoten s
       .run(Array.from({ length: 28 }, () => 'kata').join(' '), 'cek keranjang', ids[0])
     const panjang = await api('POST', `/api/affiliate-auto/variants/${ids[0]}/start`, { model: 't2v' })
     assert.equal(panjang.status, 400)
-    assert.match(panjang.data.error, /maks 27/)
+    assert.match(panjang.data.error, /Template dialog terkunci menolak/)
     assert.equal(varianDb(ids[0]).status, 'draft')
     assert.equal(kuotaVideo(userId), 0)
     assert.equal((db.prepare('SELECT balance FROM nexabot_balance WHERE user_id = ?').get(userId) as any).balance, 1000)
 
     // Script wajar: /start memotong + generating.
-    db.prepare("UPDATE affiliate_auto_variant SET script = 'Kaos ini nyaman dipakai harian.', cta = 'Cek keranjang kuning.' WHERE id = ?").run(ids[0])
+    db.prepare("UPDATE affiliate_auto_variant SET hook = ?, script = ?, cta = ? WHERE id = ?").run(
+      'Stop checkout, Produk bukan yang terakhir!',
+      'Stop checkout, Produk bukan yang terakhir! Ini enak buat ganti suasana, terus lihat detailnya dekat, nah terakhirnya jangan kelewatan ya.',
+      'Klik keranjang bawah sekarang juga.', ids[0])
     const mulai = await api('POST', `/api/affiliate-auto/variants/${ids[0]}/start`, { model: 't2v' })
     assert.equal(mulai.status, 200, JSON.stringify(mulai.data))
     const usageId = mulai.data.usage_id
@@ -1117,7 +1127,7 @@ test('audit HTTP: guard generating, /start cek panjang, /fail refund idempoten s
     assert.equal((await api('DELETE', `/api/affiliate-auto/variants/${ids[0]}`)).status, 409)
     assert.equal((await api('PATCH', `/api/affiliate-auto/variants/${ids[0]}`, { caption: 'caption baru' })).status, 200)
     assert.equal(varianDb(ids[0]).status, 'generating')
-    assert.equal(varianDb(ids[0]).script, 'Kaos ini nyaman dipakai harian.')
+    assert.match(varianDb(ids[0]).script, /^Stop checkout, Produk/)
 
     // /fail sesudah job (timeout/unduh/complete): refund sekali saja.
     const gagal1 = await api('POST', `/api/affiliate-auto/variants/${ids[0]}/fail`, { usage_id: usageId, error: 'polling timeout' })

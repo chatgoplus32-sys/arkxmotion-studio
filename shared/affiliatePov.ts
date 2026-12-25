@@ -484,6 +484,164 @@ export function hookGenerikAffiliate(hook: string, varianInput?: string | string
 }
 
 /**
+ * Naturalisasi dialog jualan satu napas. Audit stokastik 25 Des 2026:
+ * hook Rahasia/Jangan pernah terucap persis saat dialog mengalir,
+ * tetapi kalimat katalog kaku terpisah ("Setelah itu ada X.", "Lalu
+ * lihat X.", "Simpel dipakai untuk aktivitas harian.", daftar
+ * "Ada X, Y, dan Z.") memicu Omni kembali ke iklan generik/Halo.
+ * Kalimat kaku dibangun ulang jadi percakapan: hook tetap kata
+ * pertama, varian tengah/last disebut dengan penghubung lisan
+ * (terus/nah) + klausa manfaat menempel, bukan katalog.
+ */
+const KLAUSA_NATURAL_AFFILIATE = [
+  'enak buat ganti suasana',
+  'gampang masuk gaya harian',
+  'kelihatan rapi pas dipakai',
+  'bikin pilihan nggak monoton',
+  'pas santai atau rapi',
+  'gampang banget dipadukan',
+]
+export function naturalisasiDialogAffiliate(
+  script: string,
+  varianInput?: string | string[] | null,
+  opts?: { seed?: number; totalVarian?: number },
+): string {
+  const varian = parseVarianProdukAffiliate(varianInput)
+  const teks = String(script || '').replace(/["\u201c\u201d]/g, '').replace(/\s+/g, ' ').trim()
+  if (varian.length < 2 || !teks) return teks
+  const kaku = /(?:^|[.!?]\s+)(?:setelah itu ada|lalu(?: lihat)?|terakhir|ada)\s+[^.!?]*[.!?]/i.test(teks)
+    || /\bsimpel dipakai untuk aktivitas harian\b/i.test(teks)
+    || /\bpilih yang paling pas dengan gaya kamu\b/i.test(teks)
+    || /\blihat detailnya dari dekat dulu ya\b/i.test(teks)
+    || /\bcocok untuk santai maupun acara rapi\b/i.test(teks)
+    || /\bgampang dipadukan untuk gaya harian\b/i.test(teks)
+  if (!kaku) return teks
+  const kalimat = teks.match(/(?:[^.!?]|\.(?=\d))+[.!?…]?/g)?.map((x) => x.trim()).filter(Boolean) || []
+  let hook = kalimat[0] || ''
+  if (!varian.some((v) => hook.toLowerCase().includes(v.toLowerCase()))) {
+    hook = hookPenasaranAffiliate({ varian, seed: opts?.seed, totalVarian: opts?.totalVarian })
+  }
+  if (!/[.!?…]$/.test(hook)) hook += '!'
+  const geser = Math.abs(Math.floor(opts?.seed || 0)) % KLAUSA_NATURAL_AFFILIATE.length
+  const klausa = (i: number) => KLAUSA_NATURAL_AFFILIATE[(i + geser) % KLAUSA_NATURAL_AFFILIATE.length]
+  const tengah = varian.slice(1, -1).map((v, i) => i === 0 && varian.length <= 3 ? `terus ${v} ini ${klausa(i)}` : `terus ${v}`)
+  const terakhir = varian[varian.length - 1]
+  const penutup = varian.length === 2
+    ? `nah ${terakhir} pasangan terakhirnya, tinggal pilih favoritmu`
+    : varian.length > 3 ? `nah ${terakhir} penutupnya` : `nah ${terakhir} terakhir penutupnya`
+  const total = Math.max(varian.length, opts?.totalVarian || 0)
+  const jujur = total > varian.length ? `, baru ${varian.length}/${total} tampil` : ''
+  return `${hook} ${[...tengah, penutup].join(', ')}${jujur}.`
+}
+
+/**
+ * TEMPLATE DIALOG TERKUNCI (audit Citra 25 Des 2026 08:36: hasil
+ * berubah-ubah). Sumber variasi: (1) script AI bebas, (2) prompt
+ * panjang berulang, (3) model stokastik. Yang bisa dikunci sistem
+ * dikunci: dialog dibangun template deterministik per gaya/varian/
+ * durasi/seed — AI hanya mengisi slot aman (caption/hashtag), bukan
+ * dialog. Hook = bank 12 pola menegangkan, badan = klausa whitelist,
+ * CTA = template tetap + harga data. Seed sama = dialog sama persis.
+ */
+export const CTA_TEMPLATE_AFFILIATE = [
+  'Klik keranjang bawah sekarang juga.',
+  'Cek keranjangnya sekarang, jangan kehabisan.',
+  'Klik keranjang kuningnya sekarang ya.',
+  'Amankan punyamu, klik keranjang sekarang.',
+] as const
+
+export function templateDialogAffiliate(opts: {
+  gaya?: string
+  varian?: string[]
+  durasiDetik?: number
+  seed?: number
+  harga?: string
+  namaProduk?: string
+}): { hook: string; script: string; cta: string } {
+  const durasi = [5, 10, 15].includes(Number(opts.durasiDetik)) ? Number(opts.durasiDetik) : 15
+  const seed = Math.abs(Math.floor(opts.seed || 0))
+  const varian = parseVarianProdukAffiliate(opts.varian)
+  const { efektif } = varian.length >= 2
+    ? varianEfektifAffiliate(varian, durasi)
+    : { efektif: varian }
+  const script = efektif.length >= 2
+    ? dialogVarianAffiliate(efektif, { durasiDetik: durasi, seed, totalVarian: varian.length })
+    : (() => {
+        const hook = hookPenasaranAffiliate({ varian: efektif, durasiDetik: durasi, seed, namaProduk: opts.namaProduk })
+        const klausa = KLAUSA_NATURAL_AFFILIATE[seed % KLAUSA_NATURAL_AFFILIATE.length]
+        return durasi === 5 ? hook : durasi === 10 ? `${hook} ${klausa}, nah lihat akhirnya.` : `${hook} Ini ${klausa}, terus lihat detailnya dekat, nah terakhirnya jangan kelewatan ya.`
+      })()
+  const harga = String(opts.harga || '').trim()
+  const cta = durasi === 10 && !harga ? 'Klik keranjang sekarang juga.' : durasi === 5
+    ? (harga ? `Klik keranjang ${harga}!` : 'Klik keranjang sekarang!')
+    : harga
+      ? `Klik keranjang, harganya ${harga} sekarang!`
+      : CTA_TEMPLATE_AFFILIATE[seed % CTA_TEMPLATE_AFFILIATE.length]
+  const hook = script.match(/(?:[^.!?]|\.(?=\d))+[.!?…]?/)?.[0]?.trim() || script
+  return { hook, script, cta }
+}
+
+/**
+ * Validasi template sebelum generate: menolak hook/CTA/tempo salah
+ * SEBELUM saldo dipotong. Mengembalikan daftar kesalahan (kosong =
+ * lolos). Berlaku semua gaya: berorang lip-sync maupun POV voiceover
+ * memakai dialog template yang sama, hanya sumber suaranya beda.
+ */
+export function validasiTemplateDialogAffiliate(opts: {
+  script: string
+  cta: string
+  hook?: string
+  gaya?: string
+  varian?: string[] | string
+  durasiDetik?: number
+  harga?: string
+  namaProduk?: string
+}): string[] {
+  const salah: string[] = []
+  const durasi = [5, 10, 15].includes(Number(opts.durasiDetik)) ? Number(opts.durasiDetik) : 15
+  const script = String(opts.script || '').replace(/\s+/g, ' ').trim()
+  const cta = String(opts.cta || '').replace(/\s+/g, ' ').trim()
+  const varian = parseVarianProdukAffiliate(opts.varian)
+  const { efektif } = varian.length >= 2 ? varianEfektifAffiliate(varian, durasi) : { efektif: varian }
+  const { min, target } = targetKataNarasiAffiliate(durasi)
+  const totalKata = hitungKataAffiliate(`${script} ${cta}`)
+  if (!script) salah.push('script kosong')
+  if (!cta) salah.push('CTA kosong')
+  if (durasi > 5 && totalKata < min) salah.push(`tempo terlalu pendek: ${totalKata} kata (min ${min} untuk ${durasi} detik)`)
+  if (durasi > 5 && totalKata > target) salah.push(`tempo kepanjangan: ${totalKata} kata (target maks ${target} untuk ${durasi} detik, CTA bisa terpotong)`)
+  const kalimatPertama = script.match(/(?:[^.!?]|\.(?=\d))+[.!?…]?/)?.[0]?.trim() || ''
+  if (opts.hook && opts.hook.trim() && opts.hook.trim() !== kalimatPertama) {
+    salah.push('hook tidak sama dengan kalimat pertama script')
+  }
+  if (/^(halo|hai|hei|selamat|kenalkan|perkenalkan)\b/i.test(script)) {
+    salah.push('hook diawali sapaan, bukan hook menegangkan')
+  } else if (hookGenerikAffiliate(kalimatPertama, efektif, opts.namaProduk)) {
+    salah.push('hook generik/tidak menegangkan')
+  }
+  if (/(?:^|[.!?]\s+)(?:setelah itu ada|lalu(?: lihat)?|ada)\s/i.test(script)
+    || /\bsimpel dipakai untuk aktivitas harian\b/i.test(script)) {
+    salah.push('dialog katalog kaku, bukan percakapan satu napas')
+  }
+  if (efektif.length >= 2) {
+    let posisi = -1
+    for (const v of efektif) {
+      const idx = script.toLowerCase().indexOf(v.toLowerCase(), posisi + 1)
+      if (idx < 0) { salah.push(`varian ${v} tidak disebut berurutan`); break }
+      posisi = idx
+    }
+    if (!/\bterus\b/i.test(script) || !/\bnah\b/i.test(script)) {
+      salah.push('dialog varian wajib penghubung lisan terus/nah')
+    }
+  }
+  if (cta && !/^(klik|cek|amankan)\b[^.!?]*keranjang/i.test(cta)) {
+    salah.push('CTA bukan template klik keranjang')
+  }
+  const harga = String(opts.harga || '').trim()
+  if (harga && cta && !cta.replace(/\D/g, '').includes(harga.replace(/\D/g, ''))) salah.push('CTA tidak memuat harga data produk')
+  return salah
+}
+
+/**
  * Script dialog varian per fase (tanpa CTA): hook penasaran + nama
  * varian pertama, lalu tiap varian tengah, terakhir varian terakhir —
  * selaras urutan fase tampil. Pengungkapan jujur bila varian terpotong.
@@ -498,45 +656,33 @@ export function dialogVarianAffiliate(
     varian, durasiDetik: opts?.durasiDetik, seed: opts?.seed, totalVarian: opts?.totalVarian,
   })
   const total = Math.max(varian.length, opts?.totalVarian || 0)
-  const bagian = [hook]
-  if (total > varian.length && !hook.includes(`${varian.length}/${total}`)) {
-    bagian.push(`Baru ${varian.length}/${total} tampil.`)
-  }
-  for (const v of varian.slice(1, -1)) bagian.push(`Lalu ${v}.`)
-  if (varian.length >= 2) bagian.push(`Terakhir ${varian[varian.length - 1]}.`)
-  // Isi durasi mendekati tempo terukur (~2 kata/detik): script yang
-  // terlalu pendek (bukti live 25 Des 2026: 15 kata total) memberi
-  // ruang Omni improvisasi sapaan generik dan CTA hilang. Tambahkan
-  // manfaat aman tanpa overclaim (rotasi seed) sesudah hook sampai
-  // total script mendekati target dikurangi jatah CTA.
+  const geser = Math.abs(Math.floor(opts?.seed || 0)) % KLAUSA_NATURAL_AFFILIATE.length
+  const klausa = (i: number) => KLAUSA_NATURAL_AFFILIATE[(i + geser) % KLAUSA_NATURAL_AFFILIATE.length]
+  // Satu napas percakapan jualan, bukan katalog: hook, lalu varian
+  // tengah/last dengan penghubung lisan + klausa manfaat menempel.
+  const tengah = varian.slice(1, -1).map((v, i) => i === 0 && varian.length <= 3 ? `terus ${v} ini ${klausa(i)}` : `terus ${v}`)
+  const terakhir = varian[varian.length - 1]
+  const penutup = varian.length === 2
+    ? `nah ${terakhir} pasangan terakhirnya, tinggal pilih favoritmu`
+    : varian.length >= 3
+      ? varian.length > 3 ? `nah ${terakhir} penutupnya` : `nah ${terakhir} terakhir penutupnya`
+      : ''
+  const jujur = total > varian.length && !hook.includes(`${varian.length}/${total}`)
+    ? `, baru ${varian.length}/${total} tampil`
+    : ''
+  let dialog = penutup ? `${hook} ${[...tengah, penutup].join(', ')}${jujur}.` : hook
+  // Isi durasi hanya dengan klausa lisan pendek menempel sebelum
+  // penutup bila masih jauh dari target; jangan kalimat katalog baru.
   const durasi = opts?.durasiDetik ?? 15
   const jatahScript = targetKataNarasiAffiliate(durasi).target - jatahKataCtaAffiliate(durasi)
-  const manfaat = [
-    'Gampang dipadukan untuk gaya harian.',
-    'Cocok untuk santai maupun acara rapi.',
-    'Lihat detailnya dari dekat dulu ya.',
-    'Pilih yang paling pas dengan gaya kamu.',
-    'Simpel dipakai untuk aktivitas harian.',
-    'Perhatikan tampilannya saat dipakai berjalan.',
-    'Lihat sampai akhir ya.',
-    'Jangan sampai salah pilih.',
-    'Lihat akhirnya!',
-    'Tunggu akhirnya!',
-  ]
-  const geser = Math.abs(Math.floor(opts?.seed || 0)) % manfaat.length
-  // Manfaat disebar sesudah tiap sebutan varian (bukan menumpuk di fase
-  // pertama): fase tengah yang hanya "Lalu X." (3 kata/5 dtk) memberi
-  // ruang Omni mengarang dialog sendiri (bukti live Rivilla 25 Des).
-  let posisiSisip = 1
-  for (let i = 0; i < manfaat.length; i++) {
-    const calon = manfaat[(i + geser) % manfaat.length]
-    if (hitungKataAffiliate(bagian.join(' ')) >= jatahScript - 2) break
-    if (hitungKataAffiliate(bagian.join(' ')) + hitungKataAffiliate(calon) > jatahScript) continue
-    bagian.splice(Math.min(posisiSisip, bagian.length), 0, calon)
-    posisiSisip += 2
-    if (posisiSisip > bagian.length) posisiSisip = 1
+  const tambahan = ['jangan buru-buru milihnya', 'lihat dulu sampai akhir ya', 'yang terakhir jangan sampai kelewatan']
+  for (let i = 0; i < tambahan.length; i++) {
+    if (hitungKataAffiliate(dialog) >= jatahScript - 2) break
+    const calon = tambahan[(i + geser) % tambahan.length]
+    if (hitungKataAffiliate(dialog) + hitungKataAffiliate(calon) > jatahScript) continue
+    dialog = dialog.replace(/\.$/, `, ${calon}.`)
   }
-  return bagian.join(' ')
+  return dialog
 }
 
 /**
@@ -816,7 +962,7 @@ export function panduanVarianProdukAffiliate(
     : ''
   const strukturDialog = ` STRUKTUR DIALOG PER FASE (selaras varian tampil): kalimat pertama = hook penasaran + nama ${efektif[0]}; fase tengah menyebut ${efektif.length > 2 ? efektif.slice(1, -1).join(', ') : 'varian berikutnya'} saat varian itu tampil; fase terakhir menyebut ${efektif[efektif.length - 1]} lalu CTA utuh (termasuk harga) — payoff hook dibayar di varian terakhir.`
   if (opts?.hanger) {
-    return `PAMER VARIAN PEGANG HANGER: produk ini punya ${varian.length} varian: ${varian.join(', ')}.${jujur} Narasi WAJIB menyebut NAMA VARIAN PERSIS seperti tertulis itu, lengkap dan BERURUTAN (${efektif.join(' → ')}), sejalan urutan hanger yang diangkat presenter, lalu tutup CTA utuh saat dua varian terakhir dibandingkan kiri-kanan.${strukturDialog} DILARANG menyebut warna atau tipe apa pun di luar daftar varian tampil itu — jangan mengarang warna/tipe contoh lain. BENTUK pakaian di hanger mengikuti tipe varian (kemeja berkerah berkancing, kaos kerah bulat tanpa kancing, hoodie bertudung berkantong, blazer berlapel, outer terbuka, denim berjahitan denim, dst — bukan pakaian sama ganti warna). VIDEO_PROMPT CUKUP SINGKAT 1-2 kalimat bahasa Inggris (suasana umum saja): prompt final natural presenter mengangkat tiap varian tampil di hanger kayu ke depan dada, menukar hanger tanpa berhenti bicara, fase terakhir memegang dua hanger sekaligus kiri-kanan, outfit presenter sendiri tetap sama sepanjang video, latar sama atau berubah ringan saja, dan lip-sync dibangun otomatis oleh sistem dari daftar varian — jangan tulis struktur fase/outfit panjang di video_prompt. DILARANG outfit presenter ikut berganti mengikuti varian, DILARANG pakaian di hanger menutupi wajah/mulut presenter, dan DILARANG grid/panel/storyboard/kolase tampil di video (satu adegan penuh).`
+    return `PAMER VARIAN PEGANG HANGER: produk ini punya ${varian.length} varian: ${varian.join(', ')}.${jujur} Narasi WAJIB menyebut NAMA VARIAN PERSIS seperti tertulis itu, lengkap dan BERURUTAN (${efektif.join(' → ')}), sejalan urutan hanger yang diangkat presenter, lalu tutup CTA utuh saat dua varian terakhir dibandingkan kiri-kanan.${strukturDialog} DILARANG menyebut warna atau tipe apa pun di luar daftar varian tampil itu — jangan mengarang warna/tipe contoh lain. BENTUK pakaian di hanger mengikuti tipe varian (kemeja berkerah berkancing, kaos kerah bulat tanpa kancing, hoodie bertudung berkantong, blazer berlapel, outer terbuka, denim berjahitan denim, dst — bukan pakaian sama ganti warna). VIDEO_PROMPT CUKUP SINGKAT 1-2 kalimat bahasa Inggris (suasana umum saja): prompt final natural presenter mengangkat tiap varian tampil di hanger kayu ke depan dada, menukar hanger tanpa berhenti berbicara, fase terakhir memegang dua hanger sekaligus kiri-kanan, outfit presenter sendiri tetap sama sepanjang video, latar sama atau berubah ringan saja, dan lip-sync dibangun otomatis oleh sistem dari daftar varian — jangan tulis struktur fase/outfit panjang di video_prompt. DILARANG outfit presenter ikut berganti mengikuti varian, DILARANG pakaian di hanger menutupi wajah/mulut presenter, dan DILARANG grid/panel/storyboard/kolase tampil di video (satu adegan penuh).`
   }
   const dasar = `PAMER VARIAN: produk ini punya ${varian.length} varian: ${varian.join(', ')}.${jujur} Narasi WAJIB menyebut NAMA VARIAN PERSIS seperti tertulis itu, lengkap dan BERURUTAN (${efektif.join(' → ')}), sejalan urutan varian yang ditampilkan video, lalu tutup CTA affiliate utuh termasuk harga.${strukturDialog} DILARANG menyebut warna atau tipe apa pun di luar daftar varian tampil itu — jangan mengarang warna/tipe contoh lain, dan jangan hanya menyebut warnanya saja tanpa nama varian lengkapnya. VIDEO_PROMPT harus menampilkan varian tampil berganti satu per satu sesuai urutan itu, tiap varian terbaca jelas, BENTUK mengikuti tipe varian (kemeja berkerah berkancing, kaos kerah bulat tanpa kancing, hoodie bertudung berkantong, blazer berlapel, outer terbuka, denim berjahitan denim, dst — bukan pakaian sama ganti warna), dan suasana/latar/cahaya berganti jelas tiap varian dengan potongan transisi yang tegas. DILARANG grid/panel/storyboard/kolase tampil di video — satu adegan penuh sejak frame pertama.`
   if (opts?.pov) return dasar
@@ -857,10 +1003,10 @@ export function blokUcapanAffiliate(opts: {
   const mulaiCta = Math.max(0, Math.round((deadline - kataCta / KATA_PER_DETIK_NARASI_AFFILIATE) * 10) / 10)
   const pace = adaDurasi
     ? `The video is exactly ${durasi} seconds long. Start speaking immediately and pace the Indonesian speech naturally at about 1.8 words per second without rushing, with a short breath pause between sentences; ALL speech must finish by second ${deadline} (1.0 second before the video ends) — the final CTA sentence starts around second ${mulaiCta} and stays intact before that deadline, never cut off mid-word at the end. `
-    : 'Start speaking immediately, pace the Indonesian speech naturally, put the final CTA sentence near the end, and finish all speech 1.0 second before the final second, never cut off mid-word. '
+    : 'Start speaking immediately, pace the Indonesian speech naturally, put the final CTA sentence near the end, and finish all speech 1.0 second before the final second, never cut off mid-word; after that deadline the presenter stops speaking, closes the mouth, and holds the final pose in silence. '
   if (opts.pov) {
     return `VOICEOVER LOCK — SAY EXACTLY THIS, word for word, and NOTHING else: "${teks}"\n`
-      + 'Rules: a clear Indonesian voiceover speaks these lines; the voice is the only speech track. The FIRST spoken word at second 0 is the first word of this voiceover (the hook) — no greeting or introduction before it. Do not improvise, paraphrase, add, remove, or repeat words, or add extra dialogue; each word once. '
+      + 'Rules: a clear Indonesian voiceover speaks these lines; the voice is the only speech track. The FIRST spoken word at second 0 is the first word of this voiceover (the hook) — no greeting or introduction before it. Do not improvise, paraphrase, add, remove, or repeat words, or add extra dialogue; each word once; no English speech. '
       + pace
       + (opts.cta?.trim() ? `FINAL SENTENCE LOCK: the last spoken sentence is exactly this CTA, word for word, never replaced: "${opts.cta.trim()}" After it, silence until the video ends — no word after the CTA. ` : '')
       + 'The voice must be LOUD, clear, and in the foreground; background music optional but must stay quiet under the voice.'
@@ -895,14 +1041,14 @@ function ciriSingkatVarianId(nama: string): string {
 
 /** Latar natural per varian — beda jelas, satu frasa Indonesia. */
 const LATAR_NATURAL_VARIAN = [
-  'dinding studio krem polos yang terang',
-  'taman hijau terbuka dengan pohon dan langit biru siang hari (bukan studio)',
-  'ruangan biru pastel dengan rak buku (bukan studio krem, bukan taman)',
-  'sudut ruangan hijau penuh tanaman',
-  'studio gelap elegan dengan sorot cahaya hangat',
-  'teras kafe cerah di siang hari',
-  'latar kain linen krem yang lembut',
+  'dinding studio krem polos terang',
+  'taman hijau terbuka langit biru',
+  'ruangan biru pastel rak buku',
+  'teras kafe cerah siang hari',
+  'studio gelap sorot cahaya hangat',
+  'sudut ruangan penuh tanaman',
   'studio beton abu-abu modern',
+  'latar kain linen krem lembut',
 ]
 
 /** Format detik Indonesia: 5, 2,5, 7,5. */
@@ -951,7 +1097,7 @@ export function bagiDialogPerFaseAffiliate(
   }
   const kalimatVarian = (i: number): string => i === 0
     ? dialogVarianAffiliate(varian, opts).match(/(?:[^.!?]|\.(?=\d))+[.!?]?/g)?.[0]?.trim() || `Ini ${varian[0]}.`
-    : i === varian.length - 1 ? `Terakhir ${varian[i]}.` : `Lalu ${varian[i]}.`
+    : i === varian.length - 1 ? `Nah ${varian[i]} terakhir ini penutupnya.` : `Terus ${varian[i]} ini enak buat ganti suasana.`
   const tambah = (fase: number, teks: string) => {
     if (!teks) return
     potongan[fase] = potongan[fase]
@@ -975,7 +1121,7 @@ export function bagiDialogPerFaseAffiliate(
       }
       return -1
     })
-    const PENGHUBUNG_AWAL = new Set(['dan', 'atau', 'lalu', 'lanjut', 'terus', 'sampai', 'terakhir', 'kemudian', 'ganti', 'ke', 'pakai', 'pilih', 'ada', 'ini', 'yang'])
+    const PENGHUBUNG_AWAL = new Set(['dan', 'atau', 'lalu', 'lanjut', 'terus', 'nah', 'sampai', 'terakhir', 'kemudian', 'ganti', 'ke', 'pakai', 'pilih', 'ada', 'ini', 'yang'])
     const awalSegmen = mulaiSebutan.map((mulai, i) => {
       if (mulai < 0) return -1
       if (i === 0) return 0
@@ -1055,7 +1201,7 @@ export function bagiDialogPerFaseAffiliate(
   // CTA utuh selalu di fase terakhir, tidak pernah terbelah.
   if (cta) tambah(n - 1, cta)
   // Tidak ada fase kosong selama ada dialog/CTA.
-  const PENGISI_FASE = ['Lihat detailnya dulu.', 'Yang ini juga.', 'Perhatikan yang ini.', 'Lanjut lihat ini.']
+  const PENGISI_FASE = ['Lihat dulu ya.', 'Yang ini juga cakep.', 'Nah perhatikan yang ini.', 'Terus lihat ini.']
   for (let f = 0; f < n; f++) {
     if (!potongan[f]) potongan[f] = PENGISI_FASE[f % PENGISI_FASE.length]
   }
@@ -1219,12 +1365,12 @@ export function susunPromptBerorangAffiliate(opts: {
 
   const pembuka = `Video vertikal 9:16 selama ${formatDetikId(durasi)} detik, satu klip utuh. `
     + (hanger
-      ? `${subjekHanger} berbicara langsung ke kamera, wajahnya besar dan jelas. Pakaian presenter sendiri tetap sama persis sepanjang video; yang berganti hanya pakaian di hanger kayu. Latar ${LATAR_NATURAL_VARIAN[latarSeedIdx]} yang sama sepanjang video, cahaya berubah ringan saja. `
+      ? `${subjekHanger} berbicara langsung ke kamera, wajah besar jelas. Pakaian presenter sendiri tetap sama persis sepanjang video; yang berganti hanya pakaian di hanger kayu. Latar ${LATAR_NATURAL_VARIAN[latarSeedIdx]} yang sama sepanjang video, cahaya berubah ringan saja. `
       : berjalan
       // Bukti live 17:27 WIB: framing pinggang ke atas diam di tengah,
       // jalan tidak terlihat. Lutut ke atas: langkah kaki terlihat
       // bergantian, tubuh bergerak maju, wajah tetap besar di atas.
-      ? `${subjek} berjalan pelan ke arah kamera sambil berbicara langsung ke kamera. Kamera memperlihatkan seluruh badannya dari kepala sampai kaki utuh di dalam frame (kaki dan langkahnya tidak terpotong tepi bawah frame), wajahnya tetap besar dan jelas di bagian atas frame, kedua kakinya terlihat melangkah bergantian dan tubuhnya bergerak maju mendekat, latar bergerak melewatinya, dan kamera mundur halus mengikuti langkahnya — ia benar-benar berjalan, bukan berdiri diam. `
+      ? `${subjek} berjalan pelan ke arah kamera sambil berbicara langsung ke kamera, seluruh badannya dari kepala sampai kaki utuh di dalam frame (kaki dan langkahnya tidak terpotong tepi bawah frame), wajahnya tetap besar dan jelas di bagian atas frame, kedua kakinya terlihat melangkah bergantian dan tubuhnya bergerak maju mendekat, latar bergerak melewatinya, kamera mundur mengikuti — benar-benar berjalan, bukan diam. `
       : `${subjek} berbicara langsung ke kamera, wajahnya besar dan jelas, produk ditunjukkan di samping wajahnya tanpa menutupi mulut. `)
 
   let adegan: string
@@ -1262,14 +1408,14 @@ export function susunPromptBerorangAffiliate(opts: {
           const pakaian = `${varian[i]} (${ciriSingkatVarianId(varian[i])}) di hanger kayu`
           return i === 0
             ? `Dari detik 0 sampai ${formatDetikId(sg.selesai)}, ia mengangkat ${pakaian} ke depan dada dengan satu tangan memegang bahu hanger — satu-satunya hanger di frame, pakaian besar terbaca warna/tipenya, tidak menutupi wajah/mulut.`
-            : `Tepat di detik ke-${formatDetikId(sg.mulai)}, tanpa berhenti berbicara, ia menurunkan hanger sebelumnya dan menukar dengan ${pakaian} yang ia angkat TUNGGAL ke depan dada dengan satu tangan memegang bahu hanger — hanya satu hanger ini di frame selama fase ini${i === varian.length - 1 ? ', varian terakhir ini WAJIB tampil tunggal dulu satu fase penuh sebelum dua hanger penutup, jangan langsung memegang dua hanger' : ''}, pakaian besar terbaca warna/tipenya, tidak menutupi wajah/mulut.`
+            : `Tepat di detik ke-${formatDetikId(sg.mulai)}, tanpa berhenti berbicara, ia menurunkan hanger sebelumnya dan menukar dengan ${pakaian} yang ia angkat TUNGGAL ke depan dada${i === varian.length - 1 ? ', varian terakhir ini WAJIB tampil tunggal dulu satu fase penuh sebelum dua hanger penutup' : ''}, besar terbaca, tidak menutupi wajah/mulut.`
         }
         const kiri = varian[varian.length - 2]
         const kanan = varian[varian.length - 1]
-        return `Tepat di detik ke-${formatDetikId(sg.mulai)}, tanpa berhenti berbicara, ia memegang TEPAT dua hanger kayu sekaligus, satu di tangan kiri dan satu di tangan kanan, setinggi dada untuk membandingkan: di kiri ${kiri} (${ciriSingkatVarianId(kiri)}), di kanan ${kanan} (${ciriSingkatVarianId(kanan)}); hanya dua pakaian itu yang ada di frame — tidak ada hanger ketiga, tidak ada pakaian/varian lain yang muncul; kedua pakaian besar terbaca warna/tipenya, wajahnya terlihat di tengah; kedua hanger tetap terangkat kiri-kanan sampai frame terakhir, tidak diturunkan dan tidak kembali ke satu hanger.`
+        return `Tepat di detik ke-${formatDetikId(sg.mulai)}, tanpa berhenti berbicara, ia memegang TEPAT dua hanger kayu sekaligus, satu di tangan kiri dan satu di tangan kanan, setinggi dada untuk membandingkan: di kiri ${kiri} (${ciriSingkatVarianId(kiri)}), di kanan ${kanan} (${ciriSingkatVarianId(kanan)}), wajah di tengah, keduanya besar terbaca; kedua hanger tetap terangkat kiri-kanan sampai frame terakhir, tidak diturunkan; tidak ada hanger ketiga/pakaian lain.`
       }).join(' ')
       adegan = outfitPresenter + fase
-        + ' Wajah, rambut, tubuh, aksesori dari foto referensi (termasuk kacamata hitam/biasa bila ada di foto, tidak pernah dilepas/hilang di frame mana pun), dan pakaian presenter sendiri tetap sama persis sepanjang video — presenter TIDAK PERNAH memakai pakaian varian yang di hanger; hanya pakaian di hanger yang berganti, dan tiap varian termasuk varian terakhir WAJIB diangkat TUNGGAL di satu hanger dulu satu fase penuh sebelum fase dua hanger penutup. Sepanjang video hanya pakaian varian yang disebut itu yang boleh ada di hanger/frame — pakaian lain apa pun tidak boleh muncul sama sekali. Fase terakhir WAJIB tepat dua hanger kiri-kanan — jangan akhiri dengan satu hanger.'
+        + ' Wajah, rambut, tubuh, dan aksesori dari foto referensi (kacamata hitam/biasa bila ada, tidak pernah hilang) dan outfit presenter tetap sama; presenter TIDAK PERNAH memakai pakaian varian yang di hanger; pakaian lain apa pun tidak boleh muncul sama sekali. tiap varian termasuk varian terakhir WAJIB diangkat TUNGGAL di satu hanger dulu satu fase penuh sebelum dua hanger penutup.'
     } else {
       const item = varian[0]
         ? `${varian[0]} (${ciriSingkatVarianId(varian[0])})`
@@ -1292,10 +1438,10 @@ export function susunPromptBerorangAffiliate(opts: {
       if (i === 0) {
         return `Dari detik 0 sampai ${formatDetikId(sg.selesai)}, ${pakaian} dengan latar ${latar}.`
       }
-      return `Tepat di detik ke-${formatDetikId(sg.mulai)}, tanpa berhenti ${berjalan ? 'berjalan dan ' : ''}berbicara, ${pakaian.replace(/^pakaiannya/, 'pakaiannya berubah mulus menjadi')} dan latarnya berubah total menjadi ${latar} (lokasi benar-benar berbeda, latar sebelumnya hilang sepenuhnya, bukan studio/ruangan yang sama, tanpa papan tulisan, logo, atau teks apa pun di latar).`
+      return `Tepat di detik ke-${formatDetikId(sg.mulai)}, tanpa berhenti ${berjalan ? 'berjalan dan ' : ''}berbicara, ${pakaian.replace(/^pakaiannya/, 'pakaiannya berubah mulus menjadi')} dan latarnya berubah total menjadi ${latar} (lokasi benar-benar berbeda, latar sebelumnya hilang sepenuhnya, tanpa papan tulisan, logo, atau teks apa pun di latar).`
     }).join(' ')
     adegan = fase
-      + ' Wajah, rambut, tubuh, dan aksesori dari foto referensi (termasuk kacamata hitam/biasa, topi, atau penutup kepala bila ada di foto) tetap sama persis di SETIAP frame sebelum dan sesudah setiap perubahan — aksesori itu tidak pernah dilepas, hilang, atau berganti; hanya pakaian/latar berubah, tidak ada pakaian lain di luar yang disebut itu. Tiap fase lokasi latarnya benar-benar berbeda dari fase lain (dalam ruangan, luar ruangan, dan ruangan lain yang jauh berbeda), potongan tegas antar lokasi, latar fase sebelumnya hilang sepenuhnya.'
+      + ' Wajah, rambut, tubuh, dan aksesori dari foto referensi (kacamata hitam/biasa/topi bila ada) sama persis tiap frame, tidak pernah hilang; hanya pakaian/latar berubah, tidak ada pakaian lain di luar yang disebut itu, pakaian lain apa pun tidak boleh muncul sama sekali; Tiap fase lokasi latarnya benar-benar berbeda dari fase lain, latar melompat kategori tiap fase.'
   } else if (outfit) {
     adegan = `Ia memakai ${potongRingkas(outfit, 200)} sepanjang video, pakaiannya tidak berubah.`
   } else {
@@ -1304,33 +1450,19 @@ export function susunPromptBerorangAffiliate(opts: {
   }
 
   const referensi = [
-    opts.adaKarakter
-      ? `Wajah dan rambutnya sama persis seperti foto referensi ${opts.adaProduk ? 'pertama' : 'orang itu'}${hanger ? ', pakaian presenter sendiri tetap sama seperti di foto itu dan pakaian di hanger mengikuti varian yang disebut di atas' : pamerVarian ? ', pakaian mengikuti perubahan di atas' : outfit ? ', pakaiannya mengikuti yang disebut di atas' : ', termasuk pakaiannya'} — orangnya sama persis, tidak berubah.`
-      : '',
+    opts.adaKarakter ? `Wajah dan rambutnya sama persis seperti foto referensi pertama, orangnya sama persis, tidak berubah (aksesori/kacamata tetap; dark sunglasses or eyeglasses if present in the photo, worn in every frame and never removed)${hanger ? ', pakaian presenter sendiri tetap sama seperti di foto itu dan pakaian di hanger mengikuti varian yang disebut di atas' : pamerVarian ? ', pakaian mengikuti perubahan di atas' : !outfit ? ', termasuk pakaiannya' : ''}.` : '',
     catatanKarakterAmanAffiliate(opts.catatanKarakter, opts.adaKarakter)
-      ? `Catatan karakter: ${potongRingkas(catatanKarakterAmanAffiliate(opts.catatanKarakter, opts.adaKarakter), 200)}${opts.adaKarakter ? ' (gender mengikuti foto)' : ''}.`
+      ? `Catatan karakter: ${potongRingkas(catatanKarakterAmanAffiliate(opts.catatanKarakter, opts.adaKarakter), 160)}${opts.adaKarakter ? ' (gender mengikuti foto)' : ''}.`
       : '',
     opts.adaProduk
-      ? `${hanger ? 'Pakaian di hanger' : 'Produknya'} sama persis seperti foto referensi ${opts.adaKarakter ? 'kedua' : 'produk itu'} — bentuk dan warnanya sama, polos tanpa tulisan/logo merek${pamerVarian ? ', warna dan bentuknya berubah mengikuti tiap varian yang disebut' : ''}, terlihat jelas.`
+      ? `${hanger ? 'Pakaian di hanger' : 'Produknya'} sama persis seperti foto referensi ${opts.adaKarakter ? 'kedua' : 'produk itu'} (bentuk/warna, polos tanpa tulisan/logo)${pamerVarian ? ', berubah mengikuti varian' : ''}.`
       : '',
-    (opts.jumlahFotoProduk || 0) > 1
-      ? opts.fotoStoryboard
-        ? pamerVarian
-          ? `Foto storyboard produk adalah satu gambar berisi panel-panel varian berjajar kiri ke kanan: ${varian.slice(0, opts.jumlahFotoProduk).map((v, i) => `${['pertama', 'kedua', 'ketiga'][i] || `ke-${i + 1}`} ${v}`).join(', ')} — tampilkan tiap pakaian persis seperti panelnya masing-masing; panel/grid hanya acuan visual diam; abaikan semua teks, logo, label, merek, huruf, dan angka di gambar itu — jangan dibaca, diucapkan, atau ditampilkan di video.`
-          : 'Foto storyboard produk berisi panel-panel warna/tipe produk berjajar kiri ke kanan — tampilkan semua varian persis seperti gambarnya di tiap panel.'
-        : opts.fotoProdukDigabung
-        ? pamerVarian
-          ? `Foto-foto produk referensi digabung berdampingan dalam satu gambar grid (kiri ke kanan sesuai urutan varian: ${varian.slice(0, opts.jumlahFotoProduk).map((v, i) => `${['pertama', 'kedua', 'ketiga'][i] || `ke-${i + 1}`} ${v}`).join(', ')}) — tampilkan tiap pakaian persis seperti gambarnya di posisi grid tersebut; grid hanya acuan visual diam; abaikan semua teks, logo, label, merek, huruf, dan angka di gambar itu — jangan dibaca, diucapkan, atau ditampilkan di video.`
-          : 'Foto-foto produk referensi digabung berdampingan dalam satu gambar grid (kiri ke kanan) — tampilkan semua warna/tipe produk persis seperti gambarnya di grid itu.'
-        : pamerVarian
-          ? `Foto produk referensi dikirim berurutan sesuai varian: ${varian.slice(0, opts.jumlahFotoProduk).map((v, i) => `${['pertama', 'kedua', 'ketiga'][i] || `ke-${i + 1}`} ${v}`).join(', ')} — tampilkan tiap pakaian persis seperti foto variasinya masing-masing.`
-          : 'Foto produk referensi berikutnya menunjukkan warna/tipe lain dari produk yang sama — tampilkan tiap varian persis seperti foto masing-masing.'
+    (opts.jumlahFotoProduk || 0) > 1 && pamerVarian
+      ? `${opts.fotoStoryboard ? 'Foto storyboard produk adalah satu gambar berisi panel-panel varian berjajar kiri ke kanan' : opts.fotoProdukDigabung ? 'Foto-foto produk referensi digabung berdampingan dalam satu gambar grid (kiri ke kanan sesuai urutan varian' : 'Foto produk referensi dikirim berurutan sesuai varian'}: ${varian.slice(0, opts.jumlahFotoProduk).map((v, i) => `${['pertama', 'kedua', 'ketiga'][i] || `ke-${i + 1}`} ${v}`).join(', ')}${opts.fotoProdukDigabung && !opts.fotoStoryboard ? ')' : ''}; tampilkan tiap pakaian persis panel/fotonya.`
       : '',
-    varianSemua.length > varian.length
-      ? `Hanya ${varian.length} dari ${varianSemua.length} varian yang tampil di video ini: ${varian.join(', ')} — varian lain jangan ditampilkan.`
-      : '',
+    varianSemua.length > varian.length ? `Hanya ${varian.length} dari ${varianSemua.length} varian yang tampil: ${varian.join(', ')}.` : '',
     !pamerVarian && !hanger && opts.videoPrompt.trim()
-      ? `Adegannya: ${potongRingkas(bersihkanKutipanAffiliate(opts.videoPrompt), 280)}`
+      ? `Adegannya: ${potongRingkas(bersihkanKutipanAffiliate(opts.videoPrompt), 220)}`
       : '',
   ].filter(Boolean).join(' ')
 
@@ -1352,23 +1484,17 @@ export function susunPromptBerorangAffiliate(opts: {
   // bisa mengucapkannya (bukti live Rivilla: dialog diabaikan, mulai
   // sapaan generik, CTA hilang).
   const ucapan = !dialog
-    ? 'DIALOGUE: none. The presenter keeps the mouth closed. No voices.'
-    : `DIALOGUE (spoken language: Indonesian / Bahasa Indonesia). Say exactly these lines and nothing more:\n${barisDialog.join('\n')}\n`
-      + 'SPEAKER RULE: only the presenter speaks; the presenter\'s lips move in lip-sync with the presenter\'s own voice from the first frame until the final CTA word. The FIRST spoken word at second 0 is the first word of the first dialogue line (the hook) — no greeting, no introduction, no extra word before it. Do not improvise, paraphrase, add, remove, or repeat any word; each word once; no English speech. '
-      + `Pace: natural Indonesian speech about 1.8 words per second, short breath between phases, ALL speech finished by second ${formatDetikId(deadlineUcapanAffiliate(durasi))}, the final CTA intact and finished before the last second; after that deadline the presenter stops speaking, closes the mouth, and holds the final pose in silence until the video ends — no word after the CTA.\n` + (ctaRapi ? `FINAL SENTENCE LOCK: the last spoken sentence of the whole video is exactly this CTA, word for word, never replaced by any other closing line: "${ctaRapi}"\n` : '')
-      + 'AUDIO: the dialogue above in the foreground, soft natural sounds, quiet background music well below the voice. No singing, no lyrics.\n'
-      + 'NEGATIVE PROMPT (strict): improvised dialogue, paraphrased dialogue, greeting or introduction before the hook, repeated words, English speech, narrator voiceover, singing, lyrics, loud music over dialogue; text, subtitles, captions, logos, watermarks, burned-in text, labels, letters or numbers anywhere in frame; extra people, grid, panel, storyboard, collage, split-screen visible in the video.'
+    ? 'DIALOGUE: none. Mouth closed. No voices.'
+    : 'DIALOGUE (spoken language: Indonesian / Bahasa Indonesia). Say exactly these lines and nothing more: the DIALOGUE LOCK lines at the top, exactly, in order and timing. '
+      + 'The FIRST spoken word at second 0 is the first word of the dialogue (the hook); no greeting, no introduction, no extra word before it; no brand/product description between lines. Do not improvise, paraphrase, add, remove, or repeat any word; no English speech. SPEAKER RULE: only the presenter speaks; the presenter\'s lips move in lip-sync with the presenter\'s own voice; never mention any brand name or product description. '
+      + `Pace: natural Indonesian speech about 1.8 words per second, lips lip-sync own voice, ALL speech finished by second ${formatDetikId(deadlineUcapanAffiliate(durasi))}; final CTA intact; after that deadline the presenter stops speaking, closes the mouth, and holds the final pose in silence until the video ends. `
+      + (ctaRapi ? `FINAL SENTENCE LOCK: the last spoken sentence is exactly this CTA, word for word, never replaced: "${ctaRapi}" ` : '')
+      + 'Voice foreground, music quiet. NEGATIVE PROMPT (strict): improvised dialogue, paraphrased dialogue, greeting, repeated words, narrator, singing, text/subtitles/logos/watermarks/labels, extra people, grid/panel/storyboard/collage/split-screen.' 
+  const penutup = 'Satu orang, suaranya jelas di depan, tanpa teks, subtitle, logo, atau watermark di dalam video. Satu adegan penuh, bukan grid/panel/storyboard/kolase.'
 
-  const penutup = 'Hanya dia yang ada di video, suaranya jelas di depan, musik latar pelan, tanpa teks, subtitle, logo, atau watermark di dalam video. Satu adegan penuh, bukan grid/panel/storyboard/kolase.'
-
-  const kunciBahasa = 'SPOKEN LANGUAGE LOCK: every spoken word must be Bahasa Indonesia with a natural Indonesian accent. The presenter is Indonesian'
-    + (opts.adaKarakter ? ' and is the exact same person (same gender, face, hairstyle, and accessories — including dark sunglasses or eyeglasses if present in the photo, worn in every frame and never removed) as the first reference photo' : '')
-    + '. The only spoken text in this prompt is the DIALOGUE below; product names, variant names, and reference labels outside that block are visual labels, never to be read aloud. '
-    + 'SILENT VISUAL REFERENCES ONLY: every reference image (character photo, product photo, storyboard/grid) is a silent visual reference for face, garment shape, and color only. Ignore ALL text, logos, labels, brand names, letters, and numbers inside any reference image — never read, say, copy, or show them; never mention any brand name or product description; clothing in the video is plain with no brand text, and no text overlay appears anywhere.'
-    + (dialog ? `\nDIALOGUE LOCK (the ONLY words spoken in the whole video, word for word):\n${barisDialog.join('\n')}` : '')
-  const kunciAkhir = dialog
-    ? `FINAL DIALOGUE LOCK: repeat-check — the presenter speaks ONLY these exact lines, in this exact order and timing, and nothing else:\n${barisDialog.join('\n')}\nNo greeting before the first word, no brand name, no product description, no extra or repeated word.`
-    : ''
+  const kunciBahasa = 'SPOKEN LANGUAGE LOCK: all speech Bahasa Indonesia natural. SILENT VISUAL REFERENCES ONLY: reference images are only for face/garment shape/color; Ignore ALL text, logos, labels, brand names, letters, and numbers inside any reference image, never say or show them; abaikan semua teks, logo, label, merek, huruf, dan angka di gambar itu. Labels outside dialogue are visual, never read aloud.'
+    + (dialog ? `\nDIALOGUE LOCK (the ONLY words spoken, word for word):\n${barisDialog.join('\n')}` : '')
+  const kunciAkhir = dialog ? 'FINAL DIALOGUE LOCK: only the dialogue lines above, exact order/timing, nothing else. No greeting before the first word, no brand name, no product description, no extra or repeated word.' : ''
   return [kunciBahasa, pembuka + adegan, referensi, ucapan + ' ' + penutup, kunciAkhir]
     .filter(Boolean).join('\n\n')
 }

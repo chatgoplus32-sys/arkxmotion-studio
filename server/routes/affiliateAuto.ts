@@ -19,7 +19,7 @@ import {
 import { bulkCookieEligible } from '../lib/nexabotAccounts.js'
 import { restorePremiumUnits } from '../lib/nexabotPremium.js'
 import { studioQuotaStatus } from '../lib/studioAi.js'
-import { parseVarianProdukAffiliate, parseFotoProdukAffiliate } from '../../shared/affiliatePov.js'
+import { parseVarianProdukAffiliate, parseFotoProdukAffiliate, validasiTemplateDialogAffiliate } from '../../shared/affiliatePov.js'
 import {
   addSocialConnection, listSocialConnections, deleteSocialConnection,
   addScheduledPost, listScheduledPosts, deleteScheduledPost, getSocialConnectionFull, listPippitAccounts,
@@ -585,6 +585,16 @@ router.post('/variants/:id/start', authenticateToken, (req: AuthRequest, res: Re
   // bulk & klien: maks 9/17/26 kata untuk 5/10/15 detik termasuk CTA).
   const campaignStart = campaignMilik(req.user!.id, milik.campaign_id)
   const durasiStart = durasiVideoAffiliate(campaignStart?.video_duration)
+  const produkStart = campaignStart ? produkMilik(req.user!.id, campaignStart.product_id) : null
+  const salahTemplate = validasiTemplateDialogAffiliate({
+    script: milik.script, cta: milik.cta, hook: milik.hook, gaya: campaignStart?.style,
+    varian: campaignStart?.product_variants, durasiDetik: durasiStart, harga: produkStart?.price, namaProduk: produkStart?.name,
+  })
+  if (salahTemplate.length) {
+    return res.status(400).json({
+      error: `Template dialog terkunci menolak generate: ${salahTemplate.join('; ')}. Buat ulang script AI. Saldo dan kuota tidak dipotong.`,
+    })
+  }
   const narasiLebih = narasiKepanjanganServer(milik.script, milik.cta, durasiStart)
   if (narasiLebih) {
     return res.status(400).json({

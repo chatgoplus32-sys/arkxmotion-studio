@@ -47,8 +47,8 @@ export function deteksiOverclaimDenganProduk(
   return hasil
 }
 export { DAFTAR_OUTFIT_PRESET_AFFILIATE, outfitUntukUrutan } from '../../shared/affiliateOutfit.js'
-import { gayaPovAffiliate, stagingPovAffiliate, gayaBerjalanAffiliate, gayaHangerAffiliate, stagingBerjalanAffiliate, stagingLipSyncAffiliate, blokUcapanAffiliate, parseVarianProdukAffiliate, stagingVarianProdukAffiliate, promptIntiVarianBerorangAffiliate, panduanVarianProdukAffiliate, susunPromptBerorangAffiliate, targetKataNarasiAffiliate, varianEfektifAffiliate, hookPenasaranAffiliate, hookGenerikAffiliate, hookMiripAffiliate, POLA_HOOK_AFFILIATE, dialogVarianAffiliate, jatahKataHookAffiliate, jatahKataCtaAffiliate, deadlineUcapanAffiliate, KATA_PER_DETIK_NARASI_AFFILIATE, hitungKataAffiliate } from '../../shared/affiliatePov.js'
-export { gayaPovAffiliate, gayaBerjalanAffiliate, gayaHangerAffiliate, GAYA_UNBOXING_POV, GAYA_REVIEW_POV, GAYA_PAMER_VARIAN_BERJALAN, GAYA_PAMER_VARIAN_HANGER, parseVarianProdukAffiliate, MAKS_VARIAN_PRODUK_AFFILIATE, parseFotoProdukAffiliate, MAKS_FOTO_PRODUK_AFFILIATE, karakterPriaAffiliate, karakterWanitaAffiliate, catatanKarakterAmanAffiliate, targetKataNarasiAffiliate, varianEfektifAffiliate, hookPenasaranAffiliate, hookGenerikAffiliate, hookMiripAffiliate, POLA_HOOK_AFFILIATE, dialogVarianAffiliate, jatahKataHookAffiliate, jatahKataCtaAffiliate, deadlineUcapanAffiliate } from '../../shared/affiliatePov.js'
+import { gayaPovAffiliate, stagingPovAffiliate, gayaBerjalanAffiliate, gayaHangerAffiliate, stagingBerjalanAffiliate, stagingLipSyncAffiliate, blokUcapanAffiliate, parseVarianProdukAffiliate, stagingVarianProdukAffiliate, promptIntiVarianBerorangAffiliate, panduanVarianProdukAffiliate, susunPromptBerorangAffiliate, targetKataNarasiAffiliate, varianEfektifAffiliate, hookPenasaranAffiliate, hookGenerikAffiliate, hookMiripAffiliate, POLA_HOOK_AFFILIATE, dialogVarianAffiliate, naturalisasiDialogAffiliate, templateDialogAffiliate, validasiTemplateDialogAffiliate, CTA_TEMPLATE_AFFILIATE, jatahKataHookAffiliate, jatahKataCtaAffiliate, deadlineUcapanAffiliate, KATA_PER_DETIK_NARASI_AFFILIATE, hitungKataAffiliate } from '../../shared/affiliatePov.js'
+export { gayaPovAffiliate, gayaBerjalanAffiliate, gayaHangerAffiliate, GAYA_UNBOXING_POV, GAYA_REVIEW_POV, GAYA_PAMER_VARIAN_BERJALAN, GAYA_PAMER_VARIAN_HANGER, parseVarianProdukAffiliate, MAKS_VARIAN_PRODUK_AFFILIATE, parseFotoProdukAffiliate, MAKS_FOTO_PRODUK_AFFILIATE, karakterPriaAffiliate, karakterWanitaAffiliate, catatanKarakterAmanAffiliate, targetKataNarasiAffiliate, varianEfektifAffiliate, hookPenasaranAffiliate, hookGenerikAffiliate, hookMiripAffiliate, POLA_HOOK_AFFILIATE, dialogVarianAffiliate, naturalisasiDialogAffiliate, templateDialogAffiliate, validasiTemplateDialogAffiliate, CTA_TEMPLATE_AFFILIATE, jatahKataHookAffiliate, jatahKataCtaAffiliate, deadlineUcapanAffiliate } from '../../shared/affiliatePov.js'
 export type { TargetKataNarasiAffiliate, VarianEfektifAffiliate } from '../../shared/affiliatePov.js'
 
 export interface ReferensiAffiliate {
@@ -405,7 +405,7 @@ export function sanitasiScriptVarianAffiliate(
   const jujur = !terlewat.length
     || rendah.includes(`${efektif.length}/${varian.length}`)
     || new RegExp(`${efektif.length}\\s+dari\\s+${varian.length}\\s+varian`).test(rendah)
-  if (berurutan && jujur && !asing(s)) return s
+  if (berurutan && jujur && !asing(s)) return naturalisasiDialogAffiliate(s, efektif, { seed: opts?.seed, totalVarian: varian.length })
   const kalimat = pecahKalimatAffiliate(s)
   const bersih = kalimat.filter((k) => !asing(k))
   const hookBersih = bersih.find((k) => !efektif.some((v) => normalisasiSebutanAffiliate(k).includes(normalisasiSebutanAffiliate(v)))
@@ -417,7 +417,7 @@ export function sanitasiScriptVarianAffiliate(
   const daftar = efektif.length === 2
     ? `${efektif[0]} dan ${efektif[1]}`
     : `${efektif.slice(0, -1).join(', ')}, dan ${efektif[efektif.length - 1]}`
-  const pilihan = `Ada ${daftar}.`
+  const pilihan = naturalisasiDialogAffiliate(`${hook} Setelah itu ada ${daftar}.`, efektif, { seed: opts?.seed, totalVarian: varian.length }).replace(hook, '').trim()
   const pengungkap = terlewat.length && !hook.includes(`${efektif.length}/${varian.length}`)
     ? `Baru ${efektif.length}/${varian.length} tampil.`
     : null
@@ -533,18 +533,12 @@ export interface HasilRapikanNarasiAffiliate {
 
 /** Pengisi aman bervariasi — tanpa klaim bahan/kualitas yang tidak ada di data. */
 const PENGISI_AMAN_AFFILIATE = [
-  'Pilih yang paling pas dengan gaya kamu.',
-  'Lihat detailnya dari dekat dulu ya.',
-  'Cocok untuk santai maupun acara rapi.',
-  'Simpel dipakai untuk aktivitas harian.',
-  'Yang terakhir jangan sampai kelewatan.',
-  'Perhatikan tampilannya saat dipakai berjalan.',
-  'Gampang dipadukan untuk gaya harian.',
-  'Lihat dulu sebelum menentukan pilihanmu.',
-  'Lihat sampai akhir ya.',
-  'Jangan sampai salah pilih.',
-  'Lihat akhirnya!',
-  'Tunggu akhirnya!',
+  'jangan buru-buru milihnya',
+  'lihat dulu sampai akhir ya',
+  'yang terakhir jangan sampai kelewatan',
+  'enak buat ganti suasana',
+  'gampang masuk ke gaya harian',
+  'kelihatan rapi pas dipakai',
 ]
 
 function hashSeedAffiliate(teks: string): number {
@@ -595,6 +589,24 @@ export function rapikanNarasiAffiliate(
   // Harga: dari data produk (opts) lebih dulu, lalu yang sudah disebut
   // CTA/script — harga final wajib di CTA akhir.
   const harga = ekstrakHargaAffiliate(opts?.harga) || ekstrakHargaAffiliate(c) || ekstrakHargaAffiliate(s)
+  // TEMPLATE TERKUNCI: campaign bervarian dialognya dibangun template
+  // deterministik (seed = nomor varian), script AI bebas dibuang —
+  // AI hanya mengisi caption/hashtag. Seed digeser hanya bila hook
+  // pola itu sudah dipakai varian lain campaign ini.
+  if (varian.length >= 2) {
+    const hookTerpakaiTpl = (opts?.hookTerpakai || []).filter(Boolean)
+    let seedTpl = seed
+    let tpl = templateDialogAffiliate({ varian, durasiDetik: durasi, seed: seedTpl, harga: harga || undefined, namaProduk: opts?.namaProduk })
+    for (let geser = 1; geser < POLA_HOOK_AFFILIATE.length && hookTerpakaiTpl.some((lama) => hookMiripAffiliate(lama, tpl.hook, varian)); geser++) {
+      seedTpl = seed + geser
+      tpl = templateDialogAffiliate({ varian, durasiDetik: durasi, seed: seedTpl, harga: harga || undefined, namaProduk: opts?.namaProduk })
+    }
+    const { efektif, terlewat, peringatan } = varianEfektifAffiliate(varian, durasi)
+    return {
+      script: tpl.script, cta: tpl.cta, dirapikan: tpl.script !== awalS || tpl.cta !== awalC,
+      hook: tpl.hook, varianEfektif: efektif, varianTerlewat: terlewat, peringatan,
+    }
+  }
   // CTA dipertahankan utuh; hanya dipadatkan bila CTA sendiri menelan
   // hampir seluruh target — pemadatan tetap mempertahankan harga.
   const jatahCtaMaks = Math.max(jatahKataCtaAffiliate(durasi), target - 3)
@@ -645,12 +657,11 @@ export function rapikanNarasiAffiliate(
     const urutanPengisi = PENGISI_AMAN_AFFILIATE.map((_, i) => PENGISI_AMAN_AFFILIATE[(i + Math.abs(seed)) % PENGISI_AMAN_AFFILIATE.length])
     for (const pengisi of urutanPengisi) {
       if (hitung(s) + kataCta >= min) break
-      if (s.toLowerCase().includes(pengisi.toLowerCase().replace(/[.!?]$/, ''))) continue
+      if (s.toLowerCase().includes(pengisi.toLowerCase())) continue
       if (hitung(s) + hitung(pengisi) > jatahScript) continue
-      // Sisipkan sesudah hook supaya fase terakhir tetap varian+CTA.
-      const kalimat = pecahKalimatAffiliate(s)
-      kalimat.splice(Math.min(1, kalimat.length), 0, pengisi)
-      s = kalimat.join(' ')
+      // Klausa lisan menempel di akhir script (satu napas), bukan
+      // kalimat katalog terpisah yang memicu iklan generik.
+      s = s.replace(/[.!?…]+$/, '') + `, ${pengisi}.`
     }
   }
 
@@ -665,11 +676,10 @@ export function rapikanNarasiAffiliate(
       const hookPendek = hookPenasaranAffiliate({
         varian: efektif, durasiDetik: 5, seed, totalVarian: varian.length,
       })
-      const bagianMinimal = [hookPendek]
-      if (terlewat.length) bagianMinimal.push(`Baru ${efektif.length}/${varian.length} tampil.`)
-      for (const v of efektif.slice(1, -1)) bagianMinimal.push(`Lalu ${v}.`)
-      if (efektif.length >= 2) bagianMinimal.push(`Terakhir ${efektif[efektif.length - 1]}.`)
-      s = bagianMinimal.join(' ')
+      s = naturalisasiDialogAffiliate(
+        `${hookPendek} Setelah itu ada ${efektif.join(', ')}.`,
+        efektif, { seed, totalVarian: varian.length },
+      )
       if (hitung(s) + hitung(c) > target && hitung(c) > 3) {
         c = harga ? `Klik keranjang ${harga}!` : 'Klik keranjang sekarang!'
       }
@@ -813,10 +823,10 @@ export function panduanNarasiAffiliate(
     : ''
   return [
     `DURASI: video ${d} detik. TOTAL kata yang DIUCAPKAN (script + CTA) TARGET ${min}-${target} kata, bahasa Indonesia — tulis MENDEKATI ${target} kata, JANGAN jauh di bawah ${min} kata: narasi harus mengisi hampir seluruh durasi video dengan kecepatan bicara natural, bukan selesai di tengah lalu video jalan tanpa suara. Batas aman mutlak ${maks} kata (MAKSIMAL ${maks} kata) hanya untuk edit manual, BUKAN target penulisanmu — jangan menulis sampai ${maks} kata. Tempo bicara natural Omni terukur sekitar 2 kata/detik (efektif 1,8 dengan jeda napas antar kalimat), WAJIB selesai paling lambat detik ${String(deadlineUcapanAffiliate(d)).replace('.', ',')} (durasi-1,0) supaya CTA utuh selesai sebelum detik terakhir dan TIDAK ADA kata yang terpotong — script terlalu pendek memberi ruang model improvisasi sapaan generik dan CTA hilang, jadi isi durasi mendekati target dengan manfaat aman tanpa overclaim.`,
-    `STRUKTUR ${d} DETIK: ${beatNarasi(d)}. Hook di awal, isi di tengah, CTA kalimat TERAKHIR di dekat akhir video — jangan taruh CTA di tengah. Frasa antar beat harus nyambung (ada jembatan kalimat), tidak melompat topik. Tulis 3-5 kalimat pendek terpisah (hook, 1-3 kalimat inti, CTA) supaya ada jeda napas natural antar kalimat.`,
+    `STRUKTUR ${d} DETIK: ${beatNarasi(d)}. Hook di awal, isi di tengah, CTA kalimat TERAKHIR di dekat akhir video — jangan taruh CTA di tengah. Tulis seperti percakapan jualan SATU NAPAS yang mengalir: hook nyambung terus ke varian tengah dengan klausa manfaat menempel, nah varian terakhir penutupnya, lalu CTA. DILARANG kalimat katalog kaku terpisah seperti Setelah itu ada..., Lalu lihat..., Simpel dipakai untuk aktivitas harian., atau daftar Ada X, Y, dan Z. — kalimat begitu memicu iklan generik. Maksimal 2 kalimat script + CTA.`,
     `ANGGARAN GABUNGAN script+CTA: field "script" sekitar ${target - cta} kata dan field "cta" sekitar ${cta} kata, jumlahnya ${min}-${target} kata. Jatah script = ${target} dikurangi kata CTA yang kamu tulis (mis. CTA ${cta + 1} kata → script maksimal ${target - cta - 1} kata). Hitung kata script dan CTA SEBELUM output; kalau totalnya di atas ${target} kata, persingkat script-nya dulu — jangan korbankan hook, sebutan varian, atau CTA.`,
     `KALIMAT HARUS LENGKAP: setiap kalimat script dan CTA utuh dengan subjek-predikat jelas dan diakhiri tanda baca. DILARANG kalimat berakhir kata gantung seperti "dengan", "dan", "untuk", "yang", "di", "ke", atau "dari" — kalimat seperti "...nyaman dipakai sehari-hari dengan." itu SALAH. Kalau kata tidak cukup, buang satu klausa utuh, jangan potong kalimat di tengah.`,
-    `JATAH KATA per bagian (dari target ${target}): hook ${hook.min}-${hook.maks} kata (1 kalimat pendek, WAJIB jadi kalimat pertama script DAN field "hook" WAJIB sama persis dengan kalimat pertama itu — hook diucapkan sebagai kalimat pertama, bukan judul terpisah, dan jangan diulang di tempat lain), inti sekitar ${inti} kata, CTA sekitar ${cta} kata termasuk harga (1 kalimat terakhir). Setiap kalimat maks 12 kata dan satu klausa — hindari kalimat majemuk panjang yang bikin cepat. Isi inti dengan detail konkret dari data produk (warna/tipe/harga/cara pakai) supaya kata cukup tanpa mengarang klaim.`,
+    `JATAH KATA per bagian (dari target ${target}): hook ${hook.min}-${hook.maks} kata (1 kalimat pendek, WAJIB jadi kalimat pertama script DAN field "hook" WAJIB sama persis dengan kalimat pertama itu — hook diucapkan sebagai kalimat pertama, bukan judul terpisah, dan jangan diulang di tempat lain), inti sekitar ${inti} kata, CTA sekitar ${cta} kata termasuk harga (1 kalimat terakhir). Klausa pendek dipisah koma dengan penghubung lisan terus/nah/pas, bukan kalimat katalog baru tiap varian. Isi inti dengan detail konkret dari data produk (warna/tipe/harga/cara pakai) supaya kata cukup tanpa mengarang klaim.`,
     `HOOK PENASARAN MENJUAL (kalimat pertama script, yang diucapkan, jatah ${hook.min}-${hook.maks} kata @${d} dtk): ini affiliate JUALAN bukan hiburan — hook WAJIB keren, jelas, deg-degan, bikin penasaran menahan checkout, spesifik nama varian pertama dan menjanjikan PAYOFF varian terakhir. Pakai SATU pola tajam dari bank 12 pola ini: (1) STOP CHECKOUT "Stop checkout, [varian pertama] bukan yang terakhir!"; (2) SALAH PILIH "Salah pilih [varian pertama], nyeselnya belakangan!"; (3) BUKAN PALING DICARI "Bukan [varian pertama] yang paling dicari..."; (4) JANGAN BURU-BURU "Jangan buru-buru, [varian pertama] baru pembukanya!"; (5) RAHASIA TERAKHIR "Rahasia warna terakhir, mulai [varian pertama] dulu!"; (6) SIMPAN KEJUTAN "Kelihatan biasa, [varian pertama] simpan kejutan terakhir!"; (7) PERBANDINGAN KAGET "Bandingkan [varian pertama], yang terakhir bikin kaget!"; (8) TAHAN DULU "Tahan dulu, [varian pertama] belum jagoannya!"; (9) PALING BEDA "Nomor terakhir paling beda, ini [varian pertama]!"; (10) KENAPA BUKAN "Kenapa [varian pertama] bukan pilihan terakhirku?"; (11) BARU PEMANASAN "Tunggu, [varian pertama] baru pemanasan, terakhirnya..."; (12) JANGAN KEDIP "Lihat [varian pertama], jangan kedip di terakhir!". Taruhan/kehilangan dan kejutan boleh, overclaim palsu DILARANG (jangan klaim laris/terbaik/diskon/harga coret yang tidak ada di data produk; harga hanya dari data dan masuk CTA). Tiap varian script WAJIB pola DAN kata pertama hook berbeda dari varian lain — hook yang hanya berganti sinonim dari pola sama dianggap basi/duplikat dan diganti sistem. DILARANG hook biasa/generik seperti "bosan dengan...", "bingung cari...", "mau tampil beda?", "sudah coba...?", "cari yang nyaman?", "sudah lihat...?". KATA PERTAMA script = kata pertama hook persis: DILARANG membuka dengan sapaan/perkenalan apa pun ("Halo", "Halo semuanya", "selamat datang", "kenalkan") — dialog langsung hook di detik 0, tiap kata sekali, tanpa kata tambahan.${contohHook}`,
     `GAYA "${style}": ${gaya}`,
     gayaPovAffiliate(style)
