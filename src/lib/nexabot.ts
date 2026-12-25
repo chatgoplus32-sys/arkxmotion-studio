@@ -1922,7 +1922,12 @@ export async function pollNexabotJob(
         }
       }
       pollSebelumnyaSubmitLoop = true
-      const kategori = /submitting/.test(loopText) ? 'terkirim' : 'pra-submit'
+      // Kategori dari teks PROGRES, bukan stage: payload nyata membawa
+      // stage 'submitting' untuk kedua teks ("Trying to submit..." dan
+      // "Submitting to NexaVids...") — memakai stage membuat transisi
+      // maju tak terdeteksi dan timer macet tidak pernah reset.
+      const progText = lastProgress.toLowerCase()
+      const kategori = /submitting to|processing|rendering|generating/.test(progText) ? 'terkirim' : 'pra-submit'
       if (kategori !== kategoriSubmit) {
         if (kategoriSubmit) gantiKategoriSubmit++
         const maju = kategoriSubmit === 'pra-submit' && kategori === 'terkirim' && gantiKategoriSubmit <= 1
