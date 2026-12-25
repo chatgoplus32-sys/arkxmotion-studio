@@ -111,6 +111,55 @@ test('buatNotifikasiJob: done → success + link /queue; failed → error; pendi
   assert.equal(notif.buatNotifikasiJob({ ...jobDasar, job_id: 'nx-4', status: 'processing' }), null)
 })
 
+test('buatNotifikasiJob: ARKXVIDS + Affiliate disebut eksplisit, anti generate ulang, link tepat', () => {
+  const dasar = { user_id: USER1, provider: 'nexabot', prompt: 'video produk', result_url: '', last_error: '' }
+  const idVids = notif.buatNotifikasiJob({ ...dasar, job_id: 'vids-1', page: 'image-to-video', model: 'nexavids_t2v', status: 'done' })
+  const rowVids = db.prepare('SELECT * FROM notifications WHERE id = ?').get(idVids) as any
+  assert.match(rowVids.title, /ARKXVIDS 2\.0 selesai/)
+  assert.match(rowVids.title, /jangan generate ulang/)
+  assert.match(rowVids.message, /Job vids-1/)
+  assert.match(rowVids.message, /memotong saldo\/kredit lagi/)
+  assert.equal(rowVids.link, '/queue')
+
+  const idAff = notif.buatNotifikasiJob({ ...dasar, job_id: 'aff-1', page: 'affiliate-automation', status: 'done' })
+  const rowAff = db.prepare('SELECT * FROM notifications WHERE id = ?').get(idAff) as any
+  assert.match(rowAff.title, /Video Affiliate selesai/)
+  assert.equal(rowAff.link, '/generate/affiliate-automation')
+
+  // Model job kosong (kasus nyata: klien tidak mengisi) → ARKXVIDS dikenali
+  // dari tiket charge → nexabot_usage.model.
+  const usage = db.prepare("INSERT INTO nexabot_usage (user_id, model, cost) VALUES (?, 'nexavids_i2v', 0)").run(USER1)
+  db.prepare("INSERT INTO nexabot_charge_ticket (usage_id, user_id, route, state, job_id, created_at, updated_at) VALUES (?, ?, 'test', 'consumed', 'vids-2', 0, 0)").run(Number(usage.lastInsertRowid), USER1)
+  const idVids2 = notif.buatNotifikasiJob({ ...dasar, job_id: 'vids-2', page: 'image-to-video', status: 'failed', last_error: 'upstream sibuk' })
+  const rowVids2 = db.prepare('SELECT * FROM notifications WHERE id = ?').get(idVids2) as any
+  assert.match(rowVids2.title, /ARKXVIDS 2\.0 gagal/)
+
+  const idAffGagal = notif.buatNotifikasiJob({ ...dasar, job_id: 'aff-2', page: 'affiliate-automation', status: 'failed', last_error: 'render gagal' })
+  const rowAffGagal = db.prepare('SELECT * FROM notifications WHERE id = ?').get(idAffGagal) as any
+  assert.equal(rowAffGagal.type, 'error')
+  assert.match(rowAffGagal.title, /Video Affiliate gagal/)
+  assert.match(rowAffGagal.message, /render gagal/)
+  assert.match(rowAffGagal.message, /sebelum generate ulang/)
+  assert.equal(rowAffGagal.link, '/generate/affiliate-automation')
+})
+
+test('buatNotifikasiJob + createNotificationOnce: idempoten per job, job lain tidak tertahan', () => {
+  const job = { user_id: USER2, provider: 'nexabot', job_id: 'dup-1', page: 'motion', prompt: 'logo', result_url: '', last_error: '', status: 'done' }
+  const pertama = notif.buatNotifikasiJob(job)
+  const kedua = notif.buatNotifikasiJob(job)
+  assert.equal(kedua, pertama, 'panggilan ulang job terminal yang sama harus mengembalikan baris lama')
+  const jumlah = (db.prepare("SELECT COUNT(*) AS n FROM notifications WHERE user_id = ? AND message LIKE '%Job dup-1%'").get(USER2) as any).n
+  assert.equal(jumlah, 1)
+
+  // Prompt sama, job berbeda → notifikasi berbeda (kunci dedupe = job_id).
+  const lain = notif.buatNotifikasiJob({ ...job, job_id: 'dup-2' })
+  assert.notEqual(lain, pertama)
+
+  const a = notif.createNotificationOnce({ userId: USER2, type: 'success', title: 'Tersimpan', message: 'varian #99 selesai', link: '/generate/affiliate-automation' })
+  const b = notif.createNotificationOnce({ userId: USER2, type: 'success', title: 'Tersimpan', message: 'varian #99 selesai', link: '/generate/affiliate-automation' })
+  assert.equal(b, a)
+})
+
 test('pruneOldNotifications: hanya menghapus yang lebih tua dari 30 hari', () => {
   db.prepare(`INSERT INTO notifications (title, message, target, user_id, created_at) VALUES ('lama', 'm', 'users', ?, datetime('now', '-40 days'))`).run(USER1)
   db.prepare(`INSERT INTO notifications (title, message, target, user_id, created_at) VALUES ('baru', 'm', 'users', ?, datetime('now', '-5 days'))`).run(USER1)

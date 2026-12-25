@@ -49,6 +49,145 @@ export function isConsumingRequest(provider: ServerKeyProvider, method: string, 
   return method.toUpperCase() === 'POST' && CONSUMING_PATH[provider].test(subpath.replace(/^\/+/, ''))
 }
 
+// ─── Whitelist host/path relay Posbot/Seavi/Kie ─────────────────────────────
+//
+// Relay BUKAN proxy umum. Tanpa whitelist, `?path=` bebas membuat pemanggil
+// bisa (a) memakai kunci server ke endpoint upstream mana pun yang tidak
+// terklasifikasi consuming — tanpa tiket bayar, dan (b) keluar dari prefix
+// API provider lewat `../`, URL absolut, query/fragment sisipan, dsb.
+// Karena itu rute relay wajib memvalidasi method+path lewat fungsi di sini
+// SEBELUM decideCredential (klaim tiket/charge) dan sebelum fetch upstream.
+//
+// Daftar di bawah = persis yang dipakai klien repo ini:
+//   Seavi  (src/lib/seavi.ts):  GET balance, POST generate,
+//                               GET generate/{id}/status
+//                               (+ GET status/{id}, bentuk baca lama yang
+//                               masih dilayani relay untuk klien lama)
+//   Posbot (src/lib/posbot.ts): GET balance, GET models/status,
+//                               POST generate, GET status/{id}
+// Segmen {id} dibatasi charset aman (tanpa `/`, `%`, `?`, `#`, `\`, spasi,
+// atau segmen `.`/`..`) supaya tidak bisa menyisipkan path/query baru.
+
+export type WhitelistedRelayProvider = 'posbot' | 'seavi'
+
+/** Base upstream bawaan — host provider terkunci di sini, bukan dari klien. */
+const RELAY_DEFAULT_BASE: Record<WhitelistedRelayProvider, string> = {
+  posbot: 'https://api.posbot.web.id/api/v1',
+  seavi: 'https://api.seavilabs.site/v1',
+}
+
+const RELAY_ID_SEGMENT = '[A-Za-z0-9][A-Za-z0-9._~-]{0,199}'
+
+const ALLOWED_RELAY_PATHS: Record<
+  WhitelistedRelayProvider,
+  ReadonlyArray<{ method: string; pattern: RegExp }>
+> = {
+  seavi: [
+    { method: 'GET', pattern: /^balance$/ },
+    { method: 'POST', pattern: /^generate$/ },
+    { method: 'GET', pattern: new RegExp(`^generate/${RELAY_ID_SEGMENT}/status$`) },
+    { method: 'GET', pattern: new RegExp(`^status/${RELAY_ID_SEGMENT}$`) },
+  ],
+  posbot: [
+    { method: 'GET', pattern: /^balance$/ },
+    { method: 'GET', pattern: /^models\/status$/ },
+    { method: 'POST', pattern: /^generate$/ },
+    { method: 'GET', pattern: new RegExp(`^status/${RELAY_ID_SEGMENT}$`) },
+  ],
+}
+
+/**
+ * Subpath ternormalisasi bila method+path ada di whitelist, selain itu null.
+ * Satu garis miring penutup ditoleransi (perilaku lama `generate/`), sisanya
+ * harus persis: huruf besar, `//`, `../`, `%2f`, `?query`, `#frag`, URL
+ * absolut, dan method lain (PUT/DELETE/…) semuanya ditolak.
+ */
+export function allowedRelaySubpath(
+  provider: WhitelistedRelayProvider,
+  method: string,
+  rawSubpath: unknown,
+): string | null {
+  if (typeof rawSubpath !== 'string') return null
+  const subpath = rawSubpath.endsWith('/') ? rawSubpath.slice(0, -1) : rawSubpath
+  if (!subpath) return null
+  const upperMethod = method.toUpperCase()
+  const allowed = ALLOWED_RELAY_PATHS[provider].some(
+    (entry) => entry.method === upperMethod && entry.pattern.test(subpath),
+  )
+  return allowed ? subpath : null
+}
+
+/**
+ * URL upstream final untuk relay Posbot/Seavi, atau null bila ditolak.
+ *
+ * Host selalu berasal dari base provider di atas. `baseOverride` hanya untuk
+ * konfigurasi operator (env POSBOT_BASE/SEAVI_BASE: tes/staging) — klien
+ * tidak pernah bisa mengisinya — dan tetap dikunci: skema http(s) tanpa
+ * kredensial/query/fragment, origin hasil harus sama dengan origin base,
+ * dan pathname harus tetap di bawah prefix base. Path klien yang lolos
+ * whitelist pun tidak bisa mengubah host/prefix itu.
+ */
+export function relayUpstreamUrl(
+  provider: WhitelistedRelayProvider,
+  method: string,
+  rawSubpath: unknown,
+  baseOverride?: string | null,
+): string | null {
+  const subpath = allowedRelaySubpath(provider, method, rawSubpath)
+  if (!subpath) return null
+
+  const base = baseOverride?.trim() ? baseOverride.trim() : RELAY_DEFAULT_BASE[provider]
+  let url: URL
+  try {
+    url = new URL(base)
+  } catch {
+    return null
+  }
+  if ((url.protocol !== 'https:' && url.protocol !== 'http:') || url.username || url.password || url.search || url.hash) {
+    return null
+  }
+  const origin = url.origin
+  const basePath = url.pathname.replace(/\/+$/, '')
+  url.pathname = `${basePath}/${subpath}`
+  if (url.origin !== origin || !url.pathname.startsWith(`${basePath}/`)) return null
+  return url.toString()
+}
+
+// Kie tidak menerima path dari klien: klien hanya menyebut `action`, dan
+// action itu dipetakan ke host/path tetap di sini. Action di luar daftar
+// harus ditolak rute SEBELUM klaim tiket (charge), bukan sesudahnya.
+export const KIE_RELAY_ACTIONS = ['submit', 'status', 'credit', 'upload'] as const
+export type KieRelayAction = (typeof KIE_RELAY_ACTIONS)[number]
+
+export function isKieRelayAction(action: unknown): action is KieRelayAction {
+  return typeof action === 'string' && (KIE_RELAY_ACTIONS as readonly string[]).includes(action)
+}
+
+/** Target upstream tetap per action Kie; null untuk action/taskId tak sah. */
+export function kieRelayTarget(
+  action: unknown,
+  taskId?: unknown,
+): { action: KieRelayAction; method: string; url: string } | null {
+  if (!isKieRelayAction(action)) return null
+  switch (action) {
+    case 'submit':
+      return { action, method: 'POST', url: 'https://api.kie.ai/api/v1/jobs/createTask' }
+    case 'credit':
+      return { action, method: 'GET', url: 'https://api.kie.ai/api/v1/chat/credit' }
+    case 'upload':
+      return { action, method: 'POST', url: 'https://kieai.redpandaai.co/api/file-stream-upload' }
+    case 'status': {
+      if (typeof taskId !== 'string' || !taskId) return null
+      // encodeURIComponent: taskId tidak bisa menyisipkan path/query/host baru.
+      return {
+        action,
+        method: 'GET',
+        url: `https://api.kie.ai/api/v1/jobs/recordInfo?taskId=${encodeURIComponent(taskId)}`,
+      }
+    }
+  }
+}
+
 export type CredentialDecision =
   | { kind: 'client' }
   | { kind: 'server'; secret: string; usageId: number | null }

@@ -85,7 +85,7 @@ import { storeMedia, DISK_FILE_BASE } from './mediaStorage.js'
 import { cleanVideoWatermark, type CleanVideoResult } from './watermarkCleaner.js'
 import { jaminNarasiAffiliate, maksKataNarasiAffiliateServer, targetKataNarasiAffiliateServer, type HasilNarasiAffiliate } from './affiliateNarasi.js'
 import { fetchAman, UnduhAmanError } from './unduhAman.js'
-import { createNotification } from './notifications.js'
+import { createNotificationOnce } from './notifications.js'
 import {
   batasVideoError,
   catatVideoHariIni,
@@ -559,7 +559,7 @@ export function promptKonsistensiAffiliateServer(opts: {
     : lipSyncBerorang ? [stagingLipSyncAffiliate({ berjalan, pamerVarian })]
     // POV: VOICEOVER LOCK paling depan — bukti live 25 Des 2026 voiceover
     // hilang (audio musik saja) saat blok ucapan hanya di akhir prompt.
-    : [blokUcapanAffiliate({ script: opts.script, cta: opts.cta, durasiDetik: opts.durationSeconds, pov, berjalan, pamerVarian: intiVarian, hanger })]
+    : [blokUcapanAffiliate({ script: opts.script, cta: opts.cta, durasiDetik: opts.durationSeconds, pov, berjalan, pamerVarian: intiVarian })]
   // POV: video_prompt AI TIDAK disertakan — isinya sering menyebut nama
   // produk/brand asing dari hasil generate script dan menenggelamkan
   // staging tangan-saja; adegan POV cukup dari staging + foto referensi.
@@ -622,7 +622,6 @@ export function promptKonsistensiAffiliateServer(opts: {
     pov,
     berjalan,
     pamerVarian: intiVarian,
-    hanger,
   }))
   return baris.filter(Boolean).join('\n')
 }
@@ -792,6 +791,22 @@ function gagalkanVarian(variantId: number, userId: number, error: string): void 
 }
 
 function notifGenerateSelesai(userId: number, variantId: number, usageId: number | null | undefined): void {
+  // Notifikasi in-app per varian (sebelumnya hanya alert Telegram admin):
+  // member yang menutup tab harus tahu varian ini SUDAH jadi dan tersimpan
+  // di campaign, supaya tidak generate ulang dan terpotong saldo lagi.
+  // Idempoten per varian — jalur sinkron/poll/resume yang sama-sama sampai
+  // ke sini tidak membuat baris kedua.
+  try {
+    createNotificationOnce({
+      userId,
+      type: 'success',
+      title: 'Video Affiliate tersimpan di campaign — jangan generate ulang',
+      message:
+        `Affiliate Automation · varian #${variantId} — videonya sudah jadi dan tersimpan di campaign kamu. ` +
+        'Buka Affiliate Automation untuk melihat/mengunduhnya. Generate ulang varian ini akan memotong saldo lagi.',
+      link: '/generate/affiliate-automation',
+    })
+  } catch { /* notifikasi tidak boleh menggagalkan bulk */ }
   try {
     const u = usageId ? db.prepare('SELECT id, cost FROM nexabot_usage WHERE id = ?').get(usageId) as { id: number; cost: number } | undefined : undefined
     alertGenerateBerhasil({
@@ -1498,10 +1513,19 @@ export async function prosesSatuVarianBulk(
 function akhiriBulkRun(id: number, status: 'done' | 'stopped' | 'failed', error: string): void {
   const run = ambilBulkRun(id)
   if (!run) return
-  // Guard: beberapa pekerja paralel bisa sampai di sini bersamaan (mis.
-  // dua varian in-flight sama-sama melihat 'stopping') — hanya transisi
-  // pertama yang menutup run dan mengirim notifikasi.
-  if (run.status === 'done' || run.status === 'stopped' || run.status === 'failed') return
+  // Klaim transisi terminal secara ATOMIK: beberapa pekerja paralel bisa
+  // sampai di sini bersamaan (mis. dua varian in-flight sama-sama melihat
+  // 'stopping'). Guard baca-lalu-tulis lama bisa diloloskan dua pekerja
+  // sekaligus -> run ditutup dua kali + notifikasi akhir dobel. UPDATE
+  // ber-guard status ini hanya berhasil untuk penutup pertama.
+  const klaim = db.prepare(
+    `UPDATE affiliate_auto_bulk_run
+     SET status = ?, error = ?,
+         current_variant_id = NULL, current_upstream_job_id = '', current_upstream_account_id = '', current_usage_id = NULL,
+         updated_at = CURRENT_TIMESTAMP
+     WHERE id = ? AND status NOT IN ('done', 'stopped', 'failed')`,
+  ).run(status, error.slice(0, 500), id)
+  if (klaim.changes === 0) return
   // Sisa job 'running' yang tidak lagi dilacak (mis. run berakhir karena
   // batas umur di tengah jalan) ditandai gagal supaya tidak disangka
   // masih berjalan oleh resume berikutnya.
@@ -1509,24 +1533,24 @@ function akhiriBulkRun(id: number, status: 'done' | 'stopped' | 'failed', error:
     `UPDATE affiliate_auto_bulk_run_job SET status = 'failed', updated_at = CURRENT_TIMESTAMP
      WHERE run_id = ? AND status = 'running'`,
   ).run(id)
-  db.prepare(
-    `UPDATE affiliate_auto_bulk_run
-     SET status = ?, error = ?,
-         current_variant_id = NULL, current_upstream_job_id = '', current_upstream_account_id = '', current_usage_id = NULL,
-         updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
-  ).run(status, error.slice(0, 500), id)
   const akhir = ambilBulkRun(id)
   if (!akhir) return
   try {
     const campaign = db.prepare('SELECT name FROM affiliate_auto_campaign WHERE id = ?').get(run.campaign_id) as { name?: string } | undefined
     const nama = campaign?.name || `campaign #${run.campaign_id}`
-    const judul = status === 'done' ? 'Antrean bulk selesai' : status === 'stopped' ? 'Antrean bulk dihentikan' : 'Antrean bulk gagal'
+    const judul = status === 'done' ? 'Antrean bulk Affiliate selesai' : status === 'stopped' ? 'Antrean bulk Affiliate dihentikan' : 'Antrean bulk Affiliate gagal'
     const tipe = status === 'done' ? 'success' : status === 'stopped' ? 'info' : 'error'
-    createNotification({
+    createNotificationOnce({
       userId: run.user_id,
       type: tipe,
       title: judul,
-      message: `Affiliate Automation · ${nama} — ${akhir.berhasil}/${akhir.total} video berhasil, ${akhir.gagal} gagal.${error ? ` ${error}` : ''}`,
+      message:
+        `Affiliate Automation · ${nama} · antrean #${id} — ${akhir.berhasil}/${akhir.total} video berhasil, ${akhir.gagal} gagal.` +
+        (akhir.berhasil > 0
+          ? ' Video yang berhasil sudah tersimpan di campaign — jangan generate ulang varian yang sudah selesai, saldo akan terpotong lagi.'
+          : '') +
+        (akhir.gagal > 0 ? ' Varian yang gagal boleh di-Retry dari campaign setelah cek saldo/refund.' : '') +
+        (error ? ` ${error}` : ''),
       link: '/generate/affiliate-automation',
     })
   } catch (err) {

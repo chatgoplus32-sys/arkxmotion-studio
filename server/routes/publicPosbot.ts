@@ -1,11 +1,12 @@
 import { Router, Request, Response } from 'express'
 import { describeFetchError, fetchWithProviderRetry } from '../lib/fetchTimeout.js'
-import { decideCredential, isConsumingRequest, settleTicket } from '../lib/providerRelay.js'
+import { decideCredential, isConsumingRequest, relayUpstreamUrl, settleTicket } from '../lib/providerRelay.js'
 import { providerLabel } from '../lib/providerMasterKey.js'
 
 const router = Router()
-// Bisa diarahkan ke host lain untuk tes/staging; tanpa env perilakunya sama.
-const POSBOT_UPSTREAM = (process.env.POSBOT_BASE || 'https://api.posbot.web.id/api/v1').replace(/\/+$/, '')
+// Override base hanya dari env operator (tes/staging). Tanpa env, host/path
+// upstream terkunci whitelist providerRelay (api.posbot.web.id/api/v1).
+const POSBOT_BASE_OVERRIDE = process.env.POSBOT_BASE
 
 router.all('/', async (req: Request, res: Response) => {
   res.setHeader('Access-Control-Allow-Origin', '*')
@@ -22,8 +23,16 @@ router.all('/', async (req: Request, res: Response) => {
     ? auth.slice(7).trim()
     : (headerKey || auth.trim())
 
-  const subpath = String(req.query.path || '').replace(/^\/+/, '')
-  if (!subpath) return res.status(400).json({ success: false, error: 'Missing path parameter' })
+  if (!req.query.path) return res.status(400).json({ success: false, error: 'Missing path parameter' })
+
+  // Whitelist method+path SEBELUM kredensial/tiket: path lain (termasuk
+  // traversal, URL absolut, endpoint consuming tak terklasifikasi) ditolak
+  // tanpa mengklaim charge dan tanpa menyentuh upstream/kunci server.
+  const upstreamUrl = relayUpstreamUrl('posbot', req.method, req.query.path, POSBOT_BASE_OVERRIDE)
+  if (!upstreamUrl) {
+    return res.status(400).json({ success: false, error: 'Path relay ARKX PSbot tidak diizinkan' })
+  }
+  const subpath = String(req.query.path).replace(/\/$/, '')
 
   const consuming = isConsumingRequest('posbot', req.method, subpath)
   const keputusan = decideCredential('posbot', req, !!clientKey, consuming)
@@ -45,7 +54,7 @@ router.all('/', async (req: Request, res: Response) => {
     const fetchOpts: RequestInit = { method: req.method, headers }
     if (req.method === 'POST' && req.body) fetchOpts.body = JSON.stringify(req.body)
 
-    const r = await fetchWithProviderRetry(`${POSBOT_UPSTREAM}/${subpath}`, fetchOpts, {
+    const r = await fetchWithProviderRetry(upstreamUrl, fetchOpts, {
       consuming,
       label: 'posbot-proxy',
     })

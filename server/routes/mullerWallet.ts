@@ -13,6 +13,7 @@ import { canClientRefund } from '../lib/refundGuard.js'
 import { createVelianpayPayment } from '../lib/velianpay.js'
 import { walletUserIdFor } from '../lib/effectiveWallet.js'
 import { ambilScriptMuller, layananScriptMuller, lepasTiketScriptMuller, tandaiScriptMuller } from '../lib/mullerScripts.js'
+import { ikatMediaTiketMuller } from '../lib/mullerMediaBinding.js'
 
 const router = Router()
 
@@ -133,6 +134,7 @@ router.post('/deduct', authenticateToken, async (req: AuthRequest, res: Response
     let estimate = false
     let labelHarga = ''
     let detikTagih: number | undefined
+    let mediaUrlTagih: string | undefined
     if (!admin && script) {
       cost = script.price
     } else if (!admin && riset) {
@@ -145,12 +147,13 @@ router.post('/deduct', authenticateToken, async (req: AuthRequest, res: Response
       // diunggah ke CDN) dan server mengukur durasinya sendiri sebelum
       // memotong saldo. mediaSeconds dari klien TIDAK diteruskan — angka
       // itu bisa dikecilkan untuk undercharge (lihat mullerPricing.ts).
+      mediaUrlTagih = typeof req.body?.mediaUrl === 'string' ? req.body.mediaUrl.trim().slice(0, 2048) : undefined
       const harga = await hargaMuller({
         model,
         mode: req.body?.mode ? String(req.body.mode) : undefined,
         duration: Number(req.body?.duration) || undefined,
         resolution: req.body?.resolution ? String(req.body.resolution) : undefined,
-        mediaUrl: typeof req.body?.mediaUrl === 'string' ? req.body.mediaUrl.trim().slice(0, 2048) : undefined,
+        mediaUrl: mediaUrlTagih,
       })
       if (!harga.ok) return res.status(400).json({ error: 'error' in harga ? harga.error : 'Harga model tidak terbaca' })
       cost = harga.price * units
@@ -162,22 +165,43 @@ router.post('/deduct', authenticateToken, async (req: AuthRequest, res: Response
       labelHarga = harga.label
     }
     ensureBalance(walletUserId)
-    if (!admin) {
-      const deducted = db.prepare(
-        'UPDATE muller_balance SET balance = balance - ?, updated_at = CURRENT_TIMESTAMP WHERE user_id = ? AND balance >= ?',
-      ).run(cost, walletUserId, cost)
-      if (deducted.changes === 0) {
-        const balance = ensureBalance(walletUserId)
-        return res.status(400).json({ error: 'Saldo ARKX Muller tidak cukup', balance, required: cost })
+    // Potong saldo + usage + binding media satu transaksi: tidak ada tiket
+    // berbayar tanpa binding (celah submit media lebih panjang dari yang
+    // dibayar), dan kegagalan tulis binding tidak meninggalkan potongan
+    // tanpa tiket. Binding hanya untuk order /tasks — tiket riset/draft
+    // memang tidak boleh dipakai submit /tasks (dicek relay).
+    const hasilPotong = db.transaction((): { ok: true; usageId: number } | { ok: false } => {
+      if (!admin) {
+        const deducted = db.prepare(
+          'UPDATE muller_balance SET balance = balance - ?, updated_at = CURRENT_TIMESTAMP WHERE user_id = ? AND balance >= ?',
+        ).run(cost, walletUserId, cost)
+        if (deducted.changes === 0) return { ok: false }
       }
+      const insert = db.prepare(
+        'INSERT INTO muller_usage (user_id, model, cost, units, batch_id, status) VALUES (?, ?, ?, ?, ?, ?)',
+      ).run(walletUserId, scriptService ? `muller-${scriptService}` : model, cost, units, String(req.body?.batch_id || ''), 'used')
+      const usageId = Number(insert.lastInsertRowid)
+      if (!admin && !script && !riset) {
+        ikatMediaTiketMuller({
+          usageId,
+          userId: walletUserId,
+          model,
+          // Hanya per_second yang terikat mediaUrl persis yang diukur
+          // server; model flat cukup terikat modelnya.
+          mediaUrl: detikTagih != null ? mediaUrlTagih : undefined,
+          mediaSeconds: detikTagih,
+        })
+      }
+      if (scriptService && scriptId) {
+        tandaiScriptMuller(scriptService, scriptId, { usageId })
+      }
+      return { ok: true, usageId }
+    })()
+    if (!hasilPotong.ok) {
+      const balance = ensureBalance(walletUserId)
+      return res.status(400).json({ error: 'Saldo ARKX Muller tidak cukup', balance, required: cost })
     }
-    const insert = db.prepare(
-      'INSERT INTO muller_usage (user_id, model, cost, units, batch_id, status) VALUES (?, ?, ?, ?, ?, ?)',
-    ).run(walletUserId, scriptService ? `muller-${scriptService}` : model, cost, units, String(req.body?.batch_id || ''), 'used')
-    if (scriptService && scriptId) {
-      tandaiScriptMuller(scriptService, scriptId, { usageId: Number(insert.lastInsertRowid) })
-    }
-    res.json({ balance: ensureBalance(walletUserId), deducted: cost, usage_id: Number(insert.lastInsertRowid), admin, estimate, label: labelHarga, ...(detikTagih != null ? { media_seconds: detikTagih } : {}) })
+    res.json({ balance: ensureBalance(walletUserId), deducted: cost, usage_id: hasilPotong.usageId, admin, estimate, label: labelHarga, ...(detikTagih != null ? { media_seconds: detikTagih } : {}) })
   } catch (error) {
     console.error('ARKX Muller deduct error:', error)
     res.status(500).json({ error: 'Internal server error' })

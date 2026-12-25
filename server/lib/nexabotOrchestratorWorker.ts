@@ -10,7 +10,7 @@ import { getSession, setHealth } from './nexabotSessionManager.js'
 import { lockForJob, recoverStaleLocks, releaseSessionLock, renewSessionLock } from './nexabotSessionLock.js'
 import { browserAdapter } from './nexabotBrowserAdapter.js'
 import { apiAdapter } from './nexabotApiAdapter.js'
-import { createNotification } from './notifications.js'
+import { createNotificationOnce, type NotificationType } from './notifications.js'
 import { alertGenerateBerhasil } from './alerts.js'
 import { refundChargeForJob } from '../routes/nexabotWallet.js'
 import { cleanVideoIfVideo } from './watermarkCleaner.js'
@@ -39,9 +39,15 @@ export async function dispatchTick(deps = { routeNextJob }): Promise<number> {
   return dispatched
 }
 
-function notify(userId: number, title: string, message: string): void {
+/**
+ * Notifikasi member bertipe jelas (success/error/warning — sebelumnya
+ * semua 'info' sehingga selesai dan gagal terlihat sama di panel lonceng)
+ * dan idempoten per job: pesan wajib memuat `Job #<id>` sebagai kunci
+ * dedupe createNotificationOnce.
+ */
+function notify(userId: number, type: NotificationType, title: string, message: string): void {
   try {
-    createNotification({ userId, type: 'info', title, message, link: '/my-generation-activity' })
+    createNotificationOnce({ userId, type, title, message, link: '/my-generation-activity' })
   } catch { /* notifikasi tidak boleh menghentikan worker */ }
 }
 
@@ -94,6 +100,18 @@ export function recoverOrphanedJobs(now = Date.now()): number {
       'Job Nexabot yatim',
       `Job #${row.id} dipulihkan menjadi FAILED setelah worker berhenti.${refunded ? ' Saldo sudah dikembalikan.' : row.charge_usage_id ? ' Periksa tiket saldo sebelum refund manual.' : ''}`,
     )
+    // Member juga harus tahu (sebelumnya hanya admin): tanpa kabar, job
+    // yang menggantung memancing generate ulang padahal status saldo
+    // belum jelas.
+    notify(
+      Number(row.user_id),
+      'error',
+      'Generate gagal',
+      `Job #${row.id} terhenti karena worker berhenti di tengah proses.` +
+        (refunded
+          ? ' Saldo sudah dikembalikan — aman generate lagi bila masih dibutuhkan.'
+          : ' Jangan generate ulang dulu: cek saldo/refund atau hubungi admin supaya tidak terpotong dua kali.'),
+    )
     recovered++
   }
   return recovered
@@ -113,7 +131,7 @@ export function expireStaleQueuedJobs(now = Date.now()): number {
     markState(row.id, 'FAILED', {
       errorMessage: `Menunggu lebih dari ${Math.round(maxWaitMs / 60_000)} menit di antrean. Saldo sudah dikembalikan — silakan generate lagi.`,
     })
-    notify(Number(row.user_id), 'Generate gagal', `Job #${row.id} menunggu terlalu lama di antrean. Saldo dikembalikan.`)
+    notify(Number(row.user_id), 'error', 'Generate gagal', `Job #${row.id} menunggu terlalu lama di antrean dan dibatalkan. Saldo sudah dikembalikan — aman generate lagi bila masih dibutuhkan.`)
   }
   return rows.length
 }
@@ -194,6 +212,13 @@ async function doPollInFlightJobs(): Promise<number> {
         errorMessage: 'Submit terputus saat worker berhenti — status upstream ambigu, periksa manual sebelum refund.',
       })
       releaseJobLock(row.id)
+      notify(
+        Number(row.user_id),
+        'warning',
+        'Generate terhenti — jangan generate ulang dulu',
+        `Job #${row.id} (${row.model}) terputus saat pengiriman dan statusnya belum pasti. ` +
+          'Jangan generate ulang dulu supaya saldo/kredit tidak terpotong dua kali; admin akan memeriksa dan mengembalikan saldo bila job tidak jalan.',
+      )
       finished++
       continue
     }
@@ -203,6 +228,13 @@ async function doPollInFlightJobs(): Promise<number> {
       // Session hilang dari konfigurasi: hentikan dengan jelas, jangan pindah.
       markState(row.id, 'FAILED', { errorMessage: 'Session pencatat job tidak ditemukan' })
       releaseJobLock(row.id)
+      notify(
+        Number(row.user_id),
+        'error',
+        'Generate gagal',
+        `Job #${row.id} (${row.model}) tidak bisa dilanjutkan server. ` +
+          'Cek saldo/refund sebelum generate ulang supaya tidak terpotong dua kali; hubungi admin bila saldo tidak kembali.',
+      )
       finished++
       continue
     }
@@ -223,7 +255,7 @@ async function doPollInFlightJobs(): Promise<number> {
           markState(row.id, 'COMPLETED', { resultUrl: url })
           releaseJobLock(row.id)
           if (laneKey) markNexabotJobFinished(row.provider_job_id)
-          notify(Number(row.user_id), 'Generate selesai', `Job #${row.id} (${row.model}) sudah selesai. Hasilnya siap diunduh.`)
+          notify(Number(row.user_id), 'success', 'Generate selesai — jangan generate ulang', `Job #${row.id} (${row.model}) sudah selesai dan hasilnya tersimpan, siap diunduh. Generate ulang job yang sama akan memotong saldo/kredit lagi.`)
           // Notifikasi Telegram "GENERATE BERHASIL" — jalur yang sama dengan
           // relay save lama. Gagal di sini tidak boleh menggagalkan hasil.
           try {
@@ -249,6 +281,13 @@ async function doPollInFlightJobs(): Promise<number> {
             releaseJobLock(row.id)
             if (laneKey) markNexabotJobFinished(row.provider_job_id)
             notifyAdmin('Hasil Nexabot gagal disimpan', `Job #${row.id} selesai di upstream tapi gagal diunduh/disimpan ${attempt}×.`)
+            notify(
+              Number(row.user_id),
+              'warning',
+              'Hasil generate belum bisa disimpan — jangan generate ulang',
+              `Job #${row.id} (${row.model}) sebenarnya sudah selesai diproses, tapi hasilnya gagal diunduh/disimpan server. ` +
+                'Jangan generate ulang (saldo/kredit akan terpotong lagi) — hubungi admin untuk mengambilkan hasil job ini.',
+            )
           } else {
             console.warn(`[nexabot-orchestrator] finalisasi job #${row.id} gagal (percobaan ${attempt}):`, e?.message || e)
           }
@@ -257,7 +296,7 @@ async function doPollInFlightJobs(): Promise<number> {
         markState(row.id, 'FAILED', { errorMessage: status.error || 'Upstream melaporkan job gagal' })
         releaseJobLock(row.id)
         if (laneKey) markNexabotJobFinished(row.provider_job_id)
-        notify(Number(row.user_id), 'Generate gagal', `Job #${row.id} (${row.model}) gagal diproses. Hubungi admin bila saldo tidak kembali.`)
+        notify(Number(row.user_id), 'error', 'Generate gagal', `Job #${row.id} (${row.model}) gagal diproses. Cek saldo/refund sebelum generate ulang supaya tidak terpotong dua kali; hubungi admin bila saldo tidak kembali.`)
         finished++
       } else if (Date.now() - Number(row.started_at || 0) > PROCESSING_MAX_AGE_MS) {
         // Provider tidak pernah terminal: lepas slot, tandai untuk admin.
@@ -266,6 +305,13 @@ async function doPollInFlightJobs(): Promise<number> {
         releaseJobLock(row.id)
         if (laneKey) markNexabotJobFinished(row.provider_job_id)
         notifyAdmin('Job Nexabot timeout', `Job #${row.id} (${row.model}) tidak terminal dalam 45 menit. Cek provider lalu putuskan refund.`)
+        notify(
+          Number(row.user_id),
+          'warning',
+          'Generate belum ada kabar — jangan generate ulang dulu',
+          `Job #${row.id} (${row.model}) belum selesai/gagal dalam 45 menit dan sedang diperiksa admin. ` +
+            'Jangan generate ulang dulu supaya saldo/kredit tidak terpotong dua kali; hubungi admin bila saldo belum kembali.',
+        )
         finished++
       }
       // pending/processing: biarkan lock dipegang sampai terminal.

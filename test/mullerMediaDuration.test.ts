@@ -155,7 +155,8 @@ test('segel klien: LipSync/Motion/Upscale kirim mediaUrl, wallet abaikan mediaSe
   assert.ok(!upscale.includes('mediaSeconds'), 'Upscale tidak lagi mengirim detik klien')
 
   const wallet = baca('server/routes/mullerWallet.ts')
-  assert.ok(wallet.includes('mediaUrl: typeof req.body?.mediaUrl'), 'wallet meneruskan mediaUrl ke hargaMuller')
+  assert.ok(wallet.includes("mediaUrlTagih = typeof req.body?.mediaUrl === 'string'"), 'wallet membaca mediaUrl klien')
+  assert.ok(wallet.includes('mediaUrl: mediaUrlTagih'), 'wallet meneruskan mediaUrl ke hargaMuller + binding tiket')
   assert.ok(!wallet.includes('mediaSeconds: Number(req.body'), 'wallet tidak meneruskan mediaSeconds klien')
 
   const lib = baca('src/lib/muller.ts')

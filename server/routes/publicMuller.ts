@@ -20,6 +20,7 @@ import {
   ambilScriptMuller, bolehAksesScriptMuller, catatScriptMuller,
   lepasTiketScriptMuller, tandaiScriptMuller, type MullerScriptService,
 } from '../lib/mullerScripts.js'
+import { cekBindingMediaTiketMuller } from '../lib/mullerMediaBinding.js'
 
 const router = Router()
 
@@ -246,6 +247,32 @@ router.post('/tasks', (req: Request, res: Response) => {
   // false; relay memaksanya supaya jalur mana pun tidak bisa membocorkan
   // hasil member ke Telegram yang tertaut ke kunci server.
   const body = { ...mentah, send_to_telegram: false }
+  // Binding media tiket: deduct per_second membayar detik mediaUrl tertentu,
+  // jadi submit kunci server wajib model + media yang sama persis. Dicek
+  // SEBELUM klaim tiket di teruskan/decideCredential — penolakan di sini
+  // tidak mengonsumsi jatah tiket dan tidak memotong saldo lagi, sehingga
+  // submit ulang media yang benar memakai tiket yang sama (tanpa charge
+  // dobel) dan tiket yang salah media tetap bisa direfund. Kunci member
+  // sendiri & admin tidak memakai uang operator, jadi tidak diikat.
+  if (!kunciKlien(req)) {
+    const appId = appUserIdDariReq(req)
+    if (appId != null && !isAdminUser(appId)) {
+      const headerTiket = req.headers['x-provider-charge']
+      const tiket = Number(Array.isArray(headerTiket) ? headerTiket[0] : headerTiket)
+      if (Number.isInteger(tiket) && tiket > 0) {
+        const cek = cekBindingMediaTiketMuller({
+          usageId: tiket,
+          userId: walletUserIdFor(appId),
+          model: String(mentah.model),
+          body: mentah,
+        })
+        if (cek.ok === false) {
+          res.status(402).json({ ok: false, code: 'tiket_media_tidak_cocok', error: cek.error })
+          return
+        }
+      }
+    }
+  }
   // Idempotency-Key wajib di API Muller: pakai dari klien bila ada, kalau tidak
   // buat unik per request supaya kirim ulang tidak menagih dua kali.
   const idem = String((req.headers['idempotency-key'] as string | undefined) || req.headers['x-idempotency-key'] || crypto.randomUUID()).slice(0, 80)

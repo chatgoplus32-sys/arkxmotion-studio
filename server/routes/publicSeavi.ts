@@ -1,11 +1,12 @@
 import { describeFetchError, fetchWithProviderRetry } from '../lib/fetchTimeout.js'
 import { Router, Request, Response } from 'express'
-import { decideCredential, isConsumingRequest, settleTicket } from '../lib/providerRelay.js'
+import { decideCredential, isConsumingRequest, relayUpstreamUrl, settleTicket } from '../lib/providerRelay.js'
 import { providerLabel } from '../lib/providerMasterKey.js'
 
 const router = Router()
-// Bisa diarahkan ke host lain untuk tes/staging; tanpa env perilakunya sama.
-const SEAVI_UPSTREAM = (process.env.SEAVI_BASE || 'https://api.seavilabs.site/v1').replace(/\/+$/, '')
+// Override base hanya dari env operator (tes/staging). Tanpa env, host/path
+// upstream terkunci whitelist providerRelay (api.seavilabs.site/v1).
+const SEAVI_BASE_OVERRIDE = process.env.SEAVI_BASE
 
 router.all('/', async (req: Request, res: Response) => {
   res.setHeader('Access-Control-Allow-Origin', '*')
@@ -16,8 +17,16 @@ router.all('/', async (req: Request, res: Response) => {
   const auth = req.headers.authorization || ''
   const clientKey = auth.toLowerCase().startsWith('bearer ') ? auth.slice(7).trim() : auth.trim()
 
-  const subpath = String(req.query.path || '').replace(/^\/+/, '')
-  if (!subpath) return res.status(400).json({ ok: false, error: 'Missing path parameter' })
+  if (!req.query.path) return res.status(400).json({ ok: false, error: 'Missing path parameter' })
+
+  // Whitelist method+path SEBELUM kredensial/tiket: path lain (termasuk
+  // traversal, URL absolut, endpoint consuming tak terklasifikasi) ditolak
+  // tanpa mengklaim charge dan tanpa menyentuh upstream/kunci server.
+  const upstreamUrl = relayUpstreamUrl('seavi', req.method, req.query.path, SEAVI_BASE_OVERRIDE)
+  if (!upstreamUrl) {
+    return res.status(400).json({ ok: false, error: 'Path relay ARKX SV labs tidak diizinkan' })
+  }
+  const subpath = String(req.query.path).replace(/\/$/, '')
 
   const consuming = isConsumingRequest('seavi', req.method, subpath)
   const keputusan = decideCredential('seavi', req, !!clientKey, consuming)
@@ -34,7 +43,7 @@ router.all('/', async (req: Request, res: Response) => {
     const fetchOpts: RequestInit = { method: req.method, headers }
     if (req.method === 'POST' && req.body) fetchOpts.body = JSON.stringify(req.body)
 
-    const r = await fetchWithProviderRetry(`${SEAVI_UPSTREAM}/${subpath}`, fetchOpts, {
+    const r = await fetchWithProviderRetry(upstreamUrl, fetchOpts, {
       consuming,
       label: 'seavi-proxy',
     })

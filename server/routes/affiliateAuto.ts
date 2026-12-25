@@ -18,6 +18,7 @@ import {
 } from '../lib/affiliateBulkWorker.js'
 import { bulkCookieEligible } from '../lib/nexabotAccounts.js'
 import { restorePremiumUsage } from '../lib/nexabotPremium.js'
+import { createNotificationOnce } from '../lib/notifications.js'
 import { requirePro } from '../middleware/requirePro.js'
 import { walletUserIdFor } from '../lib/effectiveWallet.js'
 import { canClientRefund } from '../lib/refundGuard.js'
@@ -105,15 +106,39 @@ export const STALE_GENERATING_MINUTES = 30
  *  Dipakai di endpoint baca (summary/varian) — jam server yang dipakai,
  *  bukan jam browser, supaya konsisten. */
 export function pulihkanVarianMacet(userId: number): number {
-  const info = db.prepare(
-    `UPDATE affiliate_auto_variant
-     SET status = 'failed',
-         error = 'Generate terhenti (tab ditutup / koneksi putus) — silakan Retry.',
-         updated_at = CURRENT_TIMESTAMP
+  const macet = db.prepare(
+    `SELECT id FROM affiliate_auto_variant
      WHERE user_id = ? AND status = 'generating'
        AND updated_at < datetime('now', '-' || ? || ' minutes')`,
-  ).run(userId, STALE_GENERATING_MINUTES)
-  return info.changes
+  ).all(userId, STALE_GENERATING_MINUTES) as { id: number }[]
+  let berubah = 0
+  for (const { id } of macet) {
+    const info = db.prepare(
+      `UPDATE affiliate_auto_variant
+       SET status = 'failed',
+           error = 'Generate terhenti (tab ditutup / koneksi putus) — silakan Retry.',
+           updated_at = CURRENT_TIMESTAMP
+       WHERE id = ? AND user_id = ? AND status = 'generating'`,
+    ).run(id, userId)
+    if (info.changes === 0) continue
+    berubah += 1
+    // Beri tahu member varian ini ditandai gagal — tapi hasil upstream
+    // bisa saja sebenarnya sudah jadi (job di Antrean), jadi arahkan cek
+    // dulu sebelum Retry/generate ulang agar tidak terpotong dua kali.
+    try {
+      createNotificationOnce({
+        userId,
+        type: 'warning',
+        title: 'Video Affiliate terhenti — cek Antrean sebelum Retry',
+        message:
+          `Affiliate Automation · varian #${id} — tidak ada kabar generate lebih dari ${STALE_GENERATING_MINUTES} menit ` +
+          '(tab ditutup / koneksi putus), jadi varian ditandai gagal. Cek Antrean dulu: hasilnya mungkin sudah jadi di sana. ' +
+          'Jangan generate ulang sebelum yakin hasilnya tidak ada, supaya saldo tidak terpotong dua kali.',
+        link: '/generate/affiliate-automation',
+      })
+    } catch { /* notifikasi tidak boleh menggagalkan pemulihan */ }
+  }
+  return berubah
 }
 
 export function countValid(count: unknown): number | null {
@@ -711,9 +736,25 @@ router.post('/variants/:id/complete', authenticateToken, (req: AuthRequest, res:
   if (!resultUrlValid(resultUrl)) {
     return res.status(400).json({ error: 'URL hasil video tidak valid (harus URL R2/CDN server; URL blob: sementara tidak bisa disimpan sebagai hasil)' })
   }
-  db.prepare(
-    "UPDATE affiliate_auto_variant SET status = 'done', result_url = ?, error = '', updated_at = CURRENT_TIMESTAMP WHERE id = ? AND user_id = ?",
+  const ubah = db.prepare(
+    "UPDATE affiliate_auto_variant SET status = 'done', result_url = ?, error = '', updated_at = CURRENT_TIMESTAMP WHERE id = ? AND user_id = ? AND status = 'generating'",
   ).run(resultUrl, id, req.user!.id)
+  if (ubah.changes > 0) {
+    // Catatan in-app bahwa varian ini SUDAH jadi + tersimpan di campaign:
+    // member yang berpindah tab/perangkat tidak generate ulang (saldo
+    // terpotong lagi). Idempoten per varian.
+    try {
+      createNotificationOnce({
+        userId: req.user!.id,
+        type: 'success',
+        title: 'Video Affiliate tersimpan di campaign — jangan generate ulang',
+        message:
+          `Affiliate Automation · varian #${id} — videonya sudah jadi dan tersimpan di campaign kamu. ` +
+          'Buka Affiliate Automation untuk melihat/mengunduhnya. Generate ulang varian ini akan memotong saldo lagi.',
+        link: '/generate/affiliate-automation',
+      })
+    } catch { /* notifikasi tidak boleh menggagalkan complete */ }
+  }
   res.json({ variant: varianMilik(req.user!.id, id) })
 })
 
@@ -802,6 +843,30 @@ export function gagalkanVarianSingle(
     db.prepare(
       "UPDATE affiliate_auto_variant SET status = 'failed', error = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND user_id = ? AND status IN ('generating', 'failed')",
     ).run(teks(error, 500) || 'Generate gagal — silakan Retry.', variantId, userId)
+    if (!sudahGagal) {
+      // Notifikasi gagal satuan — sebelumnya jalur ini diam sama sekali
+      // (terutama gagal sebelum job upstream terbentuk: tidak ada
+      // generation_job yang bisa diberitahu queueWorker). Hanya transisi
+      // pertama; panggilan /fail ulang tidak membuat baris kedua.
+      try {
+        const infoRefund = refunded > 0
+          ? ` Saldo Rp ${refunded.toLocaleString('id-ID')} sudah dikembalikan.`
+          : premiumRefunded > 0
+            ? ' Premium Credit sudah dikembalikan.'
+            : refundDitolak
+              ? ' Saldo tidak dikembalikan otomatis karena job sudah diterima upstream — hubungi admin bila hasil tidak kamu terima.'
+              : ''
+        createNotificationOnce({
+          userId,
+          type: 'error',
+          title: 'Video Affiliate gagal',
+          message:
+            `Affiliate Automation · varian #${variantId} — ${teks(error, 300) || 'generate tidak selesai.'}` +
+            `${infoRefund} Varian ini boleh di-Retry dari campaign; cek saldo dulu supaya tidak terpotong dua kali.`,
+          link: '/generate/affiliate-automation',
+        })
+      } catch { /* notifikasi tidak boleh menggagalkan fail/refund */ }
+    }
     return { ok: true, variant: varianMilik(userId, variantId), refunded, premiumRefunded, sudahGagal, refundDitolak }
   })()
 }
