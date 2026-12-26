@@ -893,10 +893,11 @@ test('segel lipsync: prompt builder menyuruh karakter bicara ke kamera (dengan &
     adaProduk: true,
   })
   assert.ok(dgnKarakter.includes('lip-sync'), 'prompt dengan karakter wajib menyebut lip-sync')
-  assert.ok(dgnKarakter.includes('DIALOGUE LOCK (the ONLY words spoken, word for word;'), 'ucapan harus dikunci persis')
+  assert.ok(dgnKarakter.includes('Presenter satu-satunya pembicara'), 'speaker lock satu pembicara')
   assert.ok(dgnKarakter.includes('"Lapar tapi mager keluar? Ambil Fukumi saja."'), 'dialog dikutip utuh satu kutipan')
-  assert.ok(dgnKarakter.includes('no English'), 'kunci bahasa Indonesia')
-  assert.ok(/SPOKEN LANGUAGE LOCK/.test(dgnKarakter) && /NEGATIVE PROMPT \(strict\):/.test(dgnKarakter), 'kunci bahasa + negative ringkas')
+  assert.equal([...dgnKarakter.matchAll(/"([^"]+)"/g)].length, 1, 'tepat satu kutipan dialog')
+  assert.ok(dgnKarakter.includes('berkata persis dalam Bahasa Indonesia hanya kata-kata ini satu kali'), 'kunci bahasa Indonesia satu kutipan')
+  assert.ok(!/DIALOGUE LOCK|SPOKEN LANGUAGE LOCK|NEGATIVE PROMPT/.test(dgnKarakter), 'tanpa blok meta berlapis')
   const tanpaKarakter = promptKonsistensiAffiliateServer({
     videoPrompt: 'Vertical 9:16 video. Product on table.',
     script: 'Narasi produk ini bagus.',
@@ -905,7 +906,8 @@ test('segel lipsync: prompt builder menyuruh karakter bicara ke kamera (dengan &
     adaProduk: true,
   })
   assert.ok(tanpaKarakter.includes('Video vertikal 9:16 selama 15 detik'), 'tanpa foto karakter: gaya berorang tetap presenter berbicara')
-  assert.ok(tanpaKarakter.includes('DIALOGUE LOCK (the ONLY words spoken, word for word;'), 'tanpa karakter: dialog natural, bukan voiceover')
+  assert.ok(tanpaKarakter.includes('Presenter satu-satunya pembicara'), 'tanpa karakter: dialog natural satu kutipan, bukan voiceover')
+  assert.equal([...tanpaKarakter.matchAll(/"([^"]+)"/g)].length, 1, 'tanpa karakter: tepat satu kutipan dialog')
   assert.ok(!tanpaKarakter.includes('VOICEOVER — SAY EXACTLY'), 'berorang tidak memakai blok voiceover')
   assert.ok(tanpaKarakter.includes('"Narasi produk ini bagus."'), 'tanpa karakter: ucapan tetap dikunci persis')
 })
