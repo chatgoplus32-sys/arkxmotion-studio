@@ -26,6 +26,7 @@ import {
   type ProviderId,
 } from '../lib/providerPricing.js'
 import { ensureClipperTables } from '../lib/clipperDb.js'
+import { buildAdminFunnel, parseFunnelDays } from '../lib/adminFunnel.js'
 import {
   MASTER_KEY_SETTING,
   checkMasterKey,
@@ -1767,17 +1768,31 @@ router.get('/analytics', authenticateToken, requireAdmin, (_req: AuthRequest, re
       'SELECT DATE(created_at) as day, COUNT(*) as count, COALESCE(SUM(credits),0) as credits FROM generation_logs GROUP BY DATE(created_at) ORDER BY day DESC LIMIT 30'
     ).all()
 
-    const topUsers = db.prepare(
-      'SELECT u.name, u.email, COUNT(g.id) as generations, COALESCE(SUM(g.credits),0) as credits FROM generation_logs g JOIN users u ON g.user_id = u.id GROUP BY g.user_id ORDER BY credits DESC LIMIT 10'
-    ).all()
-
+    // Tanpa nama/email member: analytics admin cukup agregat.
     res.json({
       totalUsers, totalLogs, totalCredits, completedCount, failedCount, pendingCount,
-      byProvider, byModel, byDay, topUsers,
+      byProvider, byModel, byDay,
     })
   } catch (err: any) {
     console.error('[admin-analytics] error:', err.message)
     res.status(500).json({ error: err.message })
+  }
+})
+
+// GET /api/admin/analytics/funnel?days=7|30 — funnel kohort daftar -> top up
+// approved -> generate sesudah top up, plus fitur terlaris & member aktif.
+// Hanya admin; respons agregat tanpa data pribadi member.
+router.get('/analytics/funnel', authenticateToken, requireAdmin, (req: AuthRequest, res: Response) => {
+  const days = parseFunnelDays(req.query.days)
+  if (!days) {
+    return res.status(400).json({ error: 'Periode funnel harus 7 atau 30 hari' })
+  }
+  try {
+    res.setHeader('Cache-Control', 'private, no-store')
+    res.json(buildAdminFunnel(days))
+  } catch (err: any) {
+    console.error('[admin-funnel] error:', err.message)
+    res.status(500).json({ error: 'Gagal memuat analitik funnel' })
   }
 })
 

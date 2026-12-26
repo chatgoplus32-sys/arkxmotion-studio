@@ -80,7 +80,7 @@ const LABELS: Record<string, [string, string, boolean?]> = {
   '/admin/topup': ['Approval TopUp', 'Admin'],
   '/admin/api-partners': ['Partner ARKX API', 'Admin'],
   '/portal/dashboard': ['Dashboard Partner ARKX API', 'Lainnya'],
-  '/admin/analytics': ['Usage Analytics', 'Admin'],
+  '/admin/analytics': ['Analitik Funnel', 'Admin'],
   '/admin/activity': ['Activity Feed', 'Admin'],
   '/admin/credits': ['Credit Management', 'Admin'],
   '/admin/affiliate': ['Affiliate Admin', 'Admin'],

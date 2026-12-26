@@ -81,7 +81,7 @@ const COMMANDS: CmdItem[] = [
   { id: 'providers', label: 'Akun Layanan AI', keywords: ['provider','api','key','token','balance'], route: '/providers', icon: Upload, group: 'Manajemen' },
   { id: 'settings', label: 'Pengaturan Akun', keywords: ['setting','pengaturan','config'], route: '/settings', icon: Settings, group: 'Manajemen' },
   { id: 'admin-users', label: 'Admin · User Management', keywords: ['admin','user','approve','member'], route: '/admin/users', icon: Users, group: 'Admin', adminOnly: true },
-  { id: 'admin-analytics', label: 'Admin · Usage Analytics', keywords: ['admin','analytics','statistik','usage'], route: '/admin/analytics', icon: BarChart3, group: 'Admin', adminOnly: true },
+  { id: 'admin-analytics', label: 'Admin · Analitik Funnel', keywords: ['admin','analytics','statistik','usage','funnel','konversi','topup'], route: '/admin/analytics', icon: BarChart3, group: 'Admin', adminOnly: true },
   { id: 'admin-activity', label: 'Admin · Activity Feed', keywords: ['admin','activity','log','history'], route: '/admin/activity', icon: Activity, group: 'Admin', adminOnly: true },
   { id: 'admin-health', label: 'Admin · System Health', keywords: ['admin','health','server','cpu','ram'], route: '/admin/health', icon: Activity, group: 'Admin', adminOnly: true },
   { id: 'admin-credits', label: 'Admin · Credit Management', keywords: ['admin','credit','token','balance'], route: '/admin/credits', icon: Coins, group: 'Admin', adminOnly: true },

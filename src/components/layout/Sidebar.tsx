@@ -235,7 +235,7 @@ export function Sidebar({ collapsed = false, onToggleMini, onClose }: SidebarPro
   ]
 
   const adminSystemNav: NavItem[] = [
-    { label: 'Usage Analytics', href: '/admin/analytics', icon: <BarChart3 className="h-4 w-4" /> },
+    { label: 'Analitik Funnel', href: '/admin/analytics', icon: <BarChart3 className="h-4 w-4" /> },
     { label: 'Activity Feed', href: '/admin/activity', icon: <History className="h-4 w-4" /> },
     { label: 'Credit Management', href: '/admin/credits', icon: <Coins className="h-4 w-4" /> },
     { label: 'Affiliate Admin', href: '/admin/affiliate', icon: <Share2 className="h-4 w-4" /> },
