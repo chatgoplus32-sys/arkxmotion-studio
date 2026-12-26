@@ -32,7 +32,30 @@ export interface AffiliateBalances {
   available: number
   reserved: number
   paid: number
+  /** Saldo komisi yang sudah dipakai membeli paket/saldo generate. */
+  spentPackages?: number
   totalEarned: number
+}
+
+export interface AffiliateRedeemOption {
+  kind: 'unlimited' | 'premium'
+  slug: string
+  label: string
+  price: number
+  days?: number
+  credits?: number
+}
+
+export interface AffiliatePackagePurchase {
+  id: number
+  kind: 'balance' | 'unlimited' | 'premium'
+  slug: string
+  label: string
+  amount: number
+  topupId: number | null
+  status: string
+  detail: string
+  createdAt: string
 }
 
 export interface AffiliateData {
@@ -49,6 +72,13 @@ export interface AffiliateData {
   stats?: AffiliateStats
   balances?: AffiliateBalances
   transactions?: AffiliateTransactionCommission[]
+  /** Katalog paket/saldo yang bisa dibeli dari saldo komisi. */
+  redeemOptions?: {
+    minBalanceTopup: number
+    packages: AffiliateRedeemOption[]
+    premiumPacks: AffiliateRedeemOption[]
+  }
+  packagePurchases?: AffiliatePackagePurchase[]
 }
 
 export interface AffiliateStats {
@@ -122,6 +152,14 @@ export function requestWithdrawal(
       accountHolder: bank?.accountHolder || '',
     }),
   })
+}
+
+/** Beli paket/saldo generate dari saldo komisi (idempoten per key). */
+export function redeemAffiliateBalance(
+  token: string,
+  input: { kind: 'balance' | 'unlimited' | 'premium'; slug?: string; amount?: number; idempotencyKey: string },
+): Promise<{ ok: boolean; purchase: AffiliatePackagePurchase & { balanceAfter: number; detail: string; idempoten: boolean } }> {
+  return api(token, '/redeem', { method: 'POST', body: JSON.stringify(input) })
 }
 
 export function fetchAdminOverview(token: string): Promise<any> {

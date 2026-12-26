@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { PageHeader, PageContent } from '@/components/layout'
 import { Section, Button, Badge, Input, Label } from '@/components/ui'
 import { useAuthStore } from '@/stores/authStore'
@@ -6,7 +6,9 @@ import { useToastStore } from '@/stores/toastStore'
 import {
   MIN_WITHDRAWAL,
   fetchAffiliate,
+  redeemAffiliateBalance,
   requestWithdrawal,
+  type AffiliateRedeemOption,
   type AffiliateData,
   type AffiliateWithdrawal,
   type AffiliateTransactionCommission,
@@ -75,6 +77,11 @@ export default function AffiliateToolsPage() {
   const [accountHolder, setAccountHolder] = useState('')
   const [note, setNote] = useState('')
   const [submitting, setSubmitting] = useState(false)
+  const [redeemAmount, setRedeemAmount] = useState('')
+  const [redeeming, setRedeeming] = useState('')
+  // Key idempotensi dipertahankan selama satu percobaan belum jelas hasilnya
+  // (mis. jaringan putus) supaya retry tidak memotong saldo dua kali.
+  const redeemKeyRef = useRef('')
   // Presentasi komisi join mengikuti lisensi yang berlaku (join member baru
   // sekarang lisensi pertama Rp75.000, bukan fee join lama Rp250.000).
   const joinRate = data?.joinCommission?.rate ?? 25
@@ -149,6 +156,29 @@ export default function AffiliateToolsPage() {
     }
   }
 
+  const beliDariKomisi = async (kind: 'balance' | 'unlimited' | 'premium', slug = '', amount = 0, label = '') => {
+    if (!token || redeeming) return
+    if (!redeemKeyRef.current) {
+      redeemKeyRef.current = typeof crypto !== 'undefined' && 'randomUUID' in crypto
+        ? crypto.randomUUID()
+        : `redeem-${Date.now()}-${Math.random().toString(36).slice(2)}`
+    }
+    setRedeeming(slug || kind)
+    try {
+      const hasil = await redeemAffiliateBalance(token, {
+        kind, slug, amount, idempotencyKey: redeemKeyRef.current,
+      })
+      redeemKeyRef.current = ''
+      addToast(`Pengajuan ${label || hasil.purchase.label} terkirim — menunggu approval admin. Saldo komisi direservasi, paket aktif sesudah disetujui.`, 'success')
+      setRedeemAmount('')
+      await load()
+    } catch (err) {
+      addToast((err as Error).message || 'Gagal membeli dari saldo komisi', 'error')
+    } finally {
+      setRedeeming('')
+    }
+  }
+
   const body = () => {
     if (loading) {
       return (
@@ -175,6 +205,7 @@ export default function AffiliateToolsPage() {
           <Stat icon={<Banknote className="h-3.5 w-3.5" />} label="Total Earnings" value={formatRp(data.totalEarned)} sub={`Komisi ${joinRate}% dari semua transaksi`} />
           <Stat icon={<ArrowDownToLine className="h-3.5 w-3.5" />} label="Dalam proses withdrawal" value={formatRp(data.balances?.reserved ?? 0)} />
           <Stat icon={<Banknote className="h-3.5 w-3.5" />} label="Sudah dibayarkan" value={formatRp(data.balances?.paid ?? data.totalWithdrawn)} />
+          <Stat icon={<Wallet className="h-3.5 w-3.5" />} label="Dipakai beli paket" value={formatRp(data.balances?.spentPackages ?? 0)} />
           <Stat icon={<Users className="h-3.5 w-3.5" />} label="Total member referral" value={String(data.stats?.totalMembers ?? data.totalReferrals)} sub="Terikat permanen" />
         </div>
         <div className="mt-3 grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -252,6 +283,112 @@ export default function AffiliateToolsPage() {
             </form>
           </Section>
         </div>
+
+
+        <Section
+          title="Pakai Saldo Komisi: Tarik Tunai atau Beli Paket"
+          icon={<Wallet className="h-4 w-4" />}
+          sub="Saldo komisi terpisah dari saldo generate. Pilihan 1: tarik tunai lewat form Cairkan Saldo di atas (approve admin). Pilihan 2: ajukan beli paket/saldo generate di bawah ini — approval manual admin (tanpa payment gateway/QRIS), saldo direservasi saat menunggu, paket aktif sesudah disetujui dan saldo kembali bila ditolak. Harga sama seperti halaman Top Up."
+        >
+          <div className="space-y-5">
+            <div>
+              <Label htmlFor="affiliate-redeem-amount">Konversi ke Saldo ARKX Nxbot (Rp)</Label>
+              <div className="mt-1.5 flex gap-2">
+                <Input
+                  id="affiliate-redeem-amount"
+                  inputMode="numeric"
+                  value={redeemAmount}
+                  onChange={(e) => setRedeemAmount(e.target.value.replace(/[^\d]/g, ''))}
+                  placeholder={String(data.redeemOptions?.minBalanceTopup ?? 10000)}
+                />
+                <Button
+                  className="shrink-0"
+                  disabled={!!redeeming || Number(redeemAmount || 0) < (data.redeemOptions?.minBalanceTopup ?? 10000) || Number(redeemAmount || 0) > data.balance}
+                  onClick={() => void beliDariKomisi('balance', '', Number(redeemAmount || 0), 'Saldo ARKX Nxbot')}
+                >
+                  {redeeming === 'balance' ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Wallet className="mr-2 h-4 w-4" />}
+                  Beli Saldo
+                </Button>
+              </div>
+              <p className="mt-1 text-[11px] text-muted-foreground">
+                Minimal {formatRp(data.redeemOptions?.minBalanceTopup ?? 10000)} · saldo komisi tersedia {formatRp(data.balance)}
+              </p>
+            </div>
+
+            <div>
+              <div className="text-sm font-medium">Paket Unlimited Provider</div>
+              <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                {(data.redeemOptions?.packages || []).map((pkg: AffiliateRedeemOption) => (
+                  <div key={pkg.slug} className="flex items-center justify-between gap-3 rounded-xl border border-border bg-card/50 p-3">
+                    <div>
+                      <div className="text-sm font-medium">{pkg.label}</div>
+                      <div className="text-[11px] text-muted-foreground">{pkg.days} hari · {formatRp(pkg.price)}</div>
+                    </div>
+                    <Button
+                      size="sm"
+                      disabled={!!redeeming || data.balance < pkg.price}
+                      onClick={() => void beliDariKomisi('unlimited', pkg.slug, 0, pkg.label)}
+                    >
+                      {redeeming === pkg.slug ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+                      {data.balance < pkg.price ? 'Saldo kurang' : 'Beli'}
+                    </Button>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div>
+              <div className="text-sm font-medium">Premium Credit NexaVids 2.0</div>
+              <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                {(data.redeemOptions?.premiumPacks || []).map((pack: AffiliateRedeemOption) => (
+                  <div key={pack.slug} className="flex items-center justify-between gap-3 rounded-xl border border-border bg-card/50 p-3">
+                    <div>
+                      <div className="text-sm font-medium">{pack.label}</div>
+                      <div className="text-[11px] text-muted-foreground">Berlaku 48 jam · {formatRp(pack.price)}</div>
+                    </div>
+                    <Button
+                      size="sm"
+                      disabled={!!redeeming || data.balance < pack.price}
+                      onClick={() => void beliDariKomisi('premium', pack.slug, 0, pack.label)}
+                    >
+                      {redeeming === pack.slug ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+                      {data.balance < pack.price ? 'Saldo kurang' : 'Beli'}
+                    </Button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        </Section>
+
+        <Section title="Riwayat Beli Paket dari Saldo Komisi" icon={<Wallet className="h-4 w-4" />} sub="Pengajuan beli paket/saldo dari saldo komisi — pending menunggu approval admin, completed sudah aktif, rejected saldo kembali">
+          {(data.packagePurchases || []).length === 0 ? (
+            <p className="py-6 text-center text-sm text-muted-foreground">Belum ada pembelian paket dari saldo komisi.</p>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="border-b border-border text-left text-xs text-muted-foreground">
+                    <th className="py-2 pr-3 font-medium">Tanggal</th>
+                    <th className="py-2 pr-3 font-medium">Paket / Saldo</th>
+                    <th className="py-2 pr-3 font-medium">Keterangan</th>
+                    <th className="py-2 text-right font-medium">Dibayar dari Komisi</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(data.packagePurchases || []).map((buy) => (
+                    <tr key={buy.id} className="border-b border-border/60 align-top last:border-0">
+                      <td className="py-2.5 pr-3 text-muted-foreground">{formatDate(buy.createdAt)}</td>
+                      <td className="py-2.5 pr-3">{buy.label} <Badge variant={buy.status === 'completed' ? 'success' : buy.status === 'rejected' ? 'destructive' : 'warning'}>{buy.status === 'completed' ? 'Aktif' : buy.status === 'rejected' ? 'Ditolak' : 'Menunggu approval'}</Badge></td>
+                      <td className="py-2.5 pr-3 text-muted-foreground">{buy.detail}</td>
+                      <td className="py-2.5 text-right font-medium tabular-nums">{formatRp(buy.amount)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </Section>
 
         <Section
           title="Riwayat Transaksi & Komisi (25%)"
@@ -366,7 +503,7 @@ export default function AffiliateToolsPage() {
         eyebrow="AFFILIATE TOOLS"
         title="Affiliate"
         highlight="Tools"
-        desc={`Undang teman lewat link kamu. Setiap member baru yang membayar lisensi pertama lewat link itu memberi komisi ${joinRate}% (${formatRp(joinAmount)}) ke saldo afiliasi — saldo terpisah yang bisa dicairkan ke DANA atau bank.`}
+        desc={`Undang teman lewat link kamu. Setiap member baru yang membayar lisensi pertama lewat link itu memberi komisi ${joinRate}% (${formatRp(joinAmount)}) ke saldo afiliasi — saldo terpisah yang bisa dicairkan ke DANA/bank ATAU dipakai membeli paket Unlimited, Premium Credit, dan saldo generate.`}
       />
       <div className="flex">
         <Badge variant="default" className="gap-1.5 px-3 py-1.5">

@@ -15,6 +15,9 @@ import {
   reverseRecurringCommission,
   getAffiliateCommissionStats,
   listRecurringCommissions,
+  getAffiliateRedeemOptions,
+  listAffiliatePackagePurchases,
+  redeemAffiliateBalance,
 } from '../lib/affiliate.js'
 import { getLicenseFee } from '../lib/license.js'
 import db from '../db.js'
@@ -32,6 +35,8 @@ router.get('/me', authenticateToken, (req: AuthRequest, res: Response) => {
       stats: getAffiliateCommissionStats(req.user!.id),
       balances: getAffiliateBalances(req.user!.id),
       transactions: listRecurringCommissions({ affiliateUserId: req.user!.id, limit: 100 }),
+      redeemOptions: getAffiliateRedeemOptions(),
+      packagePurchases: listAffiliatePackagePurchases(req.user!.id),
       joinCommission: {
         rate: AFFILIATE_RATE,
         baseAmount,
@@ -59,6 +64,28 @@ router.post('/withdraw', authenticateToken, (req: AuthRequest, res: Response) =>
     if (error instanceof AffiliateError) return res.status(400).json({ error: error.message })
     console.error('Affiliate withdraw error:', error)
     res.status(500).json({ error: 'Gagal mengajukan pencairan' })
+  }
+})
+
+/** Ajukan beli paket/saldo dari saldo komisi — approval manual admin di approval top up. */
+router.post('/redeem', authenticateToken, (req: AuthRequest, res: Response) => {
+  try {
+    const hasil = redeemAffiliateBalance(req.user!.id, {
+      kind: String(req.body?.kind || '') as 'balance' | 'unlimited' | 'premium',
+      slug: String(req.body?.slug || ''),
+      amount: Number(req.body?.amount),
+      idempotencyKey: String(req.body?.idempotencyKey || ''),
+    })
+    res.status(hasil.idempoten ? 200 : 201).json({
+      ok: true,
+      purchase: hasil,
+      balances: getAffiliateBalances(req.user!.id),
+      packagePurchases: listAffiliatePackagePurchases(req.user!.id),
+    })
+  } catch (error) {
+    if (error instanceof AffiliateError) return res.status(400).json({ error: error.message })
+    console.error('Affiliate redeem error:', error)
+    res.status(500).json({ error: 'Gagal mengajukan beli paket dari saldo komisi' })
   }
 })
 

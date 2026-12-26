@@ -199,6 +199,7 @@ export function restorePremiumUsage(usage: {
 export function kreditPremiumTopup(
   topup: { id: number; user_id: number; amount: number; credits?: number | null },
   adminNote: string,
+  opts?: { skipCommission?: boolean },
 ): { credits: number; units: number; balanceUnits: number } {
   const credits = Number(topup.credits) > 0 ? Number(topup.credits) : Math.round(Number(topup.amount || 0) / 1000)
   const units = credits * NEXAVIDS_UNITS_PER_CREDIT
@@ -215,7 +216,8 @@ export function kreditPremiumTopup(
       `INSERT INTO nexabot_premium_lot (user_id, units_remaining, expires_at, source_topup_id)
        VALUES (?, ?, datetime('now', ?), ?)`,
     ).run(walletUserId, units, `+${NEXAVIDS_PREMIUM_EXPIRY_HOURS} hours`, topup.id)
-    creditRecurringCommission({
+    // Beli dari saldo komisi sendiri tidak menghasilkan komisi berulang.
+    if (!opts?.skipCommission) creditRecurringCommission({
       txKey: `nexabot_topup:${topup.id}`, refTable: 'nexabot_topup', refId: topup.id,
       userId: walletUserId, grossAmount: Number(topup.amount) || 0,
       transactionType: 'Premium Credit', source: 'manual',

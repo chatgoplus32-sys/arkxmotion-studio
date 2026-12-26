@@ -2527,6 +2527,52 @@ function tambahKolomJikaBelum(tabel: string, kolom: string, definisi: string) {
   if (!ada) db.exec(`ALTER TABLE ${tabel} ADD COLUMN ${kolom} ${definisi}`)
 }
 tambahKolomJikaBelum('affiliate_accounts', 'status', "TEXT NOT NULL DEFAULT 'active' CHECK(status IN ('active','disabled'))")
+// Saldo komisi yang dipakai membeli paket/saldo generate (bukan tarik tunai).
+tambahKolomJikaBelum('affiliate_accounts', 'total_spent_packages', 'INTEGER NOT NULL DEFAULT 0')
+// Riwayat pembelian paket dari saldo komisi. idempotency_key unik per member
+// mencegah klik ganda/retry memotong saldo dua kali untuk pembelian yang sama.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS affiliate_package_purchases (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL,
+    wallet_user_id INTEGER NOT NULL,
+    kind TEXT NOT NULL CHECK(kind IN ('balance','unlimited','premium')),
+    slug TEXT NOT NULL DEFAULT '',
+    label TEXT NOT NULL DEFAULT '',
+    amount INTEGER NOT NULL,
+    topup_id INTEGER,
+    idempotency_key TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','completed','rejected')),
+    detail TEXT NOT NULL DEFAULT '',
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(user_id, idempotency_key),
+    FOREIGN KEY (user_id) REFERENCES users(id)
+  )
+`)
+db.exec('CREATE INDEX IF NOT EXISTS idx_aff_pkg_purchase_user ON affiliate_package_purchases(user_id, created_at DESC)')
+// Tabel versi awal hanya mengizinkan status 'completed'; beli paket dari
+// komisi kini pengajuan approval manual (pending/completed/rejected).
+{
+  const sql = (db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='affiliate_package_purchases'").get() as { sql?: string } | undefined)?.sql || ''
+  if (sql && !sql.includes("'pending'")) {
+    db.exec(`
+      CREATE TABLE affiliate_package_purchases_new (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL,
+        wallet_user_id INTEGER NOT NULL,
+        kind TEXT NOT NULL CHECK(kind IN ('balance','unlimited','premium')),
+        slug TEXT NOT NULL DEFAULT '', label TEXT NOT NULL DEFAULT '',
+        amount INTEGER NOT NULL, topup_id INTEGER, idempotency_key TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','completed','rejected')),
+        detail TEXT NOT NULL DEFAULT '', created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE(user_id, idempotency_key), FOREIGN KEY (user_id) REFERENCES users(id)
+      );
+      INSERT INTO affiliate_package_purchases_new SELECT * FROM affiliate_package_purchases;
+      DROP TABLE affiliate_package_purchases;
+      ALTER TABLE affiliate_package_purchases_new RENAME TO affiliate_package_purchases;
+      CREATE INDEX IF NOT EXISTS idx_aff_pkg_purchase_user ON affiliate_package_purchases(user_id, created_at DESC);
+    `)
+  }
+}
 
 // Upgrade withdrawal 5 status + data bank + bukti transfer (kompatibel dengan
 // baris lama: status lama 'pending'/'paid'/'rejected' tetap valid).

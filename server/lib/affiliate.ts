@@ -9,6 +9,18 @@
 import { randomInt } from 'node:crypto'
 import db from '../db.js'
 import { logPaymentVerify } from './qrisPayment.js'
+import {
+  NEXABOT_MIN_TOPUP,
+  NEXABOT_BOOSTER_COMING_SOON,
+  NEXABOT_BOOSTER_COMING_SOON_NOTE,
+  NEXABOT_PACKAGES,
+  NEXABOT_PRICING_SETTING_KEYS,
+  NEXAVIDS_PREMIUM_PACKS,
+  findNexavidsPremiumPack,
+  nexabotPackageName,
+  parseNexabotPricing,
+} from '../../shared/pricing.js'
+import { walletUserIdFor } from './effectiveWallet.js'
 
 /** Persen komisi dari nominal join (base fee, bukan nominal + kode unik). */
 export const AFFILIATE_RATE = 25
@@ -370,13 +382,19 @@ export function catatLedger(
 
 /** Saldo terpisah: AVAILABLE, RESERVED (sedang withdrawal), PAID. */
 export function getAffiliateBalances(userId: number) {
-  const reserved = (db.prepare(
+  const reservedWd = (db.prepare(
     `SELECT COALESCE(SUM(amount),0) AS s FROM affiliate_withdrawals
       WHERE user_id = ? AND status IN ('pending','approved','processing')`,
   ).get(userId) as { s: number }).s
+  const reservedPkg = (db.prepare(
+    `SELECT COALESCE(SUM(amount),0) AS s FROM affiliate_package_purchases
+      WHERE user_id = ? AND status = 'pending'`,
+  ).get(userId) as { s: number }).s
+  const reserved = reservedWd + reservedPkg
   const paid = (db.prepare('SELECT COALESCE(total_withdrawn,0) AS s FROM affiliate_accounts WHERE user_id = ?').get(userId) as { s: number }).s
   const available = (db.prepare('SELECT COALESCE(balance,0) AS s FROM affiliate_accounts WHERE user_id = ?').get(userId) as { s: number }).s
-  return { available, reserved, paid, totalEarned: available + reserved + paid }
+  const spentPackages = (db.prepare('SELECT COALESCE(total_spent_packages,0) AS s FROM affiliate_accounts WHERE user_id = ?').get(userId) as { s: number } | undefined)?.s ?? 0
+  return { available, reserved, paid, spentPackages, totalEarned: available + reserved + paid + spentPackages }
 }
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -552,4 +570,307 @@ export function listRecurringCommissions(opts: { affiliateUserId?: number; limit
        JOIN users ru ON ru.id = ac.referred_user_id
        ${where} ORDER BY ac.id DESC LIMIT ?`,
   ).all(...params, limit)
+}
+
+
+// ═══════════════════════════════════════════════════════════════════════════
+// Saldo komisi → paket generate / saldo (pilihan selain tarik tunai)
+// Member memilih: tarik tunai (withdrawal, approve admin) ATAU memakai saldo
+// komisi tersedia untuk (a) saldo Rupiah ARKX Nxbot, (b) Paket Unlimited
+// provider (harga/durasi efektif dari pricing existing, termasuk Premium
+// NexaVids 2.0), atau (c) Premium Credit. Pembelian TIDAK langsung aktif:
+// jadi pengajuan approval manual di approval top up admin (tanpa payment
+// gateway/QRIS), saldo komisi direservasi saat pending, paket/saldo baru
+// aktif sesudah admin approve, reject = saldo komisi kembali. Atomik dan
+// idempoten per idempotency_key. Pembelian dari komisi TIDAK
+// menghasilkan komisi berulang (tidak ada uang masuk baru dari referral).
+// ═══════════════════════════════════════════════════════════════════════════
+
+export type AffiliateRedeemKind = 'balance' | 'unlimited' | 'premium'
+
+export interface AffiliateRedeemOption {
+  kind: AffiliateRedeemKind
+  slug: string
+  label: string
+  price: number
+  days?: number
+  credits?: number
+}
+
+/** Harga efektif paket Unlimited (app_settings admin, sama seperti Top Up). */
+function hargaPaketEfektif() {
+  const keys = NEXABOT_PRICING_SETTING_KEYS
+  const rows = db.prepare(
+    `SELECT key, value FROM app_settings WHERE key IN (${keys.map(() => '?').join(', ')})`,
+  ).all(...keys) as Array<{ key: string; value: string }>
+  const saved: Record<string, string> = {}
+  for (const row of rows) saved[row.key] = row.value
+  return parseNexabotPricing(saved).packages
+}
+
+/** Katalog yang bisa dibeli dari saldo komisi — harga existing, bukan karangan. */
+export function getAffiliateRedeemOptions() {
+  const packages: AffiliateRedeemOption[] = hargaPaketEfektif()
+    .filter((pkg) => {
+      const plan = NEXABOT_PACKAGES.find((p) => p.slug === pkg.slug)
+      // Booster yang sedang tidak dijual di Top Up juga tidak dijual di sini.
+      return !(plan?.scope === 'booster' && NEXABOT_BOOSTER_COMING_SOON)
+    })
+    .map((pkg) => ({
+      kind: 'unlimited' as const,
+      slug: pkg.slug,
+      label: `Unlimited ${nexabotPackageName(pkg.slug, pkg.days)}`,
+      price: pkg.price,
+      days: pkg.days,
+    }))
+  const premiumPacks: AffiliateRedeemOption[] = NEXAVIDS_PREMIUM_PACKS.map((pack) => ({
+    kind: 'premium' as const,
+    slug: pack.slug,
+    label: `Premium Credit ${pack.credits} kredit`,
+    price: pack.price,
+    credits: pack.credits,
+  }))
+  return { minBalanceTopup: NEXABOT_MIN_TOPUP, packages, premiumPacks }
+}
+
+export function listAffiliatePackagePurchases(userId: number, limit = 50) {
+  return db.prepare(
+    `SELECT id, kind, slug, label, amount, topup_id AS topupId, status, detail,
+            created_at AS createdAt
+       FROM affiliate_package_purchases
+      WHERE user_id = ? ORDER BY id DESC LIMIT ?`,
+  ).all(userId, Math.max(1, Math.min(200, limit)))
+}
+
+export interface AffiliateRedeemInput {
+  kind: AffiliateRedeemKind
+  slug?: string
+  /** Hanya untuk kind='balance' (nominal saldo Rupiah yang dibeli). */
+  amount?: number
+  idempotencyKey: string
+}
+
+export interface AffiliateRedeemResult {
+  id: number
+  kind: AffiliateRedeemKind
+  slug: string
+  label: string
+  amount: number
+  topupId: number | null
+  balanceAfter: number
+  detail: string
+  status: string
+  /** True bila ini hasil pembelian lama dengan idempotency_key yang sama. */
+  idempoten: boolean
+}
+
+/**
+ * Ajukan beli paket/saldo generate memakai saldo komisi tersedia.
+ * Atomik: reservasi komisi + baris top up pending (approval admin) + riwayat
+ * dalam SATU transaksi; gagal di tengah = semua batal, saldo utuh.
+ * Anti dobel: UNIQUE(user_id, idempotency_key) + cek awal di transaksi yang
+ * sama; retry/klik ganda dengan key sama mengembalikan hasil lama.
+ */
+export function redeemAffiliateBalance(userId: number, input: AffiliateRedeemInput): AffiliateRedeemResult {
+  ensureAffiliateAccount(userId)
+  const key = String(input.idempotencyKey || '').trim().slice(0, 128)
+  if (key.length < 8) throw new AffiliateError('idempotencyKey wajib diisi (min 8 karakter)')
+  const kind = input.kind
+  if (!['balance', 'unlimited', 'premium'].includes(kind)) throw new AffiliateError('Jenis pembelian tidak dikenal')
+
+  // Tentukan harga dari katalog server — klien tidak menentukan harga paket.
+  let slug = ''
+  let label = ''
+  let harga = 0
+  let days = 0
+  let credits = 0
+  if (kind === 'balance') {
+    harga = Math.round(Number(input.amount) || 0)
+    if (!Number.isInteger(harga) || harga < NEXABOT_MIN_TOPUP) {
+      throw new AffiliateError(`Minimal konversi ke saldo Rp ${NEXABOT_MIN_TOPUP.toLocaleString('id-ID')}`)
+    }
+    label = 'Saldo ARKX Nxbot'
+  } else if (kind === 'unlimited') {
+    slug = String(input.slug || '').trim()
+    const plan = NEXABOT_PACKAGES.find((p) => p.slug === slug)
+    if (!plan) throw new AffiliateError('Paket Unlimited tidak dikenal')
+    if (plan.scope === 'booster' && NEXABOT_BOOSTER_COMING_SOON) throw new AffiliateError(NEXABOT_BOOSTER_COMING_SOON_NOTE)
+    const tier = hargaPaketEfektif().find((p) => p.slug === slug)
+    harga = tier?.price ?? plan.defaultPrice
+    days = tier?.days ?? plan.days
+    label = `Unlimited ${nexabotPackageName(slug, days)}`
+  } else {
+    slug = String(input.slug || '').trim()
+    const pack = findNexavidsPremiumPack(slug)
+    if (!pack) throw new AffiliateError('Paket Premium Credit tidak dikenal')
+    harga = pack.price
+    credits = pack.credits
+    label = `Premium Credit ${pack.credits} kredit`
+  }
+  if (harga <= 0) throw new AffiliateError('Harga paket tidak valid')
+
+  const walletUserId = walletUserIdFor(userId)
+  let hasil: AffiliateRedeemResult | null = null
+
+  db.transaction(() => {
+    const lama = db.prepare(
+      'SELECT id, kind, slug, label, amount, topup_id, status, detail FROM affiliate_package_purchases WHERE user_id = ? AND idempotency_key = ?',
+    ).get(userId, key) as { id: number; kind: AffiliateRedeemKind; slug: string; label: string; amount: number; topup_id: number | null; status: string; detail: string } | undefined
+    if (lama) {
+      const sisa = (db.prepare('SELECT balance FROM affiliate_accounts WHERE user_id = ?').get(userId) as { balance: number }).balance
+      hasil = {
+        id: lama.id, kind: lama.kind, slug: lama.slug, label: lama.label, amount: lama.amount,
+        topupId: lama.topup_id, balanceAfter: sisa, detail: lama.detail, status: lama.status, idempoten: true,
+      }
+      return
+    }
+
+    // Potong saldo komisi tersedia (yang sedang direservasi withdrawal sudah
+    // tidak ada di balance, jadi tidak bisa dipakai dobel).
+    const diubah = db.prepare(
+      `UPDATE affiliate_accounts
+          SET balance = balance - ?, updated_at = CURRENT_TIMESTAMP
+        WHERE user_id = ? AND balance >= ?`,
+    ).run(harga, userId, harga)
+    if (diubah.changes === 0) throw new AffiliateError('Saldo komisi tersedia tidak cukup untuk pembelian ini')
+
+    const catatan = 'Pengajuan beli paket dari saldo komisi affiliate — approval manual admin, tanpa payment gateway/QRIS'
+    let topupId: number | null = null
+    const detail = 'Menunggu approval admin di approval top up'
+    // Baris top up PENDING = pengajuan yang muncul di approval top up admin.
+    // Aktivasi (saldo/unlimited/premium) hanya terjadi saat admin approve
+    // lewat jalur adminTopup yang sama seperti top up manual biasa.
+    if (kind === 'balance') {
+      const res = db.prepare(
+        `INSERT INTO nexabot_topup (user_id, amount, kind, status, proof_note, admin_note)
+         VALUES (?, ?, 'balance', 'pending', ?, '')`,
+      ).run(walletUserId, harga, catatan)
+      topupId = Number(res.lastInsertRowid)
+    } else if (kind === 'unlimited') {
+      const res = db.prepare(
+        `INSERT INTO nexabot_topup (user_id, amount, kind, days, package_slug, status, proof_note, admin_note)
+         VALUES (?, ?, 'unlimited', ?, ?, 'pending', ?, '')`,
+      ).run(walletUserId, harga, days, slug, catatan)
+      topupId = Number(res.lastInsertRowid)
+    } else {
+      const res = db.prepare(
+        `INSERT INTO nexabot_topup (user_id, amount, kind, credits, package_slug, status, proof_note, admin_note)
+         VALUES (?, ?, 'balance', ?, ?, 'pending', ?, '')`,
+      ).run(walletUserId, harga, credits, slug, catatan)
+      topupId = Number(res.lastInsertRowid)
+    }
+
+    const beli = db.prepare(
+      `INSERT INTO affiliate_package_purchases
+         (user_id, wallet_user_id, kind, slug, label, amount, topup_id, idempotency_key, status, detail)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)`,
+    ).run(userId, walletUserId, kind, slug, label, harga, topupId, key, detail)
+    const purchaseId = Number(beli.lastInsertRowid)
+    const sisa = (db.prepare('SELECT balance FROM affiliate_accounts WHERE user_id = ?').get(userId) as { balance: number }).balance
+    tulisAuditAffiliate(
+      userId, 'package_purchase', -harga, sisa, 'affiliate_package_purchases', purchaseId,
+      'member', `Pengajuan beli ${label} Rp${harga} dari saldo komisi — menunggu approval admin`,
+    )
+    catatLedger(
+      userId, 'available', 'package_reserve', -harga, sisa,
+      'affiliate_package_purchases', purchaseId, 'member', `Reservasi pengajuan beli ${label} dari saldo komisi`,
+    )
+    catatLedger(
+      userId, 'reserved', 'package_reserve', harga, sisa,
+      'affiliate_package_purchases', purchaseId, 'member', `Reservasi pengajuan beli ${label} menunggu approval admin`,
+    )
+    hasil = {
+      id: purchaseId, kind, slug, label, amount: harga, topupId,
+      balanceAfter: sisa, detail, status: 'pending', idempoten: false,
+    }
+  })()
+
+  if (hasil && !hasil.idempoten) {
+    kirimNotifikasiAfiliasi(
+      userId,
+      'Pengajuan Beli Paket dari Saldo Komisi ⏳',
+      `${hasil.label} seharga Rp ${hasil.amount.toLocaleString('id-ID')} diajukan dari saldo komisi dan menunggu approval admin. Saldo direservasi; paket aktif sesudah disetujui, saldo kembali bila ditolak.`,
+    )
+    try {
+      const member = db.prepare('SELECT name, email FROM users WHERE id = ?').get(userId) as { name?: string; email?: string } | undefined
+      db.prepare("INSERT INTO notifications (title, message, type, target, link) VALUES (?, ?, 'warning', 'admins', '/admin/topup')").run(
+        'Approval Top Up: Beli Paket dari Saldo Komisi ⏳',
+        `${member?.name || member?.email || `Member #${userId}`} mengajukan ${hasil.label} Rp ${hasil.amount.toLocaleString('id-ID')} dari saldo komisi affiliate (top up #${hasil.topupId}). Konfirmasi di approval top up — tanpa payment gateway/QRIS.`,
+      )
+    } catch { /* notifikasi admin tidak boleh menggagalkan pengajuan */ }
+  }
+  return hasil!
+}
+
+export interface AffiliatePurchaseRef {
+  id: number; user_id: number; wallet_user_id: number; kind: AffiliateRedeemKind
+  slug: string; label: string; amount: number; topup_id: number | null; status: string
+}
+
+/** Pengajuan beli paket komisi yang terikat baris top up ini (bila ada). */
+export function findAffiliatePurchaseByTopup(topupId: number): AffiliatePurchaseRef | undefined {
+  try {
+    return db.prepare(
+      'SELECT id, user_id, wallet_user_id, kind, slug, label, amount, topup_id, status FROM affiliate_package_purchases WHERE topup_id = ?',
+    ).get(topupId) as AffiliatePurchaseRef | undefined
+  } catch { return undefined }
+}
+
+/**
+ * Finalisasi sesudah admin APPROVE top up pengajuan komisi. WAJIB di dalam
+ * transaksi approve yang sama: klaim pending->completed kondisional (anti
+ * dobel), total_spent_packages naik, ledger reservasi dilepas. Aktivasi
+ * paket/saldo sendiri dilakukan jalur approve adminTopup.
+ */
+export function finalizeAffiliatePurchaseApprove(topupId: number, detail: string): boolean {
+  const row = findAffiliatePurchaseByTopup(topupId)
+  if (!row || row.status !== 'pending') return false
+  const claimed = db.prepare(
+    "UPDATE affiliate_package_purchases SET status = 'completed', detail = ? WHERE id = ? AND status = 'pending'",
+  ).run(detail.slice(0, 500), row.id)
+  if (claimed.changes === 0) return false
+  db.prepare(
+    'UPDATE affiliate_accounts SET total_spent_packages = total_spent_packages + ?, updated_at = CURRENT_TIMESTAMP WHERE user_id = ?',
+  ).run(row.amount, row.user_id)
+  const sisa = (db.prepare('SELECT balance FROM affiliate_accounts WHERE user_id = ?').get(row.user_id) as { balance: number }).balance
+  tulisAuditAffiliate(row.user_id, 'package_purchase', -row.amount, sisa, 'affiliate_package_purchases', row.id, 'admin',
+    `Disetujui admin: beli ${row.label} Rp${row.amount} dari saldo komisi — ${detail}`)
+  catatLedger(row.user_id, 'reserved', 'package_settle', -row.amount, sisa, 'affiliate_package_purchases', row.id, 'admin',
+    `Reservasi selesai, ${row.label} aktif sesudah approval admin`)
+  return true
+}
+
+/**
+ * Admin REJECT top up pengajuan komisi: saldo reservasi kembali ke tersedia.
+ * WAJIB di dalam transaksi reject yang sama; klaim kondisional anti dobel.
+ */
+export function rejectAffiliatePurchaseByTopup(topupId: number, note: string): AffiliatePurchaseRef | null {
+  const row = findAffiliatePurchaseByTopup(topupId)
+  if (!row || row.status !== 'pending') return null
+  const claimed = db.prepare(
+    "UPDATE affiliate_package_purchases SET status = 'rejected', detail = ? WHERE id = ? AND status = 'pending'",
+  ).run((note || 'Ditolak admin').slice(0, 500), row.id)
+  if (claimed.changes === 0) return null
+  db.prepare('UPDATE affiliate_accounts SET balance = balance + ?, updated_at = CURRENT_TIMESTAMP WHERE user_id = ?').run(row.amount, row.user_id)
+  const sisa = (db.prepare('SELECT balance FROM affiliate_accounts WHERE user_id = ?').get(row.user_id) as { balance: number }).balance
+  tulisAuditAffiliate(row.user_id, 'package_reject', row.amount, sisa, 'affiliate_package_purchases', row.id, 'admin',
+    `Pengajuan beli ${row.label} ditolak admin, saldo komisi Rp${row.amount} kembali${note ? `: ${note}` : ''}`)
+  catatLedger(row.user_id, 'available', 'package_return', row.amount, sisa, 'affiliate_package_purchases', row.id, 'admin',
+    `Saldo komisi kembali dari pengajuan ${row.label} yang ditolak`)
+  catatLedger(row.user_id, 'reserved', 'package_release', -row.amount, sisa, 'affiliate_package_purchases', row.id, 'admin',
+    `Reservasi dilepas pengajuan ${row.label} yang ditolak`)
+  return row
+}
+
+/** Notifikasi member sesudah approve/reject pengajuan komisi (di luar transaksi). */
+export function notifyAffiliatePurchaseDecision(topupId: number, approved: boolean, detail: string): void {
+  const row = findAffiliatePurchaseByTopup(topupId)
+  if (!row) return
+  kirimNotifikasiAfiliasi(
+    row.user_id,
+    approved ? 'Beli Paket dari Saldo Komisi Disetujui ✅' : 'Pengajuan Beli Paket Ditolak',
+    approved
+      ? `${row.label} Rp ${row.amount.toLocaleString('id-ID')} disetujui admin dan sudah aktif. ${detail}`
+      : `Pengajuan ${row.label} Rp ${row.amount.toLocaleString('id-ID')} ditolak admin${detail ? `: ${detail}` : ''}. Saldo komisi sudah dikembalikan.`,
+  )
 }

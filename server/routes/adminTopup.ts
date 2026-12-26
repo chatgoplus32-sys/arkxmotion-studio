@@ -5,7 +5,7 @@ import { activateUnlimitedTopup } from '../lib/unlimitedActivation.js'
 import { getNexabotPricing } from './nexabotWallet.js'
 import { activateClipperUnlimited, ensureClipperTables } from '../lib/clipperDb.js'
 import { arkxApiTopupCredit } from '../lib/arkxApi.js'
-import { creditRecurringCommission } from '../lib/affiliate.js'
+import { creditRecurringCommission, findAffiliatePurchaseByTopup, finalizeAffiliatePurchaseApprove, rejectAffiliatePurchaseByTopup, notifyAffiliatePurchaseDecision } from '../lib/affiliate.js'
 import { kreditPremiumTopup, premiumCreditExpiry } from '../lib/nexabotPremium.js'
 
 ensureClipperTables()
@@ -146,11 +146,16 @@ router.patch('/approve', authenticateToken, requireAdmin, (req: AuthRequest, res
         const act = isClipper
           ? activateClipperUnlimited(topup, admin_note || '')
           : activateUnlimitedTopup(topup, admin_note || '')
-        creditRecurringCommission({
-          txKey: `${w.topup}:${id}`, refTable: w.topup, refId: id, userId: topup.user_id,
-          grossAmount: Number(topup.amount) || 0,
-          transactionType: `Paket Unlimited — ${act.name}`, source: 'admin_approve',
-        })
+        const affPurchase = w.topup === 'nexabot_topup' ? findAffiliatePurchaseByTopup(Number(id)) : undefined
+        if (affPurchase?.status === 'pending') {
+          finalizeAffiliatePurchaseApprove(Number(id), `${act.name} aktif ${act.days} hari${act.expires_at ? ` s/d ${act.expires_at} UTC` : ''}`)
+        } else {
+          creditRecurringCommission({
+            txKey: `${w.topup}:${id}`, refTable: w.topup, refId: id, userId: topup.user_id,
+            grossAmount: Number(topup.amount) || 0,
+            transactionType: `Paket Unlimited — ${act.name}`, source: 'admin_approve',
+          })
+        }
         const balance = db.prepare(`SELECT balance FROM ${w.balance} WHERE user_id = ?`).get(topup.user_id) as { balance: number } | undefined
         return { kind: 'unlimited', topup, isClipper, act, balance: balance?.balance || 0 }
       }
@@ -160,7 +165,9 @@ router.patch('/approve', authenticateToken, requireAdmin, (req: AuthRequest, res
       // sama seperti verifikasi otomatis QRIS. Tanpa cabang ini member
       // membayar paket kredit tapi saldo Premium-nya tidak bertambah.
       if (w.topup === 'nexabot_topup' && String(topup.package_slug || '').startsWith('nexavids_')) {
-        const hasil = kreditPremiumTopup(topup, admin_note || 'Disetujui admin')
+        const affPremium = findAffiliatePurchaseByTopup(Number(id))
+        const hasil = kreditPremiumTopup(topup, admin_note || 'Disetujui admin', { skipCommission: affPremium?.status === 'pending' })
+        if (affPremium?.status === 'pending') finalizeAffiliatePurchaseApprove(Number(id), `${hasil.credits} Premium Credit aktif 48 jam`)
         const bal = db.prepare('SELECT balance FROM nexabot_balance WHERE user_id = ?').get(topup.user_id) as { balance: number } | undefined
         return {
           kind: 'premium' as const,
@@ -228,7 +235,10 @@ router.patch('/approve', authenticateToken, requireAdmin, (req: AuthRequest, res
         }
         updated = db.prepare(`SELECT balance FROM ${w.balance} WHERE user_id = ?`).get(topup.user_id) as { balance: number }
       }
-      if (w.topup !== 'arkx_api_topup') {
+      const affBalance = w.topup === 'nexabot_topup' ? findAffiliatePurchaseByTopup(Number(id)) : undefined
+      if (affBalance?.status === 'pending') {
+        finalizeAffiliatePurchaseApprove(Number(id), `Saldo ARKX Nxbot sekarang Rp ${updated.balance.toLocaleString('id-ID')}`)
+      } else if (w.topup !== 'arkx_api_topup') {
         creditRecurringCommission({
           txKey: `${w.topup}:${id}`, refTable: w.topup, refId: id, userId: topup.user_id,
           grossAmount: Number(topup.amount) || 0,
@@ -239,6 +249,7 @@ router.patch('/approve', authenticateToken, requireAdmin, (req: AuthRequest, res
     })()
 
     if (result.kind === 'not_found') return res.status(404).json({ error: 'Pending topup not found' })
+    if (w.topup === 'nexabot_topup') notifyAffiliatePurchaseDecision(Number(id), true, 'Sudah aktif.')
 
     // Notifikasi di luar transaksi: gagal notifikasi tidak boleh membatalkan
     // approve yang sudah commit.
@@ -297,11 +308,18 @@ router.patch('/reject', authenticateToken, requireAdmin, (req: AuthRequest, res:
     const { id, admin_note } = req.body
     if (!id) return res.status(400).json({ error: 'Topup id required' })
 
-    const topup = db.prepare(`SELECT * FROM ${w.topup} WHERE id = ? AND status = ?`).get(id, 'pending') as any
-    if (!topup) return res.status(404).json({ error: 'Pending topup not found' })
-
-    const rejected = db.prepare(`UPDATE ${w.topup} SET status = 'rejected', admin_note = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND status = 'pending'`).run(admin_note || '', id)
-    if (rejected.changes === 0) return res.status(404).json({ error: 'Pending topup not found' })
+    // Satu transaksi: klaim reject + pengembalian saldo komisi reservasi
+    // (bila ini pengajuan beli paket dari komisi) commit/rollback bersama.
+    const rejectedOk = db.transaction(() => {
+      const topup = db.prepare(`SELECT * FROM ${w.topup} WHERE id = ? AND status = ?`).get(id, 'pending') as any
+      if (!topup) return false
+      const rejected = db.prepare(`UPDATE ${w.topup} SET status = 'rejected', admin_note = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND status = 'pending'`).run(admin_note || '', id)
+      if (rejected.changes === 0) return false
+      if (w.topup === 'nexabot_topup') rejectAffiliatePurchaseByTopup(Number(id), admin_note || '')
+      return true
+    })()
+    if (!rejectedOk) return res.status(404).json({ error: 'Pending topup not found' })
+    if (w.topup === 'nexabot_topup') notifyAffiliatePurchaseDecision(Number(id), false, admin_note || '')
 
     res.json({ message: 'Topup rejected' })
   } catch (error) {
