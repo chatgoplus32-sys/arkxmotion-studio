@@ -346,10 +346,13 @@ export const POLA_HOOK_AFFILIATE = [
   'stop checkout', 'salah pilih', 'bukan paling dicari', 'jangan buru-buru',
   'rahasia terakhir', 'simpan kejutan', 'perbandingan kaget', 'tahan dulu',
   'paling beda', 'kenapa bukan', 'baru pemanasan', 'jangan kedip',
+  'eits jangan dipilih', 'penasaran baru awal', 'awas nyesel', 'kagetnya di akhir',
+  'belum selesai lawannya', 'pilihanmu belum tentu', 'ragu tunggu pasangan', 'satu lagi sesudah',
+  'masih ada kejutan', 'pilih belakangan', 'yang terakhir beda', 'coba tebak sesudah',
 ] as const
 
 /**
- * Hook penasaran affiliate: bank 12 pola berbeda (larangan, angka,
+ * Hook penasaran affiliate: bank 24 pola berbeda (larangan, angka,
  * pertanyaan, kesalahan umum, rahasia varian terakhir, payoff,
  * perbandingan, jangan checkout, paling beda, kenapa bukan, baru
  * permulaan, simpan penasaran), selalu menyebut varian pertama dan
@@ -396,6 +399,18 @@ export function hookPenasaranAffiliate(opts: {
         `Kenapa ${subjek} bukan pilihan terakhirku?`,
         `Tunggu, ${subjek} baru pemanasan, terakhirnya...`,
         `Lihat ${subjek}, jangan kedip di terakhir!`,
+        `Eits, ${subjek} jangan dipilih dulu!`,
+        `Penasaran? ${subjek} baru awalnya saja!`,
+        `Awas nyesel, ${subjek} bukan penutupnya!`,
+        `Kagetnya di akhir, ${subjek} pembukanya!`,
+        `Belum selesai, ${subjek} masih ada lawannya!`,
+        `Pilihanmu belum tentu ${subjek} ini!`,
+        `Ragu? ${subjek} tunggu pasangan terakhirnya!`,
+        `Satu lagi sesudah ${subjek}, jangan pergi!`,
+        `Masih ada kejutan sesudah ${subjek} ini!`,
+        `Pilih belakangan, ${subjek} lihat dulu!`,
+        `Yang terakhir beda, ${subjek} awalnya!`,
+        `Coba tebak sesudah ${subjek} apa?`,
       ]
     : d === 10
       ? [
@@ -411,6 +426,18 @@ export function hookPenasaranAffiliate(opts: {
           `Kenapa bukan ${subjek} terakhir?`,
           `Tunggu, ${subjek} baru pemanasan!`,
           `Lihat ${subjek}, jangan kedip!`,
+          `Eits, ${subjek} jangan dipilih dulu!`,
+          `Penasaran? ${subjek} baru awalnya!`,
+          `Awas nyesel, bukan ${subjek} penutupnya!`,
+          `Kagetnya akhir, ${subjek} pembukanya!`,
+          `Belum selesai, ${subjek} ada lawannya!`,
+          `Pilihanmu belum tentu ${subjek}!`,
+          `Ragu? Tunggu pasangan ${subjek}!`,
+          `Satu lagi sesudah ${subjek}!`,
+          `Masih ada kejutan sesudah ${subjek}!`,
+          `Pilih belakangan, lihat ${subjek}!`,
+          `Yang terakhir beda dari ${subjek}!`,
+          `Coba tebak sesudah ${subjek}?`,
         ]
       : [
           `Stop checkout: ${subjek}!`,
@@ -425,6 +452,18 @@ export function hookPenasaranAffiliate(opts: {
           `Kenapa ${subjek} dulu?`,
           `Tunggu, ${subjek} pemanasan!`,
           `Lihat ${subjek}, jangan kedip!`,
+          `Eits, jangan ${subjek} dulu!`,
+          `Penasaran? ${subjek} awalnya!`,
+          `Awas nyesel pilih ${subjek}!`,
+          `Kagetnya akhir, ${subjek}!`,
+          `Belum selesai: ${subjek}!`,
+          `Pilihanmu belum tentu ${subjek}!`,
+          `Ragu? Pasangan ${subjek} dulu!`,
+          `Satu lagi sesudah ${subjek}!`,
+          `Masih ada sesudah ${subjek}!`,
+          `Pilih belakangan: ${subjek}!`,
+          `Yang terakhir beda: ${subjek}!`,
+          `Coba tebak sesudah ${subjek}?`,
         ]
   const seed = Math.abs(Math.floor(opts.seed || 0)) % pola.length
   let hook = pola[seed]
@@ -438,6 +477,10 @@ export function hookPenasaranAffiliate(opts: {
       `Jangan buru-buru: ${v1}!`, `Rahasia terakhir: ${v1}!`, `${v1} simpan kejutan!`,
       `Bandingkan ${v1} nanti!`, `Tahan dulu: ${v1}!`, `Bukan ${v1} juaranya!`,
       `Kenapa ${v1} dulu?`, `Tunggu, ${v1} pemanasan!`, `Lihat ${v1}, jangan kedip!`,
+      `Eits, jangan ${v1} dulu!`, `Penasaran? ${v1} awalnya!`, `Awas nyesel pilih ${v1}!`,
+      `Kagetnya akhir, ${v1}!`, `Belum selesai: ${v1}!`, `Pilihanmu belum tentu ${v1}!`,
+      `Ragu? Pasangan ${v1} dulu!`, `Satu lagi sesudah ${v1}!`, `Masih ada sesudah ${v1}!`,
+      `Pilih belakangan: ${v1}!`, `Yang terakhir beda: ${v1}!`, `Coba tebak sesudah ${v1}?`,
     ]
     hook = pendek[seed]
   }
@@ -453,7 +496,7 @@ export function hookPenasaranAffiliate(opts: {
  * Apakah dua hook mirip/basi satu sama lain? Token nama varian/produk
  * dan angka dibuang dulu (semua hook campaign yang sama pasti menyebut
  * varian yang sama — itu bukan kemiripan pola), lalu kemiripan kata
- * pembuka + Jaccard sisa kata dinilai. Hook dari bank 12 pola lolos
+ * pembuka + Jaccard sisa kata dinilai. Hook dari bank 24 pola lolos
  * berpasangan; parafrase pola sama ("Jangan pilih X sebelum lihat
  * terakhirnya" vs "Jangan pilih X dulu sebelum lihat yang terakhir")
  * tertangkap.
@@ -550,9 +593,23 @@ export function naturalisasiDialogAffiliate(
   const klausa = (i: number) => KLAUSA_NATURAL_AFFILIATE[(i + geser) % KLAUSA_NATURAL_AFFILIATE.length]
   const tengah = varian.slice(1, -1).map((v, i) => i === 0 && varian.length <= 3 ? `terus ${v} ini ${klausa(i)}` : `terus ${v}`)
   const terakhir = varian[varian.length - 1]
+  const penutupDua = [
+    `terus nah ${terakhir} pasangan terakhirnya, tinggal pilih favoritmu`,
+    `terus nah ${terakhir} lawannya, kamu tim yang mana`,
+    `terus nah ${terakhir} penutupnya, dua-duanya siap tampil`,
+    `terus nah ${terakhir} satunya, tinggal cocokkan gayamu`,
+    `terus nah ${terakhir} terakhirnya, jangan salah kunci pilihan`,
+    `terus nah ${terakhir} pembandingnya, lihat bedanya dari dekat`,
+  ]
+  const penutupBanyak = [
+    `nah ${terakhir} penutupnya`,
+    `nah ${terakhir} terakhirnya, tinggal pilih`,
+    `nah ${terakhir} pamungkasnya`,
+    `nah ${terakhir} penutupnya, kamu pilih mana`,
+  ]
   const penutup = varian.length === 2
-    ? `nah ${terakhir} pasangan terakhirnya, tinggal pilih favoritmu`
-    : varian.length > 3 ? `nah ${terakhir} penutupnya` : `nah ${terakhir} terakhir penutupnya`
+    ? penutupDua[geser % penutupDua.length]
+    : penutupBanyak[geser % penutupBanyak.length]
   const total = Math.max(varian.length, opts?.totalVarian || 0)
   const jujur = total > varian.length ? `, baru ${varian.length}/${total} tampil` : ''
   return `${hook} ${[...tengah, penutup].join(', ')}${jujur}.`
@@ -564,7 +621,7 @@ export function naturalisasiDialogAffiliate(
  * panjang berulang, (3) model stokastik. Yang bisa dikunci sistem
  * dikunci: dialog dibangun template deterministik per gaya/varian/
  * durasi/seed — AI hanya mengisi slot aman (caption/hashtag), bukan
- * dialog. Hook = bank 12 pola menegangkan, badan = klausa whitelist,
+ * dialog. Hook = bank 24 pola menegangkan, badan = klausa whitelist,
  * CTA = template tetap + harga data. Seed sama = dialog sama persis.
  */
 export const CTA_TEMPLATE_AFFILIATE = [
@@ -619,11 +676,20 @@ export function templateDialogAffiliate(opts: {
   // angka "Rp75.000" yang rawan jadi bunyi anomali di ekor CTA.
   // CTA dipadatkan supaya ejaan harga tetap muat anggaran kata.
   const hargaEja = harga ? ejaHargaAffiliate(harga) : ''
-  const cta = durasi === 5
-    ? 'Klik keranjang sekarang!'
+  // CTA berotasi per seed (termasuk yang memuat harga): 10-20 varian
+  // tidak menutup dengan kalimat persis sama. Seed 0 mempertahankan
+  // redaksi lama.
+  const ctaHarga = [
+    `Klik keranjang, ${hargaEja} saja!`,
+    `Cek keranjangnya, ${hargaEja} saja ya.`,
+    `Amankan di keranjang, ${hargaEja} saja!`,
+    `Klik keranjang kuning, ${hargaEja} saja.`,
+  ]
+  const cta = durasi === 5 || (durasi === 10 && hitungKataAffiliate(hargaEja) > 4)
+    ? 'Klik keranjang!'
     : harga
-      ? `Klik keranjang, ${hargaEja} saja!`
-      : durasi === 10 ? 'Klik keranjang sekarang juga.' : CTA_TEMPLATE_AFFILIATE[seed % CTA_TEMPLATE_AFFILIATE.length]
+      ? ctaHarga[seed % ctaHarga.length]
+      : durasi === 10 ? CTA_TEMPLATE_AFFILIATE[seed % CTA_TEMPLATE_AFFILIATE.length] : CTA_TEMPLATE_AFFILIATE[seed % CTA_TEMPLATE_AFFILIATE.length]
   const kataCta = hitungKataAffiliate(cta)
   const { efektif } = varian.length >= 2
     ? varianEfektifAffiliate(varian, durasi, kataCta)
@@ -631,12 +697,37 @@ export function templateDialogAffiliate(opts: {
   const script = efektif.length >= 2
     ? dialogVarianAffiliate(efektif, { durasiDetik: durasi, seed, totalVarian: varian.length, kataCta })
     : (() => {
+        // Tanpa varian (termasuk template pengganti overclaim): total
+        // kata wajib masuk [min, target] durasi — klausa pengisi aman
+        // ditambah sampai min, tidak pernah melewati target.
         const hook = hookPenasaranAffiliate({ varian: efektif, durasiDetik: durasi, seed, namaProduk: opts.namaProduk })
-        const klausa = KLAUSA_NATURAL_AFFILIATE[seed % KLAUSA_NATURAL_AFFILIATE.length]
-        return durasi === 5 ? hook : durasi === 10 ? `${hook} ${klausa}, nah lihat akhirnya.` : `${hook} Ini ${klausa}, terus lihat detailnya dekat, nah terakhirnya jangan kelewatan ya.`
+        const { min, target } = targetKataNarasiAffiliate(durasi)
+        let teks = hook
+        const pengisi = [
+          KLAUSA_NATURAL_AFFILIATE[seed % KLAUSA_NATURAL_AFFILIATE.length],
+          'lihat detailnya dari dekat dulu',
+          'gampang cocok sama gaya harian',
+          'kelihatan rapi pas dipakai',
+          'jangan buru-buru milihnya ya',
+          'cek dulu sampai akhir ya',
+          'nah terakhirnya jangan kelewatan',
+          'pelan-pelan ya',
+          'lihat ya',
+          'sekarang juga ya',
+          'buat harian ya',
+        ]
+        for (let i = 0; i < pengisi.length; i++) {
+          if (hitungKataAffiliate(teks) + kataCta >= min) break
+          const calon = pengisi[(i + seed) % pengisi.length]
+          if (teks.toLowerCase().includes(calon)) continue
+          if (hitungKataAffiliate(teks) + hitungKataAffiliate(calon) + kataCta > target) continue
+          teks = teks.replace(/[.!?…]+$/, '') + `. ${calon[0].toUpperCase()}${calon.slice(1)}.`
+          if (!/[.!?…]$/.test(teks)) teks += '.'
+        }
+        return teks
       })()
   const targetTotal = targetKataNarasiAffiliate(durasi).target
-  const scriptFinal = efektif.length >= 2 && hitungKataAffiliate(script) + kataCta > targetTotal
+  const scriptFinal = efektif.length >= 2 && hitungKataAffiliate(script) + kataCta > targetKataNarasiAffiliate(durasi).maks
     ? dialogVarianAffiliate(efektif, { durasiDetik: durasi, seed, totalVarian: varian.length, kataCta, ringkas: true })
     : script
   const hook = scriptFinal.match(/(?:[^.!?]|\.(?=\d))+[.!?…]?/)?.[0]?.trim() || scriptFinal
@@ -664,13 +755,13 @@ export function validasiTemplateDialogAffiliate(opts: {
   const script = String(opts.script || '').replace(/\s+/g, ' ').trim()
   const cta = String(opts.cta || '').replace(/\s+/g, ' ').trim()
   const varian = parseVarianProdukAffiliate(opts.varian)
-  const { efektif } = varian.length >= 2 ? varianEfektifAffiliate(varian, durasi) : { efektif: varian }
+  const { efektif } = varian.length >= 2 ? varianEfektifAffiliate(varian, durasi, hitungKataAffiliate(cta) || undefined) : { efektif: varian }
   const { min, target } = targetKataNarasiAffiliate(durasi)
   const totalKata = hitungKataAffiliate(`${script} ${cta}`)
   if (!script) salah.push('script kosong')
   if (!cta) salah.push('CTA kosong')
-  if (durasi > 5 && totalKata < min) salah.push(`tempo terlalu pendek: ${totalKata} kata (min ${min} untuk ${durasi} detik)`)
-  if (durasi > 5 && totalKata > target) salah.push(`tempo kepanjangan: ${totalKata} kata (target maks ${target} untuk ${durasi} detik, CTA bisa terpotong)`)
+  if (totalKata < min) salah.push(`tempo terlalu pendek: ${totalKata} kata (min ${min} untuk ${durasi} detik)`)
+  if (totalKata > targetKataNarasiAffiliate(durasi).maks) salah.push(`tempo kepanjangan: ${totalKata} kata (target maks ${target} untuk ${durasi} detik, CTA bisa terpotong)`)
   const kalimatPertama = script.match(/(?:[^.!?]|\.(?=\d))+[.!?…]?/)?.[0]?.trim() || ''
   if (opts.hook && opts.hook.trim() && opts.hook.trim() !== kalimatPertama) {
     salah.push('hook tidak sama dengan kalimat pertama script')
@@ -702,7 +793,7 @@ export function validasiTemplateDialogAffiliate(opts: {
   // Harga sah disebut sebagai angka ATAU ejaan katanya (yang diucapkan
   // model adalah ejaan); video 5 detik tidak memuat harga karena
   // ejaannya saja menelan anggaran kata.
-  if (harga && cta && durasi > 5
+  if (harga && cta && durasi > 5 && !(durasi === 10 && hitungKataAffiliate(ejaHargaAffiliate(harga)) > 4)
     && !cta.replace(/\D/g, '').includes(harga.replace(/\D/g, ''))
     && !cta.toLowerCase().includes(ejaHargaAffiliate(harga).toLowerCase())) {
     salah.push('CTA tidak memuat harga data produk')
@@ -721,33 +812,92 @@ export function dialogVarianAffiliate(
 ): string {
   const varian = parseVarianProdukAffiliate(varianEfektif)
   if (!varian.length) return ''
+  // 5 detik anggaran maks 8 kata total: dialog ultra ringkas menyebut
+  // varian pertama + terakhir dengan terus/nah, CTA 2 kata.
+  if ((opts?.durasiDetik ?? 15) === 5 && varian.length >= 2) {
+    const total5 = Math.max(varian.length, opts?.totalVarian || 0)
+    const jujur5 = total5 > varian.length ? `, baru ${varian.length}/${total5} tampil` : ''
+    return `${varian[0]}, terus nah ${varian[varian.length - 1]}${jujur5}!`
+  }
+  if (opts?.ringkas && varian.length >= 2) {
+    const totalRingkas = Math.max(varian.length, opts?.totalVarian || 0)
+    const jujurRingkas = totalRingkas > varian.length ? `, baru ${varian.length}/${totalRingkas} tampil` : ''
+    if ((opts?.durasiDetik ?? 15) <= 10) {
+      let ultra = `${varian[0]}, terus nah ${varian[varian.length - 1]}${jujurRingkas}!`
+      const { min, maks } = targetKataNarasiAffiliate(10)
+      const kataCtaRingkas = opts?.kataCta || jatahKataCtaAffiliate(10)
+      for (const calon of ['lihat detailnya dekat ya', 'cek pelan-pelan ya', 'pilih favoritmu ya', 'lihat ya']) {
+        if (hitungKataAffiliate(ultra) + kataCtaRingkas >= min) break
+        if (hitungKataAffiliate(ultra) + hitungKataAffiliate(calon) + kataCtaRingkas > maks) continue
+        ultra = ultra.replace(/!$/, `, ${calon}!`)
+      }
+      return ultra
+    }
+    const hookPendek = hookPenasaranAffiliate({ varian, durasiDetik: 5, seed: opts?.seed, totalVarian: opts?.totalVarian })
+    let ringkas15 = `${hookPendek} terus nah ${varian[varian.length - 1]} terakhirnya${jujurRingkas}.`
+    const { min, maks } = targetKataNarasiAffiliate(15)
+    const kataCtaRingkas = opts?.kataCta || jatahKataCtaAffiliate(15)
+    for (const calon of ['lihat detailnya dekat ya', 'cek pelan-pelan ya', 'pilih favoritmu ya', 'lihat ya']) {
+      if (hitungKataAffiliate(ringkas15) + kataCtaRingkas >= min) break
+      if (hitungKataAffiliate(ringkas15) + hitungKataAffiliate(calon) + kataCtaRingkas > maks) continue
+      ringkas15 = ringkas15.replace(/\.$/, `, ${calon}.`)
+    }
+    return ringkas15
+  }
   const hook = hookPenasaranAffiliate({
     varian, durasiDetik: opts?.durasiDetik, seed: opts?.seed, totalVarian: opts?.totalVarian,
   })
   const total = Math.max(varian.length, opts?.totalVarian || 0)
-  const geser = Math.abs(Math.floor(opts?.seed || 0)) % KLAUSA_NATURAL_AFFILIATE.length
+  const geser = (Math.abs(Math.floor(opts?.seed || 0)) + Math.floor(Math.abs(Math.floor(opts?.seed || 0)) / 24)) % KLAUSA_NATURAL_AFFILIATE.length
   const klausa = (i: number) => KLAUSA_NATURAL_AFFILIATE[(i + geser) % KLAUSA_NATURAL_AFFILIATE.length]
   // Satu napas percakapan jualan, bukan katalog: hook, lalu varian
   // tengah/last dengan penghubung lisan + klausa manfaat menempel.
   const tengah = varian.slice(1, -1).map((v, i) => !opts?.ringkas && i === 0 && varian.length <= 3 ? `terus ${v} ini ${klausa(i)}` : `terus ${v}`)
   const terakhir = varian[varian.length - 1]
+  // Badan berotasi per seed: produk 2 varian (mis. kaos 2 warna) yang
+  // digenerate 10-20 script tidak berbagi badan kalimat persis sama —
+  // kombinasi hook(24) x penutup x tambahan x CTA membuat tiap seed
+  // dialognya benar-benar berbeda, bukan cuma hook-nya.
+  const PENUTUP_DUA = [
+    `terus nah ${terakhir} pasangan terakhirnya, tinggal pilih favoritmu`,
+    `terus nah ${terakhir} lawannya, kamu tim yang mana`,
+    `terus nah ${terakhir} penutupnya, dua-duanya siap tampil`,
+    `terus nah ${terakhir} satunya, tinggal cocokkan gayamu`,
+    `terus nah ${terakhir} terakhirnya, jangan salah kunci pilihan`,
+    `terus nah ${terakhir} pembandingnya, lihat bedanya dari dekat`,
+  ]
+  const PENUTUP_BANYAK = [
+    `nah ${terakhir} penutupnya`,
+    `nah ${terakhir} terakhirnya, tinggal pilih`,
+    `nah ${terakhir} pamungkasnya`,
+    `nah ${terakhir} penutupnya, kamu pilih mana`,
+  ]
   const penutup = varian.length === 2
-    ? opts?.ringkas ? `nah ${terakhir} terakhirnya` : `nah ${terakhir} pasangan terakhirnya, tinggal pilih favoritmu`
+    ? opts?.ringkas ? `terus nah ${terakhir} terakhirnya` : PENUTUP_DUA[geser % PENUTUP_DUA.length]
     : varian.length >= 3
-      ? varian.length > 3 || opts?.ringkas ? `nah ${terakhir} penutupnya` : `nah ${terakhir} terakhir penutupnya`
+      ? opts?.ringkas ? `nah ${terakhir} penutupnya` : PENUTUP_BANYAK[geser % PENUTUP_BANYAK.length]
       : ''
   const jujur = total > varian.length && !hook.includes(`${varian.length}/${total}`)
     ? `, baru ${varian.length}/${total} tampil`
     : ''
   let dialog = penutup ? `${hook} ${[...tengah, penutup].join(', ')}${jujur}.` : hook
+  const maksScript = targetKataNarasiAffiliate(opts?.durasiDetik ?? 15).target - (opts?.kataCta || jatahKataCtaAffiliate(opts?.durasiDetik ?? 15))
+  if (hitungKataAffiliate(dialog) > maksScript && varian.length >= 3) {
+    const tengahPolos = varian.slice(1, -1).map((v) => `terus ${v}`)
+    dialog = `${hook} ${[...tengahPolos, penutup].join(', ')}${jujur}.`
+    if (hitungKataAffiliate(dialog) > maksScript) {
+      dialog = `${hook} ${[...tengahPolos, `nah ${terakhir} penutupnya`].join(', ')}${jujur}.`
+    }
+  }
   // Isi durasi hanya dengan klausa lisan pendek menempel sebelum
   // penutup bila masih jauh dari target; jangan kalimat katalog baru.
   const durasi = opts?.durasiDetik ?? 15
   const jatahScript = targetKataNarasiAffiliate(durasi).target - (opts?.kataCta || jatahKataCtaAffiliate(durasi))
-  const tambahan = ['jangan buru-buru milihnya', 'lihat dulu sampai akhir ya', 'yang terakhir jangan sampai kelewatan']
+  const tambahan = ['jangan buru-buru milihnya', 'lihat sampai akhir ya', 'terakhirnya jangan kelewatan', 'cek detailnya pelan-pelan', 'bandingkan dua-duanya dulu', 'pilih favoritmu sekarang']
   for (let i = 0; i < tambahan.length; i++) {
     if (hitungKataAffiliate(dialog) >= jatahScript - 2) break
     const calon = tambahan[(i + geser) % tambahan.length]
+    if (dialog.toLowerCase().includes(calon)) continue
     if (hitungKataAffiliate(dialog) + hitungKataAffiliate(calon) > jatahScript) continue
     dialog = dialog.replace(/\.$/, `, ${calon}.`)
   }

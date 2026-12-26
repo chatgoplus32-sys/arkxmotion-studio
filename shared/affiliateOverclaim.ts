@@ -38,6 +38,9 @@ const POLA_OVERCLAIM: { label: string; re: RegExp }[] = [
   { label: 'klaim ajaib', re: /\b(ajaib|keajaiban|manjur)\b/gi },
   { label: 'klaim menghilangkan', re: /\bmenghilangkan\s+(jerawat|flek|kerutan|komedo|bau|ketombe|gatal|nyeri|bengkak|selulit|bekas\s+(jerawat|luka))\b/gi },
   { label: 'klaim Inggris', re: /\b(guaranteed|clinically\s+proven|doctor\s+recommended|number\s+one|#1\s+(best|selling|rated))\b/gi },
+  { label: 'superlatif', re: /\b(nomor\s+satu|no\.?\s*satu|number\s+one|#\s*1)\b/gi },
+  { label: 'hasil nyata', re: /\b(hasil\s+nyata|terbukti\s+hasilnya|hasilnya\s+terbukti|bukti\s+nyata)\b/gi },
+  { label: 'dukungan dokter/ahli', re: /\b(kata|menurut|anjuran|saran|rekomendasi)\s+(para\s+)?(dokter|ahli|dermatolog|klinik)\b|\b(dokter|ahli)\s+(bilang|mengatakan|menyarankan|merekomendasikan)\b/gi },
 ]
 
 /**
