@@ -1,9 +1,9 @@
 // HTTP test untuk POST /scripts (P1-1) dan POST /variants/:id/start (P1-2).
 //
-// P1-1: batas script harian dicatat di tabel pemakaian — buat 20 varian
-// lewat API, hapus semuanya lewat API, buat lagi harus ditolak 429.
+// Bebas kuota harian (26 Des 2026): buat 100 varian lewat API, hapus
+// semuanya, buat lagi tetap diterima — statistik pemakaian hanya dicatat.
 // P1-2: /start memotong saldo DI SERVER dan mengembalikan usage_id sebagai
-// tiket; saldo kurang dijawab 400 TANPA mencatat kuota atau mengubah status.
+// tiket; saldo kurang dijawab 400 TANPA mencatat statistik/mengubah status.
 
 import { bersihkanTempDb } from './helpers/tempDb.ts'
 import test, { after, before } from 'node:test'
@@ -118,7 +118,7 @@ function buatScript(i: number): Record<string, string> {
 
 // ── P1-1 ───────────────────────────────────────────────────────────────────
 
-test('P1-1: hapus varian tidak mengembalikan kuota script harian', async () => {
+test('bebas kuota: 100 script, hapus semua, script ke-101 tetap diterima', async () => {
   const { userId, token } = seedUser('user')
   const { campaignId } = seedCampaign(userId)
   const seratus = Array.from({ length: 100 }, (_, i) => buatScript(i + 1))
@@ -141,11 +141,16 @@ test('P1-1: hapus varian tidak mengembalikan kuota script harian', async () => {
   }
   assert.equal((await api('GET', `/api/affiliate-auto/campaigns/${campaignId}/variants`, token)).data.variants.length, 0)
 
-  // Kuota tetap tercatat — buat 1 lagi harus ditolak 429.
+  // Statistik tetap tercatat, tapi tidak menolak: script ke-101 diterima.
   assert.equal(hitungScriptHariIni(userId), 100)
   const lagi = await api('POST', `/api/affiliate-auto/campaigns/${campaignId}/scripts`, token, { count: 1, variants: [buatScript(101)] })
-  assert.equal(lagi.status, 429, JSON.stringify(lagi.data))
-  assert.match(lagi.data.error || '', /maks 100 varian per hari/)
+  assert.equal(lagi.status, 201, JSON.stringify(lagi.data))
+  assert.equal(hitungScriptHariIni(userId), 101)
+  // Summary menyatakan bebas kuota.
+  const ringkas = await api('GET', '/api/affiliate-auto/summary', token)
+  assert.equal(ringkas.data.kuotaBebas, true)
+  assert.equal(ringkas.data.scriptCap, null)
+  assert.equal(ringkas.data.videoCap, null)
 })
 
 // ── P1-2 ───────────────────────────────────────────────────────────────────
@@ -171,7 +176,7 @@ test('P1-2: /start memotong saldo di server dan mengembalikan tiket', async () =
   assert.equal(usage.cost, 150)
 })
 
-test('P1-2: /start saldo kurang dijawab 400 tanpa menyentuh kuota dan status', async () => {
+test('P1-2: /start saldo kurang dijawab 400 tanpa menyentuh statistik dan status', async () => {
   const { userId, token } = seedUser('user')
   const { campaignId } = seedCampaign(userId)
   const variantId = seedVarian(userId, campaignId)
@@ -181,11 +186,24 @@ test('P1-2: /start saldo kurang dijawab 400 tanpa menyentuh kuota dan status', a
   assert.equal(mulai.status, 400, JSON.stringify(mulai.data))
   assert.match(mulai.data.error || '', /Saldo ARKX Nxbot tidak cukup/)
   assert.equal(mulai.data.balance, 0)
-  // Kuota TIDAK tercatat, status TIDAK berubah, saldo TIDAK tersentuh.
+  // Statistik TIDAK tercatat, status TIDAK berubah, saldo TIDAK tersentuh.
   assert.equal(hitungVideoHariIni(userId), 0)
   assert.equal(varianDb(variantId).status, 'draft')
   assert.equal(saldo(userId), 0)
   assert.equal(jumlahUsage(userId, 't2v'), 0)
+})
+
+test('bebas kuota: /start tetap jalan walau statistik video hari ini sudah 100', async () => {
+  const { userId, token } = seedUser('user')
+  const { campaignId } = seedCampaign(userId)
+  const variantId = seedVarian(userId, campaignId)
+  aturSaldo(userId, 1000)
+  db.prepare(
+    "INSERT INTO affiliate_auto_daily_usage (user_id, hari, jenis, jumlah) VALUES (?, date('now', '+7 hours'), 'video', 100)",
+  ).run(userId)
+  const mulai = await api('POST', `/api/affiliate-auto/variants/${variantId}/start`, token, { model: 't2v' })
+  assert.equal(mulai.status, 200, JSON.stringify(mulai.data))
+  assert.equal(hitungVideoHariIni(userId), 101)
 })
 
 test('P1-2: /start sebagai admin gratis tanpa usage', async () => {

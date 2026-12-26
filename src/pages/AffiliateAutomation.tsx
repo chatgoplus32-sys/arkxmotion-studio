@@ -27,11 +27,14 @@ interface Variant { id: number; campaign_id: number; hook: string; script: strin
 interface SocialConnection { id: number; platform: string; label: string; external_id: string; created_at: string }
 interface ScheduledPost { id: number; variant_id: number; platform: string; caption: string; scheduled_at: string; status: string; posted_url: string; error: string; attempts: number }
 interface BulkRun { id: number; status: string; total: number; selesai: number; berhasil: number; gagal: number; log_lines: string[]; error: string }
-interface Summary { products: number; campaigns: number; variants: number; done: number; failed: number; generating: number; scriptHariIni?: number; scriptCap?: number; videoHariIni?: number; videoCap?: number; aiStudio?: KuotaAiStudioAffiliate }
+interface Summary { products: number; campaigns: number; variants: number; done: number; failed: number; generating: number; scriptHariIni?: number; scriptCap?: number | null; videoHariIni?: number; videoCap?: number | null; kuotaBebas?: boolean; aiStudio?: KuotaAiStudioAffiliate }
 
 /** Satu panggilan Gemini maksimal sekian varian — massal dipecah per chunk ini. */
 const VARIAN_PER_PANGGILAN_SCRIPT = 5
-const MAKS_VARIAN_PER_HARI = 100
+/** Bebas kuota harian; ini hanya batas teknis sekali klik Generate
+ *  (anti-abuse antrean/payload) — selesai satu batch boleh langsung
+ *  generate lagi, tidak ada batas per hari. */
+const MAKS_VARIAN_PER_GENERATE = 500
 
 const STYLES = ['UGC Product', 'Product Demo', 'Product Review', 'Unboxing', 'Unboxing POV', 'Review POV', 'Pamer Varian Model Berjalan', 'Pamer Varian Pegang Hanger', 'Listicle', 'Comparison', 'Problem Solution', 'Storytelling']
 /** Label ramah pemula (Bahasa Indonesia): nilai gaya ke server tetap sama,
@@ -528,18 +531,11 @@ export default function AffiliateAutomationPage() {
     const camp = campaigns.find((c) => c.id === campaignId)
     const prod = products.find((p) => p.id === camp?.product_id)
     if (!camp || !prod || !token || busyRef.current) return
-    const sisaKuota = summary?.scriptCap != null && summary?.scriptHariIni != null
-      ? Math.max(0, summary.scriptCap - summary.scriptHariIni)
-      : MAKS_VARIAN_PER_HARI
-    if (sisaKuota <= 0) {
-      toast(`Kuota script hari ini habis (maks ${summary?.scriptCap ?? MAKS_VARIAN_PER_HARI}/hari). Coba lagi besok.`, 'error')
-      return
-    }
     if (summary?.aiStudio?.tercapai && kunciGeminiPribadi().length === 0) {
       toast(`Batas AI Studio hari ini tercapai (${summary.aiStudio.terpakai}/${summary.aiStudio.batas}). Coba lagi besok.`, 'error')
       return
     }
-    const jumlah = Math.min(MAKS_VARIAN_PER_HARI, sisaKuota, Math.max(1, Math.floor(Number(countText)) || 1))
+    const jumlah = Math.min(MAKS_VARIAN_PER_GENERATE, Math.max(1, Math.floor(Number(countText)) || 1))
     const schema = {
       type: 'OBJECT',
       properties: {
@@ -727,7 +723,7 @@ export default function AffiliateAutomationPage() {
           for (const v of daftar.slice(0, masuk)) if (v.hook) hookBaru.push(String(v.hook))
         } catch (e: any) {
           kesalahanTerakhir = String(e?.message || 'Generate script gagal')
-          // Kuota/auth tidak akan sembuh dengan retry — berhenti.
+          // Batas AI server/auth tidak akan sembuh dengan retry — berhenti.
           if (/kuota|quota|batas .*tercapai|tercapai|401|403|429|unauthorized|forbidden/i.test(kesalahanTerakhir)) break
         }
       }
@@ -925,7 +921,7 @@ export default function AffiliateAutomationPage() {
   // Status ditulis lewat endpoint /start dan /complete (bukan PATCH) supaya
   // server yang menegakkan transisi draft -> generating -> done.
   // P1-2: saldo dipotong SERVER di /start (dulu browser memotong sesudah
-  // /start — charge gagal = kuota hangus). Tiket submit diambil dari
+  // /start — charge gagal = status terlanjur berubah). Tiket submit diambil dari
   // respons /start (`usage_id`); kalau generate gagal di tengah jalan,
   // catch di bawah tetap me-refund tiket itu seperti sebelumnya.
   // P1-1: End Task dicek di tiap checkpoint (sebelum /start, setelah poll,
@@ -1325,16 +1321,9 @@ export default function AffiliateAutomationPage() {
     finally { aturBusy(''); setStatus('') }
   }
 
-  const sisaScriptHariIni = summary?.scriptCap != null && summary?.scriptHariIni != null
-    ? Math.max(0, summary.scriptCap - summary.scriptHariIni)
-    : null
-  const sisaVideoHariIni = summary?.videoCap != null && summary?.videoHariIni != null
-    ? Math.max(0, summary.videoCap - summary.videoHariIni)
-    : null
-  const maksJumlahVarian = Math.min(MAKS_VARIAN_PER_HARI, sisaScriptHariIni ?? MAKS_VARIAN_PER_HARI)
+  // Bebas kuota harian: jumlah varian tidak dibatasi sisa kuota apa pun.
+  const maksJumlahVarian = MAKS_VARIAN_PER_GENERATE
   const kuotaTampil = tampilanKuotaAffiliate({
-    sisaScript: sisaScriptHariIni,
-    sisaVideo: sisaVideoHariIni,
     aiStudio: summary?.aiStudio ?? null,
     adaKunciPribadi: kunciGeminiPribadi().length > 0,
   })
@@ -1684,7 +1673,7 @@ export default function AffiliateAutomationPage() {
           )
         })()}
         <div className="flex flex-wrap items-end gap-3 mb-4">
-          <div><Label>Jumlah varian (1-{maksJumlahVarian})</Label>
+          <div><Label>Jumlah varian (bebas, tanpa kuota harian)</Label>
             <Input
               type="number"
               inputMode="numeric"
@@ -1711,9 +1700,7 @@ export default function AffiliateAutomationPage() {
                 </button>
               ))}
             </div>
-            {kuotaTampil.barisKuota && (
-              <p className="text-xs text-muted-foreground mt-1">{kuotaTampil.barisKuota}</p>
-            )}
+            <p className="text-xs text-muted-foreground mt-1">{kuotaTampil.barisKuota} · maks {maksJumlahVarian} sekali generate, boleh diulang</p>
             {kuotaTampil.barisAi && (
               <p className={`text-xs mt-0.5 ${summary?.aiStudio?.tercapai ? 'text-amber-400 font-semibold' : 'text-muted-foreground'}`}>{kuotaTampil.barisAi}</p>
             )}</div>
@@ -1756,7 +1743,7 @@ export default function AffiliateAutomationPage() {
           >
             🛡 Anti Overclaim {antiOverclaim ? 'ON' : 'OFF'}
           </button>
-          <Button onClick={generateScript} disabled={!campaignId || !!busy || maksJumlahVarian <= 0 || !kuotaTampil.scriptBisa}
+          <Button onClick={generateScript} disabled={!campaignId || !!busy || !kuotaTampil.scriptBisa}
             title={!kuotaTampil.scriptBisa && summary?.aiStudio?.tercapai ? 'Batas AI server hari ini tercapai — coba lagi besok' : undefined}>
             {busy === 'script' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />} Generate script AI
           </Button>

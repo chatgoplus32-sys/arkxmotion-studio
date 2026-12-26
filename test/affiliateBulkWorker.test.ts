@@ -481,7 +481,7 @@ test('berhenti di tengah poll: varian in-flight gagal + refund, run stopped', as
   assert.equal(varianDb(ids[1]).status, 'draft')
 })
 
-test('cap video harian habis: run berakhir tanpa menyentuh varian dan tanpa potong saldo', async () => {
+test('bebas kuota: statistik video hari ini 100, antrean bulk tetap jalan semua', async () => {
   const { userId, campaignId, ids } = seedCampaign(2)
   db.prepare(
     "INSERT INTO affiliate_auto_daily_usage (user_id, hari, jenis, jumlah) VALUES (?, date('now', '+7 hours'), 'video', 100)",
@@ -491,10 +491,10 @@ test('cap video harian habis: run berakhir tanpa menyentuh varian dan tanpa poto
   await prosesBulkRun(run.id, deps)
   const akhir = ambilBulkRun(run.id) as BulkRunRow
   assert.equal(akhir.status, 'done')
-  assert.match(akhir.error, /Batas generate video harian/)
-  assert.equal(calls.deduct, 0)
-  assert.equal(calls.submit, 0)
-  for (const id of ids) assert.equal(varianDb(id).status, 'draft')
+  assert.equal(akhir.berhasil, 2)
+  assert.equal(calls.submit, 2)
+  for (const id of ids) assert.equal(varianDb(id).status, 'done')
+  assert.equal(kuotaVideo(userId), 102)
 })
 
 test('resume setelah restart: varian generating dengan job id dilanjutkan polling tanpa submit/potong ulang', async () => {
@@ -542,15 +542,15 @@ test('resume tanpa job id: potongan lama direfund, varian diproses ulang dari aw
   assert.equal(varianDb(ids[0]).status, 'done')
 })
 
-test('klaimVarianBulk menolak saat cap harian habis dan mengembalikan capHabis', () => {
+test('klaimVarianBulk bebas kuota: statistik 100 tetap boleh klaim', () => {
   const { userId, ids } = seedCampaign(1)
   db.prepare(
     "INSERT INTO affiliate_auto_daily_usage (user_id, hari, jenis, jumlah) VALUES (?, date('now', '+7 hours'), 'video', 100)",
   ).run(userId)
   const hasil = klaimVarianBulk(userId, ids[0])
-  assert.equal(hasil.ok, false)
-  if (!hasil.ok) assert.equal(hasil.capHabis, true)
-  assert.equal(varianDb(ids[0]).status, 'draft')
+  assert.equal(hasil.ok, true)
+  assert.equal(varianDb(ids[0]).status, 'generating')
+  assert.equal(kuotaVideo(userId), 101)
 })
 
 test('ambilMediaReferensi: fetchAman SSRF guard + batas streaming 3MB', async () => {
@@ -967,7 +967,7 @@ test('audit: foto produk kedua gagal -> run gagal jelas, tanpa potong/submit (la
   assert.equal(kuotaVideo(userId), 0, 'kuota tidak tercatat')
 })
 
-test('audit: kuota kembali bila saldo gagal / cookie gagal / submit ditolak', async () => {
+test('audit: statistik dikurangi lagi bila saldo gagal / cookie gagal / submit ditolak', async () => {
   for (const skenario of ['saldo', 'cookie', 'submit'] as const) {
     const { userId, campaignId, ids } = seedCampaign(1)
     const run = buatBulkRun(userId, campaignId, 1)
@@ -985,7 +985,7 @@ test('audit: kuota kembali bila saldo gagal / cookie gagal / submit ditolak', as
   }
 })
 
-test('audit: lane timeout 10 menit -> gagal, saldo & kuota tidak hangus', async () => {
+test('audit: lane timeout 10 menit -> gagal, saldo & statistik tidak hangus', async () => {
   const { userId, campaignId, ids } = seedCampaign(1)
   const run = buatBulkRun(userId, campaignId, 1)
   const nowAsli = Date.now
@@ -1006,7 +1006,7 @@ test('audit: lane timeout 10 menit -> gagal, saldo & kuota tidak hangus', async 
   }
 })
 
-test('audit: error tak terduga sesudah potong saldo -> refund + kuota kembali', async () => {
+test('audit: error tak terduga sesudah potong saldo -> refund + statistik dikurangi', async () => {
   const { userId, campaignId, ids } = seedCampaign(1)
   const run = buatBulkRun(userId, campaignId, 1)
   const { deps, calls } = depsStub({
@@ -1051,7 +1051,7 @@ test('audit: narasi/probe sebelum loudnorm cleaner (urutan finishing)', async ()
   assert.deepEqual(urutan, ['narasi', 'bersihkan'], 'probe audio asli harus sebelum loudnorm')
 })
 
-test('audit: cap habis tidak menutup pekerja lain yang in-flight', async () => {
+test('audit: bebas kuota — statistik 99, tiga varian bulk semua selesai', async () => {
   const { userId, campaignId, ids } = seedCampaign(3)
   db.prepare(
     "INSERT INTO affiliate_auto_daily_usage (user_id, hari, jenis, jumlah) VALUES (?, date('now', '+7 hours'), 'video', 99)",
@@ -1061,10 +1061,10 @@ test('audit: cap habis tidak menutup pekerja lain yang in-flight', async () => {
   await prosesBulkRun(run.id, deps)
   const akhir = ambilBulkRun(run.id) as BulkRunRow
   assert.equal(akhir.status, 'done')
-  assert.equal(akhir.berhasil, 1, 'varian in-flight tetap selesai, bukan direfund cap')
+  assert.equal(akhir.berhasil, 3, 'tidak ada cap yang menghentikan antrean di 100')
   assert.deepEqual(calls.refund, [])
-  assert.equal(varianDb(ids[0]).status, 'done')
-  assert.equal(kuotaVideo(userId), 100)
+  for (const id of ids) assert.equal(varianDb(id).status, 'done')
+  assert.equal(kuotaVideo(userId), 102)
 })
 
 test('audit: prompt POV server tanpa video_prompt dan nama produk asing', () => {

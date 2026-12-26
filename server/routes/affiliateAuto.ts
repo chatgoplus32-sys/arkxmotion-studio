@@ -176,12 +176,12 @@ function campaignMilik(userId: number, id: number) {
 // Ditegakkan di server; frontend hanya menampilkan pesan error lewat toast.
 export const MAKS_PRODUK_PER_USER = 50
 export const MAKS_CAMPAIGN_PER_PRODUK = 10
-// Generate massal: batas harian dinaikkan dari 20 script / 30 video agar
-// satu campaign bisa digenerate banyak sekaligus. Script tetap dibatasi
-// pemakaian relay studio-ai per panggilan di sisi lain; video non-admin
-// tetap terpotong saldo per video.
-export const MAKS_SCRIPT_PER_HARI = 100
-export const MAKS_VIDEO_PER_HARI = 100
+// Generate script/video affiliate BEBAS tanpa kuota harian (keputusan
+// Alexander 26 Des 2026: "bebas aja tanpa kuota"). Yang tetap ada hanya
+// anti-abuse teknis wajar: maks varian per panggilan simpan (countValid),
+// chunk script AI kecil di UI, satu antrean bulk aktif per campaign,
+// konkurensi worker terbatas, dan saldo per video untuk non-admin.
+// Tabel pemakaian harian di bawah kini murni statistik, bukan penegak.
 
 /** Parameter query yang tidak mengubah produknya — dibuang saat membandingkan
  *  URL produk supaya link yang sama dengan embel-embel tracking berbeda
@@ -249,11 +249,9 @@ export function batasCampaignError(userId: number, productId: number): BatasErro
   return null
 }
 
-/** Jumlah varian script yang dibuat user hari ini (jam server).
- *  Dihitung dari tabel pemakaian harian, BUKAN dari varian yang masih ada:
- *  menghapus varian tidak mengembalikan kuota (P1-1, audit 7 Des 2026 —
- *  dulu dihitung dari affiliate_auto_variant.created_at, jadi buat 20 →
- *  hapus semua → buat 20 lagi lolos terus). */
+/** Statistik varian script yang dibuat user hari ini (WIB).
+ *  Murni catatan pemakaian — affiliate bebas kuota harian, angka ini
+ *  tidak pernah dipakai menolak generate. */
 export function hitungScriptHariIni(userId: number): number {
   const row = db.prepare("SELECT jumlah FROM affiliate_auto_daily_usage WHERE user_id = ? AND hari = date('now', '+7 hours') AND jenis = 'script'").get(userId) as any
   return row?.jumlah ?? 0
@@ -267,15 +265,7 @@ export function catatScriptHariIni(userId: number, jumlah: number): void {
   ).run(userId, jumlah)
 }
 
-/** Cek batas generate script harian (429 kalau jumlah baru melewati batas). */
-export function batasScriptError(userId: number, jumlahBaru: number): BatasError | null {
-  if (hitungScriptHariIni(userId) + jumlahBaru > MAKS_SCRIPT_PER_HARI) {
-    return { status: 429, error: `Batas generate script harian tercapai (maks ${MAKS_SCRIPT_PER_HARI} varian per hari). Coba lagi besok.` }
-  }
-  return null
-}
-
-/** Jumlah video yang mulai digenerate user hari ini (jam server). */
+/** Statistik video yang mulai digenerate user hari ini (WIB), bukan kuota. */
 export function hitungVideoHariIni(userId: number): number {
   const row = db.prepare("SELECT jumlah FROM affiliate_auto_daily_usage WHERE user_id = ? AND hari = date('now', '+7 hours') AND jenis = 'video'").get(userId) as any
   return row?.jumlah ?? 0
@@ -287,14 +277,6 @@ export function catatVideoHariIni(userId: number): void {
      VALUES (?, date('now', '+7 hours'), 'video', 1)
      ON CONFLICT(user_id, hari, jenis) DO UPDATE SET jumlah = jumlah + 1`,
   ).run(userId)
-}
-
-/** Cek batas generate video harian (429 kalau sudah penuh). */
-export function batasVideoError(userId: number): BatasError | null {
-  if (hitungVideoHariIni(userId) >= MAKS_VIDEO_PER_HARI) {
-    return { status: 429, error: `Batas generate video harian tercapai (maks ${MAKS_VIDEO_PER_HARI} video per hari). Coba lagi besok.` }
-  }
-  return null
 }
 
 // ── Ringkasan dashboard ──────────────────────────────────────────────────
@@ -310,11 +292,12 @@ router.get('/summary', authenticateToken, (req: AuthRequest, res: Response) => {
     failed: hitung("SELECT COUNT(*) n FROM affiliate_auto_variant WHERE user_id = ? AND status = 'failed'"),
     generating: hitung("SELECT COUNT(*) n FROM affiliate_auto_variant WHERE user_id = ? AND status IN ('queued','generating')"),
     scriptHariIni: hitungScriptHariIni(userId),
-    scriptCap: MAKS_SCRIPT_PER_HARI,
+    scriptCap: null,
     videoHariIni: hitungVideoHariIni(userId),
-    videoCap: MAKS_VIDEO_PER_HARI,
+    videoCap: null,
+    kuotaBebas: true,
     // Batas harian AI Studio member ini (script Gemini server + TTS narasi)
-    // — terpisah dari kuota affiliate di atas; UI wajib membedakannya.
+    // — terpisah dari affiliate yang bebas kuota; UI wajib membedakannya.
     aiStudio: studioQuotaStatus(userId),
   })
 })
@@ -497,8 +480,9 @@ router.get('/campaigns/:id/variants', authenticateToken, (req: AuthRequest, res:
   res.json({ variants: rows })
 })
 
-// Simpan varian hasil generate script (Gemini di frontend). count 1-30 dan
-// jumlah varian yang dikirim tidak boleh melebihi count.
+// Simpan varian hasil generate script (Gemini di frontend). count 1-30
+// per panggilan (anti-abuse teknis payload, BUKAN kuota harian — UI
+// mengirim per chunk dan boleh mengulang tanpa batas harian).
 router.post('/campaigns/:id/scripts', authenticateToken, (req: AuthRequest, res: Response) => {
   const id = idValid(req.params.id)
   if (!id || !campaignMilik(req.user!.id, id)) return res.status(404).json({ error: 'Campaign tidak ditemukan' })
@@ -511,9 +495,6 @@ router.post('/campaigns/:id/scripts', authenticateToken, (req: AuthRequest, res:
   // disimpan sebagai draft lalu menghabiskan generate di antrean.
   const tidakLengkap = varianScriptError(variants)
   if (tidakLengkap) return res.status(400).json({ error: tidakLengkap })
-  // P1-6: batas generate script harian (dihitung dari tabel pemakaian harian).
-  const batasScript = batasScriptError(req.user!.id, variants.length)
-  if (batasScript) return res.status(batasScript.status).json({ error: batasScript.error })
   const insert = db.prepare(
     `INSERT INTO affiliate_auto_variant (user_id, campaign_id, hook, script, cta, outfit, caption, hashtags, video_prompt, status)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft')`,
@@ -525,9 +506,8 @@ router.post('/campaigns/:id/scripts', authenticateToken, (req: AuthRequest, res:
         teks(v?.caption, 3000), teks(v?.hashtags, 1000), teks(v?.video_prompt, 3000))
       ids.push(Number(info.lastInsertRowid))
     }
-    // P1-1: catat pemakaian di transaksi yang sama dengan INSERT varian —
-    // kalau insert gagal, kuota tidak tercatat; dan menghapus varian nanti
-    // tidak mengembalikan kuota.
+    // Statistik pemakaian dicatat di transaksi yang sama dengan INSERT
+    // varian — bukan kuota, tidak pernah menolak generate.
     catatScriptHariIni(req.user!.id, variants.length)
   })
   tx()
@@ -600,12 +580,11 @@ type HasilStart =
 
 /** Tandai varian mulai digenerate (-> generating) sekaligus potong saldo
  *  ARKX Nxbot di server, lalu kembalikan `usage_id` sebagai tiket submit ke
- *  relay. Dulu /start hanya mencatat kuota, wallet dipotong browser
- *  sesudahnya — charge gagal (saldo kurang, jaringan putus) berarti kuota
- *  hangus 1 (P1-2, audit 7 Des 2026). Sekarang urutannya dibalik: potong
- *  dulu, baru catat kuota + ubah status, semua dalam satu transaksi.
- *  Charge gagal dijawab 400 TANPA menyentuh kuota maupun status; cap
- *  harian penuh dijawab 429 TANPA memotong saldo. Admin tidak dipotong
+ *  relay. Dulu wallet dipotong browser sesudahnya — charge gagal (saldo
+ *  kurang, jaringan putus) berarti status terlanjur berubah (P1-2, audit
+ *  7 Des 2026). Sekarang: potong dulu, baru catat statistik + ubah
+ *  status, semua dalam satu transaksi. Charge gagal dijawab 400 TANPA
+ *  menyentuh status. Tanpa kuota harian. Admin tidak dipotong
  *  (sama seperti antrean bulk); `usage_id` null. Relay tetap menolak
  *  submit tanpa tiket (402) — tidak ada jalur video gratis.
  *  `done` boleh di-start lagi (generate ulang); hanya `generating` yang
@@ -617,7 +596,7 @@ router.post('/variants/:id/start', authenticateToken, (req: AuthRequest, res: Re
   if (milik.status === 'generating') {
     return res.status(400).json({ error: 'Varian sedang digenerate' })
   }
-  // Panjang narasi dicek server sebelum potong saldo/kuota (selaras
+  // Panjang narasi dicek server sebelum potong saldo (selaras
   // bulk & klien: maks 9/17/26 kata untuk 5/10/15 detik termasuk CTA).
   const campaignStart = campaignMilik(req.user!.id, milik.campaign_id)
   const durasiStart = durasiVideoAffiliate(campaignStart?.video_duration)
@@ -632,7 +611,7 @@ router.post('/variants/:id/start', authenticateToken, (req: AuthRequest, res: Re
   })
   if (normalStart.salahAkhir.length) {
     return res.status(400).json({
-      error: `Template dialog terkunci menolak generate: ${normalStart.salahAkhir.join('; ')}. Buat ulang script AI. Saldo dan kuota tidak dipotong.`,
+      error: `Template dialog terkunci menolak generate: ${normalStart.salahAkhir.join('; ')}. Buat ulang script AI. Saldo tidak dipotong.`,
     })
   }
   if (normalStart.dinormalisasi) {
@@ -644,18 +623,17 @@ router.post('/variants/:id/start', authenticateToken, (req: AuthRequest, res: Re
   const narasiLebih = narasiKepanjanganServer(milik.script, milik.cta, durasiStart, kataMinimumWajibAffiliate(campaignStart?.product_variants, durasiStart, milik.cta))
   if (narasiLebih) {
     return res.status(400).json({
-      error: `Narasi kepanjangan: ${narasiLebih.kata} kata (maks ${narasiLebih.maks} untuk video ${durasiStart} detik) — persingkat script/CTA lalu coba lagi. Saldo dan kuota tidak dipotong.`,
+      error: `Narasi kepanjangan: ${narasiLebih.kata} kata (maks ${narasiLebih.maks} untuk video ${durasiStart} detik) — persingkat script/CTA lalu coba lagi. Saldo tidak dipotong.`,
     })
   }
   // Model hanya menentukan tarif (i2v/t2v sama-sama tarif standar) dan
   // dicatat di baris usage; nilai selain itu dianggap t2v.
   const model = req.body?.model === 'i2v' ? 'i2v' : 't2v'
-  // P1-6 + P1-2 (+ P2-12): cek cap, potong wallet, catat pemakaian, ubah
+  // P1-2 (+ P2-12): potong wallet, catat statistik pemakaian, ubah
   // status — satu transaksi sinkron tanpa await di antaranya, jadi tidak
   // ada celah race dan tidak ada keadaan setengah jalan kalau proses mati.
+  // Tanpa kuota harian video: tidak ada cek cap di sini.
   const hasil: HasilStart = db.transaction(() => {
-    const batasVideo = batasVideoError(req.user!.id)
-    if (batasVideo) return { ok: false as const, status: batasVideo.status, error: batasVideo.error }
     let usageId: number | null = null
     let balance: number | null = null
     let deducted: number | null = null

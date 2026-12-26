@@ -4,7 +4,7 @@ import test, { after } from 'node:test'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import db from '../server/db.ts'
-import { deteksiMarketplace, urlValid, countValid, characterImageValid, httpsUrlValid, resultUrlValid, varianScriptError, pulihkanVarianMacet, AFFILIATE_STYLES, normalisasiUrlProduk, produkDuplikat, batasProdukError, batasCampaignError, batasScriptError, batasVideoError, hitungScriptHariIni, catatScriptHariIni, hitungVideoHariIni, catatVideoHariIni, MAKS_PRODUK_PER_USER, MAKS_CAMPAIGN_PER_PRODUK, MAKS_SCRIPT_PER_HARI, MAKS_VIDEO_PER_HARI } from '../server/routes/affiliateAuto.ts'
+import { deteksiMarketplace, urlValid, countValid, characterImageValid, httpsUrlValid, resultUrlValid, varianScriptError, pulihkanVarianMacet, AFFILIATE_STYLES, normalisasiUrlProduk, produkDuplikat, batasProdukError, batasCampaignError, hitungScriptHariIni, catatScriptHariIni, hitungVideoHariIni, catatVideoHariIni, MAKS_PRODUK_PER_USER, MAKS_CAMPAIGN_PER_PRODUK } from '../server/routes/affiliateAuto.ts'
 import { urutanMediaAffiliate, promptKonsistensiAffiliate, varianAntrean, sanitasiNamaFile, namaFileVideoAffiliate, validasiDaftarVarian, varianScriptTidakLengkap, durasiVideoAffiliate, maksKataScriptAffiliate, targetKataNarasiAffiliate, DURASI_VIDEO_AFFILIATE, panduanNarasiAffiliate, aturanAntiOverclaim, deteksiOverclaim, deteksiOverclaimDenganProduk, sertifikatTerdukungOlehProduk, narasiKepanjangan, rapikanNarasiAffiliate, sanitasiScriptVarianAffiliate, sanitasiCaptionVarianAffiliate, estimasiDetikBaca, DAFTAR_OUTFIT_PRESET_AFFILIATE, outfitUntukUrutan, gayaPovAffiliate, gayaHangerAffiliate, tampilanKuotaAffiliate, parseFotoProdukAffiliate, MAKS_FOTO_PRODUK_AFFILIATE, karakterPriaAffiliate, karakterWanitaAffiliate, tandaDuplikatScriptAffiliate, scriptMiripAffiliate, varianEfektifAffiliate, hookPenasaranAffiliate, hookGenerikAffiliate, hookMiripAffiliate, POLA_HOOK_AFFILIATE, ekstrakHargaAffiliate, deadlineUcapanAffiliate, jatahKataHookAffiliate } from '../src/lib/affiliateAuto.ts'
 import { promptKonsistensiAffiliateServer } from '../server/lib/affiliateBulkWorker.ts'
 
@@ -516,74 +516,55 @@ test('batas 10 campaign per produk', () => {
   assert.equal(batasCampaignError(u, p2), null)
 })
 
-test('batas 100 script per hari dicatat di tabel pemakaian (hapus varian tidak mengembalikan kuota)', () => {
-  assert.equal(MAKS_SCRIPT_PER_HARI, 100)
+test('script affiliate bebas kuota harian: statistik tercatat, >100 tetap boleh', () => {
   const u = buatUserBatas('script@test.local')
   const p = buatProdukBatas(u, 'https://shopee.co.id/x')
   const c = buatCampaignBatas(u, p)
   assert.equal(hitungScriptHariIni(u), 0)
-  assert.equal(batasScriptError(u, 100), null)
-  assert.equal(batasScriptError(u, 101)?.status, 429)
-  // Simulasi handler POST /scripts: varian disimpan + pemakaian dicatat.
   for (let i = 0; i < 99; i++) buatVarianBatas(u, c, `H${i}`)
   catatScriptHariIni(u, 99)
   assert.equal(hitungScriptHariIni(u), 99)
-  assert.equal(batasScriptError(u, 1), null)
-  assert.equal(batasScriptError(u, 2)?.status, 429)
-  assert.match(batasScriptError(u, 2)?.error || '', /maks 100 varian per hari/)
-  // P1-1: hapus semua varian — kuota TIDAK kembali. Dulu hitungan dari
-  // varian yang masih ada, jadi hapus = reset limit.
+  // Lewat 100 pun tidak ada penolakan kuota — statistik hanya bertambah.
+  catatScriptHariIni(u, 50)
+  assert.equal(hitungScriptHariIni(u), 149)
+  // Hapus varian tidak mengubah statistik (bukan kuota yang kembali).
   db.prepare('DELETE FROM affiliate_auto_variant WHERE user_id = ?').run(u)
-  assert.equal(hitungScriptHariIni(u), 99)
-  assert.equal(batasScriptError(u, 2)?.status, 429)
-  // Pemakaian kemarin tidak dihitung.
+  assert.equal(hitungScriptHariIni(u), 149)
+  // Statistik kemarin tidak dihitung hari ini.
   db.prepare("UPDATE affiliate_auto_daily_usage SET hari = date('now', '+7 hours', '-1 day') WHERE user_id = ? AND jenis = 'script'").run(u)
   assert.equal(hitungScriptHariIni(u), 0)
-  assert.equal(batasScriptError(u, 100), null)
-  // User lain tidak terpengaruh.
-  const u2 = buatUserBatas('script2@test.local')
-  assert.equal(batasScriptError(u2, 100), null)
 })
 
-test('batas 100 video per hari dicatat di tabel pemakaian harian', () => {
-  assert.equal(MAKS_VIDEO_PER_HARI, 100)
+test('video affiliate bebas kuota harian: statistik tercatat, >100 tetap boleh', () => {
   const u = buatUserBatas('video@test.local')
   assert.equal(hitungVideoHariIni(u), 0)
-  assert.equal(batasVideoError(u), null)
-  for (let i = 0; i < 99; i++) catatVideoHariIni(u)
-  assert.equal(hitungVideoHariIni(u), 99)
-  assert.equal(batasVideoError(u), null)
-  catatVideoHariIni(u)
-  assert.equal(hitungVideoHariIni(u), 100)
-  assert.equal(batasVideoError(u)?.status, 429)
-  assert.match(batasVideoError(u)?.error || '', /maks 100 video per hari/)
-  // User lain tidak terpengaruh.
-  const u2 = buatUserBatas('video2@test.local')
-  assert.equal(batasVideoError(u2), null)
+  for (let i = 0; i < 150; i++) catatVideoHariIni(u)
+  assert.equal(hitungVideoHariIni(u), 150)
 })
 
-test('route menegakkan batas P1-6 di server', () => {
+test('route: batas produk/campaign tetap, script/video bebas kuota harian', () => {
   const baca = (p: string) => fs.readFileSync(new URL(`../${p}`, import.meta.url), 'utf8')
   const route = baca('server/routes/affiliateAuto.ts')
   assert.match(route, /MAKS_PRODUK_PER_USER = 50/)
   assert.match(route, /MAKS_CAMPAIGN_PER_PRODUK = 10/)
-  assert.match(route, /MAKS_SCRIPT_PER_HARI = 100/)
-  assert.match(route, /MAKS_VIDEO_PER_HARI = 100/)
+  assert.ok(!route.includes('MAKS_SCRIPT_PER_HARI'), 'cap script harian harus sudah dicabut')
+  assert.ok(!route.includes('MAKS_VIDEO_PER_HARI'), 'cap video harian harus sudah dicabut')
+  assert.ok(!route.includes('batasScriptError'), 'penolak script harian harus sudah dicabut')
+  assert.ok(!route.includes('batasVideoError'), 'penolak video harian harus sudah dicabut')
+  assert.match(route, /kuotaBebas: true/)
+  assert.match(route, /scriptCap: null/)
+  assert.match(route, /videoCap: null/)
   assert.match(route, /batasProdukError\(req\.user!\.id, url\)/)
   assert.match(route, /produkDuplikat\(req\.user!\.id, url, id\)/)
   assert.match(route, /batasCampaignError\(req\.user!\.id, productId\)/)
-  assert.match(route, /batasScriptError\(req\.user!\.id, variants\.length\)/)
-  assert.match(route, /batasVideoError\(req\.user!\.id\)/)
   assert.match(route, /catatVideoHariIni\(req\.user!\.id\)/)
-  // P1-1: pembuatan script dicatat di tabel pemakaian dalam transaksi yang
-  // sama dengan INSERT varian — hapus varian tidak mengembalikan kuota.
+  // Statistik pembuatan script dicatat di tabel pemakaian dalam transaksi
+  // yang sama dengan INSERT varian — bukan kuota penolak.
   assert.match(route, /catatScriptHariIni\(req\.user!\.id, variants\.length\)/)
-  // Batas video dicek di /start sebelum status diubah ke generating.
-  // P1-2: /start memotong saldo di server SEBELUM mencatat kuota —
-  // charge gagal (saldo kurang) dijawab 400 tanpa menyentuh kuota, dan
-  // tiket submit (usage_id) dikembalikan ke frontend.
+  // P1-2: /start memotong saldo di server SEBELUM mencatat statistik —
+  // charge gagal (saldo kurang) dijawab 400 tanpa menyentuh status, dan
+  // tiket submit (usage_id) dikembalikan ke frontend. Tanpa cek cap.
   const mulai = route.slice(route.indexOf("router.post('/variants/:id/start'"))
-  assert.ok(mulai.indexOf('batasVideoError') < mulai.indexOf("status = 'generating'"))
   assert.ok(mulai.indexOf('potongSaldoNexabotServer') < mulai.indexOf("status = 'generating'"))
   assert.ok(mulai.indexOf('potongSaldoNexabotServer') < mulai.indexOf('catatVideoHariIni'))
   assert.match(mulai, /usage_id/)
@@ -647,10 +628,10 @@ test('input Jumlah varian: kosong dibiarkan saat diketik, bukan Number("") jadi 
   assert.match(halaman, /const \[countText, setCountText\] = useState\('5'\)/)
   assert.match(halaman, /onBlur=\{\(\) => \{/)
   assert.match(halaman, /Math\.floor\(Number\(countText\)\)/)
-  // Reset kuota harian mengikuti WIB, bukan UTC server.
+  // Statistik harian mengikuti WIB, bukan UTC server.
   const route = baca('server/routes/affiliateAuto.ts')
   assert.match(route, /date\('now', '\+7 hours'\)/)
-  assert.ok(!route.includes("hari = date('now')"), 'kuota masih memakai tanggal UTC polos')
+  assert.ok(!route.includes("hari = date('now')"), 'statistik masih memakai tanggal UTC polos')
 })
 
 test('narasi affiliate mengikuti durasi video dan gaya konten', () => {
@@ -1197,56 +1178,53 @@ test('audit final: rapikan narasi AI, outfit tak tabrakan varian, berjalan tanpa
   assert.match(relay, /startsWith\('affiliate-auto-'\)/)
 })
 
-test('kuota affiliate dan batas AI Studio dilabeli terpisah, tidak saling mengklaim', () => {
-  // Kasus live 2026-12-24: kuota affiliate script 95 tersisa tapi batas AI
-  // Studio 100/100 -> script ditolak. Tampilan harus jujur soal keduanya.
+test('affiliate bebas kuota harian; batas AI Studio dilabeli terpisah', () => {
+  // Affiliate tidak lagi menampilkan sisa kuota script/video.
   const tercapai = tampilanKuotaAffiliate({
-    sisaScript: 95, sisaVideo: 95,
     aiStudio: { terpakai: 100, batas: 100, sisa: 0, tercapai: true },
   })
-  assert.match(tercapai.barisKuota!, /Kuota affiliate hari ini: script 95 tersisa · video 95 tersisa/)
+  assert.match(tercapai.barisKuota, /bebas tanpa batas harian/)
+  assert.doesNotMatch(tercapai.barisKuota, /tersisa/)
   assert.match(tercapai.barisAi!, /Batas AI server hari ini: habis \(100\/100\)/)
   assert.match(tercapai.peringatan!, /script AI baru belum bisa dibuat/)
   assert.match(tercapai.peringatan!, /Voiceover POV/)
   assert.match(tercapai.peringatan!, /[Dd]ialog gaya berorang tetap dari model Omni/)
-  assert.match(tercapai.peringatan!, /belum bisa dipakai untuk script AI/)
+  assert.match(tercapai.peringatan!, /bukan kuota affiliate/)
   assert.equal(tercapai.scriptBisa, false)
 
-  // Kunci Gemini pribadi: script tetap bisa, narasi tetap terdampak.
+  // Kunci Gemini pribadi: script tetap bisa.
   const pribadi = tampilanKuotaAffiliate({
-    sisaScript: 95, sisaVideo: 95, adaKunciPribadi: true,
+    adaKunciPribadi: true,
     aiStudio: { terpakai: 100, batas: 100, sisa: 0, tercapai: true },
   })
   assert.equal(pribadi.scriptBisa, true)
   assert.match(pribadi.peringatan!, /API Gemini pribadi/)
-  assert.match(pribadi.peringatan!, /voiceover POV/)
-  assert.match(pribadi.peringatan!, /[Dd]ialog gaya berorang tetap dari model Omni/)
 
   // Belum tercapai: sisa AI ditampilkan apa adanya, tanpa peringatan.
   const aman = tampilanKuotaAffiliate({
-    sisaScript: 95, sisaVideo: 90,
     aiStudio: { terpakai: 30, batas: 100, sisa: 70, tercapai: false },
   })
   assert.match(aman.barisAi!, /Batas AI server hari ini: 70 tersisa/)
   assert.equal(aman.peringatan, null)
   assert.equal(aman.scriptBisa, true)
 
-  // Kuota affiliate script habis tetap mengunci walau AI server masih ada.
-  const habis = tampilanKuotaAffiliate({
-    sisaScript: 0, sisaVideo: 90,
-    aiStudio: { terpakai: 30, batas: 100, sisa: 70, tercapai: false },
-  })
-  assert.equal(habis.scriptBisa, false)
+  // Tanpa data AI pun affiliate bebas: script bisa, baris bebas tampil.
+  const bebas = tampilanKuotaAffiliate({})
+  assert.equal(bebas.scriptBisa, true)
+  assert.match(bebas.barisKuota, /bebas tanpa batas harian/)
 
-  // Seal: summary server membawa status AI member ini, halaman memakainya
-  // untuk menonaktifkan tombol + pesan error klik sama dengan relay.
+  // Seal: summary server bebas kuota + status AI; halaman tidak lagi
+  // membatasi jumlah varian oleh sisa kuota.
   const rute = fs.readFileSync(new URL('../server/routes/affiliateAuto.ts', import.meta.url), 'utf8')
   assert.match(rute, /aiStudio: studioQuotaStatus\(userId\)/)
+  assert.match(rute, /kuotaBebas: true/)
   const halaman = fs.readFileSync(new URL('../src/pages/AffiliateAutomation.tsx', import.meta.url), 'utf8')
   assert.match(halaman, /tampilanKuotaAffiliate\(\{/)
   assert.match(halaman, /!kuotaTampil\.scriptBisa/)
-  assert.match(halaman, /Batas AI Studio hari ini tercapai \(\$\{summary\.aiStudio\.terpakai\}\/\$\{summary\.aiStudio\.batas\}\)\. Coba lagi besok\./)
-  assert.doesNotMatch(halaman, /Kuota hari ini:\{sisaScriptHariIni/)
+  assert.match(halaman, /Jumlah varian \(bebas, tanpa kuota harian\)/)
+  assert.ok(!halaman.includes('MAKS_VARIAN_PER_HARI'), 'UI masih membatasi jumlah varian per hari')
+  assert.ok(!halaman.includes('sisaKuota'), 'UI masih menghitung sisa kuota script')
+  assert.ok(halaman.includes('Batas AI Studio hari ini tercapai (${summary.aiStudio.terpakai}/${summary.aiStudio.batas}). Coba lagi besok.'), 'pesan batas AI Studio di halaman berubah')
   const relay = fs.readFileSync(new URL('../server/routes/studioAi.ts', import.meta.url), 'utf8')
   assert.match(relay, /pesanBatasStudioAi\(reservasi\.terpakai, reservasi\.batas\)/)
   const narasi = fs.readFileSync(new URL('../server/lib/affiliateNarasi.ts', import.meta.url), 'utf8')
