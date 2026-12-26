@@ -51,7 +51,7 @@ import {
 } from './arkxNexabot.js'
 import { serverCookieEligible } from './nexabotAccounts.js'
 import { storeMedia, DISK_FILE_BASE } from './mediaStorage.js'
-import { gabungVideo, tempelSuaraVideo } from './ffmpegServer.js'
+import { gabungVideo, gabungVideoDracin, tempelSuaraVideo } from './ffmpegServer.js'
 import { ALLOWED_VOICES, DELIVERY, MAX_TEXT_CHARS, TTS_MODEL, mintaGeminiTts, wavDariJawabanTts } from './geminiTts.js'
 import { recordStudioUsage, studioGeminiKey } from './studioAi.js'
 import { buatAss } from './shortsWorker.js'
@@ -59,6 +59,7 @@ import { cleanVideoWatermark } from './watermarkCleaner.js'
 import { isAdminUser } from './nexabotChargeTicket.js'
 import { amankanPromptAwalDracin, catatanRetrySafetyDracin, ditolakSafetyFilterDracin, lembutkanPromptSafetyDracin, MAKS_RETRY_SAFETY_DRACIN, PESAN_SAFETY_FINAL_DRACIN } from '../../shared/dracinSafety.js'
 import { fetchAman } from './unduhAman.js'
+import { teksDiharapkanDariVoiceoverDracin, verifikasiAudioSceneDracin } from './dracinVerifikasi.js'
 
 const APP_URL = (process.env.APP_URL || 'https://arkxmotion-studio.win').replace(/\/+$/, '')
 const TICK_MS = 5_000
@@ -524,9 +525,10 @@ async function prosesScene(
   scene: SceneRow,
   input: AnimasiInput,
   admin: boolean,
-  opsi: { promptOverride?: string; upayaSafety?: number } = {},
+  opsi: { promptOverride?: string; upayaSafety?: number; upayaDialog?: number } = {},
 ): Promise<void> {
   const upayaSafety = opsi.upayaSafety ?? 0
+  const upayaDialog = opsi.upayaDialog ?? 0
   let usageId: number | null = scene.usage_id ?? null
   let jobId = scene.upstream_job_id || ''
   let accountId = scene.upstream_account_id || ''
@@ -604,7 +606,8 @@ async function prosesScene(
         mode: adaMediaKarakter ? 'i2v' : 't2v',
         prompt,
         aspect_ratio: input.aspectRatio,
-        resolution: 720,
+        // Drama Cina submit 1080 (finishing merge juga 1080); mode animasi lain tetap 720.
+        resolution: input.mode === 'dracin' ? 1080 : 720,
         duration: input.duration,
         ...(adaMediaKarakter ? { media: mediaKarakter } : {}),
         ...(!adaMediaKarakter && input.model === 'omni_lama' ? { model: 'omni_lama' } : {}),
@@ -719,6 +722,37 @@ async function prosesScene(
       videoBuf = bersih.buffer
     } catch { /* simpan video asli */ }
 
+    // ── Verifikasi transkrip dialog native (Drama Cina) ──
+    // Dialog terbukti hilang/menyimpang/anomali ekor: ulangi scene SEKALI
+    // otomatis dengan kunci dialog persis. Percobaan gagal direfund dulu
+    // lalu dipotong ulang, jadi hasil akhir tetap satu potongan (pola
+    // retry safety). Transkripsi yang gagal sendiri = lolos tanpa bukti,
+    // bukan alasan mengulang scene berbayar. Kegagalan kedua: video tetap
+    // disimpan dengan peringatan jujur di scene, bukan dibuang.
+    let peringatanDialog = ''
+    if (input.mode === 'dracin') {
+      const diharapkan = teksDiharapkanDariVoiceoverDracin(input.scenes[scene.idx]?.voiceover || '')
+      const verifikasi = await verifikasiAudioSceneDracin(videoBuf, batch.user_id, diharapkan)
+      if (!verifikasi.ok && upayaDialog < 1 && !batchBerhenti(batch.id)) {
+        refund(usageId)
+        simpanScene(scene.id, { status: 'generating', usage_id: null, upstream_job_id: '', upstream_account_id: '', error: `Dialog scene belum cocok (${verifikasi.alasan || 'transkrip menyimpang'}) — mengulang otomatis sekali dengan kunci dialog persis…` })
+        const promptKunci = `${amankanPromptAwalDracin(input.scenes[scene.idx]?.video_prompt ?? '')}\n\nDIALOG LOCK (retry): speak ONLY these exact Indonesian words, in order, starting at second 0, one speaker at a time, no added words, no gibberish tail, music ducked far below the voices: "${diharapkan}"`
+        await prosesScene(
+          batch,
+          { ...scene, usage_id: null, upstream_job_id: '', upstream_account_id: '' },
+          input,
+          admin,
+          { promptOverride: promptKunci, upayaSafety, upayaDialog: upayaDialog + 1 },
+        )
+        return
+      }
+      if (!verifikasi.ok) {
+        peringatanDialog = `Peringatan: dialog scene ini belum terverifikasi cocok (${verifikasi.alasan || 'transkrip menyimpang'}) sesudah satu pengulangan otomatis. Video tetap disimpan.`
+      } else if (verifikasi.alasan) {
+        console.warn(`[dracin] scene ${scene.idx + 1} batch ${batch.id}: ${verifikasi.alasan}`)
+      }
+    }
+
     // ── Suara, subtitle, musik (ffmpeg server) ──
     // Drama Cina: audio bawaan model dipertahankan (dialog + lip sync dari
     // model) — tidak ada TTS/subtitle/tempel audio.
@@ -744,7 +778,7 @@ async function prosesScene(
     // boleh membuang video berbayar yang sudah terunduh. Bila tetap
     // gagal, catch menandai error rekonsiliasi (usage/job/video_url utuh).
     const finalUrl = await cobaUlang(3, () => simpanVideo(akhirBuf, 'animasi-batch'), (n) => 1_000 * 2 ** n)
-    simpanScene(scene.id, { status: 'done', video_url: hasilUrl || scene.video_url || '', final_url: finalUrl, error: '' })
+    simpanScene(scene.id, { status: 'done', video_url: hasilUrl || scene.video_url || '', final_url: finalUrl, error: peringatanDialog })
   } catch (e: any) {
     const pesanMentah = String(e?.message || e || 'Gagal membuat video')
     // Refund hanya bila job belum pernah dibuat (kalau sudah, keputusan refund
@@ -882,7 +916,10 @@ async function prosesBatch(batch: BatchRow): Promise<void> {
     try {
       const buffers: Buffer[] = []
       for (const x of semua) buffers.push(await ambilBuffer(x.final_url))
-      const gabung = buffers.length > 1 ? await gabungVideo(buffers) : buffers[0]
+      // Dracin selalu finishing re-encode 1080 (satu scene pun); animasi lama tetap gabungVideo.
+      const gabung = input.mode === 'dracin'
+        ? await gabungVideoDracin(buffers, input.aspectRatio)
+        : buffers.length > 1 ? await gabungVideo(buffers) : buffers[0]
       mergedUrl = await cobaUlang(3, () => simpanVideo(gabung, 'animasi-batch-merged'), (n) => 1_000 * 2 ** n)
     } catch (e: any) {
       const hasil = cobaFinalisasiBatch(batch.id, {
@@ -946,7 +983,13 @@ export async function gabungBatchSelesai(batchId: number): Promise<string> {
   if (selesai.length < 2) throw new Error('Minimal 2 scene selesai untuk digabung')
   const buffers: Buffer[] = []
   for (const x of selesai) buffers.push(await ambilBuffer(x.final_url))
-  const gabung = await gabungVideo(buffers)
+  // Mode/aspek dari input batch tersimpan: dracin memakai finishing 1080
+  // yang sama dengan merge otomatis worker; animasi lama tetap gabungVideo.
+  const batchRow = db.prepare('SELECT input_json FROM animasi_batch WHERE id = ?').get(batchId) as { input_json: string } | undefined
+  const input = bacaInput({ input_json: batchRow?.input_json ?? '{}' } as BatchRow)
+  const gabung = input.mode === 'dracin'
+    ? await gabungVideoDracin(buffers, input.aspectRatio)
+    : await gabungVideo(buffers)
   const mergedUrl = await simpanVideo(gabung, 'animasi-batch-merged')
   // Retry yang masuk selama merge mengantrekan scene lagi: merged_url
   // hasil gabungan sebagian ini basi dan tidak boleh menimpa batch yang

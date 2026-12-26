@@ -1,0 +1,151 @@
+// ─── Finishing Drama Cina 10/10 ──────────────────────────────────────────────
+// Submit dracin 1080 (animasi lain tetap 720), merge dracin selalu re-encode
+// canvas 1080×1920 / 1920×1080 lanczos+pad tanpa distorsi, fps 24, CRF 19
+// preset medium + VBV (90 dtk jauh di bawah 52 MB), AAC 160k, loudnorm,
+// audio detik 0 sinkron (aresample/apad/atrim), faststart, hard cut concat
+// filter (bukan xfade), scene tanpa audio via anullsrc. Helper murni diuji
+// tanpa ffmpeg berat; satu integrasi kecil membuktikan hasil probe nyata.
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { execFile } from 'node:child_process'
+import { promisify } from 'node:util'
+import { fileURLToPath } from 'node:url'
+import {
+  argsFinishingDracin,
+  dimensiFinishingDracin,
+  filterFinishingDracin,
+  gabungVideoDracin,
+} from '../server/lib/ffmpegServer.js'
+
+const execFileAsync = promisify(execFile)
+const __dirname = path.dirname(fileURLToPath(import.meta.url))
+const workerSource = fs.readFileSync(path.join(__dirname, '..', 'server', 'lib', 'animasiWorker.ts'), 'utf8')
+
+test('submit dracin resolution 1080, mode animasi lain tetap 720', () => {
+  assert.match(workerSource, /resolution: input\.mode === 'dracin' \? 1080 : 720/)
+  assert.doesNotMatch(workerSource, /resolution: 720,/)
+})
+
+test('merge otomatis worker + gabungBatchSelesai memakai finishing dracin; animasi lama tetap gabungVideo', () => {
+  // Dua jalur merge (otomatis di prosesBatch + endpoint Gabungkan) sama-sama
+  // bercabang mode dracin → gabungVideoDracin dengan aspek batch.
+  const cabang = workerSource.match(/input\.mode === 'dracin'\s*\n?\s*\? await gabungVideoDracin\(buffers, input\.aspectRatio\)/g) ?? []
+  assert.equal(cabang.length, 2)
+  // Jalur lama tidak hilang: animasi multi-scene tetap gabungVideo.
+  assert.match(workerSource, /buffers\.length > 1 \? await gabungVideo\(buffers\) : buffers\[0\]/)
+  assert.match(workerSource, /: await gabungVideo\(buffers\)/)
+})
+
+test('dimensi finishing: 9:16 → 1080×1920, 16:9 → 1920×1080', () => {
+  assert.deepEqual(dimensiFinishingDracin('9:16'), { width: 1080, height: 1920 })
+  assert.deepEqual(dimensiFinishingDracin('16:9'), { width: 1920, height: 1080 })
+})
+
+test('filter: lanczos+pad tanpa distorsi, fps 24, hard cut concat, anullsrc, loudnorm sinkron detik 0', () => {
+  const filter = filterFinishingDracin(
+    [{ durasiDetik: 15, adaAudio: true }, { durasiDetik: 15, adaAudio: false }],
+    '9:16',
+  )
+  assert.match(filter, /scale=1080:1920:force_original_aspect_ratio=decrease:flags=lanczos/)
+  assert.match(filter, /pad=1080:1920:\(ow-iw\)\/2:\(oh-ih\)\/2/)
+  assert.match(filter, /setsar=1/)
+  assert.match(filter, /fps=24/)
+  // Hard cut antar-scene: concat filter, tidak ada transisi xfade.
+  assert.match(filter, /\[v0\]\[a0\]\[v1\]\[a1\]concat=n=2:v=1:a=1\[vcat\]\[acat\]/)
+  assert.doesNotMatch(filter, /xfade|acrossfade/)
+  // Scene ber-audio dikunci detik 0 + persis durasi scene.
+  assert.match(filter, /\[0:a\]atrim=0:15\.000,asetpts=PTS-STARTPTS,aresample=48000:async=1:first_pts=0/)
+  assert.match(filter, /apad=whole_dur=15\.000,atrim=0:15\.000\[a0\]/)
+  // Scene tanpa audio diisi hening sepanjang scene, bukan menggagalkan merge.
+  assert.match(filter, /anullsrc=channel_layout=stereo:sample_rate=48000,atrim=0:15\.000/)
+  // Dialog jelas + total durasi dikunci ulang sesudah loudnorm.
+  assert.match(filter, /loudnorm=I=-14:TP=-1\.5:LRA=11/)
+  assert.match(filter, /apad=whole_dur=30\.000,atrim=0:30\.000\[aout\]/)
+
+  const landscape = filterFinishingDracin([{ durasiDetik: 15, adaAudio: true }], '16:9')
+  assert.match(landscape, /scale=1920:1080:force_original_aspect_ratio=decrease:flags=lanczos/)
+  assert.match(landscape, /pad=1920:1080:/)
+  assert.match(landscape, /concat=n=1:v=1:a=1/)
+})
+
+test('args: re-encode medium CRF 19, VBV jauh di bawah 52MB/90dtk, AAC 160k, faststart', () => {
+  const args = argsFinishingDracin(
+    ['scene_0.mp4', 'scene_1.mp4'],
+    'out.mp4',
+    [{ durasiDetik: 15, adaAudio: true }, { durasiDetik: 15, adaAudio: true }],
+    '9:16',
+  )
+  const gabung = args.join(' ')
+  assert.match(gabung, /-c:v libx264 -preset medium -crf 19/)
+  assert.match(gabung, /-maxrate 3200k -bufsize 6400k/)
+  assert.match(gabung, /-pix_fmt yuv420p/)
+  assert.match(gabung, /-r 24/)
+  assert.match(gabung, /-c:a aac -b:a 160k -ar 48000 -ac 2/)
+  assert.match(gabung, /-movflags \+faststart/)
+  assert.doesNotMatch(gabung, /-c copy/)
+  assert.equal(args.filter((a) => a === '-i').length, 2)
+  assert.equal(args[args.length - 1], 'out.mp4')
+  // Batas atas ukuran 90 detik dari VBV+audio: (3200+160)kbit/s × 90 / 8.
+  const maksMB = ((3200 + 160) * 1000 * 90) / 8 / 1_000_000
+  assert.ok(maksMB < 40, `batas atas ${maksMB}MB harus jauh di bawah 52MB`)
+  assert.throws(() => argsFinishingDracin(['a.mp4'], 'o.mp4', [], '9:16'), /tidak sama/)
+  assert.throws(() => filterFinishingDracin([], '9:16'), /minimal 1 scene/)
+})
+
+test('integrasi ffmpeg kecil: 2 scene 720×1280 (satu mono, satu tanpa audio) → 1080×1920 fps24 AAC sinkron', async (t) => {
+  try {
+    await execFileAsync('ffmpeg', ['-version'])
+  } catch {
+    t.skip('ffmpeg tidak tersedia')
+    return
+  }
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'arkx-dracin-finishing-test-'))
+  try {
+    const sceneA = path.join(dir, 'a.mp4')
+    const sceneB = path.join(dir, 'b.mp4')
+    // Scene A 30fps + audio mono 44,1kHz; scene B tanpa audio sama sekali.
+    await execFileAsync('ffmpeg', [
+      '-hide_banner', '-loglevel', 'error', '-y',
+      '-f', 'lavfi', '-i', 'testsrc2=size=720x1280:rate=30:duration=1',
+      '-f', 'lavfi', '-i', 'sine=frequency=440:sample_rate=44100:duration=1',
+      '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p',
+      '-c:a', 'aac', '-ac', '1', '-shortest', sceneA,
+    ])
+    await execFileAsync('ffmpeg', [
+      '-hide_banner', '-loglevel', 'error', '-y',
+      '-f', 'lavfi', '-i', 'color=c=blue:size=720x1280:rate=24:duration=1',
+      '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', sceneB,
+    ])
+
+    const hasil = await gabungVideoDracin([fs.readFileSync(sceneA), fs.readFileSync(sceneB)], '9:16')
+    const outPath = path.join(dir, 'out.mp4')
+    fs.writeFileSync(outPath, hasil)
+
+    const { stdout } = await execFileAsync('ffprobe', [
+      '-v', 'error',
+      '-show_entries', 'stream=codec_type,codec_name,width,height,avg_frame_rate,sample_rate,channels,start_time:format=duration',
+      '-of', 'json', outPath,
+    ])
+    const probe = JSON.parse(String(stdout)) as any
+    const video = probe.streams.find((s: any) => s.codec_type === 'video')
+    const audio = probe.streams.find((s: any) => s.codec_type === 'audio')
+    assert.equal(video.codec_name, 'h264')
+    assert.equal(video.width, 1080)
+    assert.equal(video.height, 1920)
+    assert.equal(video.avg_frame_rate, '24/1')
+    assert.equal(audio.codec_name, 'aac')
+    assert.equal(audio.sample_rate, '48000')
+    assert.equal(audio.channels, 2)
+    // Audio mulai detik 0 (toleransi priming AAC) dan total ±2 detik.
+    assert.ok(Math.abs(Number(audio.start_time)) < 0.05, `start_time audio ${audio.start_time}`)
+    const durasi = Number(probe.format.duration)
+    assert.ok(durasi > 1.9 && durasi < 2.1, `durasi ${durasi}`)
+    // faststart: moov sebelum mdat.
+    assert.ok(hasil.indexOf('moov') < hasil.indexOf('mdat'), 'moov harus sebelum mdat (faststart)')
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})

@@ -194,28 +194,101 @@ export async function splitAudioFFmpeg(
   return out
 }
 
+/** Opsi finishing gabungan: re-encode tajam ke ukuran target. */
+export interface ConcatFinishingOptions {
+  /** Lebar target piksel (default 1080, dibulatkan ke genap). */
+  targetWidth?: number
+  /** Tinggi target piksel (default 1920, dibulatkan ke genap). */
+  targetHeight?: number
+  /** CRF libx264 (default 19 — tajam, file tetap ringkas). */
+  crf?: number
+}
+
+interface FinishingConcat { width: number; height: number; crf: number }
+
+function normalisasiFinishingConcat(options: ConcatFinishingOptions): FinishingConcat {
+  const sisi = (nilai: number | undefined, bawaan: number) => {
+    const n = Math.round(Number(nilai))
+    const valid = Number.isFinite(n) && n >= 2 ? Math.min(n, 3840) : bawaan
+    return valid - (valid % 2)
+  }
+  const crfMentah = Math.round(Number(options.crf))
+  return {
+    width: sisi(options.targetWidth, 1080),
+    height: sisi(options.targetHeight, 1920),
+    crf: Number.isFinite(crfMentah) ? Math.min(51, Math.max(0, crfMentah)) : 19,
+  }
+}
+
 /**
- * Gabungkan beberapa mp4 menjadi satu file (concat demuxer, -c copy —
- * tanpa re-encode). Fallback re-encode libx264 kalau parameter codec
- * segmen tidak identik.
+ * Filter finishing gabungan: tiap segmen di-scale lanczos menjaga rasio
+ * lalu di-pad hitam ke target persis (mis. 1080×1920), fps/SAR/format
+ * diseragamkan supaya concat filter tidak bergeser; audio segmen
+ * dipad/dipotong sepanjang segmennya (segmen tanpa audio diisi hening)
+ * lalu loudnorm sekali sesudah concat supaya volume antar-scene rata.
+ * Audio native dipertahankan — tidak ada TTS/subtitle yang ditempel.
+ */
+export function filterFinishingConcat(
+  segmen: { hasAudio: boolean; durationSec: number | null }[],
+  options: ConcatFinishingOptions = {},
+): string {
+  const { width, height } = normalisasiFinishingConcat(options)
+  const durasiCadangan = Math.max(
+    0,
+    ...segmen.map((s) => (s.durationSec && s.durationSec > 0 ? s.durationSec : 0)),
+  ) || 15
+  const bagian: string[] = []
+  const urutan: string[] = []
+  segmen.forEach((s, i) => {
+    bagian.push(
+      `[${i}:v]scale=${width}:${height}:force_original_aspect_ratio=decrease:flags=lanczos,`
+      + `pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2:black,setsar=1,fps=24,format=yuv420p,settb=AVTB[v${i}]`,
+    )
+    const durasi = (s.durationSec && s.durationSec > 0 ? s.durationSec : durasiCadangan).toFixed(3)
+    bagian.push(s.hasAudio
+      ? `[${i}:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,apad=whole_dur=${durasi},atrim=0:${durasi},asetpts=PTS-STARTPTS[a${i}]`
+      : `anullsrc=r=48000:cl=stereo,atrim=0:${durasi},asetpts=PTS-STARTPTS[a${i}]`)
+    urutan.push(`[v${i}][a${i}]`)
+  })
+  bagian.push(`${urutan.join('')}concat=n=${segmen.length}:v=1:a=1[vcat][acat]`)
+  bagian.push('[acat]loudnorm=I=-16:TP=-1.5:LRA=11[aout]')
+  return bagian.join(';')
+}
+
+/**
+ * Gabungkan beberapa mp4 menjadi satu file.
+ *
+ * Tanpa `options` perilaku lama persis: concat demuxer -c copy (tanpa
+ * re-encode), fallback re-encode libx264 CRF 23 kalau parameter codec
+ * segmen tidak identik, dan 1 file dikembalikan apa adanya.
+ *
+ * Dengan `options` (finishing, mis. dracin 1080×1920): selalu
+ * re-encode — scale lanczos + pad ke target, libx264 CRF 19 (atau
+ * `options.crf`), AAC 160k, loudnorm, faststart. Satu file pun tetap
+ * di-finishing ke target.
  */
 export async function concatVideosFFmpeg(
   files: File[],
-  onProgress?: (msg: string) => void
+  onProgress?: (msg: string) => void,
+  options?: ConcatFinishingOptions
 ): Promise<File> {
-  if (files.length < 2) return files[0]
+  const finishing = options ? normalisasiFinishingConcat(options) : null
+  if (files.length < 2 && !finishing) return files[0]
+  if (!files.length) return files[0]
   const ffmpeg = await getFFmpeg()
   const stamp = Date.now()
 
   onProgress?.(`Menyiapkan ${files.length} segmen untuk digabung...`)
   const list: string[] = []
+  const inputNames: string[] = []
   for (let i = 0; i < files.length; i++) {
     const name = `cat_${stamp}_${i}.mp4`
     await ffmpeg.writeFile(name, await fetchFile(files[i]))
+    inputNames.push(name)
     list.push(`file '${name}'`)
   }
   const listName = `cat_${stamp}_list.txt`
-  await ffmpeg.writeFile(listName, new TextEncoder().encode(list.join('\n')))
+  if (!finishing) await ffmpeg.writeFile(listName, new TextEncoder().encode(list.join('\n')))
   const outName = `cat_${stamp}_out.mp4`
 
   const cleanup = async () => {
@@ -227,25 +300,60 @@ export async function concatVideosFFmpeg(
   }
 
   try {
-    onProgress?.('Menggabungkan video (concat tanpa re-encode)...')
-    try {
-      await ffmpeg.exec(['-f', 'concat', '-safe', '0', '-i', listName, '-c', 'copy', outName])
-    } catch {
-      // Codec/param segmen beda → concat copy gagal. Re-encode sebagai fallback.
-      onProgress?.('Concat copy gagal — re-encode (lebih lambat)...')
-      await ffmpeg.exec([
-        '-f', 'concat', '-safe', '0', '-i', listName,
-        '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23',
-        '-c:a', 'aac', '-b:a', '128k',
+    if (finishing) {
+      const label = `${finishing.width}×${finishing.height}`
+      onProgress?.(`Finishing ${label} tajam (scale lanczos, CRF ${finishing.crf}, audio native)...`)
+      const segmen: { hasAudio: boolean; durationSec: number | null }[] = []
+      for (const file of files) segmen.push(await probeMedia(file))
+      const args: string[] = []
+      for (const name of inputNames) args.push('-i', name)
+      args.push(
+        '-filter_complex', filterFinishingConcat(segmen, options),
+        '-map', '[vcat]', '-map', '[aout]',
+        '-c:v', 'libx264', '-preset', 'veryfast', '-crf', String(finishing.crf),
+        '-profile:v', 'high', '-pix_fmt', 'yuv420p',
+        '-c:a', 'aac', '-b:a', '160k', '-ar', '48000', '-ac', '2',
         '-movflags', '+faststart',
         outName,
-      ])
+      )
+      const onFfmpegProgress = ({ progress }: { progress: number }) => {
+        const pct = Math.round(Math.min(Math.max(progress, 0), 1) * 100)
+        onProgress?.(`Finishing ${label} tajam (scale lanczos, CRF ${finishing.crf}, audio native)... ${pct}%`)
+      }
+      ffmpeg.on('progress', onFfmpegProgress)
+      let code: number
+      try {
+        code = await ffmpeg.exec(args)
+      } finally {
+        ffmpeg.off('progress', onFfmpegProgress)
+      }
+      if (code !== 0) throw new Error(`ffmpeg finishing ${label} gagal (kode ${code})`)
+    } else {
+      onProgress?.('Menggabungkan video (concat tanpa re-encode)...')
+      try {
+        await ffmpeg.exec(['-f', 'concat', '-safe', '0', '-i', listName, '-c', 'copy', outName])
+      } catch {
+        // Codec/param segmen beda → concat copy gagal. Re-encode sebagai fallback.
+        onProgress?.('Concat copy gagal — re-encode (lebih lambat)...')
+        await ffmpeg.exec([
+          '-f', 'concat', '-safe', '0', '-i', listName,
+          '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23',
+          '-c:a', 'aac', '-b:a', '128k',
+          '-movflags', '+faststart',
+          outName,
+        ])
+      }
     }
     const data = await ffmpeg.readFile(outName)
     const bytes = typeof data === 'string' ? new TextEncoder().encode(data) : data
+    if (finishing && bytes.byteLength < 1024) {
+      throw new Error(`hasil finishing ${finishing.width}×${finishing.height} terlalu kecil — dianggap gagal`)
+    }
     const buf = new ArrayBuffer(bytes.byteLength)
     new Uint8Array(buf).set(bytes)
-    onProgress?.(`Gabungan selesai — ${formatSize(bytes.byteLength)}`)
+    onProgress?.(finishing
+      ? `Gabungan finishing ${finishing.width}×${finishing.height} selesai — ${formatSize(bytes.byteLength)}`
+      : `Gabungan selesai — ${formatSize(bytes.byteLength)}`)
     return new File([buf], `music_avatar_storyboard_${stamp}.mp4`, { type: 'video/mp4' })
   } finally {
     await cleanup()

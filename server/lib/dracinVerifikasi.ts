@@ -1,0 +1,163 @@
+/**
+ * Verifikasi dialog/narasi audio native scene Drama Cina.
+ *
+ * Audio scene dracin berasal dari model video (Omni Flash 1.2) — dialog
+ * + narasi voice-over Bahasa Indonesia diucapkan native, tanpa TTS dan
+ * tanpa subtitle. Kegagalan khasnya: dialog hilang (musik/suara saja),
+ * dialog menyimpang dari naskah, atau kata anomali di ekor sesudah
+ * dialog terakhir. Modul ini membuktikan isi ucapan lewat jalur
+ * transkripsi yang sudah terbukti di affiliate: transkripAudioAsliAffiliate
+ * (ekstrak WAV 16k mono -> Gemini flash-lite, kuota studio_ai_usage
+ * tercatat) dinilai dengan ambang yang sama seperti alasanTranskripAffiliate
+ * (cakupan kata >=60%, ekor anomali <=3 kata, panjang transkrip wajar).
+ *
+ * Modul ini TIDAK terhubung ke worker — pemanggil (worker dracin)
+ * memutuskan tindak lanjut dari hasil { ok, transkrip, alasan }:
+ * ok=false berarti dialog terbukti bermasalah (kandidat retry scene),
+ * sedangkan kegagalan transkripsi sendiri BUKAN bukti dialog rusak,
+ * jadi ok=true dengan alasan tercatat (fail-open, selaras jalur
+ * affiliate) supaya scene berbayar tidak di-retry karena gangguan
+ * infrastruktur transkripsi. Bedakan "terverifikasi cocok" (ok=true,
+ * alasan=null) dari "lolos tanpa bukti" (ok=true, alasan terisi).
+ */
+import {
+  alasanTranskripAffiliate,
+  kataNormalAffiliate,
+  transkripAudioAsliAffiliate,
+} from './affiliateNarasi.js'
+
+/**
+ * Teks ucapan yang diharapkan dari field voiceover scene tersimpan.
+ * Halaman menyusunnya sebagai label + kutipan persis
+ * (`Narator: "..." Sari: "..."`); label pembicara bukan ucapan dan
+ * tidak boleh ikut dinilai. Tanpa kutipan, label awal dibuang.
+ */
+export function teksDiharapkanDariVoiceoverDracin(voiceover: string): string {
+  const teks = String(voiceover || '')
+  const kutipan = [...teks.matchAll(/"([^"]+)"/g)].map((m) => m[1].trim()).filter(Boolean)
+  if (kutipan.length) return kutipan.join(' ')
+  return teks.replace(/\b(?:Narator|[A-Z][\w.'-]{0,30}(?:\s[A-Z][\w.'-]{0,30}){0,2})\s*:\s*/g, '').trim()
+}
+
+export interface HasilNilaiTranskripDracin {
+  /** true = transkrip cocok dengan dialog/narasi yang diharapkan. */
+  ok: boolean
+  /** Fraksi kata dialog/narasi yang muncul di transkrip (0..1). */
+  cakupan: number
+  /** Alasan gagal (kosong/cakupan/anomali ekor), null bila cocok. */
+  alasan: string | null
+}
+
+/** Samakan istilah alasan affiliate ke konteks dracin. */
+function alasanDracin(alasan: string): string {
+  return alasan
+    .replace('tidak cocok script', 'tidak cocok dialog/narasi')
+    .replace('sesudah CTA', 'sesudah dialog terakhir')
+    .replace('lebih panjang dari script', 'lebih panjang dari dialog/narasi')
+}
+
+/**
+ * Nilai transkrip audio scene vs teks dialog+narasi yang diharapkan.
+ * Murni (tanpa I/O) supaya ambangnya bisa diuji langsung.
+ *
+ * - Teks diharapkan kosong (scene tanpa dialog/narasi): ok, tidak ada
+ *   yang perlu dibuktikan.
+ * - Transkrip kosong/nyaris kosong padahal ada dialog: gagal — audio
+ *   native tidak mengucapkan dialognya (musik/suara saja).
+ * - Dialog sangat pendek (<=2 kata, mis. "Pergi!"): cukup kata itu
+ *   terdengar; ambang affiliate menolak transkrip <2 kata sehingga
+ *   jalur pendek ini dinilai sendiri, termasuk ekor anomali >3 kata.
+ * - Selain itu ambang affiliate dipakai apa adanya: cakupan >=60%
+ *   kata diharapkan muncul di transkrip, kata sesudah kemunculan
+ *   terakhir kata penutup <=3 (anomali ekor), dan transkrip tidak
+ *   jauh lebih panjang dari naskah (improvisasi/anomali).
+ */
+export function nilaiTranskripDracin(
+  transkrip: string,
+  dialogNarasiTeks: string,
+): HasilNilaiTranskripDracin {
+  const kataT = kataNormalAffiliate(transkrip || '')
+  const kataS = kataNormalAffiliate(dialogNarasiTeks || '')
+  if (!kataS.length) return { ok: true, cakupan: 1, alasan: null }
+  const setT = new Set(kataT)
+  const cakupan = kataS.filter((k) => setT.has(k)).length / kataS.length
+  if (!kataT.length) {
+    return {
+      ok: false,
+      cakupan: 0,
+      alasan: 'transkrip dialog kosong (audio native tanpa ucapan dialog/narasi)',
+    }
+  }
+  if (kataS.length <= 2) {
+    if (cakupan < 1) {
+      return {
+        ok: false,
+        cakupan,
+        alasan: `transkrip tidak cocok dialog/narasi (cakupan ${Math.round(cakupan * 100)}%)`,
+      }
+    }
+    const idxTerakhir = kataT.lastIndexOf(kataS[kataS.length - 1])
+    if (idxTerakhir >= 0 && kataT.length - idxTerakhir - 1 > 3) {
+      return {
+        ok: false,
+        cakupan,
+        alasan: `kata anomali ekor sesudah dialog terakhir (${kataT.slice(idxTerakhir + 1).join(' ').slice(0, 60)})`,
+      }
+    }
+    return { ok: true, cakupan, alasan: null }
+  }
+  const alasan = alasanTranskripAffiliate(transkrip || '', dialogNarasiTeks || '')
+  if (!alasan) return { ok: true, cakupan, alasan: null }
+  return { ok: false, cakupan, alasan: alasanDracin(alasan) }
+}
+
+export interface HasilVerifikasiAudioSceneDracin {
+  /** false hanya bila dialog terbukti bermasalah (lihat header modul). */
+  ok: boolean
+  /** Transkrip audio native scene ('' bila tidak ditranskripsikan). */
+  transkrip: string
+  /** Alasan gagal / catatan lolos tanpa bukti; null bila terverifikasi. */
+  alasan: string | null
+}
+
+export interface DepsVerifikasiDracin {
+  /** Pengganti transkripAudioAsliAffiliate untuk test. */
+  transkripAudioAsli?: (video: Buffer, userId: number) => Promise<string>
+}
+
+/**
+ * Verifikasi satu scene: transkripsikan audio native-nya lalu nilai
+ * terhadap teks dialog+narasi yang diharapkan. Tidak pernah melempar.
+ *
+ * - Teks diharapkan kosong: ok tanpa transkripsi (hemat kuota).
+ * - Buffer video kosong: ok=false (scene memang tidak punya audio).
+ * - Transkripsi gagal (kunci kosong/batas harian/upstream): ok=true
+ *   + alasan tercatat — bukan bukti dialog rusak, jangan retry scene
+ *   berbayar karenanya.
+ */
+export async function verifikasiAudioSceneDracin(
+  video: Buffer,
+  userId: number,
+  teksDiharapkan: string,
+  deps: DepsVerifikasiDracin = {},
+): Promise<HasilVerifikasiAudioSceneDracin> {
+  const diharapkan = String(teksDiharapkan || '').trim()
+  if (!diharapkan) return { ok: true, transkrip: '', alasan: null }
+  if (!video?.length) {
+    return { ok: false, transkrip: '', alasan: 'video scene kosong — dialog tidak bisa diverifikasi' }
+  }
+  let transkrip: string
+  try {
+    transkrip = String(
+      await (deps.transkripAudioAsli || transkripAudioAsliAffiliate)(video, userId) || '',
+    ).trim()
+  } catch (e: any) {
+    return {
+      ok: true,
+      transkrip: '',
+      alasan: `verifikasi transkrip gagal (${String(e?.message || e).slice(0, 140)}) — dialog dianggap lolos tanpa bukti`,
+    }
+  }
+  const nilai = nilaiTranskripDracin(transkrip, diharapkan)
+  return { ok: nilai.ok, transkrip, alasan: nilai.alasan }
+}

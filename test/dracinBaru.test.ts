@@ -7,6 +7,8 @@ import path from 'node:path'
 import {
   DRACIN_DURASI_SCENE,
   DRACIN_JUMLAH_SCENE,
+  DRACIN_JUMLAH_FRAME,
+  DRACIN_MAKS_NARASI,
   DRACIN_TROPE_KATALOG,
   promptTokohDracin,
   susunPromptVideoDracinBaru,
@@ -98,13 +100,16 @@ const SCENE: DracinScene = {
   shotEn: 'Medium two-shot, eye level, slow push-in.',
   blockingEn: '{c1} sits screen-left facing {c2}, who stands screen-right and looks at {c1}.',
   beats: [
-    { start: 0, end: 5, en: '{c1} looks up from her coffee cup and meets {c2} eyes.' },
-    { start: 5, end: 10, en: '{c2} takes a step closer and places a letter on the table.' },
-    { start: 10, end: 15, en: '{c1} opens the letter, her hands trembling, and looks at {c2} in shock.' },
+    { start: 0, end: 2.5, en: 'Wide shot: {c1} looks up from her coffee cup and meets {c2} eyes, both visible.' },
+    { start: 2.5, end: 5, en: 'Medium close-up: {c1} grips the cup, staring at {c2} in disbelief.' },
+    { start: 5, end: 7.5, en: 'Close-up reaction: {c2} takes a step closer, jaw tight, looking down at {c1}.' },
+    { start: 7.5, end: 10, en: 'Insert shot: {c2} hand places a folded blank letter on the table beside {c1} trembling fingers.' },
+    { start: 10, end: 12.5, en: 'Over-the-shoulder two-shot: {c1} opens the folded letter while {c2} watches from the opposite side.' },
+    { start: 12.5, end: 15, en: 'Extreme close-up: {c1} eyes widen in shock, held still.' },
   ],
   lines: [
-    { who: 'c1', start: 1, end: 4, text: 'Kamu lagi di mana selama ini?', deliveryEn: 'quiet and trembling' },
-    { who: 'c2', start: 5, end: 8.5, text: 'Aku di sini, menunggu kamu pulang.', deliveryEn: 'calm and firm' },
+    { who: 'c1', start: 0, end: 3, text: 'Kamu lagi di mana selama ini?', deliveryEn: 'quiet and trembling' },
+    { who: 'c2', start: 3.4, end: 6.9, text: 'Aku di sini, menunggu kamu pulang.', deliveryEn: 'calm and firm' },
   ],
   endStateEn: '{c1} holds the letter with both hands, tears in her eyes, looking at {c2}.',
 }
@@ -145,13 +150,15 @@ test('prompt video: deskripsi lokasi disalin verbatim (lokasi terkunci)', () => 
   const prompt = susunPromptVideoDracinBaru(SCENE, LOKASI, TOKOH, '9:16')
   assert.ok(prompt.includes(LOKASI.descriptionEn), 'deskripsi lokasi harus disalin kata per kata')
   assert.ok(prompt.includes('LOCATION (locked'), 'lokasi harus ditandai terkunci')
-  assert.ok(prompt.includes('ONE continuous 15-second shot'), 'durasi harus 15 detik')
+  assert.ok(prompt.includes('exactly 6 clean storyboard frames in 15 seconds'), 'master: 6 frame storyboard bersih 15 detik')
+  assert.ok(!prompt.includes('ONE continuous 15-second shot'), 'one continuous shot lama harus hilang (hanya disebut sebagai larangan)')
   assert.ok(prompt.includes('aspect ratio 9:16'), 'rasio harus masuk prompt')
 })
 
 test('prompt video: dialog ber-timestamp + aturan pembicara, tanpa video bisu', () => {
   const prompt = susunPromptVideoDracinBaru(SCENE, LOKASI, TOKOH, '9:16')
-  assert.ok(prompt.includes('1–4 s: Sari speaks'), 'baris dialog harus ber-timestamp')
+  assert.ok(prompt.includes('0–'), 'suara pertama mulai detik 0')
+  assert.ok(/Sari speaks/.test(prompt), 'baris dialog harus ber-timestamp')
   assert.ok(prompt.includes('Kamu lagi di mana selama ini?'), 'teks dialog harus masuk prompt')
   assert.ok(prompt.includes('SPEAKER RULE'), 'aturan pembicara harus ada')
   assert.ok(prompt.includes("only that speaker's lips move"), 'hanya pembicara yang bibirnya bergerak')
@@ -193,12 +200,16 @@ test('validasi scene: beats tidak kontigu ditolak', () => {
   const rusak: DracinScene = {
     ...SCENE,
     beats: [
-      { start: 0, end: 5, en: 'Aksi pertama.' },
-      { start: 7, end: 15, en: 'Aksi kedua dengan jeda.' },
+      { start: 0, end: 2, en: 'Frame satu.' },
+      { start: 4, end: 6, en: 'Frame dua dengan jeda.' },
+      { start: 6, end: 8, en: 'Frame tiga.' },
+      { start: 8, end: 10, en: 'Frame empat.' },
+      { start: 10, end: 12, en: 'Frame lima.' },
+      { start: 12, end: 15, en: 'Frame enam.' },
     ],
   }
   const masalah = validasiSceneDracin(rusak)
-  assert.ok(masalah.some((m) => /beat 2 harus mulai di 5/.test(m)), `gap beats harus ditolak, dapat: ${masalah.join('; ')}`)
+  assert.ok(masalah.some((m) => /beat 2 harus mulai di 2/.test(m)), `gap beats harus ditolak, dapat: ${masalah.join('; ')}`)
 })
 
 test('validasi scene: dialog tumpang tindih ditolak', () => {
@@ -240,7 +251,7 @@ test('validasi scene: baris berakhir setelah 14,5 detik ditolak', () => {
   assert.ok(masalah.some((m) => /14.5/.test(m)), `baris melewati 14,5 detik harus ditolak, dapat: ${masalah.join('; ')}`)
 })
 
-test('normalisasi scene: beat pertama dijepit ke 0, beat terakhir ke 15', () => {
+test('normalisasi scene: beat pertama dijepit ke 0, beat terakhir ke 15, tepat 6 frame', () => {
   const hasil = normalisasiSceneDracin({
     ...SCENE,
     beats: [
@@ -248,8 +259,10 @@ test('normalisasi scene: beat pertama dijepit ke 0, beat terakhir ke 15', () => 
       { start: 5, end: 14.7, en: 'Aksi kedua.' },
     ],
   })
+  assert.equal(hasil.beats.length, 6, '2 beats dibelah deterministik jadi 6 frame')
   assert.equal(hasil.beats[0].start, 0)
   assert.equal(hasil.beats[hasil.beats.length - 1].end, 15)
+  assert.equal(Math.min(...hasil.lines.map((l) => l.start), ...(hasil.narasi || []).map((n) => n.start)), 0, 'suara pertama mulai detik 0')
 })
 
 test('validasi rencana: rencana contoh lolos', () => {
@@ -1186,8 +1199,12 @@ test('P1: anti-ngobrol-saja — duduk ngobrol santai di kafe ditolak, konfrontas
     ...SCENE,
     aksi: 'di kafe Sari berdiri menunjukkan surat warisan lalu pergi',
     beats: [
-      { start: 0, end: 7, en: 'At the cafe table {c1} stands up and shows the letter to {c2}, pointing at the signature.' },
-      { start: 7, end: 15, en: '{c2} grabs her hand, tears in his eyes, while {c1} pulls away and walks away.' },
+      { start: 0, end: 2.5, en: 'Wide shot at the cafe: {c1} stands up and shows the folded letter to {c2}.' },
+      { start: 2.5, end: 5, en: 'Medium close-up: {c1} points at the letter, staring {c2} down.' },
+      { start: 5, end: 7.5, en: 'Close-up reaction: {c2} flinches, tears in his eyes.' },
+      { start: 7.5, end: 10, en: 'Insert shot: {c2} grabs {c1} hand over the letter.' },
+      { start: 10, end: 12.5, en: 'Over-the-shoulder: {c1} pulls her hand away from {c2}.' },
+      { start: 12.5, end: 15, en: 'Extreme close-up: {c1} turns and walks away, held stare.' },
     ],
   }
   assert.deepEqual(validasiSceneDracin(sceneKonfrontasiKafe), [], 'konfrontasi di kafe harus lolos scene')
@@ -1256,10 +1273,12 @@ test('P1: integrasi prompt realistis 4000-10000 karakter, dialog/narasi/audio/ne
     shotEn: 'Medium close-up at eye level with vertical composition, slow push-in from the red carpet toward the stage, faces large in frame and the chandeliers visible above.',
     blockingEn: '{c1} stands center stage holding the deed with both hands facing the room; {c3} stands screen-left below the stage pointing up at {c1}; {c2} kneels screen-right at the stage steps looking up at {c1}, both listeners keeping their mouths closed.',
     beats: [
-      { start: 0, end: 3, en: '{c1} climbs the stage steps holding the company deed high, chin raised, while {c3} points at her in disbelief and {c2} freezes beside the red carpet.' },
-      { start: 3, end: 7, en: '{c1} shows the deed toward {c3} and {c2}, her hand trembling but her stare cold and steady, chandeliers glittering above the silent ballroom.' },
-      { start: 7, end: 11, en: '{c3} steps closer to the stage, mouth open in shock, clutching her handbag, while {c2} drops to his knees at the steps with tears in his eyes.' },
-      { start: 11, end: 15, en: '{c2} kneels holding the hem of {c1} skirt begging, {c3} backs away pale and silent, and {c1} holds the deed and her cold stare in a held cliffhanger pose.' },
+      { start: 0, end: 2.5, en: 'Wide shot: {c1} climbs the stage steps holding the folded company deed high, chin raised, while {c3} points at her in disbelief and {c2} freezes beside the red carpet.' },
+      { start: 2.5, end: 5, en: 'Medium close-up: {c1} shows the folded deed toward {c3} and {c2}, her hand trembling but her stare cold and steady.' },
+      { start: 5, end: 7.5, en: 'Close-up reaction: {c3} steps closer to the stage, mouth closed in shock, clutching her handbag.' },
+      { start: 7.5, end: 10, en: 'Insert shot: {c1} hands grip the folded blank deed, chandeliers glittering above the silent ballroom.' },
+      { start: 10, end: 12.5, en: 'Over-the-shoulder: {c2} drops to his knees at the steps with tears in his eyes while {c3} backs away pale and silent.' },
+      { start: 12.5, end: 15, en: 'Extreme close-up: {c1} holds her cold stare in a held cliffhanger pose.' },
     ],
     lines: [
       { who: 'c1', start: 2.8, end: 6, text: 'Mulai malam ini, perusahaan ini milik saya!', deliveryEn: 'firm and ringing across the ballroom' },
@@ -1345,4 +1364,115 @@ test('prompt video scene 1: opening clarity + petunjuk hanya penonton', () => {
   assert.ok(prompt.length <= 10000, `prompt scene 1 ${prompt.length} karakter melebihi batas 10.000`)
   const scene2 = susunPromptVideoDracinBaru({ ...scene1, no: 2 }, LOKASI, TOKOH, '9:16', ['c1', 'c2'])
   assert.ok(!scene2.includes('OPENING CLARITY'), 'opening clarity hanya scene 1')
+})
+
+test('master microdrama: prompt video 6 frame bersih hard cut, speaker lock, audio 0, ducking', () => {
+  assert.equal(DRACIN_JUMLAH_FRAME, 6)
+  assert.equal(DRACIN_MAKS_NARASI, 2)
+  const prompt = susunPromptVideoDracinBaru({ ...SCENE, no: 6 }, LOKASI, TOKOH, '9:16')
+  for (const penanda of [
+    'MASTER STORYBOARD', 'exactly 6 clean storyboard frames',
+    'visually VERY different', 'NO text or caption',
+    'HARD CUT at', 'NEVER morph, dissolve, crossfade',
+    'Frame 1 (0–', 'Frame 6 (', 'wide establishing shot',
+    'extreme close-up closing reaction',
+    'maximum 3 lines', 'ONLY the exact words inside the quotes',
+    'SPEAKER LOCK', 'keeps the mouth closed', 'NO off-screen voices',
+    'Nobody speaks while crying or sobbing',
+    'maximum 2 lines', 'NOBODY lip-syncs the voiceover',
+    'native Bahasa Indonesia', 'NO subtitles',
+    'CLOSING EXPRESSION (scene 6, Frame 6)', 'chin raised', 'dry eyes', 'no tears',
+    'slow and steady', 'no morph, warp or stretch',
+    'Shop signs and glass lettering stay blurred and completely unreadable',
+    'a stamp or seal ONLY pressed on a paper document',
+    'never on skin, a hand or any body part',
+    'documents blank, folded or face-down',
+    'sound starts at second 0', 'NO silent intro',
+    'ducked FAR below the voices', 'ducked further under every spoken line',
+  ]) {
+    assert.ok(prompt.includes(penanda), `prompt master harus memuat: ${penanda}`)
+  }
+  assert.ok(!/Single take|no cuts/i.test(prompt), 'aturan one-take lama harus hilang')
+  // Closing tegas hanya scene 6, bukan scene lain.
+  const bukanEnam = susunPromptVideoDracinBaru(SCENE, LOKASI, TOKOH, '9:16')
+  assert.ok(!bukanEnam.includes('CLOSING EXPRESSION'), 'closing tegas khusus scene 6')
+})
+
+test('master microdrama: normalisasi beats <6 dibelah, >6 digabung utuh, suara mulai 0', () => {
+  const sedikit = normalisasiSceneDracin({
+    ...SCENE,
+    beats: [{ start: 0, end: 15, en: '{c1} stands and shows the folded letter to {c2}.' }],
+    lines: [
+      { who: 'c1', start: 4, end: 7, text: 'Surat ini milik saya.', deliveryEn: '' },
+      { who: 'c2', start: 8, end: 11, text: 'Tidak mungkin, itu bohong!', deliveryEn: '' },
+    ],
+    narasi: [{ start: 12, end: 14, text: 'Malam ini semua berubah.' }],
+  })
+  assert.equal(sedikit.beats.length, 6)
+  assert.ok(sedikit.beats.every((b) => b.en.includes('shows the folded letter')), 'belahan tidak mengarang aksi baru')
+  assert.equal(sedikit.lines[0].start, 0, 'dialog pertama digeser ke detik 0')
+  assert.deepEqual(validasiSceneDracin(sedikit), [])
+
+  const banyak = normalisasiSceneDracin({
+    ...SCENE,
+    beats: Array.from({ length: 8 }, (_, i) => ({ start: i * 1.875, end: (i + 1) * 1.875, en: `Aksi unik nomor ${i + 1} terlihat jelas.` })),
+  })
+  assert.equal(banyak.beats.length, 6, '8 beats digabung jadi 6 frame')
+  const gabungan = banyak.beats.map((b) => b.en).join(' ')
+  for (let i = 1; i <= 8; i++) assert.ok(gabungan.includes(`nomor ${i}`), `teks beat ${i} tidak boleh hilang saat digabung`)
+  // Kontigu 0→15 dan tiap frame minimal ~1 detik.
+  assert.equal(banyak.beats[0].start, 0)
+  assert.equal(banyak.beats[5].end, 15)
+  banyak.beats.forEach((b, i) => {
+    if (i > 0) assert.ok(Math.abs(b.start - banyak.beats[i - 1].end) <= 0.11, 'frame kontigu')
+    assert.ok(b.end - b.start >= 0.99, `frame ${i + 1} minimal 1 detik`)
+  })
+})
+
+test('master microdrama: validasi menolak beats bukan 6, narasi >2, suara tidak mulai 0', () => {
+  const tigaFrame: DracinScene = { ...SCENE, beats: SCENE.beats.slice(0, 3) }
+  assert.ok(validasiSceneDracin(tigaFrame).some((m) => /tepat 6 frame storyboard/.test(m)))
+  const narasiBanyak: DracinScene = {
+    ...SCENE,
+    narasi: [
+      { start: 7.3, end: 8.5, text: 'Satu kalimat pembuka.' },
+      { start: 8.9, end: 10.1, text: 'Kalimat kedua di tengah.' },
+      { start: 10.5, end: 11.7, text: 'Kalimat ketiga penutup.' },
+    ],
+  }
+  assert.ok(validasiSceneDracin(narasiBanyak).some((m) => /narasi maksimal 2/.test(m)))
+  const hening: DracinScene = {
+    ...SCENE,
+    lines: SCENE.lines.map((l) => ({ ...l, start: l.start + 2, end: l.end + 2 })),
+    narasi: [{ start: 12, end: 14, text: 'Malam ini semua berubah.' }],
+  }
+  assert.ok(validasiSceneDracin(hening).some((m) => /mulai di detik 0 tanpa intro hening/.test(m)))
+})
+
+test('master microdrama: prompt rencana + scene membawa pakem 6 frame hard cut', () => {
+  const cerita = { judul: 'Istri Pewaris', genre: 'Drama', settingEn: 'modern Jakarta', sinopsis: 'Sari dihina mertua.' }
+  const rencana = promptRencanaDracin(cerita, TOKOH.slice(0, 2))
+  const scene = promptSceneDracin(cerita, TOKOH.slice(0, 2), RENCANA, [6], '')
+  for (const prompt of [rencana, scene]) {
+    for (const penanda of [
+      'MASTER MICRODRAMA', 'storyboard BERSIH tepat 6 frame',
+      'SANGAT berbeda', 'TIDAK ada teks/caption',
+      'HARD CUT', 'BUKAN morph, dissolve, fade, atau one continuous shot',
+      'Narasi voiceover MAKS 2', 'dialog MAKS 3 baris',
+      'HANYA kata persis', 'Speaker lock', 'mulut tokoh lain tertutup',
+      'TIDAK di-lip-sync', 'Tidak bicara sambil menangis',
+      'Tanpa suara luar layar', 'tanpa subtitle',
+      'Audio mulai detik 0 tanpa intro hening', 'musik ducking jauh di bawah suara',
+      'papan toko/kaca blur tidak terbaca',
+      'cap/stempel hanya di kertas', 'dokumen kosong/terlipat',
+      'dagu tegak, mata kering tanpa air mata',
+      'tanpa morph/warp wajah',
+    ]) {
+      assert.ok(prompt.includes(penanda), `prompt Gemini harus memuat: ${penanda}`)
+    }
+    assert.ok(!/SATU shot sinambung|Satu take: tanpa cut/.test(prompt), 'aturan one-shot lama harus hilang')
+  }
+  assert.ok(scene.includes('TEPAT 6 item'), 'penulis scene wajib tepat 6 beats/frame')
+  assert.ok(scene.includes('beats 6 frame 0-2,5'), 'template cut list per detik harus ada')
+  assert.ok(scene.includes('suara pertama WAJIB mulai tepat di 0'), 'template suara mulai 0')
 })

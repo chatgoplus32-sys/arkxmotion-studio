@@ -387,6 +387,12 @@ export default function DracinPage() {
   const [omniAspectRatio, setOmniAspectRatio] = useState<'9:16' | '16:9'>(() => {
     try { return localStorage.getItem('arkxHealthDracinRatio') === '16:9' ? '16:9' : '9:16'; } catch { return '9:16'; }
   });
+  // Finishing gabungan episode: 1080 tajam sesuai rasio (vertikal
+  // 1080×1920, landscape 1920×1080), kompres CRF 19, audio native.
+  const dimensiFinishingDracin = omniAspectRatio === '16:9'
+    ? { targetWidth: 1920, targetHeight: 1080, crf: 19 }
+    : { targetWidth: 1080, targetHeight: 1920, crf: 19 };
+  const labelFinishingDracin = `${dimensiFinishingDracin.targetWidth}×${dimensiFinishingDracin.targetHeight}`;
   // Foto karakter referensi (opsional): dikirim sebagai ingredient i2v yang
   // sama ke semua scene agar wajah/pakaian karakter konsisten.
   const [omniKarakterFoto, setOmniKarakterFoto] = useState<File | null>(null);
@@ -1555,16 +1561,16 @@ export default function DracinPage() {
         setOmniBatchStatus(`${catatanServer ? 'Merge server gagal — menggabungkan lokal di perangkat ini. ' : ''}Mengunduh scene ${i + 1}/${urls.length} untuk digabung…`);
         files.push(await fetchVideoFile(urls[i], `scene_${i + 1}.mp4`));
       }
-      setOmniBatchStatus('Menggabungkan semua scene via ffmpeg…');
-      const merged = await concatVideosFFmpeg(files, (msg) => setOmniBatchStatus(msg));
+      setOmniBatchStatus(`Menggabungkan semua scene + finishing ${labelFinishingDracin} (kompres tajam, audio native tanpa subtitle) via ffmpeg…`);
+      const merged = await concatVideosFFmpeg(files, (msg) => setOmniBatchStatus(msg), dimensiFinishingDracin);
       const mergedUrl = URL.createObjectURL(merged);
       if (mergedVideoUrlRef.current) URL.revokeObjectURL(mergedVideoUrlRef.current);
       mergedVideoUrlRef.current = mergedUrl;
       const lengkap = urls.length >= DRACIN_JUMLAH_SCENE;
       setOmniMerged({ url: mergedUrl, scenes: urls.length, lengkap, sumber: 'lokal' });
       setOmniBatchStatus(lengkap
-        ? `Gabungan lokal ${urls.length} scene selesai di perangkat ini — ${urls.length * 15} detik. Unduh MP4-nya sekarang; gabungan lokal tidak tersimpan di server.`
-        : `Gabungan lokal sebagian ${urls.length} dari ${DRACIN_JUMLAH_SCENE} scene selesai di perangkat ini — episode belum selesai. Unduh MP4-nya sekarang; gabungan lokal tidak tersimpan di server.`);
+        ? `Gabungan lokal ${urls.length} scene selesai di perangkat ini — finishing ${labelFinishingDracin}, ${urls.length * 15} detik. Unduh MP4-nya sekarang; gabungan lokal tidak tersimpan di server.`
+        : `Gabungan lokal sebagian ${urls.length} dari ${DRACIN_JUMLAH_SCENE} scene selesai di perangkat ini — finishing ${labelFinishingDracin}, episode belum selesai. Unduh MP4-nya sekarang; gabungan lokal tidak tersimpan di server.`);
     } catch (e: any) {
       tampilErrorDracin(`${catatanServer ? `Merge server gagal (${catatanServer}). ` : ''}Video per scene berhasil dibuat, tetapi gabungan lokal juga gagal: ${e?.message || e}. Masing-masing scene bisa diunduh terpisah di bawah.`, 'batch');
       setOmniBatchStatus('');
@@ -1585,7 +1591,7 @@ export default function DracinPage() {
     if (batchId && authToken) {
       setMergingBatch(true);
       setAppError('');
-      setOmniBatchStatus('Menggabungkan scene di server…');
+      setOmniBatchStatus(`Menggabungkan scene + finishing ${labelFinishingDracin} (kompres tajam, audio native tanpa subtitle) di server…`);
       let catatanServer = '';
       try {
         const res = await fetch(`/api/dracin/batches/${batchId}/merge`, {
@@ -1905,7 +1911,7 @@ export default function DracinPage() {
           <div className="bg-surface border border-border rounded-xl px-4 py-3 mb-6 flex flex-wrap gap-x-5 gap-y-2 text-xs text-muted-foreground">
             <span><strong className="text-foreground">Model:</strong> <code>ARKX Nxbot · Omni Flash 1.2</code></span>
             <span><strong className="text-foreground">API:</strong> Relay ARKX Nxbot (t2v/i2v)</span>
-            <span><strong className="text-foreground">Output:</strong> MP4 · 720p · audio native</span>
+            <span><strong className="text-foreground">Output:</strong> MP4 {labelFinishingDracin} · kompres tajam · audio native tanpa subtitle</span>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-5 mb-6">
@@ -2388,7 +2394,7 @@ export default function DracinPage() {
           <section role="dialog" aria-modal="true" aria-labelledby="dracin-confirm-title" aria-describedby="dracin-confirm-note" className="w-full max-w-lg bg-card border border-border rounded-2xl shadow-2xl p-6 sm:p-8 anim-zoom-in max-h-[90vh] overflow-y-auto">
             <div className="flex items-start justify-between gap-4 mb-4"><h3 id="dracin-confirm-title" className="text-xl font-bold text-foreground">Konfirmasi generasi video</h3><button onClick={() => setOmniConfirmOpen(false)} aria-label="Tutup konfirmasi" className="p-1 rounded-lg text-muted-foreground hover:bg-secondary"><X className="w-5 h-5" /></button></div>
             <p id="dracin-confirm-note" className="text-sm text-muted-foreground leading-relaxed mb-5">Anda akan membuat <strong>{omniScenes.length} video (1 video per scene, masing-masing 15 detik)</strong> lewat ARKX Nxbot, lalu menggabungkannya otomatis jadi <strong>satu video {omniScenes.length * 15} detik</strong> via ffmpeg. Biaya episode ini <strong>{gratisEpisodeDracin ? labelGratisDracin : `${omniScenes.length} × ${formatRupiahDracin(hargaSatuanDracin)} = ${formatRupiahDracin(totalEpisodeDracin)}`}</strong> dipotong dari <strong>saldo ARKX Nxbot</strong> Anda per scene dan dikembalikan otomatis untuk scene yang gagal. Audio & lip sync berasal dari model video (Omni Flash 1.2) — tanpa TTS terpisah dan tanpa kuota Google untuk suara.</p>
-            <dl className="bg-surface border border-border rounded-xl p-4 space-y-2 text-sm mb-5"><div className="flex justify-between gap-3"><dt className="text-muted-foreground">Model</dt><dd className="font-bold text-foreground text-xs">ARKX Nxbot · Omni Flash 1.2</dd></div><div className="flex justify-between gap-3"><dt className="text-muted-foreground">Output</dt><dd className="font-bold text-foreground">{omniScenes.length} video · {omniScenes.length * 15} detik (digabung jadi 1)</dd></div><div className="flex justify-between gap-3"><dt className="text-muted-foreground">Format</dt><dd className="font-bold text-foreground">{omniAspectRatio} · 720p</dd></div><div className="flex justify-between gap-3"><dt className="text-muted-foreground">Biaya episode</dt><dd className="font-bold text-foreground">{gratisEpisodeDracin ? labelGratisDracin : `${omniScenes.length} × ${formatRupiahDracin(hargaSatuanDracin)} = ${formatRupiahDracin(totalEpisodeDracin)}`}</dd></div><div className="flex justify-between gap-3"><dt className="text-muted-foreground">Saldo ARKX Nxbot Anda</dt><dd className="font-bold text-foreground">{dracinWallet ? formatRupiahDracin(dracinWallet.balance) : dracinWalletMemuat ? 'memuat…' : 'belum terbaca'}</dd></div>{saldoKurangDracin > 0 && <div className="flex justify-between gap-3"><dt className="font-bold text-rose-700">Kekurangan saldo</dt><dd className="font-bold text-rose-700">{formatRupiahDracin(saldoKurangDracin)}</dd></div>}</dl>
+            <dl className="bg-surface border border-border rounded-xl p-4 space-y-2 text-sm mb-5"><div className="flex justify-between gap-3"><dt className="text-muted-foreground">Model</dt><dd className="font-bold text-foreground text-xs">ARKX Nxbot · Omni Flash 1.2</dd></div><div className="flex justify-between gap-3"><dt className="text-muted-foreground">Output</dt><dd className="font-bold text-foreground">{omniScenes.length} video · {omniScenes.length * 15} detik (digabung jadi 1)</dd></div><div className="flex justify-between gap-3"><dt className="text-muted-foreground">Format</dt><dd className="font-bold text-foreground">{omniAspectRatio} · MP4 {labelFinishingDracin} kompres tajam</dd></div><div className="flex justify-between gap-3"><dt className="text-muted-foreground">Biaya episode</dt><dd className="font-bold text-foreground">{gratisEpisodeDracin ? labelGratisDracin : `${omniScenes.length} × ${formatRupiahDracin(hargaSatuanDracin)} = ${formatRupiahDracin(totalEpisodeDracin)}`}</dd></div><div className="flex justify-between gap-3"><dt className="text-muted-foreground">Saldo ARKX Nxbot Anda</dt><dd className="font-bold text-foreground">{dracinWallet ? formatRupiahDracin(dracinWallet.balance) : dracinWalletMemuat ? 'memuat…' : 'belum terbaca'}</dd></div>{saldoKurangDracin > 0 && <div className="flex justify-between gap-3"><dt className="font-bold text-rose-700">Kekurangan saldo</dt><dd className="font-bold text-rose-700">{formatRupiahDracin(saldoKurangDracin)}</dd></div>}</dl>
             {sheetKurangDracin.length > 0 && (
               <p role="alert" className="text-xs font-bold text-rose-700 bg-rose-50 border border-rose-200 rounded-xl px-3 py-2.5 leading-relaxed mb-4">
                 ⚠️ Character sheet belum terpasang untuk: {sheetKurangDracin.join(', ')}. Tanpa sheet, wajah/busana tokoh bisa berubah tiap scene dan emosi konfrontasi melemah. Buat sheet-nya dulu di Langkah 5, atau lanjut tetap tanpa referensi untuk tokoh itu.
