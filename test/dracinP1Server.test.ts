@@ -1,5 +1,5 @@
 // ─── P1 server Drama Cina ────────────────────────────────────────────────────
-// Kontrak batch 6 scene × 15 detik, prompt utuh maks 9.000 (tolak eksplisit,
+// Kontrak batch 6 scene × 15 detik, prompt utuh maks 12.000 (tolak eksplisit,
 // bukan potong diam-diam), media sheet terurut + invalid ditolak menyebut
 // scene/tokoh, model dikunci omni_flash, cek saldo total di muka, klaim
 // scene queued→generating, finalisasi stop tidak menimpa in-flight, SSRF
@@ -28,6 +28,9 @@ const { klaimSceneUntukProses, tandaiSceneAntreStopped, urlMediaTerurut } =
 const { fetchAman, validasiUrlEksternal } = await import('../server/lib/unduhAman.js')
 const { parseStudioTarget, reserveStudioUsage, studioModelOrder, STUDIO_ALLOWED_MODELS } =
   await import('../server/lib/studioAi.js')
+const { validateOmniFlashPayload } = await import('../server/lib/arkxNexabot.js')
+const { MAKS_PROMPT_PAYLOAD_DRACIN, MAKS_PROMPT_SCENE_DRACIN } =
+  await import('../shared/dracinSafety.ts')
 
 const PRO_ID = 21
 const MISKIN_ID = 22
@@ -117,22 +120,46 @@ test('prompt 7.329 karakter tersimpan utuh, model dikunci omni_flash walau clien
   assert.equal(input.duration, 15)
 })
 
-test('prompt >9.000 ditolak eksplisit menyebut scene, batch tidak dibuat', async () => {
+test('prompt >12.000 ditolak eksplisit menyebut scene + maks, batch tidak dibuat', async () => {
   const body = bodyValid()
-  body.scenes[4].video_prompt = 'B'.repeat(10_001)
+  body.scenes[4].video_prompt = 'B'.repeat(12_001)
   const { status, json } = await postBatch(body)
   assert.equal(status, 400)
   assert.match(json.error, /scene 5/)
-  assert.match(json.error, /10\.001|10001/)
+  assert.match(json.error, /12\.001|12001/)
+  assert.match(json.error, /maks 12\.000/)
   assert.equal(inputTersimpan(), null)
 })
 
-test('prompt tepat 9.000 diterima', async () => {
+test('prompt 9.925 (kasus error live) dan tepat 12.000 diterima utuh tanpa dipotong', async () => {
   const body = bodyValid()
-  body.scenes[0].video_prompt = 'C'.repeat(9_000)
-  const { status } = await postBatch(body)
-  assert.equal(status, 201)
-  assert.equal(inputTersimpan().scenes[0].video_prompt.length, 9_000)
+  body.scenes[0].video_prompt = 'C'.repeat(9_925)
+  body.scenes[1].video_prompt = 'D'.repeat(12_000)
+  const { status, json } = await postBatch(body)
+  assert.equal(status, 201, JSON.stringify(json))
+  assert.equal(inputTersimpan().scenes[0].video_prompt.length, 9_925)
+  assert.equal(inputTersimpan().scenes[1].video_prompt, 'D'.repeat(12_000))
+})
+
+test('payload worker: scene 12.000 + sisipan staging/continuity lolos validator dracin, jalur umum tetap 10.000', () => {
+  assert.equal(MAKS_PROMPT_SCENE_DRACIN, 12_000)
+  // Scene maks + staging konfrontasi (~230) + continuity lock (~372).
+  const promptWorker = 'E'.repeat(12_602)
+  const dracin = validateOmniFlashPayload(
+    { mode: 't2v', prompt: promptWorker, aspect_ratio: '9:16', resolution: 1080, duration: 15 },
+    { maksPrompt: MAKS_PROMPT_PAYLOAD_DRACIN },
+  )
+  assert.equal(dracin.ok, true, JSON.stringify(dracin))
+  if (dracin.ok) assert.equal(String(dracin.payload.prompt).length, 12_602)
+  const umum = validateOmniFlashPayload({ mode: 't2v', prompt: promptWorker, duration: 15 })
+  assert.equal(umum.ok, false)
+  if (!umum.ok) assert.match(umum.error, /maks 10000/)
+  const lewat = validateOmniFlashPayload(
+    { mode: 't2v', prompt: 'F'.repeat(MAKS_PROMPT_PAYLOAD_DRACIN + 1), duration: 15 },
+    { maksPrompt: MAKS_PROMPT_PAYLOAD_DRACIN },
+  )
+  assert.equal(lewat.ok, false)
+  if (!lewat.ok) assert.match(lewat.error, /maks 14000/)
 })
 
 test('5 dan 7 scene ditolak; durasi selain 15 ditolak', async () => {

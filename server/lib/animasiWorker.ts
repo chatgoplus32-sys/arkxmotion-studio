@@ -57,7 +57,7 @@ import { recordStudioUsage, studioGeminiKey } from './studioAi.js'
 import { buatAss } from './shortsWorker.js'
 import { cleanVideoWatermark } from './watermarkCleaner.js'
 import { isAdminUser } from './nexabotChargeTicket.js'
-import { amankanPromptAwalDracin, catatanRetrySafetyDracin, ditolakSafetyFilterDracin, lembutkanPromptSafetyDracin, MAKS_RETRY_SAFETY_DRACIN, PESAN_SAFETY_FINAL_DRACIN } from '../../shared/dracinSafety.js'
+import { amankanPromptAwalDracin, catatanRetrySafetyDracin, ditolakSafetyFilterDracin, lembutkanPromptSafetyDracin, MAKS_PROMPT_PAYLOAD_DRACIN, MAKS_RETRY_SAFETY_DRACIN, PESAN_SAFETY_FINAL_DRACIN } from '../../shared/dracinSafety.js'
 import { fetchAman } from './unduhAman.js'
 import { teksDiharapkanDariVoiceoverDracin, verifikasiAudioSceneDracin } from './dracinVerifikasi.js'
 
@@ -611,7 +611,7 @@ async function prosesScene(
         duration: input.duration,
         ...(adaMediaKarakter ? { media: mediaKarakter } : {}),
         ...(!adaMediaKarakter && input.model === 'omni_lama' ? { model: 'omni_lama' } : {}),
-      })
+      }, input.mode === 'dracin' ? { maksPrompt: MAKS_PROMPT_PAYLOAD_DRACIN } : {})
       if (validasi.ok === false) {
         refund(usageId)
         throw new Error(validasi.error)

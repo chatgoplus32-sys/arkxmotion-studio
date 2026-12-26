@@ -13,6 +13,23 @@
 // dengan pelembutan progresif 5 level, dan prompt sejak awal (hulu) sudah
 // dibersihkan dari frasa pemicu kekerasan fisik paling keras.
 
+/**
+ * Batas prompt video per scene Drama Cina (keputusan operator
+ * 2026-12-26): maks 12.000 karakter. Lebih dari itu ditolak eksplisit
+ * menyebut scene — prompt TIDAK pernah dipotong diam-diam, supaya
+ * dialog/beat di ekor prompt tidak hilang.
+ */
+export const MAKS_PROMPT_SCENE_DRACIN = 12_000
+
+/**
+ * Batas prompt payload Omni untuk submit Drama Cina: scene maks 12.000
+ * ditambah sisipan worker (staging konfrontasi verbal + continuity
+ * lock + dialog lock retry + bingkai safety) yang totalnya < 2.000
+ * karakter. Tanpa ruang ini scene 12.000 yang sah akan ditolak
+ * validator payload 10.000 di worker. Jalur Omni lain tetap 10.000.
+ */
+export const MAKS_PROMPT_PAYLOAD_DRACIN = 14_000
+
 /** Penolakan filter keamanan upstream (submit maupun poll). */
 export function ditolakSafetyFilterDracin(pesan: unknown): boolean {
   const teks = String((pesan as any)?.message || pesan || '')

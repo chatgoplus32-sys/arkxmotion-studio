@@ -211,15 +211,19 @@ const OMNI_MEDIA_RULES: Record<ArkxApiOmniFlashMode, { images: [number, number];
   extend: { images: [0, 0], videos: [1, 1] },
 }
 
-function validateOmniFlash(body: Record<string, unknown>): Validation {
+function validateOmniFlash(body: Record<string, unknown>, maksPrompt = 10_000): Validation {
   const unknown = rejectUnknown(body, ['model', 'mode', 'prompt', 'media', 'aspect_ratio', 'resolution', 'duration'], 'omni_flash')
   if (unknown) return bad(unknown)
   const mode = String(body.mode || 't2v').trim().toLowerCase() as ArkxApiOmniFlashMode
   if (!(ARKX_API_OMNI_FLASH_MODES as readonly string[]).includes(mode)) {
     return bad(`mode harus salah satu: ${ARKX_API_OMNI_FLASH_MODES.join(', ')}.`)
   }
-  const prompt = promptOf(body)
-  if (!prompt) return bad('prompt wajib diisi untuk omni_flash (maks 10000 karakter).')
+  // Batas umum 10.000; pemanggil internal Drama Cina boleh menaikkan
+  // (scene 12.000 + sisipan worker) — prompt tidak dipotong diam-diam,
+  // yang melebihi batas ditolak eksplisit. Mode r2v tetap dikunci
+  // kontrak bersama 10.000 di normalizeOmniR2vPayload.
+  const prompt = promptOf(body, maksPrompt)
+  if (!prompt) return bad(`prompt wajib diisi untuk omni_flash (maks ${maksPrompt} karakter).`)
   const media = parseMedia(body)
   if ('error' in media) return bad(media.error)
   const rule = OMNI_MEDIA_RULES[mode]
@@ -450,11 +454,15 @@ function validateVoiceClone(body: Record<string, unknown>): Validation {
   return good('voice_clone', { name, gender, audio, filename })
 }
 
-export function validateNexabotPayload(modelId: string, raw: unknown): Validation {
+export function validateNexabotPayload(
+  modelId: string,
+  raw: unknown,
+  opsi: { maksPromptOmniFlash?: number } = {},
+): Validation {
   const body = bodyObject(raw)
   if (!body) return bad('Body generate tidak valid.')
   switch (modelId) {
-    case 'omni_flash': return validateOmniFlash(body)
+    case 'omni_flash': return validateOmniFlash(body, opsi.maksPromptOmniFlash)
     case 'omni_lama': return validateOmniLama(body)
     case 'nexabot_image': return validateImage(body)
     case 'nexabot_gpt_image': return validateGptImage(body)
@@ -469,8 +477,9 @@ export function validateNexabotPayload(modelId: string, raw: unknown): Validatio
 /** Kompatibilitas pemanggil lama. */
 export function validateOmniFlashPayload(
   raw: unknown,
+  opsi: { maksPrompt?: number } = {},
 ): { ok: true; payload: Record<string, unknown> } | { ok: false; error: string } {
-  const result = validateNexabotPayload('omni_flash', raw)
+  const result = validateNexabotPayload('omni_flash', raw, { maksPromptOmniFlash: opsi.maksPrompt })
   if (result.ok) return { ok: true, payload: result.value.payload }
   return { ok: false, error: (result as { error: string }).error }
 }

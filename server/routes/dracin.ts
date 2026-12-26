@@ -15,14 +15,14 @@ import { getLicenseState } from '../lib/license.js'
 import { antrekanUlangSceneBatch, gabungBatchSelesai, kickAnimasiBatch, type AnimasiInput, type MediaTokoh } from '../lib/animasiWorker.js'
 import { SHORTS_SUB_COLORS } from '../lib/shortsWorker.js'
 import { cekSaldoUntukGenerate } from './nexabotWallet.js'
-import { bolehRetrySceneDracin, batchMasihMemprosesDracin } from '../../shared/dracinSafety.js'
+import { bolehRetrySceneDracin, batchMasihMemprosesDracin, MAKS_PROMPT_SCENE_DRACIN } from '../../shared/dracinSafety.js'
 
 const router = Router()
 /** Kontrak episode Drama Cina: tepat 6 scene × tepat 15 detik. */
 const JUMLAH_SCENE = 6
 const DURASI_SCENE = 15
-/** Prompt video per scene maks 10.000 karakter; lebih = ditolak, bukan dipotong diam-diam. */
-const MAKS_PROMPT = 9_000 // + staging/continuity worker, batas payload 10.000
+/** Prompt video per scene maks 12.000 karakter; lebih = ditolak, bukan dipotong diam-diam. */
+const MAKS_PROMPT = MAKS_PROMPT_SCENE_DRACIN // sisipan worker ditampung batas payload dracin 14.000
 /** Referensi sheet per scene maks 5 (batas ingredients i2v). */
 const MAKS_MEDIA_PER_SCENE = 5
 
