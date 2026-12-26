@@ -1091,6 +1091,7 @@ export default function LandingPage() {
             <ul className="mt-3 space-y-2 text-[13px]">
               <li><Link to="/terms" className="text-white/65 transition hover:text-white">Syarat Layanan</Link></li>
               <li><Link to="/privacy" className="text-white/65 transition hover:text-white">Kebijakan Privasi</Link></li>
+              <li><Link to="/status" className="text-white/65 transition hover:text-white">Status Layanan</Link></li>
               <li><Link to="/register" className="text-white/65 transition hover:text-white">Daftar Pro</Link></li>
               <li><Link to="/login" className="text-white/65 transition hover:text-white">Login</Link></li>
             </ul>

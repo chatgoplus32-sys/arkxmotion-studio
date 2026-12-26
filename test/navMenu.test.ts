@@ -2,8 +2,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { NAV_GROUPS, NAV_ITEMS, BOTTOM_NAV, DASHBOARD_SHORTCUTS, itemsInGroup, searchNav } from '../src/lib/navMenu'
 
-test('semua menu member lama tetap ada (39 item, tanpa duplikat rute)', () => {
-  assert.equal(NAV_ITEMS.length, 39)
+test('semua menu member lama tetap ada (40 item, tanpa duplikat rute)', () => {
+  assert.equal(NAV_ITEMS.length, 40)
   assert.equal(new Set(NAV_ITEMS.map((i) => i.href)).size, NAV_ITEMS.length)
   for (const href of ['/dashboard','/hasil','/queue','/generate/image-to-video','/generate/image-studio','/saldo','/settings','/providers'])
     assert.ok(NAV_ITEMS.some((i) => i.href === href), href)
@@ -36,7 +36,7 @@ test('bottom nav & shortcut dashboard menunjuk rute menu yang ada', () => {
 test('member Free hanya Image to Video + Edit Image, fitur lain Pro', async () => {
   const { NAV_ITEMS, FREE_FEATURE_HREFS } = await import('../src/lib/navMenu.ts')
   assert.deepEqual([...FREE_FEATURE_HREFS], ['/generate/image-to-video', '/generate/edit-image'])
-  const akun = new Set(['/dashboard', '/hasil', '/queue', '/my-generation-activity', '/saldo', '/license', '/providers', '/tools/gemini-keys', '/settings'])
+  const akun = new Set(['/dashboard', '/hasil', '/queue', '/my-generation-activity', '/status', '/saldo', '/license', '/providers', '/tools/gemini-keys', '/settings'])
   for (const item of NAV_ITEMS) {
     if (akun.has(item.href) || FREE_FEATURE_HREFS.includes(item.href as any)) {
       assert.ok(!item.pro, `${item.href} harus terbuka untuk Free`)

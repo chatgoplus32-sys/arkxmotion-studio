@@ -29,6 +29,7 @@ import ForgotPasswordPage from '@/pages/ForgotPassword'
 import ResetPasswordPage from '@/pages/ResetPassword'
 import TermsPage from '@/pages/TermsPage'
 import PrivacyPage from '@/pages/PrivacyPage'
+import PublicStatusPage from '@/pages/PublicStatusPage'
 import RouteMeta from '@/components/seo/RouteMeta'
 import NotFoundPage from '@/pages/NotFound'
 
@@ -388,6 +389,7 @@ export default function App() {
         <Route path="/docs" element={<PortalDocsPage />} />
         <Route path="/terms" element={<TermsPage />} />
         <Route path="/privacy" element={<PrivacyPage />} />
+        <Route path="/status" element={<PublicStatusPage />} />
         <Route
           path="/*"
           element={

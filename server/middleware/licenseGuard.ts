@@ -34,7 +34,7 @@ function getJwtSecret(): string {
   return secret
 }
 
-const PUBLIC_EXEMPT_PREFIXES = ['/api/public/velianpay/webhook', '/api/public/maintenance', '/api/public/pricing', '/api/public/stats']
+const PUBLIC_EXEMPT_PREFIXES = ['/api/public/velianpay/webhook', '/api/public/maintenance', '/api/public/pricing', '/api/public/stats', '/api/public/status']
 
 /**
  * Apakah request ini termasuk "fitur generate" yang dijaga guard?

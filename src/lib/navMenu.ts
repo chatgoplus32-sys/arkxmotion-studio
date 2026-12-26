@@ -46,6 +46,7 @@ export const NAV_ITEMS: NavMenuItem[] = [
   { label: 'Hasil Saya', desc: 'Semua video & gambar yang sudah kamu buat', href: '/hasil', icon: 'Images', group: 'utama', keywords: ['galeri', 'gallery', 'hasil', 'unduh', 'download', 'file saya'] },
   { label: 'Proses Berjalan', desc: 'Pembuatan yang sedang antre/berjalan', href: '/queue', icon: 'ListOrdered', group: 'utama', keywords: ['antrean', 'antrian', 'queue', 'menunggu', 'proses'] },
   { label: 'Riwayat Generate', desc: 'Status pembuatan video kamu', href: '/my-generation-activity', icon: 'Activity', group: 'utama', keywords: ['aktivitas', 'riwayat', 'status', 'history'] },
+  { label: 'Status Layanan', desc: 'Cek web & fitur lagi normal atau gangguan', href: '/status', icon: 'Activity', group: 'utama', keywords: ['status layanan', 'gangguan', 'maintenance', 'server down', 'provider error'] },
   // Buat Video
   { label: 'Gambar Jadi Video', desc: 'Ubah foto/gambar menjadi video (Image to Video)', href: '/generate/image-to-video', icon: 'Image', group: 'video', keywords: ['image to video', 'foto jadi video', 'gambar bergerak', 'animasi foto', 'i2v', 'teks jadi video', 'buat video'] },
   { label: 'Motion Control', desc: 'Foto karakter bergerak mengikuti video contoh', href: '/generate/motion', icon: 'Video', group: 'video', pro: true, keywords: ['motion control', 'karakter ikuti gerakan', 'joget', 'menari', 'gerakan', 'dance'] },
