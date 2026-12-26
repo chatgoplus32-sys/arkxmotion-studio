@@ -1,60 +1,213 @@
 #!/bin/bash
-# Deploy otomatis dari webhook GitHub — cepat + lancar tiap push:
-# 1. Lock (flock): dua deploy tidak pernah jalan bersamaan.
-# 2. Antrean digabung: push saat deploy berjalan menandai pending; putaran
-#    berikut fetch origin/main terbaru dan SKIP bila commit itu sudah live
-#    (push beruntun tidak deploy tiap commit lama, cukup yang terbaru).
-# 3. reset --hard origin/main: file tracked kotor hasil build di server
-#    tidak menggagalkan deploy. File untracked (.env, upload) tidak disentuh.
-# 4. Build hanya yang perlu, dari diff commit lama -> baru:
-#    - frontend berubah: vite build saja (~4 dtk; tsc frontend ~47 dtk
-#      dilewati di deploy, gerbang typecheck/test di sebelum push) ke
-#      dist-next lalu swap, tanpa restart (statis dilayani dari disk).
-#    - backend berubah: typecheck backend saja (~11 dtk), paralel dengan
-#      vite bila dua-duanya berubah, lalu pm2 restart.
-#    - docs/test saja: tanpa build, tanpa restart.
-#    - npm ci hanya bila package-lock.json berubah.
-# 5. Health check ringkas /api/health/live lokal, poll 0,5 detik.
+# Deploy otomatis dari webhook GitHub — cepat, dan setiap push dari mana pun
+# pasti live tanpa nyangkut/tertinggal/gagal diam-diam. Antisipasi kegagalan:
+# 1. Script menyalin dirinya ke /tmp lalu exec salinan itu: `git reset --hard`
+#    yang memperbarui script ini di tengah jalan tidak merusak eksekusi bash
+#    (bash membaca file script berdasarkan offset).
+# 2. Lock flock + heartbeat + watchdog: dua deploy tidak pernah bersamaan.
+#    Push saat deploy berjalan TIDAK keluar begitu saja (race lama: pending
+#    tertinggal tanpa ada yang menjalankan) — ia menunggu lock, lalu
+#    menjalankan putarannya sendiri (skip bila commit sudah live). Lock yang
+#    dipegang proses macet (heartbeat basi) dibunuh watchdog, lock sembuh.
+# 3. Antrean selalu commit terbaru: tiap putaran/percobaan fetch origin/main
+#    terbaru (refspec paksa, anti "incorrect old value" balapan fetch) dan
+#    skip bila sudah live — push beruntun tidak deploy commit lama.
+# 4. Retry terbatas per tahap transient: fetch/reset 3x, npm ci 2x (kedua
+#    tanpa prefer-offline), pm2 2x (+fallback pm2 start bila proses hilang),
+#    deploy keseluruhan maks 3 percobaan backoff. Build/typecheck gagal
+#    di-retry sekali (OOM sesaat), lalu berhenti jelas — bukan loop selamanya.
+# 5. Build gagal = versi lama tetap jalan: build ke dist-next, swap hanya
+#    sesudah semua gerbang lolos, disk di-reset balik ke commit live lama.
+# 6. Health gagal = restart ulang sekali; masih gagal = rollback penuh
+#    (commit lama + dist lama + npm ci bila lockfile beda + restart + health).
+# 7. Status file atomik (tmp+mv) dan selalu akurat: berjalan/ok/gagal/
+#    rollback-ok + tahap + percobaan; trap menulis status bila terhenti.
+#    Kegagalan final = log jelas + alert webhook bila ALERT_WEBHOOK_URL ada.
+# 8. Semua perintah eksternal dibungkus timeout: tidak ada tahap yang bisa
+#    menggantung selamanya.
+# Build hanya yang perlu (diff): frontend=vite ke dist-next tanpa restart,
+# backend=typecheck backend + pm2 restart, docs/test=tanpa build/restart,
+# npm ci hanya bila package-lock.json berubah.
 set -u
-cd "$(dirname "$0")/.." || exit 1
+
+# --- Salin diri sendiri sebelum reset --hard bisa menimpa file ini ---
+if [ -z "${ARKX_DEPLOY_COPIED:-}" ]; then
+  script_abs="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
+  cd "$(dirname "$0")/.." || exit 1
+  salinan=$(mktemp /tmp/arkx-deploy-run.XXXXXX.sh) || exit 1
+  cp "$script_abs" "$salinan" || exit 1
+  ARKX_DEPLOY_COPIED=1 ARKX_DEPLOY_ROOT="$PWD" exec bash "$salinan" "$@"
+fi
+cd "${ARKX_DEPLOY_ROOT:-$(dirname "$0")/..}" || exit 1
 
 LOG="${DEPLOY_LOG:-/tmp/deploy-webhook.log}"
-LOCK="/tmp/arkx-deploy.lock"
-PENDING="/tmp/arkx-deploy.pending"
-STATUS="/tmp/arkx-deploy.status"
+LOCK="${DEPLOY_LOCK:-/tmp/arkx-deploy.lock}"
+PENDING="${DEPLOY_PENDING:-/tmp/arkx-deploy.pending}"
+STATUS="${DEPLOY_STATUS:-/tmp/arkx-deploy.status}"
+HEARTBEAT="${DEPLOY_HEARTBEAT:-/tmp/arkx-deploy.heartbeat}"
+HOLDER="${DEPLOY_HOLDER:-/tmp/arkx-deploy.holder}"
+LOCK_WAIT="${DEPLOY_LOCK_WAIT:-1800}"        # maks menunggu deploy lain (detik)
+HEARTBEAT_STALE="${DEPLOY_HEARTBEAT_STALE:-180}" # heartbeat basi = macet
+MAX_PERCOBAAN="${DEPLOY_MAX_PERCOBAAN:-3}"
+RETRY_DELAY="${DEPLOY_RETRY_DELAY:-5}"       # backoff dasar antar percobaan
+HEALTH_TRIES="${DEPLOY_HEALTH_TRIES:-60}"    # x 0,5 detik
 exec >>"$LOG" 2>&1
+
+# Log jangan tumbuh tanpa batas di /tmp.
+if [ -f "$LOG" ] && [ "$(stat -c %s "$LOG" 2>/dev/null || echo 0)" -gt 10485760 ]; then
+  tail -c 2097152 "$LOG" > "$LOG.tmp" 2>/dev/null && mv "$LOG.tmp" "$LOG"
+  exec >>"$LOG" 2>&1
+fi
 
 log() { echo "[$(date '+%Y-%m-%d %H:%M:%S %Z')] $*"; }
 sekarang_ms() { date +%s%3N; }
 
-# Antrean: kalau deploy lain sedang jalan, tandai pending dan keluar.
-# Deploy yang berjalan akan mengulang putaran untuk mengambil push ini.
-exec 9>"$LOCK"
-if ! flock -n 9; then
-  touch "$PENDING"
-  log "deploy lain berjalan — push ini diantrekan (pending)"
-  exit 0
-fi
+STAGE="mulai"
+TARGET="?"
+SEBELUM="none"
+PERCOBAAN=0
+STATUS_FINAL=0
+HB_PID=""
 
+# Status atomik: pembaca tidak pernah melihat file setengah tertulis.
+status_tulis() {
+  local tmp="$STATUS.tmp.$$"
+  echo "$1" > "$tmp" && mv "$tmp" "$STATUS"
+}
+
+alert() {
+  log "ALERT: $*"
+  local url="${ALERT_WEBHOOK_URL:-}"
+  if [ -z "$url" ] && [ -f .env ]; then
+    url=$(grep -E '^ALERT_WEBHOOK_URL=' .env | tail -1 | cut -d= -f2- | tr -d '"'"'"' \r')
+  fi
+  [ -n "$url" ] || return 0
+  curl -fsS --max-time 5 -H 'Content-Type: application/json' \
+    -d "{\"content\":\"🔴 Deploy arkxmotion-studio: $*\",\"text\":\"🔴 Deploy arkxmotion-studio: $*\"}" \
+    "$url" >/dev/null 2>&1 || log "alert webhook gagal terkirim"
+}
+
+cleanup() {
+  [ -n "$HB_PID" ] && kill "$HB_PID" 2>/dev/null
+  if [ "$STATUS_FINAL" != 1 ]; then
+    status_tulis "gagal $TARGET $(date -Is) tahap=$STAGE percobaan=$PERCOBAAN terhenti"
+    log "deploy terhenti di tahap $STAGE (target $TARGET)"
+  fi
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+# coba <maks> <jeda-detik> <perintah...>: retry terbatas tahap transient.
+coba() {
+  local maks=$1 jeda=$2 i
+  shift 2
+  for i in $(seq 1 "$maks"); do
+    "$@" && return 0
+    if [ "$i" -lt "$maks" ]; then
+      log "tahap $STAGE gagal (percobaan $i/$maks) — ulangi dalam ${jeda}s: $*"
+      sleep "$jeda"
+      jeda=$((jeda * 2))
+    fi
+  done
+  return 1
+}
+
+health_ok() {
+  local tries=${1:-$HEALTH_TRIES} i
+  for i in $(seq 1 "$tries"); do
+    if curl -fsS --max-time 2 "http://127.0.0.1:${PORT:-6000}/api/health/live" >/dev/null 2>&1; then
+      return 0
+    fi
+    sleep 0.5
+  done
+  return 1
+}
+
+pm2_nyalakan() {
+  # Restart; bila proses hilang dari pm2 (crash/terhapus), start dari ecosystem.
+  timeout -k 5 60 pm2 restart arkxmotion --update-env 2>/dev/null \
+    || timeout -k 5 60 pm2 start ecosystem.config.cjs
+}
+
+npm_ci() {
+  STAGE="npm-ci"
+  log "package-lock berubah — npm ci"
+  timeout -k 10 900 npm ci --no-audit --no-fund --prefer-offline && return 0
+  log "npm ci gagal — ulangi tanpa prefer-offline"
+  sleep "$RETRY_DELAY"
+  timeout -k 10 900 npm ci --no-audit --no-fund
+}
+
+# Kembalikan disk ke commit live lama (build gagal: versi lama tetap jalan,
+# file di disk konsisten dengan proses yang berjalan).
+disk_balikin() {
+  rm -rf dist-next
+  if [ "$SEBELUM" != "none" ] && [ "$(git rev-parse HEAD 2>/dev/null)" != "$SEBELUM" ]; then
+    log "disk dikembalikan ke commit live lama $SEBELUM"
+    coba 3 2 timeout -k 5 60 git reset --hard "$SEBELUM" || \
+      log "PERINGATAN: reset balik ke $SEBELUM gagal — deploy berikut akan memperbaikinya"
+  fi
+}
+
+# Rollback penuh sesudah health gagal: commit lama + dist lama + restart.
+rollback() {
+  STAGE="rollback"
+  log "ROLLBACK ke $SEBELUM (target gagal $TARGET)"
+  local lock_gagal lock_lama
+  lock_gagal=$(md5sum package-lock.json 2>/dev/null | cut -d' ' -f1)
+  if [ "$SEBELUM" != "none" ]; then
+    coba 3 2 timeout -k 5 60 git reset --hard "$SEBELUM" || return 1
+  fi
+  if [ -d dist-old ]; then
+    rm -rf dist-gagal
+    [ -d dist ] && mv dist dist-gagal
+    mv dist-old dist || return 1
+    rm -rf dist-gagal
+  fi
+  lock_lama=$(md5sum package-lock.json 2>/dev/null | cut -d' ' -f1)
+  if [ "$lock_gagal" != "$lock_lama" ]; then
+    npm_ci || log "PERINGATAN: npm ci rollback gagal — lanjut restart versi lama"
+  fi
+  coba 2 3 pm2_nyalakan || return 1
+  health_ok && return 0
+  log "health rollback pun belum ok — restart ulang sekali lagi"
+  coba 2 3 pm2_nyalakan || return 1
+  health_ok
+}
+
+# Return: 0 live, 1 gagal transient (boleh retry), 2 gagal final (berhenti).
 deploy_sekali() {
-  local mulai sebelum target lock_sebelum lock_sesudah berubah
+  local mulai lock_sebelum lock_sesudah berubah
   local perlu_frontend=0 perlu_restart=0 perlu_cek_backend=0
   mulai=$(sekarang_ms)
-  sebelum=$(git rev-parse HEAD 2>/dev/null || echo none)
+  SEBELUM=$(git rev-parse HEAD 2>/dev/null || echo none)
   lock_sebelum=$(md5sum package-lock.json 2>/dev/null | cut -d' ' -f1)
 
-  git fetch --no-tags origin main || return 1
-  target=$(git rev-parse origin/main)
+  # Pemulihan sisa deploy yang terhenti di tengah swap dist.
+  if [ ! -d dist ] && [ -d dist-old ]; then
+    log "dist hilang tapi dist-old ada (deploy terhenti) — pulihkan dist-old"
+    mv dist-old dist
+  fi
+  rm -rf dist-next
+
+  STAGE="fetch"
+  status_tulis "berjalan ? $(date -Is) tahap=fetch percobaan=$PERCOBAAN"
+  # Refspec paksa: balapan fetch tidak lagi gagal "incorrect old value".
+  coba 3 2 timeout -k 5 60 git fetch --no-tags origin \
+    +refs/heads/main:refs/remotes/origin/main || return 1
+  TARGET=$(git rev-parse origin/main)
 
   # Push antre yang commit-nya sudah termasuk deploy sebelumnya: selesai.
-  if [ "$sebelum" = "$target" ] && [ -f dist/index.html ] \
-     && grep -q "^ok $target " "$STATUS" 2>/dev/null; then
-    log "sudah live di $target — deploy dilewati (push tergabung)"
+  if [ "$SEBELUM" = "$TARGET" ] && [ -f dist/index.html ] \
+     && grep -q "^ok $TARGET " "$STATUS" 2>/dev/null; then
+    log "sudah live di $TARGET — deploy dilewati (push tergabung)"
+    status_tulis "ok $TARGET $(date -Is) 0ms tergabung"
     return 0
   fi
 
   # Klasifikasi perubahan; diff gagal (history lompat) = anggap semua.
-  if [ "$sebelum" != "none" ] && berubah=$(git diff --name-only "$sebelum" "$target" 2>/dev/null); then
+  if [ "$SEBELUM" != "none" ] && berubah=$(git diff --name-only "$SEBELUM" "$TARGET" 2>/dev/null); then
     local f
     while IFS= read -r f; do
       [ -z "$f" ] && continue
@@ -78,85 +231,181 @@ deploy_sekali() {
   fi
   [ -f dist/index.html ] || perlu_frontend=1
 
-  git reset --hard origin/main || return 1
-  log "deploy $sebelum -> $target (frontend=$perlu_frontend restart=$perlu_restart cek_backend=$perlu_cek_backend)"
+  STAGE="reset"
+  status_tulis "berjalan $TARGET $(date -Is) tahap=reset percobaan=$PERCOBAAN"
+  coba 3 2 timeout -k 5 60 git reset --hard origin/main || return 1
+  log "deploy $SEBELUM -> $TARGET percobaan $PERCOBAAN (frontend=$perlu_frontend restart=$perlu_restart cek_backend=$perlu_cek_backend)"
 
   lock_sesudah=$(md5sum package-lock.json 2>/dev/null | cut -d' ' -f1)
   if [ "$lock_sebelum" != "$lock_sesudah" ]; then
-    log "package-lock berubah — npm ci"
-    npm ci --no-audit --no-fund --prefer-offline || return 1
+    if ! npm_ci; then
+      disk_balikin
+      return 1
+    fi
   fi
 
   # Backend typecheck jalan paralel dengan build frontend.
   local pid_cek=""
   if [ "$perlu_cek_backend" = 1 ]; then
-    ./node_modules/.bin/tsc -p tsconfig.backend.json &
+    timeout -k 10 300 ./node_modules/.bin/tsc -p tsconfig.backend.json &
     pid_cek=$!
   fi
 
   if [ "$perlu_frontend" = 1 ]; then
+    STAGE="build-frontend"
+    status_tulis "berjalan $TARGET $(date -Is) tahap=build-frontend percobaan=$PERCOBAAN"
     log "vite build -> dist-next"
-    rm -rf dist-next
-    if ! ./node_modules/.bin/vite build --outDir dist-next; then
+    if ! timeout -k 10 300 ./node_modules/.bin/vite build --outDir dist-next; then
       [ -n "$pid_cek" ] && wait "$pid_cek"
-      rm -rf dist-next
-      return 1
+      log "build frontend GAGAL — versi lama tetap jalan"
+      disk_balikin
+      # Retry sekali untuk OOM sesaat; kedua kali = final.
+      [ "$PERCOBAAN" -lt 2 ] && return 1 || return 2
     fi
-    node scripts/update-sitemap.mjs dist-next || true
+    timeout -k 5 60 node scripts/update-sitemap.mjs dist-next || true
   fi
 
   if [ -n "$pid_cek" ]; then
+    STAGE="typecheck-backend"
     if ! wait "$pid_cek"; then
       log "typecheck backend GAGAL — deploy dibatalkan, versi lama tetap jalan"
-      rm -rf dist-next
+      disk_balikin
+      [ "$PERCOBAAN" -lt 2 ] && return 1 || return 2
+    fi
+  fi
+
+  # Swap dist sesudah semua gerbang lolos. dist-old DIPERTAHANKAN sampai
+  # health ok supaya rollback bisa mengembalikan frontend lama persis.
+  if [ "$perlu_frontend" = 1 ]; then
+    STAGE="swap-dist"
+    rm -rf dist-old
+    [ -d dist ] && mv dist dist-old
+    if ! mv dist-next dist; then
+      [ -d dist-old ] && mv dist-old dist
+      disk_balikin
       return 1
     fi
   fi
 
-  # Swap dist sesudah semua gerbang lolos: nyaris atomik, tanpa jendela
-  # dist kosong selama build.
-  if [ "$perlu_frontend" = 1 ]; then
-    rm -rf dist-old
-    [ -d dist ] && mv dist dist-old
-    mv dist-next dist || return 1
-    rm -rf dist-old
-  fi
-
   if [ "$perlu_restart" = 1 ]; then
+    STAGE="restart"
+    status_tulis "berjalan $TARGET $(date -Is) tahap=restart percobaan=$PERCOBAAN"
     log "pm2 restart arkxmotion"
-    pm2 restart arkxmotion --update-env || return 1
+    if ! coba 2 3 pm2_nyalakan; then
+      log "pm2 restart GAGAL"
+      rollback && status_tulis "rollback-ok $SEBELUM $(date -Is) target-gagal=$TARGET tahap=restart"
+      return 1
+    fi
   else
     log "tanpa restart (frontend/docs saja, statis dari disk)"
   fi
 
-  # Health check ringkas: liveness lokal saja (bukan /api/health dalam
-  # yang menyentuh upstream), poll rapat maks ~30 detik.
-  local i
-  for i in $(seq 1 60); do
-    if curl -fsS --max-time 2 "http://127.0.0.1:${PORT:-6000}/api/health/live" >/dev/null 2>&1; then
-      local durasi=$(( $(sekarang_ms) - mulai ))
-      log "health ok (percobaan $i) — deploy $target selesai dalam ${durasi}ms"
-      echo "ok $target $(date -Is) ${durasi}ms" > "$STATUS"
-      return 0
+  STAGE="health"
+  status_tulis "berjalan $TARGET $(date -Is) tahap=health percobaan=$PERCOBAAN"
+  if ! health_ok; then
+    log "health belum ok — restart ulang sekali"
+    coba 2 3 pm2_nyalakan
+    if ! health_ok; then
+      log "health tetap gagal sesudah restart ulang ($TARGET)"
+      if rollback; then
+        status_tulis "rollback-ok $SEBELUM $(date -Is) target-gagal=$TARGET tahap=health"
+        alert "health gagal di $TARGET — sudah rollback ke $SEBELUM, versi lama live"
+      else
+        status_tulis "gagal $TARGET $(date -Is) tahap=health rollback-gagal"
+        alert "health gagal di $TARGET DAN rollback ke $SEBELUM gagal — cek server sekarang"
+      fi
+      # Commit yang sama akan crash lagi: jangan retry, status jelas.
+      return 2
     fi
-    sleep 0.5
-  done
-  log "PERINGATAN: health belum ok 30 detik sesudah restart ($target)"
-  echo "health-gagal $target $(date -Is)" > "$STATUS"
-  return 1
+  fi
+
+  rm -rf dist-old
+  local durasi=$(( $(sekarang_ms) - mulai ))
+  log "health ok — deploy $TARGET selesai dalam ${durasi}ms (percobaan $PERCOBAAN)"
+  status_tulis "ok $TARGET $(date -Is) ${durasi}ms percobaan=$PERCOBAAN"
+  return 0
 }
 
+# --- Lock + antrean yang tidak pernah tertinggal ---
+exec 9>"$LOCK"
+if ! flock -n 9; then
+  touch "$PENDING"
+  log "deploy lain berjalan — push ini antre menunggu lock (tidak dibuang)"
+  menunggu=0
+  while ! flock -w 5 9; do
+    menunggu=$((menunggu + 5))
+    # Watchdog lock basi: pemegang lock macet (heartbeat basi + proses tua)
+    # dibunuh supaya antrean sembuh sendiri, bukan nyangkut selamanya.
+    holder_pid=$(cut -d' ' -f1 "$HOLDER" 2>/dev/null)
+    holder_mulai=$(cut -d' ' -f2 "$HOLDER" 2>/dev/null)
+    hb_mtime=$(stat -c %Y "$HEARTBEAT" 2>/dev/null || echo 0)
+    kini=$(date +%s)
+    if [ -n "${holder_pid:-}" ] && [ "$holder_pid" != "$$" ] \
+       && [ $((kini - hb_mtime)) -gt "$HEARTBEAT_STALE" ] \
+       && [ $((kini - ${holder_mulai:-kini})) -gt "$HEARTBEAT_STALE" ] \
+       && kill -0 "$holder_pid" 2>/dev/null; then
+      log "WATCHDOG: deploy pid $holder_pid macet (heartbeat basi $((kini - hb_mtime))s) — bunuh, lock disembuhkan"
+      kill -TERM -- "-$holder_pid" 2>/dev/null || kill -TERM "$holder_pid" 2>/dev/null
+      sleep 3
+      kill -KILL -- "-$holder_pid" 2>/dev/null || kill -KILL "$holder_pid" 2>/dev/null
+    fi
+    if [ "$menunggu" -ge "$LOCK_WAIT" ]; then
+      STATUS_FINAL=1
+      status_tulis "gagal ? $(date -Is) tahap=lock-timeout menunggu=${menunggu}s"
+      alert "deploy antre ${menunggu}s tidak dapat lock — push belum live, cek server"
+      log "menunggu lock ${menunggu}s menyerah — status gagal dicatat, tidak diam-diam"
+      exit 1
+    fi
+  done
+  log "lock didapat sesudah antre ${menunggu}s — cek commit terbaru"
+fi
+
+echo "$$ $(date +%s)" > "$HOLDER"
+touch "$HEARTBEAT"
+( while :; do touch "$HEARTBEAT" 2>/dev/null; sleep 5; done ) &
+HB_PID=$!
+
+hasil=1
 while :; do
   rm -f "$PENDING"
-  if deploy_sekali; then
-    hasil=0
-  else
+  PERCOBAAN=0
+  while [ "$PERCOBAAN" -lt "$MAX_PERCOBAAN" ]; do
+    PERCOBAAN=$((PERCOBAAN + 1))
+    deploy_sekali
+    kode=$?
+    if [ "$kode" = 0 ]; then
+      hasil=0
+      break
+    fi
     hasil=1
-    log "deploy GAGAL — lihat log di atas"
-    echo "gagal $(git rev-parse HEAD 2>/dev/null) $(date -Is)" > "$STATUS"
+    if [ "$kode" = 2 ]; then
+      log "deploy GAGAL FINAL tahap $STAGE target $TARGET — tidak di-retry lagi"
+      break
+    fi
+    if [ "$PERCOBAAN" -lt "$MAX_PERCOBAAN" ]; then
+      jeda=$((RETRY_DELAY * PERCOBAAN))
+      log "deploy gagal tahap $STAGE — retry percobaan $((PERCOBAAN + 1))/$MAX_PERCOBAAN dalam ${jeda}s (fetch commit terbaru lagi)"
+      status_tulis "berjalan $TARGET $(date -Is) tahap=$STAGE percobaan=$PERCOBAAN retry-dalam=${jeda}s"
+      sleep "$jeda"
+    fi
+  done
+  if [ "$hasil" != 0 ]; then
+    # Status rollback-ok yang sudah ditulis tidak ditimpa status gagal generik.
+    if ! grep -q "^rollback-ok " "$STATUS" 2>/dev/null; then
+      status_tulis "gagal $TARGET $(date -Is) tahap=$STAGE percobaan=$PERCOBAAN"
+    fi
+    if grep -q "^rollback-ok " "$STATUS" 2>/dev/null; then
+      alert "deploy GAGAL target $TARGET tahap $STAGE — rollback berhasil, versi lama live, push belum live"
+    elif grep -q "rollback-gagal" "$STATUS" 2>/dev/null; then
+      alert "deploy GAGAL target $TARGET tahap $STAGE DAN rollback gagal — cek server sekarang"
+    else
+      alert "deploy GAGAL target $TARGET tahap $STAGE sesudah $PERCOBAAN percobaan — versi lama tetap jalan, push belum live"
+    fi
+    log "deploy GAGAL — status + alert dicatat, versi lama tetap jalan"
   fi
-  # Ada push baru yang masuk selama deploy tadi? Ulangi; putaran berikut
-  # fetch commit terbaru dan skip sendiri bila sudah live.
+  # Push baru masuk selama deploy tadi? Putaran berikut fetch commit terbaru
+  # dan skip sendiri bila sudah live. Push yang masuk sesudah cek ini
+  # menunggu lock di prosesnya sendiri, jadi tidak pernah tertinggal.
   if [ -f "$PENDING" ]; then
     log "ada push antre — cek commit terbaru"
     continue
@@ -164,4 +413,5 @@ while :; do
   break
 done
 
+STATUS_FINAL=1
 exit $hasil
