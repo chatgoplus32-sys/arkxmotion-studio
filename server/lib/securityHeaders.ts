@@ -9,8 +9,11 @@
  *   (JSON-LD di index.html diizinkan lewat hash-nya). Injeksi <script>
  *   inline hasil XSS tidak lagi jalan.
  * - script-src-attr 'none': handler inline (onclick= dsb.) tidak dipakai.
- * - style-src TANPA 'unsafe-inline': tiga <style> statis yang memang ada
- *   (index.html, LandingPage, HealthAnimPage) diizinkan lewat hash.
+ * - style-src TANPA 'unsafe-inline': dua <style> statis yang memang ada
+ *   (index.html, LandingPage) diizinkan lewat hash. HealthAnimPage
+ *   memakai file CSS bundled (src/pages/health-anim.css) dari 'self',
+ *   bukan <style> inline — hash inline terbukti rapuh (drift nginx
+ *   membuat halaman tampil putih di produksi).
  *   style-src-elem dinyatakan eksplisit dengan nilai yang sama persis,
  *   supaya elemen <style>/<link> tidak pernah ikut longgar bila style-src
  *   suatu hari diubah untuk kebutuhan lain (browser modern memakai
@@ -44,12 +47,10 @@ export const MAIN_CSP =
   "script-src-attr 'none'; " +
   "style-src 'self' https://fonts.googleapis.com " +
   "'sha256-3WVvoUr7/Sj+Q9581ZGgEUnU5/sJgIZgunsTgPLOkAI=' 'sha256-aYaVPxVhL2ezGxir7jOgiWgpbMj5ASRGiK0QT/XjnV8=' " +
-  "'sha256-8sYHDDJdEOzNKGJRxNCmS9Z4Zgw8Ezqf5YWIl+xnE9g=' " +
-  "'sha256-D44mgKe1Cua7OO4/lnT6Q0d0GY/H1eSfB/87VWWC3WE='; " +
+  "'sha256-8sYHDDJdEOzNKGJRxNCmS9Z4Zgw8Ezqf5YWIl+xnE9g='; " +
   "style-src-elem 'self' https://fonts.googleapis.com " +
   "'sha256-3WVvoUr7/Sj+Q9581ZGgEUnU5/sJgIZgunsTgPLOkAI=' 'sha256-aYaVPxVhL2ezGxir7jOgiWgpbMj5ASRGiK0QT/XjnV8=' " +
-  "'sha256-8sYHDDJdEOzNKGJRxNCmS9Z4Zgw8Ezqf5YWIl+xnE9g=' " +
-  "'sha256-D44mgKe1Cua7OO4/lnT6Q0d0GY/H1eSfB/87VWWC3WE='; " +
+  "'sha256-8sYHDDJdEOzNKGJRxNCmS9Z4Zgw8Ezqf5YWIl+xnE9g='; " +
   "style-src-attr 'unsafe-inline'; " +
   "img-src 'self' data: blob: https:; font-src 'self' data: https://fonts.gstatic.com; " +
   "connect-src 'self' https: blob: data:; worker-src 'self' blob:; " +

@@ -32,9 +32,12 @@ test('hash JSON-LD + <style> statis cocok dengan CSP', () => {
   const landing = baca('src/pages/LandingPage.tsx').match(/<style>\{`([\s\S]*?)`\}<\/style>/)
   assert.ok(landing && MAIN_CSP.includes(hash(landing[1])), 'hash <style> LandingPage')
 
+  // HealthAnimPage TIDAK lagi memakai <style> inline: temanya file CSS
+  // bundled dari 'self' (health-anim.css), jadi tidak butuh hash CSP dan
+  // tidak bisa tampil putih gara-gara hash drift di nginx produksi.
   const health = baca('src/pages/HealthAnimPage.tsx')
-    .match(/dangerouslySetInnerHTML=\{\{ __html: `([\s\S]*?)` \}\}/)
-  assert.ok(health && MAIN_CSP.includes(hash(health[1])), 'hash <style> HealthAnimPage')
+  assert.ok(!health.includes('dangerouslySetInnerHTML'), 'HealthAnimPage tanpa <style> inline')
+  assert.match(health, /import '\.\/health-anim\.css';/)
 })
 
 test('index.html & status.html tidak punya skrip inline yang akan terblokir', () => {
