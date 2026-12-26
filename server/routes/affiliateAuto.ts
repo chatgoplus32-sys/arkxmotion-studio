@@ -23,7 +23,7 @@ import { requirePro } from '../middleware/requirePro.js'
 import { walletUserIdFor } from '../lib/effectiveWallet.js'
 import { canClientRefund } from '../lib/refundGuard.js'
 import { studioQuotaStatus } from '../lib/studioAi.js'
-import { parseVarianProdukAffiliate, parseFotoProdukAffiliate, validasiTemplateDialogAffiliate } from '../../shared/affiliatePov.js'
+import { parseVarianProdukAffiliate, parseFotoProdukAffiliate, validasiTemplateDialogAffiliate, normalisasiTemplateDialogAffiliate, kataMinimumWajibAffiliate } from '../../shared/affiliatePov.js'
 import {
   addSocialConnection, listSocialConnections, deleteSocialConnection,
   addScheduledPost, listScheduledPosts, deleteScheduledPost, getSocialConnectionFull, listPippitAccounts,
@@ -622,16 +622,26 @@ router.post('/variants/:id/start', authenticateToken, (req: AuthRequest, res: Re
   const campaignStart = campaignMilik(req.user!.id, milik.campaign_id)
   const durasiStart = durasiVideoAffiliate(campaignStart?.video_duration)
   const produkStart = campaignStart ? produkMilik(req.user!.id, campaignStart.product_id) : null
-  const salahTemplate = validasiTemplateDialogAffiliate({
+  // Script lama dinormalisasi otomatis + disimpan (bukan ditolak):
+  // aturan tempo/hook yang diketatkan tidak boleh menolak script
+  // hasil generator sendiri (bukti live 26 Des 2026, 10 varian).
+  const normalStart = normalisasiTemplateDialogAffiliate({
     script: milik.script, cta: milik.cta, hook: milik.hook, gaya: campaignStart?.style,
-    varian: campaignStart?.product_variants, durasiDetik: durasiStart, harga: produkStart?.price, namaProduk: produkStart?.name,
+    varian: campaignStart?.product_variants, durasiDetik: durasiStart, seed: milik.id,
+    harga: produkStart?.price, namaProduk: produkStart?.name,
   })
-  if (salahTemplate.length) {
+  if (normalStart.salahAkhir.length) {
     return res.status(400).json({
-      error: `Template dialog terkunci menolak generate: ${salahTemplate.join('; ')}. Buat ulang script AI. Saldo dan kuota tidak dipotong.`,
+      error: `Template dialog terkunci menolak generate: ${normalStart.salahAkhir.join('; ')}. Buat ulang script AI. Saldo dan kuota tidak dipotong.`,
     })
   }
-  const narasiLebih = narasiKepanjanganServer(milik.script, milik.cta, durasiStart)
+  if (normalStart.dinormalisasi) {
+    db.prepare(
+      'UPDATE affiliate_auto_variant SET hook = ?, script = ?, cta = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND user_id = ?',
+    ).run(normalStart.hook, normalStart.script, normalStart.cta, id, req.user!.id)
+    milik.hook = normalStart.hook; milik.script = normalStart.script; milik.cta = normalStart.cta
+  }
+  const narasiLebih = narasiKepanjanganServer(milik.script, milik.cta, durasiStart, kataMinimumWajibAffiliate(campaignStart?.product_variants, durasiStart, milik.cta))
   if (narasiLebih) {
     return res.status(400).json({
       error: `Narasi kepanjangan: ${narasiLebih.kata} kata (maks ${narasiLebih.maks} untuk video ${durasiStart} detik) — persingkat script/CTA lalu coba lagi. Saldo dan kuota tidak dipotong.`,

@@ -47,8 +47,8 @@ export function deteksiOverclaimDenganProduk(
   return hasil
 }
 export { DAFTAR_OUTFIT_PRESET_AFFILIATE, outfitUntukUrutan } from '../../shared/affiliateOutfit.js'
-import { gayaPovAffiliate, stagingPovAffiliate, gayaBerjalanAffiliate, gayaHangerAffiliate, stagingBerjalanAffiliate, stagingLipSyncAffiliate, blokUcapanAffiliate, parseVarianProdukAffiliate, stagingVarianProdukAffiliate, promptIntiVarianBerorangAffiliate, panduanVarianProdukAffiliate, susunPromptBerorangAffiliate, susunPromptPovAffiliate, targetKataNarasiAffiliate, varianEfektifAffiliate, hookPenasaranAffiliate, hookGenerikAffiliate, hookMiripAffiliate, POLA_HOOK_AFFILIATE, dialogVarianAffiliate, naturalisasiDialogAffiliate, templateDialogAffiliate, validasiTemplateDialogAffiliate, ejaHargaAffiliate, CTA_TEMPLATE_AFFILIATE, jatahKataHookAffiliate, jatahKataCtaAffiliate, deadlineUcapanAffiliate, KATA_PER_DETIK_NARASI_AFFILIATE, hitungKataAffiliate, desainVisualAffiliate, DESAIN_VISUAL_AFFILIATE } from '../../shared/affiliatePov.js'
-export { gayaPovAffiliate, gayaBerjalanAffiliate, gayaHangerAffiliate, GAYA_UNBOXING_POV, GAYA_REVIEW_POV, GAYA_PAMER_VARIAN_BERJALAN, GAYA_PAMER_VARIAN_HANGER, parseVarianProdukAffiliate, MAKS_VARIAN_PRODUK_AFFILIATE, parseFotoProdukAffiliate, MAKS_FOTO_PRODUK_AFFILIATE, karakterPriaAffiliate, karakterWanitaAffiliate, catatanKarakterAmanAffiliate, targetKataNarasiAffiliate, varianEfektifAffiliate, hookPenasaranAffiliate, hookGenerikAffiliate, hookMiripAffiliate, POLA_HOOK_AFFILIATE, dialogVarianAffiliate, naturalisasiDialogAffiliate, templateDialogAffiliate, validasiTemplateDialogAffiliate, ejaHargaAffiliate, CTA_TEMPLATE_AFFILIATE, jatahKataHookAffiliate, jatahKataCtaAffiliate, deadlineUcapanAffiliate, desainVisualAffiliate, DESAIN_VISUAL_AFFILIATE } from '../../shared/affiliatePov.js'
+import { gayaPovAffiliate, stagingPovAffiliate, gayaBerjalanAffiliate, gayaHangerAffiliate, stagingBerjalanAffiliate, stagingLipSyncAffiliate, blokUcapanAffiliate, parseVarianProdukAffiliate, stagingVarianProdukAffiliate, promptIntiVarianBerorangAffiliate, panduanVarianProdukAffiliate, susunPromptBerorangAffiliate, susunPromptPovAffiliate, targetKataNarasiAffiliate, varianEfektifAffiliate, hookPenasaranAffiliate, hookGenerikAffiliate, hookMiripAffiliate, POLA_HOOK_AFFILIATE, dialogVarianAffiliate, naturalisasiDialogAffiliate, templateDialogAffiliate, validasiTemplateDialogAffiliate, normalisasiTemplateDialogAffiliate, kataMinimumWajibAffiliate, ejaHargaAffiliate, CTA_TEMPLATE_AFFILIATE, jatahKataHookAffiliate, jatahKataCtaAffiliate, deadlineUcapanAffiliate, KATA_PER_DETIK_NARASI_AFFILIATE, hitungKataAffiliate, desainVisualAffiliate, DESAIN_VISUAL_AFFILIATE } from '../../shared/affiliatePov.js'
+export { gayaPovAffiliate, gayaBerjalanAffiliate, gayaHangerAffiliate, GAYA_UNBOXING_POV, GAYA_REVIEW_POV, GAYA_PAMER_VARIAN_BERJALAN, GAYA_PAMER_VARIAN_HANGER, parseVarianProdukAffiliate, MAKS_VARIAN_PRODUK_AFFILIATE, parseFotoProdukAffiliate, MAKS_FOTO_PRODUK_AFFILIATE, karakterPriaAffiliate, karakterWanitaAffiliate, catatanKarakterAmanAffiliate, targetKataNarasiAffiliate, varianEfektifAffiliate, hookPenasaranAffiliate, hookGenerikAffiliate, hookMiripAffiliate, POLA_HOOK_AFFILIATE, dialogVarianAffiliate, naturalisasiDialogAffiliate, templateDialogAffiliate, validasiTemplateDialogAffiliate, normalisasiTemplateDialogAffiliate, kataMinimumWajibAffiliate, ejaHargaAffiliate, CTA_TEMPLATE_AFFILIATE, jatahKataHookAffiliate, jatahKataCtaAffiliate, deadlineUcapanAffiliate, desainVisualAffiliate, DESAIN_VISUAL_AFFILIATE } from '../../shared/affiliatePov.js'
 export type { TargetKataNarasiAffiliate, VarianEfektifAffiliate } from '../../shared/affiliatePov.js'
 
 export interface ReferensiAffiliate {
@@ -286,9 +286,10 @@ export function narasiKepanjangan(
   teks: string,
   durasiDetik: number,
   tambahan = '',
+  maksOverride?: number,
 ): { kata: number; maks: number; kelebihan: number; persen: number } | null {
   const kata = `${teks || ''} ${tambahan || ''}`.trim().split(/\s+/).filter(Boolean).length
-  const maks = maksKataScriptAffiliate(durasiDetik)
+  const maks = Math.max(maksKataScriptAffiliate(durasiDetik), maksOverride || 0)
   if (kata <= maks) return null
   return { kata, maks, kelebihan: kata - maks, persen: Math.round((kata / maks) * 100) }
 }

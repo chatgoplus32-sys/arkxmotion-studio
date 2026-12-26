@@ -10,7 +10,7 @@ import {
 import { refundNexabotWallet, fetchNexabotWallet, nexabotFreeForModel, NEXABOT_PRICE_FALLBACK, type NexabotWallet } from '@/lib/nexabotWallet'
 import { rememberPendingCharge } from '@/lib/pendingCharges'
 import { uploadBlobToCdn } from '@/lib/cdn'
-import { promptKonsistensiAffiliate, urutanMediaAffiliate, varianAntrean, sanitasiNamaFile, namaFileVideoAffiliate, varianScriptTidakLengkap, DURASI_VIDEO_AFFILIATE, durasiVideoAffiliate, maksKataScriptAffiliate, targetKataNarasiAffiliate, panduanNarasiAffiliate, aturanAntiOverclaim, deteksiOverclaim, deteksiOverclaimDenganProduk, narasiKepanjangan, rapikanNarasiAffiliate, sanitasiCaptionVarianAffiliate, tampilanKuotaAffiliate, type KuotaAiStudioAffiliate, estimasiDetikBaca, outfitUntukUrutan, gayaPovAffiliate, gayaBerjalanAffiliate, gayaHangerAffiliate, parseVarianProdukAffiliate, MAKS_VARIAN_PRODUK_AFFILIATE, parseFotoProdukAffiliate, MAKS_FOTO_PRODUK_AFFILIATE, tandaDuplikatScriptAffiliate, scriptMiripAffiliate, POLA_HOOK_AFFILIATE, validasiTemplateDialogAffiliate, templateDialogAffiliate } from '@/lib/affiliateAuto'
+import { promptKonsistensiAffiliate, urutanMediaAffiliate, varianAntrean, sanitasiNamaFile, namaFileVideoAffiliate, varianScriptTidakLengkap, DURASI_VIDEO_AFFILIATE, durasiVideoAffiliate, maksKataScriptAffiliate, targetKataNarasiAffiliate, panduanNarasiAffiliate, aturanAntiOverclaim, deteksiOverclaim, deteksiOverclaimDenganProduk, narasiKepanjangan, rapikanNarasiAffiliate, sanitasiCaptionVarianAffiliate, tampilanKuotaAffiliate, type KuotaAiStudioAffiliate, estimasiDetikBaca, outfitUntukUrutan, gayaPovAffiliate, gayaBerjalanAffiliate, gayaHangerAffiliate, parseVarianProdukAffiliate, MAKS_VARIAN_PRODUK_AFFILIATE, parseFotoProdukAffiliate, MAKS_FOTO_PRODUK_AFFILIATE, tandaDuplikatScriptAffiliate, scriptMiripAffiliate, POLA_HOOK_AFFILIATE, validasiTemplateDialogAffiliate, templateDialogAffiliate, normalisasiTemplateDialogAffiliate, kataMinimumWajibAffiliate } from '@/lib/affiliateAuto'
 import { startGenerationTask, removeActiveTask, throwIfGenerationStopped, GenerationStoppedError } from '@/lib/backgroundTasks'
 import { putarGemini, kunciGeminiPribadi } from '@/lib/geminiRotation'
 import { runNexabotJobWithSessionFallback } from '@/pages/image-to-video/nexabotSessionFallback'
@@ -1071,16 +1071,23 @@ export default function AffiliateAutomationPage() {
     // Kunci keras: narasi (script+CTA) yang melebihi anggaran kata untuk
     // durasi video pasti terpotong di hasil — jangan generate dulu.
     const durCamp = durasiVideoAffiliate(camp?.video_duration)
-    const salahTemplate = validasiTemplateDialogAffiliate({
+    // Script lama (aturan tempo/hook lama) dinormalisasi otomatis ke
+    // template terkini + disimpan — bukan ditolak (bukti 26 Des 2026:
+    // 10 varian ditolak padahal script hasil generator sendiri).
+    const normalSatuan = normalisasiTemplateDialogAffiliate({
       script: v.script, cta: v.cta, hook: v.hook, gaya: camp?.style,
-      varian: camp?.product_variants, durasiDetik: durCamp,
+      varian: camp?.product_variants, durasiDetik: durCamp, seed: v.id,
       harga: products.find((p) => p.id === camp?.product_id)?.price, namaProduk: products.find((p) => p.id === camp?.product_id)?.name,
     })
-    if (salahTemplate.length) {
-      toast(`Template dialog terkunci menolak generate: ${salahTemplate.join('; ')} — buat ulang script AI supaya dialog dibangun template`, 'error')
+    if (normalSatuan.salahAkhir.length) {
+      toast(`Template dialog terkunci menolak generate: ${normalSatuan.salahAkhir.join('; ')} — buat ulang script AI supaya dialog dibangun template`, 'error')
       return
     }
-    const lebih = narasiKepanjangan(v.script, durCamp, v.cta)
+    if (normalSatuan.dinormalisasi) {
+      v = await patchVarian(v, { hook: normalSatuan.hook, script: normalSatuan.script, cta: normalSatuan.cta })
+      toast('Script lama dinormalisasi otomatis ke template dialog terkini', 'success')
+    }
+    const lebih = narasiKepanjangan(v.script, durCamp, v.cta, kataMinimumWajibAffiliate(camp?.product_variants, durCamp, v.cta))
     if (lebih) {
       toast(`Narasi kepanjangan: ${lebih.kata} kata (maks ${lebih.maks} untuk video ${durCamp} detik) — persingkat script/CTA dulu sebelum generate`, 'error')
       return
@@ -1142,16 +1149,29 @@ export default function AffiliateAutomationPage() {
     // tidak ada saldo terpotong untuk narasi yang pasti terpotong.
     const durBulk = durasiVideoAffiliate(campaigns.find((c) => c.id === campaignId)?.video_duration)
     const campTemplateBulk = campaigns.find((c) => c.id === campaignId)
-    const salahBulk = antre.filter((v) => validasiTemplateDialogAffiliate({
-      script: v.script, cta: v.cta, hook: v.hook, gaya: campTemplateBulk?.style,
-      varian: campTemplateBulk?.product_variants, durasiDetik: durBulk,
-      harga: products.find((p) => p.id === campTemplateBulk?.product_id)?.price, namaProduk: products.find((p) => p.id === campTemplateBulk?.product_id)?.name,
-    }).length > 0)
+    // Script lama dinormalisasi otomatis + disimpan per varian —
+    // bukan ditolak massal (bukti 26 Des 2026: 10 varian antrean
+    // ditolak template padahal script hasil generator sendiri).
+    let jumlahNormalBulk = 0
+    const salahBulk: string[] = []
+    for (let i = 0; i < antre.length; i++) {
+      const normalBulk = normalisasiTemplateDialogAffiliate({
+        script: antre[i]!.script, cta: antre[i]!.cta, hook: antre[i]!.hook, gaya: campTemplateBulk?.style,
+        varian: campTemplateBulk?.product_variants, durasiDetik: durBulk, seed: antre[i]!.id,
+        harga: products.find((p) => p.id === campTemplateBulk?.product_id)?.price, namaProduk: products.find((p) => p.id === campTemplateBulk?.product_id)?.name,
+      })
+      if (normalBulk.salahAkhir.length) { salahBulk.push(...normalBulk.salahAkhir); continue }
+      if (normalBulk.dinormalisasi) {
+        antre[i] = await patchVarian(antre[i]!, { hook: normalBulk.hook, script: normalBulk.script, cta: normalBulk.cta })
+        jumlahNormalBulk++
+      }
+    }
+    if (jumlahNormalBulk) toast(`${jumlahNormalBulk} script lama dinormalisasi otomatis ke template dialog terkini`, 'success')
     if (salahBulk.length) {
-      toast(`${salahBulk.length} varian ditolak template dialog terkunci (hook/CTA/tempo salah) — buat ulang script AI dulu`, 'error')
+      toast(`Template dialog terkunci menolak generate: ${salahBulk[0]} — buat ulang script AI dulu`, 'error')
       return
     }
-    const kepanjangan = antre.filter((v) => narasiKepanjangan(v.script, durBulk, v.cta))
+    const kepanjangan = antre.filter((v) => narasiKepanjangan(v.script, durBulk, v.cta, kataMinimumWajibAffiliate(campTemplateBulk?.product_variants, durBulk, v.cta)))
     if (kepanjangan.length) {
       toast(`${kepanjangan.length} varian narasinya kepanjangan untuk video ${durBulk} detik (maks ${maksKataScriptAffiliate(durBulk)} kata script+CTA) — persingkat dulu, lalu mulai antrean`, 'error')
       return

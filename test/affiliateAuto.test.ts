@@ -1142,7 +1142,7 @@ test('rapikan narasi ke target: kasus live script 31 + CTA 5 @15 dtk, tanpa kata
   const halaman = fs.readFileSync(new URL('../src/pages/AffiliateAutomation.tsx', import.meta.url), 'utf8')
   assert.match(halaman, /rapikanNarasiAffiliate\(scriptMentah, String\(v\?\.cta \|\| ''\), durasiScript, camp\.product_variants, \{ harga: prod\?\.price/)
   const worker = fs.readFileSync(new URL('../server/lib/affiliateBulkWorker.ts', import.meta.url), 'utf8')
-  assert.match(worker, /narasiKepanjanganServer\(variant\.script, variant\.cta, durasiVarian\)/)
+  assert.match(worker, /narasiKepanjanganServer\(variant\.script, variant\.cta, durasiVarian, kataMinimumWajibAffiliate\(/)
 })
 
 test('audit final: rapikan narasi AI, outfit tak tabrakan varian, berjalan tanpa varian, loudnorm affiliate', () => {
@@ -2057,4 +2057,37 @@ test('audit final 10/10: 20 script kaos 2 warna + 10 background/desain/hook/nara
     assert.equal(desain.size, 10, `${style}: 10 desain/background beda`)
     assert.equal(promptSet.size, 10, `${style}: 10 prompt beda`)
   }
+})
+
+test('regresi screenshot 26 Des 22:03: 10 script lama kaos abu abu dinormalisasi, bukan ditolak', async () => {
+  const { templateDialogAffiliate, validasiTemplateDialogAffiliate, normalisasiTemplateDialogAffiliate, hitungKataAffiliate } = await import('../shared/affiliatePov.ts')
+  const varian = ['Kaos hitam', 'Kaos abu abu']
+  const hooks = new Set<string>()
+  for (let seed = 0; seed < 10; seed++) {
+    const t = templateDialogAffiliate({ varian, durasiDetik: 15, seed, harga: 'Rp75.000', namaProduk: 'Kaos Polos' })
+    // Script lama aturan 26-27 kata (tambahan lama menempel di ekor).
+    const lama = { hook: t.hook, script: t.script.replace(/\.$/, ', jangan buru-buru milihnya ya.'), cta: t.cta }
+    assert.ok(hitungKataAffiliate(`${lama.script} ${lama.cta}`) > 25, `seed ${seed}: script lama memang di atas maks baru`)
+    assert.ok(validasiTemplateDialogAffiliate({ ...lama, gaya: 'Pamer Varian Model Berjalan', varian, durasiDetik: 15, harga: 'Rp75.000', namaProduk: 'Kaos Polos' }).length > 0)
+    const n = normalisasiTemplateDialogAffiliate({ ...lama, gaya: 'Pamer Varian Model Berjalan', varian, durasiDetik: 15, seed: 100 + seed, harga: 'Rp75.000', namaProduk: 'Kaos Polos' })
+    assert.equal(n.dinormalisasi, true)
+    assert.deepEqual(n.salahAkhir, [], `seed ${seed}: hasil normalisasi siap generate`)
+    assert.equal(n.hook, t.hook, 'pola hook lama dipertahankan')
+    assert.ok(hitungKataAffiliate(`${n.script} ${n.cta}`) <= 25)
+    hooks.add(n.hook)
+  }
+  assert.equal(hooks.size, 10, '10 hook tetap beda semua')
+  // Script yang sudah lolos tidak diubah.
+  const segar = templateDialogAffiliate({ varian, durasiDetik: 15, seed: 0, harga: 'Rp75.000', namaProduk: 'Kaos Polos' })
+  const nSegar = normalisasiTemplateDialogAffiliate({ ...segar, varian, durasiDetik: 15, harga: 'Rp75.000', namaProduk: 'Kaos Polos' })
+  assert.equal(nSegar.dinormalisasi, false)
+  assert.equal(nSegar.script, segar.script)
+  // Semua jalur generate menormalisasi, bukan menolak massal.
+  const halaman = fs.readFileSync(new URL('../src/pages/AffiliateAutomation.tsx', import.meta.url), 'utf8')
+  assert.match(halaman, /normalisasiTemplateDialogAffiliate/)
+  assert.doesNotMatch(halaman, /varian ditolak template dialog terkunci/)
+  const worker = fs.readFileSync(new URL('../server/lib/affiliateBulkWorker.ts', import.meta.url), 'utf8')
+  assert.match(worker, /normalisasiTemplateDialogAffiliate/)
+  const rute = fs.readFileSync(new URL('../server/routes/affiliateAuto.ts', import.meta.url), 'utf8')
+  assert.match(rute, /normalisasiTemplateDialogAffiliate/)
 })

@@ -93,7 +93,7 @@ import {
   STALE_GENERATING_MINUTES,
 } from '../routes/affiliateAuto.js'
 import { deteksiOverclaimDenganProduk } from '../../shared/affiliateOverclaim.js'
-import { gayaPovAffiliate, stagingPovAffiliate, gayaBerjalanAffiliate, gayaHangerAffiliate, stagingBerjalanAffiliate, stagingLipSyncAffiliate, blokUcapanAffiliate, parseVarianProdukAffiliate, stagingVarianProdukAffiliate, promptIntiVarianBerorangAffiliate, susunPromptBerorangAffiliate, susunPromptPovAffiliate, parseFotoProdukAffiliate, validasiTemplateDialogAffiliate } from '../../shared/affiliatePov.js'
+import { gayaPovAffiliate, stagingPovAffiliate, gayaBerjalanAffiliate, gayaHangerAffiliate, stagingBerjalanAffiliate, stagingLipSyncAffiliate, blokUcapanAffiliate, parseVarianProdukAffiliate, stagingVarianProdukAffiliate, promptIntiVarianBerorangAffiliate, susunPromptBerorangAffiliate, susunPromptPovAffiliate, parseFotoProdukAffiliate, validasiTemplateDialogAffiliate, normalisasiTemplateDialogAffiliate, kataMinimumWajibAffiliate } from '../../shared/affiliatePov.js'
 import { outfitUntukUrutan } from '../../shared/affiliateOutfit.js'
 import { isAdminUser } from './nexabotChargeTicket.js'
 import { gabungFotoJadiGrid } from './aspectCrop.js'
@@ -177,9 +177,10 @@ export function narasiKepanjanganServer(
   script: string,
   cta: string,
   durasiDetik: number,
+  maksOverride?: number,
 ): { kata: number; maks: number } | null {
   const kata = `${script || ''} ${cta || ''}`.trim().split(/\s+/).filter(Boolean).length
-  const maks = maksKataNarasiServer(durasiDetik)
+  const maks = Math.max(maksKataNarasiServer(durasiDetik), maksOverride || 0)
   return kata > maks ? { kata, maks } : null
 }
 
@@ -1180,17 +1181,28 @@ async function prosesSatuVarianBulkDalam(
     if (klaimOc.length) {
       tambahLogBulkRun(runId, `⚠ Overclaim terdeteksi (${klaimOc.join(', ')}): ${label}`)
     }
-    const salahTemplate = validasiTemplateDialogAffiliate({
+    // Script lama dinormalisasi otomatis + disimpan (bukan digagalkan):
+    // aturan tempo/hook yang diketatkan tidak boleh menolak script
+    // hasil generator sendiri di antrean (bukti live 26 Des 2026).
+    const normalBulk = normalisasiTemplateDialogAffiliate({
       script: variant.script, cta: variant.cta, hook: variant.hook, gaya: campaign.style,
-      varian: campaign.product_variants, durasiDetik: durasiVarian, harga: product.price, namaProduk: product.name,
+      varian: campaign.product_variants, durasiDetik: durasiVarian, seed: variant.id,
+      harga: product.price, namaProduk: product.name,
     })
-    if (salahTemplate.length) {
-      const pesan = `Template dialog terkunci menolak generate: ${salahTemplate.join('; ')}. Buat ulang script AI.`
+    if (normalBulk.salahAkhir.length) {
+      const pesan = `Template dialog terkunci menolak generate: ${normalBulk.salahAkhir.join('; ')}. Buat ulang script AI.`
       gagalkanVarian(variant.id, userId, pesan)
       tambahLogBulkRun(runId, `Gagal: ${label} — ${pesan}`)
       return 'gagal'
     }
-    const narasiLebih = narasiKepanjanganServer(variant.script, variant.cta, durasiVarian)
+    if (normalBulk.dinormalisasi) {
+      db.prepare(
+        'UPDATE affiliate_auto_variant SET hook = ?, script = ?, cta = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND user_id = ?',
+      ).run(normalBulk.hook, normalBulk.script, normalBulk.cta, variant.id, userId)
+      variant.hook = normalBulk.hook; variant.script = normalBulk.script; variant.cta = normalBulk.cta
+      tambahLogBulkRun(runId, `Script lama dinormalisasi otomatis ke template dialog terkini: ${label}`)
+    }
+    const narasiLebih = narasiKepanjanganServer(variant.script, variant.cta, durasiVarian, kataMinimumWajibAffiliate(campaign.product_variants, durasiVarian, variant.cta))
     if (narasiLebih) {
       const pesan = `Narasi kepanjangan: ${narasiLebih.kata} kata (maks ${narasiLebih.maks} untuk video ${durasiVarian} detik) — persingkat script/CTA lalu Retry.`
       gagalkanVarian(variant.id, userId, pesan)

@@ -1107,22 +1107,11 @@ test('audit HTTP: guard generating, /start cek panjang, /fail refund idempoten s
       })
       return { status: res.status, data: await res.json().catch(() => ({})) as any }
     }
-    // Script kepanjangan (30 kata > maks 27 @15 dtk): /start menolak
-    // sebelum potong saldo/kuota.
+    // Script lama kepanjangan (30 kata > maks 25 @15 dtk): /start
+    // menormalisasi otomatis ke template + menyimpan, bukan menolak
+    // (regresi screenshot 26 Des 2026: 10 varian ditolak massal).
     db.prepare('UPDATE affiliate_auto_variant SET script = ?, cta = ? WHERE id = ?')
       .run(Array.from({ length: 28 }, () => 'kata').join(' '), 'cek keranjang', ids[0])
-    const panjang = await api('POST', `/api/affiliate-auto/variants/${ids[0]}/start`, { model: 't2v' })
-    assert.equal(panjang.status, 400)
-    assert.match(panjang.data.error, /Template dialog terkunci menolak/)
-    assert.equal(varianDb(ids[0]).status, 'draft')
-    assert.equal(kuotaVideo(userId), 0)
-    assert.equal((db.prepare('SELECT balance FROM nexabot_balance WHERE user_id = ?').get(userId) as any).balance, 1000)
-
-    // Script wajar: /start memotong + generating.
-    db.prepare("UPDATE affiliate_auto_variant SET hook = ?, script = ?, cta = ? WHERE id = ?").run(
-      'Stop dulu, Produk bukan yang terakhir!',
-      'Stop dulu, Produk bukan yang terakhir! Ini enak buat ganti suasana, terus lihat detailnya dekat, nah terakhirnya jangan kelewatan ya.',
-      'Klik keranjang bawah sekarang juga.', ids[0])
     const mulai = await api('POST', `/api/affiliate-auto/variants/${ids[0]}/start`, { model: 't2v' })
     assert.equal(mulai.status, 200, JSON.stringify(mulai.data))
     const usageId = mulai.data.usage_id
@@ -1135,7 +1124,8 @@ test('audit HTTP: guard generating, /start cek panjang, /fail refund idempoten s
     assert.equal((await api('DELETE', `/api/affiliate-auto/variants/${ids[0]}`)).status, 409)
     assert.equal((await api('PATCH', `/api/affiliate-auto/variants/${ids[0]}`, { caption: 'caption baru' })).status, 200)
     assert.equal(varianDb(ids[0]).status, 'generating')
-    assert.match(varianDb(ids[0]).script, /^Stop dulu, Produk/)
+    assert.doesNotMatch(varianDb(ids[0]).script, /kata kata/)
+    assert.ok(`${varianDb(ids[0]).script} ${varianDb(ids[0]).cta}`.split(/\s+/).filter(Boolean).length <= 25, 'script ternormalisasi masuk maks 25 kata')
 
     // /fail sesudah job (timeout/unduh/complete): refund sekali saja.
     const gagal1 = await api('POST', `/api/affiliate-auto/variants/${ids[0]}/fail`, { usage_id: usageId, error: 'polling timeout' })

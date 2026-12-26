@@ -699,7 +699,7 @@ export function templateDialogAffiliate(opts: {
     `Amankan di keranjang, ${hargaEja} saja!`,
     `Klik keranjang kuning, ${hargaEja} saja.`,
   ]
-  const cta = durasi === 5 || (durasi === 10 && hitungKataAffiliate(hargaEja) > 4)
+  let cta = durasi === 5 || (durasi === 10 && hitungKataAffiliate(hargaEja) > 4)
     ? 'Klik keranjang!'
     : harga
       ? ctaHarga[seed % ctaHarga.length]
@@ -744,6 +744,16 @@ export function templateDialogAffiliate(opts: {
   const scriptFinal = efektif.length >= 2 && hitungKataAffiliate(script) + kataCta > targetKataNarasiAffiliate(durasi).target
     ? dialogVarianAffiliate(efektif, { durasiDetik: durasi, seed, totalVarian: varian.length, kataCta, ringkas: true })
     : script
+  // Nama varian panjang + CTA berotasi panjang ("Amankan di keranjang,
+  // ...") bisa menembus target walau script sudah ringkas ultra —
+  // builder tidak boleh menghasilkan dialog yang ditolak validatornya
+  // sendiri: padatkan CTA ke bentuk terpendek (harga tetap disebut).
+  if (hitungKataAffiliate(scriptFinal) + kataCta > targetTotal) {
+    const ctaPendek = harga && durasi > 5 && !(durasi === 10 && hitungKataAffiliate(hargaEja) > 4)
+      ? `Klik keranjang, ${hargaEja}!`
+      : 'Klik keranjang!'
+    if (hitungKataAffiliate(ctaPendek) < kataCta) cta = ctaPendek
+  }
   const hook = scriptFinal.match(/(?:[^.!?]|\.(?=\d))+[.!?…]?/)?.[0]?.trim() || scriptFinal
   return { hook, script: scriptFinal, cta }
 }
@@ -775,7 +785,14 @@ export function validasiTemplateDialogAffiliate(opts: {
   if (!script) salah.push('script kosong')
   if (!cta) salah.push('CTA kosong')
   if (totalKata < min) salah.push(`tempo terlalu pendek: ${totalKata} kata (min ${min} untuk ${durasi} detik)`)
-  if (totalKata > targetKataNarasiAffiliate(durasi).maks) salah.push(`tempo kepanjangan: ${totalKata} kata (target maks ${target} untuk ${durasi} detik, CTA bisa terpotong)`)
+  // Minimum yang tidak bisa dihindari: nama varian efektif utuh +
+  // penghubung terus/nah + pengungkapan sebagian + CTA apa adanya.
+  // Nama varian panjang di 5 detik (mis. "Kaos hitam, terus nah Kaos
+  // abu abu!" + CTA = 9 kata > maks 8) tidak bisa dipersingkat tanpa
+  // membuang nama varian — builder ringkas ultra yang persis di
+  // minimum ini tidak boleh ditolak validatornya sendiri.
+  const kataMinimumWajib = kataMinimumWajibAffiliate(varian, durasi, cta)
+  if (totalKata > targetKataNarasiAffiliate(durasi).maks && totalKata > kataMinimumWajib) salah.push(`tempo kepanjangan: ${totalKata} kata (target maks ${target} untuk ${durasi} detik, CTA bisa terpotong)`)
   const kalimatPertama = script.match(/(?:[^.!?]|\.(?=\d))+[.!?…]?/)?.[0]?.trim() || ''
   if (opts.hook && opts.hook.trim() && opts.hook.trim() !== kalimatPertama) {
     salah.push('hook tidak sama dengan kalimat pertama script')
@@ -826,6 +843,115 @@ export function validasiTemplateDialogAffiliate(opts: {
     salah.push('CTA tidak memuat harga data produk')
   }
   return salah
+}
+
+/**
+ * Minimum kata script+CTA yang tidak bisa dihindari campaign bervarian:
+ * nama varian efektif utuh + penghubung terus/nah + pengungkapan
+ * sebagian + CTA apa adanya. Dipakai validator template DAN cek
+ * narasi kepanjangan client/server supaya keduanya selaras dengan
+ * builder ringkas ultra (nama varian panjang di 5 detik tidak bisa
+ * dipersingkat tanpa membuang nama varian).
+ */
+export function kataMinimumWajibAffiliate(
+  varianInput?: string[] | string | null,
+  durasiDetik?: number,
+  cta?: string,
+): number {
+  const varian = parseVarianProdukAffiliate(varianInput)
+  if (varian.length < 2) return 0
+  const durasi = [5, 10, 15].includes(Number(durasiDetik)) ? Number(durasiDetik) : 15
+  const { efektif } = varianEfektifAffiliate(varian, durasi, hitungKataAffiliate(cta || '') || undefined)
+  return efektif.reduce((a, v) => a + hitungKataAffiliate(v), 0)
+    + efektif.length
+    + (varian.length > efektif.length ? 3 : 0)
+    + hitungKataAffiliate(cta || '')
+}
+
+export interface HasilNormalisasiTemplateAffiliate {
+  hook: string
+  script: string
+  cta: string
+  /** True bila script lama dibangun ulang template (wajib disimpan). */
+  dinormalisasi: boolean
+  /** Kesalahan script lama sebelum normalisasi. */
+  salahAwal: string[]
+  /** Kesalahan sesudah normalisasi (kosong = siap generate). */
+  salahAkhir: string[]
+}
+
+/**
+ * Normalisasi script lama sebelum generate — BUKAN penolakan. Bukti
+ * live 26 Des 2026 22:03 WIB: 10 varian Pamer Berjalan 15 detik
+ * ditolak "template dialog terkunci (hook/CTA/tempo salah)" karena
+ * script dibuat aturan lama (26-27 kata) lalu maks diketatkan jadi
+ * 25 — generator menolak hasil generator sendiri dan user disuruh
+ * buat ulang script AI. Script yang tidak lolos validator dibangun
+ * ulang deterministik templateDialogAffiliate (harga/varian/durasi
+ * terkini), pola hook lama dipertahankan bila dikenali supaya 10
+ * varian tetap beda hook, seed pemanggil (id varian) jadi cadangan.
+ * Script yang sudah lolos dikembalikan apa adanya.
+ */
+export function normalisasiTemplateDialogAffiliate(opts: {
+  script: string
+  cta: string
+  hook?: string
+  gaya?: string
+  varian?: string[] | string
+  durasiDetik?: number
+  harga?: string
+  namaProduk?: string
+  seed?: number
+}): HasilNormalisasiTemplateAffiliate {
+  const salahAwal = validasiTemplateDialogAffiliate(opts)
+  const awal = {
+    hook: String(opts.hook || '').replace(/\s+/g, ' ').trim(),
+    script: String(opts.script || '').replace(/\s+/g, ' ').trim(),
+    cta: String(opts.cta || '').replace(/\s+/g, ' ').trim(),
+  }
+  if (!salahAwal.length) return { ...awal, dinormalisasi: false, salahAwal, salahAkhir: [] }
+  const varian = parseVarianProdukAffiliate(opts.varian)
+  const kalimatPertama = awal.script.match(/(?:[^.!?]|\.(?=\d))+[.!?…]?/)?.[0]?.trim() || ''
+  const hookLama = awal.hook || kalimatPertama
+  const bangun = (seed: number) => templateDialogAffiliate({
+    varian, durasiDetik: opts.durasiDetik, seed,
+    harga: opts.harga || undefined, namaProduk: opts.namaProduk,
+  })
+  // Seed pola hook lama: hook template yang sama persis dengan hook
+  // lama mempertahankan keragaman 10 varian yang sudah digenerate.
+  let seedHook = -1
+  if (hookLama) {
+    for (let s = 0; s < POLA_HOOK_AFFILIATE.length; s++) {
+      if (bangun(s).hook === hookLama) { seedHook = s; break }
+    }
+  }
+  let hash = 0
+  const bahanHash = `${awal.script}|${awal.cta}|${varian.join(',')}`
+  for (let i = 0; i < bahanHash.length; i++) hash = (hash * 31 + bahanHash.charCodeAt(i)) >>> 0
+  const kandidatSeed = [
+    ...(seedHook >= 0 ? [seedHook] : []),
+    ...(opts.seed !== undefined ? [Math.abs(Math.floor(opts.seed))] : []),
+    hash,
+    ...Array.from({ length: POLA_HOOK_AFFILIATE.length }, (_, i) => i),
+  ]
+  let terbaik: { hook: string; script: string; cta: string } | null = null
+  let salahTerbaik: string[] | null = null
+  const seedDicoba = new Set<number>()
+  for (const seed of kandidatSeed) {
+    if (seedDicoba.has(seed)) continue
+    seedDicoba.add(seed)
+    const tpl = bangun(seed)
+    const salah = validasiTemplateDialogAffiliate({ ...opts, ...tpl })
+    if (!salah.length) { terbaik = tpl; salahTerbaik = salah; break }
+    if (!salahTerbaik || salah.length < salahTerbaik.length) { terbaik = tpl; salahTerbaik = salah }
+  }
+  const hasil = terbaik || bangun(0)
+  return {
+    ...hasil,
+    dinormalisasi: hasil.script !== awal.script || hasil.cta !== awal.cta || hasil.hook !== awal.hook,
+    salahAwal,
+    salahAkhir: salahTerbaik || validasiTemplateDialogAffiliate({ ...opts, ...hasil }),
+  }
 }
 
 /**
