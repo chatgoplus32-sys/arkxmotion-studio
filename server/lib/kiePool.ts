@@ -90,7 +90,7 @@ function envToken(): string {
 }
 
 // Kesehatan token env tidak punya baris DB — disimpan di proses.
-const envHealth = { cooldownUntil: 0, rejected: false, lastError: '' }
+const envHealth = { cooldownUntil: 0, rejected: false, lastError: '', creditBalance: null as number | null, creditCheckedAt: null as number | null }
 
 /** Daftar untuk admin: tanpa nilai token. */
 export function kiePoolList(): KiePoolRow[] {
@@ -312,6 +312,8 @@ export function kiePoolRecordCheck(id: number, hasil: { ok: boolean; creditBalan
       envHealth.cooldownUntil = now + COOLDOWN_SALDO_MS
     }
     envHealth.lastError = String(hasil.message || '').slice(0, 300)
+    if (typeof hasil.creditBalance === 'number') envHealth.creditBalance = hasil.creditBalance
+    envHealth.creditCheckedAt = now
     return
   }
   if (hasil.rejected) {
@@ -492,8 +494,8 @@ export function kieBodyCode(data: unknown): number | null {
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, Math.max(0, ms)))
 
 /** Timeout probe per percobaan: pertama 20 dtk, retry 10 dtk (lebih pendek supaya satu token yang menggantung tidak menahan batch terlalu lama). */
-const KIE_PROBE_TIMEOUT_MS = 20_000
-const KIE_PROBE_RETRY_TIMEOUT_MS = 10_000
+const KIE_PROBE_TIMEOUT_MS = 12_000
+const KIE_PROBE_RETRY_TIMEOUT_MS = 8_000
 /** Retry kegagalan jaringan transient: 2×, jeda bertambah. */
 const KIE_PROBE_RETRIES = 2
 const KIE_PROBE_RETRY_DELAY_MS = [500, 1500]
@@ -587,7 +589,7 @@ export function describeKieNetworkError(err: unknown): string {
  */
 export async function kieProbePoolToken(
   token: string,
-  opts?: { retries?: number },
+  opts?: { retries?: number; timeoutMs?: number; retryTimeoutMs?: number; retryDelayMs?: number },
 ): Promise<KieProbeResult> {
   const bersih = normalizeToken(token)
   if (!bersih) return { ok: false, creditBalance: null, rejected: false, message: 'Token kosong' }
@@ -598,7 +600,7 @@ export async function kieProbePoolToken(
       const res = await fetch(KIE_CREDIT_URL, {
         method: 'GET',
         headers: { Authorization: `Bearer ${bersih}`, Accept: 'application/json' },
-        signal: AbortSignal.timeout(attempt === 0 ? KIE_PROBE_TIMEOUT_MS : KIE_PROBE_RETRY_TIMEOUT_MS),
+        signal: AbortSignal.timeout(attempt === 0 ? (opts?.timeoutMs ?? KIE_PROBE_TIMEOUT_MS) : (opts?.retryTimeoutMs ?? KIE_PROBE_RETRY_TIMEOUT_MS)),
       })
       const data: any = await res.json().catch(() => null)
       const code = kieBodyCode(data)
@@ -613,8 +615,9 @@ export async function kieProbePoolToken(
         return { ok: false, creditBalance: null, rejected: false, transient: true, message: 'Kie AI rate limit (429) — tunggu sebentar lalu Cek lagi' }
       }
       if (!res.ok || (code !== null && code !== 200)) {
-        const msg = String(data?.msg || data?.error || '')
-        return { ok: false, creditBalance: null, rejected: false, message: msg ? `Kie AI: ${msg}` : `Kie AI tidak membalas OK (HTTP ${res.status}) — coba lagi` }
+        // Pesan upstream tidak boleh memantulkan API key ke UI/log.
+        const msg = String(data?.msg || data?.error || '').split(bersih).join('[token disembunyikan]').slice(0, 240)
+        return { ok: false, creditBalance: null, rejected: false, transient: res.status >= 500, message: msg ? `Kie AI: ${msg}` : `Kie AI tidak membalas OK (HTTP ${res.status}) — coba lagi` }
       }
       const credit = parseKieCreditBalance(data)
       return { ok: true, creditBalance: credit, rejected: false, message: credit !== null ? `Token valid · sisa ${credit} kredit Kie` : 'Token valid' }
@@ -623,12 +626,208 @@ export async function kieProbePoolToken(
       const transient = isTransientKieNetworkError(err)
       if (!transient || attempt >= maxRetries) break
       console.warn(`[kie-pool] probe gagal jaringan (${describeKieNetworkError(err)}), retry ${attempt + 1}/${maxRetries}`)
-      await sleep(KIE_PROBE_RETRY_DELAY_MS[Math.min(attempt, KIE_PROBE_RETRY_DELAY_MS.length - 1)])
+      await sleep(opts?.retryDelayMs ?? KIE_PROBE_RETRY_DELAY_MS[Math.min(attempt, KIE_PROBE_RETRY_DELAY_MS.length - 1)])
     }
   }
   const detail = describeKieNetworkError(lastError)
   console.warn(`[kie-pool] probe gagal total: ${detail}`)
   return { ok: false, creditBalance: null, rejected: false, transient: true, message: `Gagal terhubung ke Kie AI: ${detail} — coba lagi` }
+}
+
+
+// ── Cek Semua: job latar progresif ───────────────────────────────────────
+// Akar masalah lama: satu request HTTP menahan ratusan probe (batch 3 +
+// jeda 600ms + timeout probe s.d. ~42 dtk/token). Di pool 242 token request
+// itu melewati timeout proxy/browser, jadi UI hanya melihat "gagal" padahal
+// cek manual satu-satu bisa. Sekarang POST hanya MEMULAI job dan langsung
+// kembali; worker paralel terbatas berjalan di latar, hasil per token
+// tercatat begitu selesai, dan UI mem-poll progresnya. Pacing awal request
+// menjaga laju di bawah rate limit Kie (~20 req/10 dtk) tanpa batch barrier:
+// token lambat tidak lagi menahan token berikutnya di batch yang sama.
+export interface KieCheckAllResult {
+  ok: boolean
+  message: string
+  transient: boolean
+  rejected: boolean
+  creditBalance: number | null
+  cached: boolean
+  checkedAt: number
+}
+export interface KieCheckAllProgress {
+  running: boolean
+  total: number
+  checked: number
+  ok: number
+  failed: number
+  transient: number
+  cached: number
+  networkFailures: number
+  startedAt: number | null
+  finishedAt: number | null
+  results: Record<number, KieCheckAllResult>
+}
+export interface KieCheckAllOptions {
+  concurrency?: number
+  pacingMs?: number
+  cacheTtlMs?: number
+  timeoutMs?: number
+  retryTimeoutMs?: number
+}
+
+function envInt(name: string, fallback: number, min: number, max: number): number {
+  const n = Number.parseInt(process.env[name] ?? '', 10)
+  return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : fallback
+}
+export const KIE_CHECK_ALL_CONCURRENCY = envInt('KIE_CHECK_ALL_CONCURRENCY', 4, 1, 8)
+export const KIE_CHECK_ALL_PACING_MS = envInt('KIE_CHECK_ALL_PACING_MS', 550, 0, 5000)
+export const KIE_CHECK_ALL_CACHE_TTL_MS = envInt('KIE_CHECK_ALL_CACHE_TTL_MS', 45_000, 0, 600_000)
+
+const kieCheckCache = new Map<number, KieCheckAllResult>()
+let kieCheckAllState: KieCheckAllProgress = {
+  running: false, total: 0, checked: 0, ok: 0, failed: 0, transient: 0,
+  cached: 0, networkFailures: 0, startedAt: null, finishedAt: null, results: {},
+}
+let kieCheckAllPromise: Promise<KieCheckAllProgress> | null = null
+
+export function kiePoolCheckAllProgress(): KieCheckAllProgress {
+  return { ...kieCheckAllState, results: { ...kieCheckAllState.results } }
+}
+
+/** Ingat hasil cek manual supaya Cek Semua sesaat sesudahnya memakai cache. */
+export function kiePoolRememberCheck(id: number, hasil: KieProbeResult): void {
+  // Kegagalan transient (jaringan/429) tidak di-cache: admin yang menekan
+  // Cek Semua lagi harus benar-benar mencoba ulang token itu.
+  if (hasil.transient) { kieCheckCache.delete(id); return }
+  kieCheckCache.set(id, {
+    ok: hasil.ok,
+    message: hasil.message,
+    transient: !!hasil.transient,
+    rejected: hasil.rejected,
+    creditBalance: hasil.creditBalance,
+    cached: false,
+    checkedAt: Date.now(),
+  })
+}
+
+function cachedCheck(id: number, ttlMs: number, snapshot: Map<number, KiePoolRow>): KieCheckAllResult | null {
+  if (ttlMs <= 0) return null
+  const now = Date.now()
+  const hit = kieCheckCache.get(id)
+  if (hit && now - hit.checkedAt < ttlMs) return { ...hit, cached: true }
+  // Seed dari snapshot DB/env sesudah restart: hanya hasil definitif
+  // (kredit terbaca) yang boleh jadi cache, bukan kegagalan transient.
+  if (id === 0) {
+    if (envHealth.creditCheckedAt && now - envHealth.creditCheckedAt < ttlMs && envHealth.creditBalance !== null) {
+      return {
+        ok: envHealth.creditBalance > 0, transient: false, rejected: envHealth.rejected,
+        creditBalance: envHealth.creditBalance, cached: true, checkedAt: envHealth.creditCheckedAt,
+        message: envHealth.creditBalance > 0
+          ? `Token valid · sisa ${envHealth.creditBalance} kredit Kie (cache)`
+          : 'Kredit Kie AI habis (0) — top up akun Kie lalu Cek lagi (cache)',
+      }
+    }
+    return null
+  }
+  const row = snapshot.get(id)
+  if (row?.credit_checked_at && now - row.credit_checked_at < ttlMs && row.credit_balance !== null) {
+    return {
+      ok: row.credit_balance > 0 && row.status !== 'rejected', transient: false,
+      rejected: row.status === 'rejected', creditBalance: row.credit_balance,
+      cached: true, checkedAt: row.credit_checked_at,
+      message: row.credit_balance > 0
+        ? `Token valid · sisa ${row.credit_balance} kredit Kie (cache)`
+        : 'Kredit Kie AI habis (0) — top up akun Kie lalu Cek lagi (cache)',
+    }
+  }
+  return null
+}
+
+export function startKiePoolCheckAll(opts: KieCheckAllOptions = {}): { started: boolean; progress: KieCheckAllProgress; done: Promise<KieCheckAllProgress> } {
+  if (kieCheckAllState.running && kieCheckAllPromise) {
+    return { started: false, progress: kiePoolCheckAllProgress(), done: kieCheckAllPromise }
+  }
+  const concurrency = Math.min(8, Math.max(1, Math.floor(opts.concurrency ?? KIE_CHECK_ALL_CONCURRENCY)))
+  const pacingMs = Math.min(5000, Math.max(0, opts.pacingMs ?? KIE_CHECK_ALL_PACING_MS))
+  const cacheTtlMs = Math.min(600_000, Math.max(0, opts.cacheTtlMs ?? KIE_CHECK_ALL_CACHE_TTL_MS))
+  // Token env hanya ikut bila benar terkonfigurasi (dulu id 0 selalu ikut
+  // dan tercatat gagal). Token rejected ikut dicek ulang (allowUnusable)
+  // supaya yang sudah pulih bisa aktif lagi, sama seperti cek manual.
+  const snapshot = new Map(kiePoolList().map((t) => [t.id, t]))
+  const ids = [...(envToken() ? [0] : []), ...snapshot.keys()]
+  kieCheckAllState = {
+    running: true, total: ids.length, checked: 0, ok: 0, failed: 0, transient: 0,
+    cached: 0, networkFailures: 0, startedAt: Date.now(), finishedAt: null, results: {},
+  }
+  let cursor = 0
+  let nextStartAt = 0
+  const pace = async () => {
+    if (pacingMs <= 0) return
+    const now = Date.now()
+    const slot = Math.max(now, nextStartAt)
+    nextStartAt = slot + pacingMs
+    if (slot > now) await sleep(slot - now)
+  }
+  const catat = (id: number, r: KieCheckAllResult) => {
+    kieCheckAllState.results[id] = r
+    kieCheckAllState.checked += 1
+    if (r.ok) kieCheckAllState.ok += 1
+    else kieCheckAllState.failed += 1
+    if (r.transient) { kieCheckAllState.transient += 1; kieCheckAllState.networkFailures += 1 }
+    if (r.cached) kieCheckAllState.cached += 1
+  }
+  const worker = async () => {
+    while (cursor < ids.length) {
+      const id = ids[cursor++]
+      const dariCache = cachedCheck(id, cacheTtlMs, snapshot)
+      if (dariCache) { catat(id, dariCache); continue }
+      try {
+        const kandidat = kiePoolTokenById(id, { allowUnusable: true })
+        if (!kandidat) {
+          catat(id, { ok: false, transient: false, rejected: false, creditBalance: null, cached: false, checkedAt: Date.now(), message: 'Token tidak tersedia (sudah dihapus?)' })
+          continue
+        }
+        await pace()
+        // Retry ringan: 1× untuk jaringan transient, timeout per token
+        // terbatas (8 dtk + jeda + 6 dtk) — satu token menggantung tidak
+        // menahan seluruh Cek Semua.
+        const hasil = await kieProbePoolToken(kandidat.token, {
+          retries: 1,
+          timeoutMs: opts.timeoutMs ?? 8_000,
+          retryTimeoutMs: opts.retryTimeoutMs ?? 6_000,
+          retryDelayMs: 1_200,
+        })
+        try {
+          kiePoolRecordCheck(id, { ok: hasil.ok, creditBalance: hasil.creditBalance, message: hasil.message, rejected: hasil.rejected })
+        } catch (recordErr: any) {
+          console.error('[kie-pool] check-all record error:', recordErr?.message || recordErr)
+        }
+        kiePoolRememberCheck(id, hasil)
+        catat(id, {
+          ok: hasil.ok, message: hasil.message, transient: !!hasil.transient,
+          rejected: hasil.rejected, creditBalance: hasil.creditBalance,
+          cached: false, checkedAt: Date.now(),
+        })
+      } catch (err: any) {
+        // Error per token tidak menggagalkan job; pesan tidak memuat token.
+        catat(id, {
+          ok: false, transient: true, rejected: false, creditBalance: null,
+          cached: false, checkedAt: Date.now(),
+          message: `Cek token gagal: ${String(err?.message || err).slice(0, 200)}`,
+        })
+      }
+    }
+  }
+  kieCheckAllPromise = (async () => {
+    try {
+      await Promise.all(Array.from({ length: Math.min(concurrency, Math.max(1, ids.length)) }, () => worker()))
+    } finally {
+      kieCheckAllState.running = false
+      kieCheckAllState.finishedAt = Date.now()
+      console.log(`[kie-pool] check-all selesai: ${kieCheckAllState.checked}/${kieCheckAllState.total} ok=${kieCheckAllState.ok} gagal=${kieCheckAllState.failed} transient=${kieCheckAllState.transient} cache=${kieCheckAllState.cached}`)
+    }
+    return kiePoolCheckAllProgress()
+  })()
+  return { started: true, progress: kiePoolCheckAllProgress(), done: kieCheckAllPromise }
 }
 
 // ── Afinitas task → token ─────────────────────────────────────────────────

@@ -1652,6 +1652,20 @@ interface KieCheckView {
   detail?: string
 }
 
+interface KieCheckAllProgressView {
+  running: boolean
+  total: number
+  checked: number
+  ok: number
+  failed: number
+  transient: number
+  cached: number
+  networkFailures: number
+  startedAt: number | null
+  finishedAt: number | null
+  results: Record<string, { ok: boolean; message: string; transient?: boolean; rejected?: boolean; cached?: boolean }>
+}
+
 function kiePoolCheckView(check: { ok: boolean; rejected: boolean; message: string }): KieCheckView {
   if (check.ok) return { ok: true, text: 'Token diterima', detail: check.message }
   if (check.rejected) return { ok: false, text: 'Token ditolak permanen', detail: check.message }
@@ -1672,7 +1686,9 @@ function KiePoolSection({
   const [saving, setSaving] = useState(false)
   const [loading, setLoading] = useState(true)
   const [checkingId, setCheckingId] = useState<number | null>(null)
-  const [checkingAll, setCheckingAll] = useState(false)
+  const [checkProgress, setCheckProgress] = useState<KieCheckAllProgressView | null>(null)
+  const checkingAll = !!checkProgress?.running
+  const checkAllToastRef = useRef<number | null>(null)
   const [deletingId, setDeletingId] = useState<number | null>(null)
   const [checks, setChecks] = useState<Record<number, KieCheckView>>({})
   const [editingId, setEditingId] = useState<number | null>(null)
@@ -1686,9 +1702,31 @@ function KiePoolSection({
 
   const auth = useCallback(() => ({ Authorization: `Bearer ${token}` }), [token])
 
+  const applyProgress = useCallback((progress: KieCheckAllProgressView | null | undefined) => {
+    if (!progress) return
+    setCheckProgress(progress)
+    const results = progress.results || {}
+    if (Object.keys(results).length > 0) {
+      setChecks((prev) => {
+        const next = { ...prev }
+        for (const key of Object.keys(results)) {
+          const r = results[key]
+          next[Number(key)] = {
+            ok: r.ok,
+            transient: !!r.transient,
+            text: r.ok ? 'Token diterima' : r.rejected ? 'Token ditolak permanen' : r.transient ? 'Cek gagal sementara' : 'Cek gagal',
+            detail: r.message,
+          }
+        }
+        return next
+      })
+    }
+  }, [])
+
   const apply = (data: any) => {
     if (data.summary) setSummary(data.summary as KiePoolSummaryView)
     if (Array.isArray(data.tokens)) setTokens(data.tokens as KiePoolTokenView[])
+    if (data.checkProgress) applyProgress(data.checkProgress as KieCheckAllProgressView)
   }
 
   const fetchPool = useCallback(async () => {
@@ -1704,6 +1742,34 @@ function KiePoolSection({
   }, [token, auth])
 
   useEffect(() => { fetchPool() }, [fetchPool])
+
+  // Cek Semua berjalan sebagai job latar di server: poll progresnya dan
+  // tampilkan hasil parsial per token begitu selesai, tanpa menunggu
+  // seluruh pool (ratusan token) dalam satu request.
+  useEffect(() => {
+    if (!token || !checkProgress?.running) return
+    let berhenti = false
+    const poll = async () => {
+      try {
+        const res = await fetch('/api/admin/kie/pool/check-all', { headers: auth() })
+        if (!res.ok || berhenti) return
+        const data = await res.json()
+        apply(data)
+        const progress = data.checkProgress as KieCheckAllProgressView | undefined
+        if (progress && !progress.running && progress.startedAt && checkAllToastRef.current !== progress.startedAt) {
+          checkAllToastRef.current = progress.startedAt
+          addToast(
+            `${progress.checked}/${progress.total} token diperiksa · ${progress.ok} valid · ${progress.failed} gagal${progress.cached ? ` · ${progress.cached} dari cache` : ''}`,
+            progress.failed > 0 ? 'warning' : 'success',
+          )
+        }
+      } catch { /* job server tetap jalan; poll berikutnya mencoba lagi */ }
+    }
+    const timer = window.setInterval(poll, 1500)
+    void poll()
+    return () => { berhenti = true; window.clearInterval(timer) }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [token, checkProgress?.running, checkProgress?.startedAt])
 
   const PAGE_SIZE = 25
   const q = query.trim().toLowerCase()
@@ -1856,29 +1922,31 @@ function KiePoolSection({
 
   const handleCheckAll = async () => {
     if (!token || checkingAll) return
-    setCheckingAll(true)
     try {
       const res = await fetch('/api/admin/kie/pool/check-all', { method: 'POST', headers: auth() })
       const data = await res.json()
       if (res.ok) {
-        const results = (data.results || {}) as Record<string, { ok: boolean; message: string }>
-        setChecks((prev) => {
-          const next = { ...prev }
-          for (const key of Object.keys(results)) {
-            const r = results[key]
-            next[Number(key)] = { ok: r.ok, transient: !r.ok, text: r.ok ? 'Token diterima' : 'Cek gagal', detail: r.message }
-          }
-          return next
-        })
         apply(data)
-        addToast(`${data.checked ?? 0} token diperiksa`, 'success')
+        const progress = data.checkProgress as KieCheckAllProgressView | undefined
+        if (progress && !progress.running) {
+          checkAllToastRef.current = progress.startedAt
+          addToast(
+            `${progress.checked}/${progress.total} token diperiksa · ${progress.ok} valid · ${progress.failed} gagal${progress.cached ? ` · ${progress.cached} dari cache` : ''}`,
+            progress.failed > 0 ? 'warning' : 'success',
+          )
+        } else {
+          addToast(
+            data.alreadyRunning
+              ? 'Cek Semua sudah berjalan — menampilkan progresnya'
+              : `Cek Semua dimulai untuk ${progress?.total ?? tokens.length} token — hasil tampil bertahap`,
+            'info',
+          )
+        }
       } else {
-        addToast(data.error || 'Gagal memeriksa semua token', 'error')
+        addToast(data.error || 'Gagal memulai Cek Semua', 'error')
       }
     } catch {
-      addToast('Gagal memeriksa semua token', 'error')
-    } finally {
-      setCheckingAll(false)
+      addToast('Gagal memulai Cek Semua', 'error')
     }
   }
 
@@ -1971,6 +2039,26 @@ function KiePoolSection({
           Relay memilih token sehat secara bergilir (round-robin). Kredit habis / kena rate → cooldown sementara;
           token invalid → ditolak permanen. Nilai token tidak pernah ditampilkan lagi dan tidak pernah dikirim ke browser.
         </p>
+
+        {checkProgress && (checkProgress.running || checkProgress.checked > 0) && (
+          <div className="mt-3 rounded-lg border border-border bg-card/60 px-3 py-2">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
+              <span className="font-medium text-foreground">
+                {checkProgress.running ? 'Cek Semua berjalan' : 'Cek Semua selesai'}: {checkProgress.checked}/{checkProgress.total} token
+              </span>
+              <span className="text-emerald-400">{checkProgress.ok} valid</span>
+              <span className="text-red-400">{checkProgress.failed} gagal</span>
+              {checkProgress.transient > 0 && <span className="text-amber-400">{checkProgress.transient} sementara (jaringan/rate limit)</span>}
+              {checkProgress.cached > 0 && <span>{checkProgress.cached} dari cache</span>}
+            </div>
+            <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-border/60">
+              <div
+                className="h-full rounded-full bg-emerald-500 transition-all"
+                style={{ width: `${checkProgress.total > 0 ? Math.round((checkProgress.checked / checkProgress.total) * 100) : 0}%` }}
+              />
+            </div>
+          </div>
+        )}
 
         {loading && tokens.length === 0 ? (
           <div className="mt-3 text-[12px] text-muted-foreground">Memuat pool token…</div>
@@ -2137,7 +2225,7 @@ function KiePoolSection({
             </Button>
             <Button size="sm" variant="outline" onClick={handleCheckAll} disabled={busy || (tokens.length === 0 && !summary?.envConfigured)}>
               <Activity className={`h-4 w-4 mr-2 ${checkingAll ? 'animate-pulse' : ''}`} />
-              {checkingAll ? 'Memeriksa semua...' : 'Cek Semua'}
+              {checkingAll ? `Memeriksa ${checkProgress?.checked ?? 0}/${checkProgress?.total ?? 0}...` : 'Cek Semua'}
             </Button>
             <Button size="sm" variant="outline" onClick={fetchPool} disabled={loading}>
               <RefreshCw className={`h-4 w-4 mr-2 ${loading ? 'animate-pulse' : ''}`} />

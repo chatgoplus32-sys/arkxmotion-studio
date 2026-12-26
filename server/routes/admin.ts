@@ -105,6 +105,9 @@ import {
   kiePoolSummary,
   kiePoolTokenById,
   kieProbePoolToken,
+  kiePoolCheckAllProgress,
+  kiePoolRememberCheck,
+  startKiePoolCheckAll,
 } from '../lib/kiePool.js'
 import { claimProviderJobOwner } from '../lib/providerChargeTicket.js'
 
@@ -1275,7 +1278,7 @@ router.post('/runninghub/pool/claim-all', authenticateToken, requireAdmin, (_req
 
 router.get('/kie/pool', authenticateToken, requireAdmin, (_req: AuthRequest, res: Response) => {
   try {
-    res.json({ ok: true, summary: kiePoolSummary(), tokens: kiePoolList() })
+    res.json({ ok: true, summary: kiePoolSummary(), tokens: kiePoolList(), checkProgress: kiePoolCheckAllProgress() })
   } catch (error) {
     console.error('[admin-kie-pool] get error:', error)
     res.status(500).json({ error: 'Internal server error' })
@@ -1353,10 +1356,11 @@ router.post('/kie/pool/:id/check', authenticateToken, requireAdmin, async (req: 
   try {
     const id = Number(req.params.id)
     if (!Number.isInteger(id) || id < 0) return res.status(400).json({ error: 'ID token tidak valid' })
-    const kandidat = kiePoolTokenById(id)
-    if (!kandidat) return res.status(404).json({ error: 'Token tidak ditemukan / sudah ditolak permanen' })
+    const kandidat = kiePoolTokenById(id, { allowUnusable: true })
+    if (!kandidat) return res.status(404).json({ error: 'Token tidak ditemukan' })
     const hasil = await kieProbePoolToken(kandidat.token)
     kiePoolRecordCheck(id, { ok: hasil.ok, creditBalance: hasil.creditBalance, message: hasil.message, rejected: hasil.rejected })
+    kiePoolRememberCheck(id, hasil)
     res.json({ ok: true, check: hasil, summary: kiePoolSummary(), tokens: kiePoolList() })
   } catch (error: any) {
     console.error('[admin-kie-pool] check error:', error?.message || error)
@@ -1364,53 +1368,32 @@ router.post('/kie/pool/:id/check', authenticateToken, requireAdmin, async (req: 
   }
 })
 
-// Cek semua token sekaligus.
-// Konkurensi kecil + jeda antar batch: rate limit default Kie ~20 req/10 dtk
-// dan koneksi di-drop berupa reset (bukan 429) bila 242 probe dihantam
-// sekaligus tanpa jeda — persis gejala "fetch failed" di Cek Semua.
-// Satu token yang gagal (jaringan / DB) TIDAK menggagalkan batch: hasilnya
-// tetap tercatat per token, dan batch berikutnya dijeda lebih lama bila
-// batch ini mengandung kegagalan jaringan transient.
-const KIE_CHECK_ALL_CONCURRENCY = 3
-const KIE_CHECK_ALL_BATCH_DELAY_MS = 600
-const KIE_CHECK_ALL_TRANSIENT_EXTRA_DELAY_MS = 2000
-const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, Math.max(0, ms)))
-
-router.post('/kie/pool/check-all', authenticateToken, requireAdmin, async (_req: AuthRequest, res: Response) => {
+// Cek semua token: job latar progresif. Request ini TIDAK menunggu ratusan
+// probe selesai (itu akar masalah lama: melewati timeout proxy/browser lalu
+// UI melaporkan gagal total). POST memulai/menggabungkan job yang berjalan
+// dan langsung kembali; UI mem-poll GET check-all untuk hasil parsial.
+router.post('/kie/pool/check-all', authenticateToken, requireAdmin, (_req: AuthRequest, res: Response) => {
   try {
-    const ids = [0, ...kiePoolList().map((t) => t.id)]
-    const hasilPerId: Record<number, { ok: boolean; message: string }> = {}
-    let gagalJaringan = 0
-    for (let i = 0; i < ids.length; i += KIE_CHECK_ALL_CONCURRENCY) {
-      const batch = ids.slice(i, i + KIE_CHECK_ALL_CONCURRENCY)
-      const batchResults = await Promise.all(batch.map(async (id) => {
-        try {
-          const kandidat = kiePoolTokenById(id)
-          if (!kandidat) return { id, ok: false, message: 'Token tidak tersedia', transient: false }
-          const hasil = await kieProbePoolToken(kandidat.token)
-          try {
-            kiePoolRecordCheck(id, { ok: hasil.ok, creditBalance: hasil.creditBalance, message: hasil.message, rejected: hasil.rejected })
-          } catch (recordErr: any) {
-            console.error('[admin-kie-pool] check-all record error:', recordErr?.message || recordErr)
-          }
-          return { id, ok: hasil.ok, message: hasil.message, transient: !!hasil.transient }
-        } catch (err: any) {
-          return { id, ok: false, message: `Cek token gagal: ${err?.message || err}`, transient: false }
-        }
-      }))
-      for (const r of batchResults) {
-        hasilPerId[r.id] = { ok: r.ok, message: r.message }
-        if (r.transient) gagalJaringan++
-      }
-      const isLast = i + KIE_CHECK_ALL_CONCURRENCY >= ids.length
-      if (!isLast) {
-        const jeda = KIE_CHECK_ALL_BATCH_DELAY_MS + (batchResults.some((r) => r.transient) ? KIE_CHECK_ALL_TRANSIENT_EXTRA_DELAY_MS : 0)
-        await sleep(jeda)
-      }
-    }
-    res.json({ ok: true, checked: ids.length, networkFailures: gagalJaringan, results: hasilPerId, summary: kiePoolSummary(), tokens: kiePoolList() })
+    const { started, progress } = startKiePoolCheckAll()
+    res.status(202).json({
+      ok: true,
+      started,
+      alreadyRunning: !started && progress.running,
+      checkProgress: progress,
+      summary: kiePoolSummary(),
+      tokens: kiePoolList(),
+    })
   } catch (error: any) {
     console.error('[admin-kie-pool] check-all error:', error?.message || error)
+    res.status(500).json({ error: 'Internal server error' })
+  }
+})
+
+router.get('/kie/pool/check-all', authenticateToken, requireAdmin, (_req: AuthRequest, res: Response) => {
+  try {
+    res.json({ ok: true, checkProgress: kiePoolCheckAllProgress(), summary: kiePoolSummary(), tokens: kiePoolList() })
+  } catch (error: any) {
+    console.error('[admin-kie-pool] check-all progress error:', error?.message || error)
     res.status(500).json({ error: 'Internal server error' })
   }
 })

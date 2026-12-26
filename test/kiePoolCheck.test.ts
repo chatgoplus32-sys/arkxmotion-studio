@@ -35,6 +35,8 @@ const {
   isTransientKieNetworkError,
   describeKieNetworkError,
   kiePoolAddBulk,
+  startKiePoolCheckAll,
+  kiePoolCheckAllProgress,
 } = await import('../server/lib/kiePool.js')
 
 const ADMIN_ID = 1
@@ -91,6 +93,19 @@ function networkError(code: string, message: string): TypeError {
   cause.name = 'SocketError'
   err.cause = cause
   return err
+}
+
+async function tungguCheckAllSelesai(timeoutMs = 15000) {
+  const mulai = Date.now()
+  while (Date.now() - mulai < timeoutMs) {
+    const res = await realFetch(`${base}/api/admin/kie/pool/check-all`, {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    })
+    const data = await res.json() as any
+    if (!data.checkProgress?.running) return data
+    await new Promise((r) => setTimeout(r, 100))
+  }
+  throw new Error('check-all tidak selesai tepat waktu')
 }
 
 test('probe sukses: angka kredit mentah di data terbaca', async () => {
@@ -226,7 +241,7 @@ test('isTransientKieNetworkError + describeKieNetworkError: klasifikasi penyebab
   assert.match(describeKieNetworkError(timeout), /timeout/i)
 })
 
-test('Cek Semua: satu token gagal jaringan tidak menggagalkan batch', async () => {
+test('Cek Semua: job latar progresif, satu token gagal tidak menggagalkan batch', async () => {
   kiePoolAddBulk('pool-ok-1\npool-dead-1\npool-ok-2', 'Batch uji')
   const calls: string[] = []
   const restore = mockKieFetch((_url, init) => {
@@ -237,23 +252,88 @@ test('Cek Semua: satu token gagal jaringan tidak menggagalkan batch', async () =
     return jsonResponse({ code: 200, msg: 'success', data: key === 'pool-ok-1' ? 80 : 40 })
   })
   try {
+    const mulai = Date.now()
     const res = await realFetch(`${base}/api/admin/kie/pool/check-all`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${adminToken}` },
     })
-    const data = await res.json() as any
-    assert.equal(res.status, 200)
-    assert.equal(data.ok, true)
-    assert.equal(data.checked, 4, '3 token DB + id 0 (env, tidak ada karena KIE_MASTER_API_KEY dihapus)')
-    const ids = Object.keys(data.results)
-    assert.equal(ids.length, 4, 'hasil per token tetap tercatat semua')
-    const values = Object.values(data.results) as Array<{ ok: boolean; message: string }>
-    const okCount = values.filter((v) => v.ok).length
-    assert.equal(okCount, 2, 'dua token sehat tetap sukses')
+    const awal = await res.json() as any
+    assert.equal(res.status, 202, 'POST langsung kembali, tidak menunggu semua probe')
+    assert.ok(Date.now() - mulai < 2000, 'POST tidak menahan request')
+    assert.equal(awal.checkProgress.total, 3, 'env tidak ikut bila tidak terkonfigurasi')
+    const data = await tungguCheckAllSelesai()
+    const progress = data.checkProgress
+    assert.equal(progress.checked, 3)
+    assert.equal(progress.ok, 2, 'dua token sehat tetap sukses')
+    assert.equal(progress.failed, 1)
+    const values = Object.values(progress.results) as Array<{ ok: boolean; message: string }>
+    assert.equal(values.length, 3, 'hasil per token tetap tercatat semua')
     const failedNet = values.filter((v) => !v.ok && /ECONNRESET/.test(v.message))
     assert.equal(failedNet.length, 1, 'token gagal jaringan membawa penyebab asli')
     assert.ok(calls.includes('pool-ok-1') && calls.includes('pool-ok-2'), 'token sehat tetap dipanggil')
-    assert.ok(data.networkFailures >= 1, 'jumlah kegagalan jaringan dilaporkan')
+    assert.ok(progress.networkFailures >= 1, 'jumlah kegagalan jaringan dilaporkan')
+    assert.ok(!JSON.stringify(progress).includes('pool-ok-1'), 'hasil tidak membocorkan token')
+  } finally {
+    restore()
+  }
+})
+
+test('Cek Semua kedua sesaat sesudahnya memakai cache singkat tanpa probe ulang', async () => {
+  kiePoolAddBulk('cache-ok-1\ncache-ok-2', 'Cache uji')
+  let calls = 0
+  const restore = mockKieFetch(() => {
+    calls++
+    return jsonResponse({ code: 200, msg: 'success', data: 90 })
+  })
+  try {
+    const pertama = startKiePoolCheckAll({ pacingMs: 0, cacheTtlMs: 45_000 })
+    await pertama.done
+    assert.equal(calls, 2)
+    const kedua = startKiePoolCheckAll({ pacingMs: 0, cacheTtlMs: 45_000 })
+    const progress = await kedua.done
+    assert.equal(calls, 2, 'tidak ada probe upstream kedua')
+    assert.equal(progress.cached, 2)
+    assert.equal(progress.ok, 2)
+  } finally {
+    restore()
+  }
+})
+
+test('Cek Semua paralel terbatas: lebih dari 1, tidak melebihi batas worker', async () => {
+  const tokens = Array.from({ length: 12 }, (_, i) => `paralel-${i + 1}`).join('\n')
+  kiePoolAddBulk(tokens, 'Paralel uji')
+  let aktif = 0
+  let maksAktif = 0
+  const restore = mockKieFetch(async () => {
+    aktif++
+    maksAktif = Math.max(maksAktif, aktif)
+    await new Promise((r) => setTimeout(r, 60))
+    aktif--
+    return jsonResponse({ code: 200, msg: 'success', data: 70 })
+  })
+  try {
+    const { done } = startKiePoolCheckAll({ concurrency: 4, pacingMs: 0, cacheTtlMs: 0 })
+    // Hasil parsial terlihat sebelum job selesai.
+    await new Promise((r) => setTimeout(r, 90))
+    const parsial = kiePoolCheckAllProgress()
+    assert.ok(parsial.checked > 0 && parsial.checked < parsial.total, `progres parsial tampil (${parsial.checked}/${parsial.total})`)
+    const progress = await done
+    assert.equal(progress.checked, 12)
+    assert.equal(progress.ok, 12)
+    assert.ok(maksAktif > 1, 'benar-benar paralel')
+    assert.ok(maksAktif <= 4, `konkurensi terbatas (maks ${maksAktif})`)
+  } finally {
+    restore()
+  }
+})
+
+test('probe: pesan upstream yang memantulkan token disembunyikan', async () => {
+  const restore = mockKieFetch(() => jsonResponse({ code: 500, msg: 'bad key secret-key-xyz' }, 500))
+  try {
+    const hasil = await kieProbePoolToken('secret-key-xyz')
+    assert.equal(hasil.ok, false)
+    assert.ok(!hasil.message.includes('secret-key-xyz'), 'token tidak bocor ke pesan error')
+    assert.match(hasil.message, /disembunyikan/)
   } finally {
     restore()
   }
