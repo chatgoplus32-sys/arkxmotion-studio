@@ -33,7 +33,7 @@ const {
 } = await import('../server/lib/affiliateNarasi.ts')
 
 test('teks narasi = script + CTA persis, yang kosong dilewati', () => {
-  assert.equal(teksNarasiAffiliate('Cari kaos nyaman?', 'Cek keranjang kuning.'), 'Cari kaos nyaman? Cek keranjang kuning.')
+  assert.equal(teksNarasiAffiliate('Cari kaos nyaman?', 'Klik keranjang..'), 'Cari kaos nyaman? Klik keranjang..')
   assert.equal(teksNarasiAffiliate('Hanya script', ''), 'Hanya script')
   assert.equal(teksNarasiAffiliate('', 'Hanya CTA'), 'Hanya CTA')
   assert.equal(teksNarasiAffiliate(null, undefined), '')
@@ -82,7 +82,7 @@ test('jamin narasi: script+CTA kosong -> dilewati aman dengan reason', async () 
 test('POV: voiceover native Omni terdengar -> dipertahankan, TTS tidak dipanggil', async () => {
   const asli = Buffer.from([7])
   let ttsDipanggil = false
-  const hasil = await jaminNarasiAffiliate(asli, { userId: 9, script: 'Kaos hitam putih biru.', cta: 'Cek keranjang kuning.', style: 'Review POV' }, {
+  const hasil = await jaminNarasiAffiliate(asli, { userId: 9, script: 'Kaos hitam putih biru.', cta: 'Klik keranjang..', style: 'Review POV' }, {
     probeAudioAsli: async () => ({ adaAudio: true, durasiDetik: 15, meanDb: -22, maxDb: -2, heningDetik: 2 }),
     buatVoiceover: async () => { ttsDipanggil = true; return Buffer.alloc(0) },
   })
@@ -94,7 +94,7 @@ test('POV: voiceover native Omni terdengar -> dipertahankan, TTS tidak dipanggil
 
 test('POV: audio Omni nyaris bisu -> TANPA TTS, peringatan generate ulang', async () => {
   let ttsDipanggil = false
-  const hasil = await jaminNarasiAffiliate(Buffer.from([7]), { userId: 9, script: 'Kaos hitam putih biru.', cta: 'Cek keranjang kuning.', style: 'Unboxing POV' }, {
+  const hasil = await jaminNarasiAffiliate(Buffer.from([7]), { userId: 9, script: 'Kaos hitam putih biru.', cta: 'Klik keranjang..', style: 'Unboxing POV' }, {
     probeAudioAsli: async () => ({ adaAudio: false, durasiDetik: 15, meanDb: null, maxDb: null, heningDetik: 15 }),
     buatVoiceover: async () => { ttsDipanggil = true; return Buffer.alloc(0) },
   })
@@ -234,13 +234,13 @@ test('anti-overclaim + anggaran kata aktif di panduan gaya POV/varian/berjalan',
   for (const gaya of ['Unboxing POV', 'Review POV', 'Pamer Varian Model Berjalan']) {
     const panduan = panduanNarasiAffiliate(gaya, 15, ['Kaos Hitam', 'Kaos Putih', 'Kemeja Biru'])
     assert.match(panduan, /ANTI OVERCLAIM|DILARANG klaim|Harga TIDAK diucapkan/, gaya)
-    assert.match(panduan, /TARGET 16-18 kata/, gaya)
+    assert.match(panduan, /TARGET 10-12 kata/, gaya)
     assert.match(panduan, /HOOK (MENJUAL|PENASARAN)/, gaya)
-    assert.match(panduan, /MAKSIMAL 18 kata/, gaya)
-    assert.match(panduan, /Jatah script = 18 dikurangi kata CTA/, gaya)
+    assert.match(panduan, /MAKSIMAL 12 kata/, gaya)
+    assert.match(panduan, /Jatah script = 12 dikurangi kata CTA/, gaya)
     assert.match(panduan, /KALIMAT HARUS LENGKAP/, gaya)
-    assert.match(panduan, /CTA kalimat terakhir|CTA di akhir/, gaya)
-    assert.match(panduan, /WAJIB selesai (sebelum detik terakhir|paling lambat)/, gaya)
+    assert.match(panduan, /CTA persis/, gaya)
+    assert.match(panduan, /hening panjang|dialog ultra pendek/, gaya)
   }
 })
 
@@ -360,17 +360,17 @@ test('campuran ffmpeg pacing lokal: voiceover pendek + jeda mengisi video 15 dtk
 
 // ── Audit ketat 25 Des 2026 ─────────────────────────────────────────────
 
-test('audit: batas kata server 6/12/18 target 6/12/18 + pangkas aman CTA utuh', async () => {
+test('audit: batas kata server 6/10/12 target 6/10/12 + pangkas aman CTA utuh', async () => {
   assert.deepEqual(targetKataNarasiAffiliateServer(5), { target: 6, maks: 6 })
-  assert.deepEqual(targetKataNarasiAffiliateServer(10), { target: 12, maks: 12 })
-  assert.deepEqual(targetKataNarasiAffiliateServer(15), { target: 18, maks: 18 })
+  assert.deepEqual(targetKataNarasiAffiliateServer(10), { target: 10, maks: 10 })
+  assert.deepEqual(targetKataNarasiAffiliateServer(15), { target: 12, maks: 12 })
   const scriptPanjang = Array.from({ length: 30 }, (_, i) => `kata${i}`).join(' ') + ' dengan'
-  const cta = 'Cek keranjang kuning sekarang.'
+  const cta = 'Klik keranjang.'
   const hasil = pangkasNarasiAman(scriptPanjang, cta, 15)
   assert.ok(hasil)
   assert.equal(hasil.cta, cta, 'CTA utuh persis')
   assert.equal(hasil.dipangkas, true)
-  assert.ok(hasil.kata <= 25, `total ${hasil.kata} <= 25`)
+  assert.ok(hasil.kata <= 12, `total ${hasil.kata} <= 12`)
   assert.ok(!/\bdengan\.$/.test(hasil.script), 'kata gantung ekor dibuang')
   // CTA sendiri kepanjangan: ditolak (null), bukan dipotong.
   assert.equal(pangkasNarasiAman('halo', Array.from({ length: 28 }, () => 'beli').join(' '), 15), null)
@@ -544,7 +544,7 @@ test('transkrip verifikasi: cocok dipertahankan, musik kosong/anomali ekor TANPA
 
 test('transkrip KETAT affiliate: anomali tengah/ekor/pengulangan/sapaan ditolak, cocok lolos', async () => {
   const script = 'Stop dulu, Kaos Hitam bukan yang terakhir! terus nah Kaos Putih terakhir, jangan salah pilih.'
-  const cta = 'Klik keranjang, tujuh puluh lima ribu saja!'
+  const cta = 'Klik keranjang.'
   const utuh = `${script} ${cta}`
   const ketat = { ketat: true }
   assert.equal(alasanTranskripAffiliate(utuh, utuh, ketat), null)
@@ -553,7 +553,7 @@ test('transkrip KETAT affiliate: anomali tengah/ekor/pengulangan/sapaan ditolak,
   assert.match(alasanTranskripAffiliate(`${utuh} bahasa planet`, utuh, ketat)!, /anomali ekor/)
   // Kata asing di tengah + pengulangan frasa + sapaan karangan.
   assert.match(alasanTranskripAffiliate(utuh.replace('jangan salah pilih', 'checkout sekarang juga'), utuh, ketat)!, /tidak cocok|asing|CTA/)
-  assert.match(alasanTranskripAffiliate(`${utuh.replace(cta, '')} klik keranjang klik keranjang tujuh puluh lima ribu saja`, utuh, ketat)!, /pengulangan|panjang/)
+  assert.match(alasanTranskripAffiliate(`${utuh.replace(cta, '')} klik keranjang klik keranjang tujuh puluh lima ribu saja`, utuh, ketat)!, /pengulangan|berulang|panjang/)
   assert.match(alasanTranskripAffiliate(`Halo semuanya ${utuh}`, utuh, ketat)!, /sapaan karangan/)
   // CTA hilang.
   assert.match(alasanTranskripAffiliate(script, utuh, ketat)!, /tidak cocok|CTA/)
@@ -589,7 +589,7 @@ test('tiket retry affiliate: gratis sekali per job anomali, idempoten', async ()
 })
 
 test('transkrip ketat menolak halo halo berulang dan sapaan sisipan', () => {
-  const dialog = 'Biasa saja? Kaos denim belum yang akhir! Terus nah Kaos abu abu terakhir. Klik keranjang sekarang.'
+  const dialog = 'Biasa saja? Kaos denim belum yang akhir! Terus nah Kaos abu abu terakhir. Klik keranjang..'
   assert.match(alasanTranskripAffiliate(`halo halo ${dialog}`, dialog, { ketat: true })!, /sapaan karangan.*berulang/)
   assert.match(alasanTranskripAffiliate(dialog.replace('Terus nah', 'halo terus nah'), dialog, { ketat: true })!, /sapaan karangan/)
 })

@@ -45,7 +45,7 @@ function seedCampaign(jumlahVarian = 3, statusVarian = 'draft') {
     ).run(userId, campaignId,
       'Stop dulu, Produk bukan yang terakhir!',
       'Stop dulu, Produk bukan yang terakhir! Ini enak buat ganti suasana, terus lihat detailnya dekat, nah terakhirnya jangan kelewatan ya.',
-      'Klik keranjang bawah sekarang juga.', statusVarian).lastInsertRowid)
+      'Klik keranjang.', statusVarian).lastInsertRowid)
     ids.push(id)
   }
   return { userId, productId, campaignId, ids }
@@ -314,7 +314,7 @@ test('durasi video mengikuti campaign: 10 detik disubmit ke NexaBot, nilai lama 
   db.prepare("UPDATE affiliate_auto_variant SET hook = ?, script = ?, cta = ? WHERE id = ?").run(
     'Stop dulu, lihat Produk dulu!',
     'Stop dulu, lihat Produk dulu! enak buat ganti suasana, nah lihat akhirnya.',
-    'Klik keranjang sekarang juga.', seed10.ids[0])
+    'Klik keranjang.', seed10.ids[0])
   const run10 = buatBulkRun(seed10.userId, seed10.campaignId, 1)
   const payloads10: Record<string, unknown>[] = []
   const stub10 = depsStub({
@@ -359,18 +359,18 @@ test('durasiVideoAffiliate: hanya 5/10/15 yang lolos, sisanya default 15', () =>
   assert.equal(durasiVideoAffiliate('tiga puluh'), 15)
 })
 
-test('narasiKepanjanganServer: maks selaras klien 6/12/18, target 6/12/18', async () => {
+test('narasiKepanjanganServer: maks selaras klien 6/10/12, target 6/10/12', async () => {
   const { targetKataNarasiServer } = await import('../server/lib/affiliateBulkWorker.ts')
   assert.deepEqual(targetKataNarasiServer(5), { target: 6, maks: 6 })
-  assert.deepEqual(targetKataNarasiServer(10), { target: 12, maks: 12 })
-  assert.deepEqual(targetKataNarasiServer(15), { target: 18, maks: 18 })
-  const pas = Array.from({ length: 14 }, () => 'kata').join(' ')
+  assert.deepEqual(targetKataNarasiServer(10), { target: 10, maks: 10 })
+  assert.deepEqual(targetKataNarasiServer(15), { target: 12, maks: 12 })
+  const pas = Array.from({ length: 8 }, () => 'kata').join(' ')
   const cta = 'beli sekarang di keranjang'
-  assert.equal(narasiKepanjanganServer(pas, cta, 15), null, '14+4=18 kata pas di batas')
+  assert.equal(narasiKepanjanganServer(pas, cta, 15), null, '8+4=12 kata pas di batas')
   const lebih = narasiKepanjanganServer(`${pas} tambahan`, cta, 15)
-  assert.deepEqual(lebih, { kata: 19, maks: 18 })
-  assert.deepEqual(narasiKepanjanganServer(pas, cta, 10), { kata: 18, maks: 12 })
-  assert.deepEqual(narasiKepanjanganServer(pas, cta, 5), { kata: 18, maks: 6 })
+  assert.deepEqual(lebih, { kata: 13, maks: 12 })
+  assert.deepEqual(narasiKepanjanganServer(pas, cta, 10), { kata: 12, maks: 10 })
+  assert.deepEqual(narasiKepanjanganServer(pas, cta, 5), { kata: 12, maks: 6 })
   // Script pendek lama tetap lolos (pacing campuran yang mengisinya).
   assert.equal(narasiKepanjanganServer('kaos hitam putih biru', 'cek keranjang', 15), null)
 })
@@ -1073,7 +1073,7 @@ test('audit: prompt POV server tanpa video_prompt dan nama produk asing', () => 
   const prompt = promptKonsistensiAffiliateServer({
     videoPrompt: 'Cinematic ad for BrandAsingXYZ sneakers with logo close-up',
     script: 'Sepatu ini ringan banget dipakai harian.',
-    cta: 'Cek keranjang kuning.',
+    cta: 'Klik keranjang..',
     namaProduk: 'BrandAsingXYZ',
     deskripsiProduk: 'Deskripsi BrandAsingXYZ',
     adaKarakter: false,

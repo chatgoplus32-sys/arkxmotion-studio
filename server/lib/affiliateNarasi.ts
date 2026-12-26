@@ -65,7 +65,7 @@ export function teksNarasiAffiliate(script?: string | null, cta?: string | null)
  */
 export function targetKataNarasiAffiliateServer(durasiDetik: number): { target: number; maks: number } {
   const d = [5, 10, 15].includes(Number(durasiDetik)) ? Number(durasiDetik) : 15
-  return { 5: { target: 6, maks: 6 }, 10: { target: 12, maks: 12 }, 15: { target: 18, maks: 18 } }[d as 5 | 10 | 15]
+  return { 5: { target: 6, maks: 6 }, 10: { target: 10, maks: 10 }, 15: { target: 12, maks: 12 } }[d as 5 | 10 | 15]
 }
 export function maksKataNarasiAffiliateServer(durasiDetik: number): number {
   return targetKataNarasiAffiliateServer(durasiDetik).maks
@@ -660,13 +660,19 @@ export function alasanTranskripAffiliate(
   if (idxTerakhir >= 0 && t.length - idxTerakhir - 1 > 1) {
     return `kata anomali ekor sesudah CTA (${t.slice(idxTerakhir + 1).join(' ').slice(0, 60)})`
   }
+  const frasaCta = (arr: string[]) => arr.filter((k, i) => k === 'klik' && arr[i + 1] === 'keranjang').length
+  if (frasaCta(t) > Math.max(1, frasaCta(s))) {
+    return 'frasa klik keranjang berulang di transkrip (loop CTA)'
+  }
+  const setS = new Set(s)
+  const pemicuLoop = t.find((k) => !setS.has(k) && /^(bandingkan|kaget|kuning)$/.test(k))
+  if (pemicuLoop) return `kata pemicu loop di transkrip (${pemicuLoop})`
   if (s.includes('keranjang')) {
     const idxKeranjang = t.lastIndexOf('keranjang')
     const adaAjakan = idxKeranjang > 0 && t.slice(Math.max(0, idxKeranjang - 3), idxKeranjang)
       .some((k) => ['klik', 'cek', 'amankan'].includes(k))
     if (idxKeranjang < t.length * 0.5 || !adaAjakan) return 'CTA klik keranjang tidak terucap utuh di akhir transkrip'
   }
-  const setS = new Set(s)
   const terlarang = t.find((k) => !setS.has(k)
     && /^(checkout|outfit|styling|oversize|premium|review|live|link|bio|worth|limited|exclusive|trending|viral|flash|sale|scrolling|swipe|ehm|emm|anu)$/.test(k))
   if (terlarang) return `kata asing/anomali di transkrip (${terlarang})`
