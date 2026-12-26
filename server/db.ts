@@ -2092,7 +2092,7 @@ db.exec(`
     caption TEXT NOT NULL DEFAULT '',
     hashtags TEXT NOT NULL DEFAULT '',
     video_prompt TEXT NOT NULL DEFAULT '',
-    status TEXT NOT NULL DEFAULT 'draft' CHECK(status IN ('draft','queued','generating','done','failed')),
+    status TEXT NOT NULL DEFAULT 'draft' CHECK(status IN ('draft','queued','generating','done','failed','needs_retry')),
     result_url TEXT NOT NULL DEFAULT '',
     error TEXT NOT NULL DEFAULT '',
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
@@ -2248,6 +2248,50 @@ if (!kolomProduk.some((c) => c.name === 'storyboard_url')) {
 const kolomVarian = db.prepare('PRAGMA table_info(affiliate_auto_variant)').all() as { name: string }[]
 if (!kolomVarian.some((c) => c.name === 'outfit')) {
   db.exec("ALTER TABLE affiliate_auto_variant ADD COLUMN outfit TEXT NOT NULL DEFAULT ''")
+}
+
+// Status needs_retry (anomali audio final sesudah retry 3x): DB lama
+// CHECK-nya belum mengizinkan, rebuild sekali dengan data dipertahankan.
+{
+  const baris = db.prepare(
+    "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'affiliate_auto_variant'",
+  ).get() as { sql?: string } | undefined
+  if (baris?.sql && !baris.sql.includes("'needs_retry'")) {
+    db.pragma('foreign_keys = OFF')
+    try {
+      db.transaction(() => {
+        db.exec(`
+          CREATE TABLE affiliate_auto_variant_new (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            campaign_id INTEGER NOT NULL REFERENCES affiliate_auto_campaign(id) ON DELETE CASCADE,
+            hook TEXT NOT NULL DEFAULT '',
+            script TEXT NOT NULL DEFAULT '',
+            cta TEXT NOT NULL DEFAULT '',
+            outfit TEXT NOT NULL DEFAULT '',
+            caption TEXT NOT NULL DEFAULT '',
+            hashtags TEXT NOT NULL DEFAULT '',
+            video_prompt TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'draft' CHECK(status IN ('draft','queued','generating','done','failed','needs_retry')),
+            result_url TEXT NOT NULL DEFAULT '',
+            error TEXT NOT NULL DEFAULT '',
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+          );
+          INSERT INTO affiliate_auto_variant_new
+            (id, user_id, campaign_id, hook, script, cta, outfit, caption, hashtags, video_prompt, status, result_url, error, created_at, updated_at)
+          SELECT id, user_id, campaign_id, hook, script, cta, outfit, caption, hashtags, video_prompt, status, result_url, error, created_at, updated_at
+          FROM affiliate_auto_variant;
+          DROP TABLE affiliate_auto_variant;
+          ALTER TABLE affiliate_auto_variant_new RENAME TO affiliate_auto_variant;
+          CREATE INDEX IF NOT EXISTS idx_affiliate_auto_variant_user ON affiliate_auto_variant(user_id);
+          CREATE INDEX IF NOT EXISTS idx_affiliate_auto_variant_campaign ON affiliate_auto_variant(campaign_id);
+        `)
+      })()
+    } finally {
+      db.pragma('foreign_keys = ON')
+    }
+  }
 }
 
 // Migrasi P1-1 (audit 7 Des 2026): tabel affiliate_auto_daily_usage di DB

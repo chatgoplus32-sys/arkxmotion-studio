@@ -92,7 +92,7 @@ import {
   STALE_GENERATING_MINUTES,
 } from '../routes/affiliateAuto.js'
 import { deteksiOverclaimDenganProduk } from '../../shared/affiliateOverclaim.js'
-import { gayaPovAffiliate, stagingPovAffiliate, gayaBerjalanAffiliate, gayaHangerAffiliate, stagingBerjalanAffiliate, stagingLipSyncAffiliate, blokUcapanAffiliate, parseVarianProdukAffiliate, stagingVarianProdukAffiliate, promptIntiVarianBerorangAffiliate, susunPromptBerorangAffiliate, susunPromptPovAffiliate, parseFotoProdukAffiliate, validasiTemplateDialogAffiliate, normalisasiTemplateDialogAffiliate, kataMinimumWajibAffiliate } from '../../shared/affiliatePov.js'
+import { gayaPovAffiliate, stagingPovAffiliate, gayaBerjalanAffiliate, gayaHangerAffiliate, stagingBerjalanAffiliate, stagingLipSyncAffiliate, blokUcapanAffiliate, parseVarianProdukAffiliate, stagingVarianProdukAffiliate, promptIntiVarianBerorangAffiliate, susunPromptBerorangAffiliate, susunPromptPovAffiliate, parseFotoProdukAffiliate, validasiTemplateDialogAffiliate, normalisasiTemplateDialogAffiliate, dialogSederhanaAffiliate, kataMinimumWajibAffiliate } from '../../shared/affiliatePov.js'
 import { outfitUntukUrutan } from '../../shared/affiliateOutfit.js'
 import { isAdminUser } from './nexabotChargeTicket.js'
 import { gabungFotoJadiGrid } from './aspectCrop.js'
@@ -503,6 +503,7 @@ export function promptKonsistensiAffiliateServer(opts: {
   style?: string
   /** Daftar varian produk (warna/tipe) untuk pamer varian; <2 = perilaku lama. */
   productVariants?: string | string[]
+  tingkatSederhana?: number
 }): string {
   const pov = gayaPovAffiliate(opts.style)
   const berjalan = gayaBerjalanAffiliate(opts.style)
@@ -551,13 +552,14 @@ export function promptKonsistensiAffiliateServer(opts: {
       berjalan,
       hanger,
       varianProduk,
+      tingkatSederhana: opts.tingkatSederhana,
     })
   }
   if (pov) {
     return susunPromptPovAffiliate({
       script: opts.script, cta: opts.cta, durationSeconds: opts.durationSeconds,
       style: opts.style, varianProduk, latarSeed: opts.latarSeed,
-      adaProduk: opts.adaProduk, audioMode: opts.audioMode,
+      adaProduk: opts.adaProduk, audioMode: opts.audioMode, tingkatSederhana: opts.tingkatSederhana,
     })
   }
   const baris: string[] = intiVarian
@@ -865,6 +867,32 @@ function selesaikanVarian(
   return pulih.changes > 0
 }
 
+
+/** Hasil anomali sesudah retry habis: simpan URL untuk dicek, tetapi
+ * status BUKAN done/bersih — member wajib generate ulang. */
+function tandaiPerluGenerateUlang(
+  variantId: number,
+  userId: number,
+  resultUrl: string,
+  error: string,
+  kepemilikan?: { runId: number; jobId: string },
+): boolean {
+  if (!resultUrlValid(resultUrl)) return false
+  const info = db.prepare(
+    `UPDATE affiliate_auto_variant SET status = 'needs_retry', result_url = ?, error = ?, updated_at = CURRENT_TIMESTAMP
+     WHERE id = ? AND user_id = ? AND status = 'generating'`,
+  ).run(resultUrl, error.slice(0, 500), variantId, userId)
+  if (info.changes > 0) return true
+  if (!kepemilikan) return false
+  const job = ambilJobBulk(kepemilikan.runId, variantId)
+  if (!job || job.status !== 'running' || job.upstream_job_id !== kepemilikan.jobId) return false
+  const pulih = db.prepare(
+    `UPDATE affiliate_auto_variant SET status = 'needs_retry', result_url = ?, error = ?, updated_at = CURRENT_TIMESTAMP
+     WHERE id = ? AND user_id = ? AND status = 'failed'`,
+  ).run(resultUrl, error.slice(0, 500), variantId, userId)
+  return pulih.changes > 0
+}
+
 /** Ringkasan URL aman untuk pesan error/log: host + path saja, tanpa query. */
 function ringkasUrlHasil(url: string): string {
   try {
@@ -1143,12 +1171,15 @@ async function prosesSatuVarianBulkDalam(
   // Payload generate dibangun closure supaya submit awal DAN generate
   // ulang anomali (termasuk jalur resume) memakai prompt/media persis
   // sama — script terbaca saat dipanggil (sesudah normalisasi).
+  let scriptAktif = variant.script
+  let ctaAktif = variant.cta
+  let jumlahUlangAnomali = 0
   const buatPayloadGenerate = () => validateOmniFlashPayload({
     mode: media.media.length ? 'i2v' : 't2v',
     prompt: promptKonsistensiAffiliateServer({
       videoPrompt: variant.video_prompt,
-      script: variant.script,
-      cta: variant.cta,
+      script: scriptAktif,
+      cta: ctaAktif,
       durationSeconds: durasiVarian,
       outfit: variant.outfit,
       namaProduk: product.name || 'produk',
@@ -1163,13 +1194,13 @@ async function prosesSatuVarianBulkDalam(
       style: campaign.style,
       productVariants: campaign.product_variants,
       audioMode: campaign.audio_mode,
+      tingkatSederhana: jumlahUlangAnomali,
     }),
     aspect_ratio: '9:16',
     resolution: 720,
     duration: durasiVideoAffiliate(campaign.video_duration),
     ...(media.media.length ? { media: media.media } : {}),
   })
-  let sudahUlangAnomali = false
 
   if (!diResume) {
     // Varian `generating` yang bukan milik run ini: segar -> dilewati
@@ -1236,6 +1267,7 @@ async function prosesSatuVarianBulkDalam(
         'UPDATE affiliate_auto_variant SET hook = ?, script = ?, cta = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND user_id = ?',
       ).run(normalBulk.hook, normalBulk.script, normalBulk.cta, variant.id, userId)
       variant.hook = normalBulk.hook; variant.script = normalBulk.script; variant.cta = normalBulk.cta
+      scriptAktif = variant.script; ctaAktif = variant.cta
       tambahLogBulkRun(runId, `Script lama dinormalisasi otomatis ke template dialog terkini: ${label}`)
     }
     const narasiLebih = narasiKepanjanganServer(variant.script, variant.cta, durasiVarian, kataMinimumWajibAffiliate(campaign.product_variants, durasiVarian, variant.cta))
@@ -1411,7 +1443,7 @@ async function prosesSatuVarianBulkDalam(
         try {
           hasilNarasi = await (deps.narasi
             || ((b: Buffer, u: number, sc: string, c: string, st?: string, d?: number, am?: string) => jaminNarasiAffiliate(b, { userId: u, script: sc, cta: c, style: st, durationSeconds: d, audioMode: am })))(
-            buf, userId, variant.script, variant.cta, campaign.style, durasiVarian, campaign.audio_mode,
+            buf, userId, scriptAktif, ctaAktif, campaign.style, durasiVarian, campaign.audio_mode,
           )
           buf = hasilNarasi.buffer
           tambahLogBulkRun(
@@ -1427,33 +1459,49 @@ async function prosesSatuVarianBulkDalam(
         } catch (e: any) {
           tambahLogBulkRun(runId, `Penanganan narasi gagal (${String(e?.message || e).slice(0, 120)}) — video disimpan apa adanya: ${label}`)
         }
-        // Anomali audio terbukti (transkrip ketat/bisu): generate ulang
-        // otomatis SEKALI dengan saldo yang sama (tanpa potong ulang,
-        // tanpa TTS). Submit pengganti gagal = video asli tetap
-        // disimpan dengan peringatan, bukan gagal total. Hasil kedua
-        // yang masih anomali diterima + tercatat di log (tidak loop).
-        if (hasilNarasi?.anomali && !sudahUlangAnomali && campaign.audio_mode !== 'sinematik') {
-          cekBerhentiFinishing()
-          const validasiUlang = buatPayloadGenerate()
-          if (validasiUlang.ok === false) {
-            tambahLogBulkRun(runId, `Generate ulang anomali batal (${validasiUlang.error}) — video asli disimpan: ${label}`)
-          } else {
-            let submitUlang = await deps.submit(validasiUlang.payload)
-            while (submitUlang.ok === false && submitUlang.code === 'MODEL_BUSY') {
-              const tunggu = await tungguLaneBebas(deps, runId, tenggatLane)
-              if (tunggu !== 'bebas') break
-              submitUlang = await deps.submit(validasiUlang.payload)
-            }
-            if (submitUlang.ok === false) {
-              tambahLogBulkRun(runId, `Generate ulang anomali gagal submit (${submitUlang.error}) — video asli disimpan: ${label}`)
+        // Anomali audio terbukti: generate ulang sampai 3x, tiap kali
+        // dialog + prompt makin sederhana, saldo sama, tanpa TTS.
+        // Sesudah 3x masih anomali (atau submit retry gagal) hasil
+        // disimpan untuk dicek tetapi status needs_retry, bukan done.
+        let anomaliFinal = false
+        if (hasilNarasi?.anomali && campaign.audio_mode !== 'sinematik') {
+          if (jumlahUlangAnomali < 3) {
+            cekBerhentiFinishing()
+            const tingkatBerikut = jumlahUlangAnomali + 1
+            const dialogBerikut = dialogSederhanaAffiliate({
+              script: variant.script, cta: variant.cta, varian: campaign.product_variants,
+              durasiDetik: durasiVarian, seed: variant.id, tingkat: tingkatBerikut,
+            })
+            const scriptSebelum = scriptAktif
+            const ctaSebelum = ctaAktif
+            scriptAktif = dialogBerikut.script
+            ctaAktif = dialogBerikut.cta
+            jumlahUlangAnomali = tingkatBerikut
+            const validasiUlang = buatPayloadGenerate()
+            if (validasiUlang.ok === false) {
+              anomaliFinal = true
+              tambahLogBulkRun(runId, `Generate ulang anomali ke-${tingkatBerikut} batal (${validasiUlang.error}) — status perlu generate ulang: ${label}`)
             } else {
-              sudahUlangAnomali = true
-              tambahLogBulkRun(runId, `Audio anomali terbukti — generate ulang otomatis sekali tanpa potong saldo lagi: ${label}`)
-              throw new BulkAnomaliUlangError(submitUlang.upstreamTaskId, submitUlang.accountId)
+              let submitUlang = await deps.submit(validasiUlang.payload)
+              while (submitUlang.ok === false && submitUlang.code === 'MODEL_BUSY') {
+                const tunggu = await tungguLaneBebas(deps, runId, tenggatLane)
+                if (tunggu !== 'bebas') break
+                submitUlang = await deps.submit(validasiUlang.payload)
+              }
+              if (submitUlang.ok === false) {
+                anomaliFinal = true
+                scriptAktif = scriptSebelum
+                ctaAktif = ctaSebelum
+                tambahLogBulkRun(runId, `Generate ulang anomali ke-${tingkatBerikut} gagal submit (${submitUlang.error}) — status perlu generate ulang: ${label}`)
+              } else {
+                tambahLogBulkRun(runId, `Audio anomali terbukti — generate ulang otomatis ke-${tingkatBerikut} dari 3 dengan dialog/prompt lebih sederhana, tanpa potong saldo lagi: ${label}`)
+                throw new BulkAnomaliUlangError(submitUlang.upstreamTaskId, submitUlang.accountId)
+              }
             }
+          } else {
+            anomaliFinal = true
+            tambahLogBulkRun(runId, `Audio masih anomali sesudah 3x generate ulang — status perlu generate ulang, bukan selesai bersih: ${label}`)
           }
-        } else if (hasilNarasi?.anomali && sudahUlangAnomali) {
-          tambahLogBulkRun(runId, `Audio hasil generate ulang masih anomali — video disimpan apa adanya tanpa TTS, cek manual: ${label}`)
         }
         cekBerhentiFinishing()
         // Bersihkan watermark SEBELUM disimpan sebagai hasil final — di
@@ -1474,6 +1522,17 @@ async function prosesSatuVarianBulkDalam(
         cekBerhentiFinishing()
         const url = await deps.simpan(buf, `affiliate-auto-${jobId}.mp4`)
         cekBerhentiFinishing()
+        if (anomaliFinal) {
+          const pesan = `Audio masih anomali sesudah ${jumlahUlangAnomali}x generate ulang (${hasilNarasi?.reason || 'cek suara videonya'}) — perlu generate ulang manual, hasil ini belum bersih. Saldo direfund.`
+          if (!tandaiPerluGenerateUlang(variant.id, userId, url, pesan, { runId, jobId })) {
+            throw new Error(resultUrlValid(url)
+              ? `Status varian berubah di tengah generate dan tidak bisa dipulihkan (job ${jobId}).`
+              : `URL hasil tidak valid (${ringkasUrlHasil(url)}) (job ${jobId}).`)
+          }
+          deps.refund(usageId)
+          tambahLogBulkRun(runId, `Perlu generate ulang: ${label} — ${pesan}`)
+          return 'gagal'
+        }
         if (!selesaikanVarian(variant.id, userId, url, { runId, jobId })) {
           throw new Error(resultUrlValid(url)
             ? `Status varian berubah di tengah generate dan tidak bisa dipulihkan (job ${jobId}).`

@@ -205,7 +205,7 @@ test('campuran ffmpeg lokal: hasil punya track audio narasi yang keras', async (
 
 test('seal jalur satuan: halaman mengirim narasi+gaya, relay menangani per gaya + melaporkan sumber', () => {
   const halaman = fs.readFileSync(new URL('../src/pages/AffiliateAutomation.tsx', import.meta.url), 'utf8')
-  assert.match(halaman, /narasi: \[v\.script\.trim\(\), \(v\.cta \|\| ''\)\.trim\(\)\]/)
+  assert.match(halaman, /narasi: \[scriptAktif\.trim\(\), ctaAktif\.trim\(\)\]/)
   assert.match(halaman, /narasiStyle: camp\?\.style/)
   assert.match(halaman, /narasi gagal ditangani/)
   const relay = fs.readFileSync(new URL('../server/routes/nexabot.ts', import.meta.url), 'utf8')
@@ -233,11 +233,11 @@ test('anti-overclaim + anggaran kata aktif di panduan gaya POV/varian/berjalan',
   const { panduanNarasiAffiliate } = await import('../src/lib/affiliateAuto.ts')
   for (const gaya of ['Unboxing POV', 'Review POV', 'Pamer Varian Model Berjalan']) {
     const panduan = panduanNarasiAffiliate(gaya, 15, ['Kaos Hitam', 'Kaos Putih', 'Kemeja Biru'])
-    assert.match(panduan, /ANTI OVERCLAIM|DILARANG klaim|Narasi boleh menyebut nama produk/, gaya)
-    assert.match(panduan, /TARGET 23-25 kata/, gaya)
+    assert.match(panduan, /ANTI OVERCLAIM|DILARANG klaim|Harga TIDAK diucapkan/, gaya)
+    assert.match(panduan, /TARGET 16-18 kata/, gaya)
     assert.match(panduan, /HOOK (MENJUAL|PENASARAN)/, gaya)
-    assert.match(panduan, /MAKSIMAL 25 kata/, gaya)
-    assert.match(panduan, /Jatah script = 25 dikurangi kata CTA/, gaya)
+    assert.match(panduan, /MAKSIMAL 18 kata/, gaya)
+    assert.match(panduan, /Jatah script = 18 dikurangi kata CTA/, gaya)
     assert.match(panduan, /KALIMAT HARUS LENGKAP/, gaya)
     assert.match(panduan, /CTA kalimat terakhir|CTA di akhir/, gaya)
     assert.match(panduan, /WAJIB selesai (sebelum detik terakhir|paling lambat)/, gaya)
@@ -360,10 +360,10 @@ test('campuran ffmpeg pacing lokal: voiceover pendek + jeda mengisi video 15 dtk
 
 // ── Audit ketat 25 Des 2026 ─────────────────────────────────────────────
 
-test('audit: batas kata server 8/16/25 target 7/16/25 + pangkas aman CTA utuh', async () => {
-  assert.deepEqual(targetKataNarasiAffiliateServer(5), { target: 7, maks: 8 })
-  assert.deepEqual(targetKataNarasiAffiliateServer(10), { target: 16, maks: 16 })
-  assert.deepEqual(targetKataNarasiAffiliateServer(15), { target: 25, maks: 25 })
+test('audit: batas kata server 6/12/18 target 6/12/18 + pangkas aman CTA utuh', async () => {
+  assert.deepEqual(targetKataNarasiAffiliateServer(5), { target: 6, maks: 6 })
+  assert.deepEqual(targetKataNarasiAffiliateServer(10), { target: 12, maks: 12 })
+  assert.deepEqual(targetKataNarasiAffiliateServer(15), { target: 18, maks: 18 })
   const scriptPanjang = Array.from({ length: 30 }, (_, i) => `kata${i}`).join(' ') + ' dengan'
   const cta = 'Cek keranjang kuning sekarang.'
   const hasil = pangkasNarasiAman(scriptPanjang, cta, 15)
@@ -586,4 +586,10 @@ test('tiket retry affiliate: gratis sekali per job anomali, idempoten', async ()
   assert.equal(reserveChargeTicket(userId, tiket, 'test', 'i2v').ok, true)
   consumeChargeTicket(tiket!)
   assert.equal(reserveChargeTicket(userId, tiket, 'test', 'i2v').ok, false, 'tiket retry sekali pakai')
+})
+
+test('transkrip ketat menolak halo halo berulang dan sapaan sisipan', () => {
+  const dialog = 'Biasa saja? Kaos denim belum yang akhir! Terus nah Kaos abu abu terakhir. Klik keranjang sekarang.'
+  assert.match(alasanTranskripAffiliate(`halo halo ${dialog}`, dialog, { ketat: true })!, /sapaan karangan.*berulang/)
+  assert.match(alasanTranskripAffiliate(dialog.replace('Terus nah', 'halo terus nah'), dialog, { ketat: true })!, /sapaan karangan/)
 })

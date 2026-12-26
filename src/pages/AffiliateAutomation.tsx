@@ -10,7 +10,7 @@ import {
 import { refundNexabotWallet, fetchNexabotWallet, nexabotFreeForModel, NEXABOT_PRICE_FALLBACK, type NexabotWallet } from '@/lib/nexabotWallet'
 import { rememberPendingCharge } from '@/lib/pendingCharges'
 import { uploadBlobToCdn } from '@/lib/cdn'
-import { promptKonsistensiAffiliate, urutanMediaAffiliate, varianAntrean, sanitasiNamaFile, namaFileVideoAffiliate, varianScriptTidakLengkap, DURASI_VIDEO_AFFILIATE, durasiVideoAffiliate, maksKataScriptAffiliate, targetKataNarasiAffiliate, panduanNarasiAffiliate, aturanAntiOverclaim, deteksiOverclaim, deteksiOverclaimDenganProduk, narasiKepanjangan, rapikanNarasiAffiliate, sanitasiCaptionVarianAffiliate, tampilanKuotaAffiliate, type KuotaAiStudioAffiliate, estimasiDetikBaca, outfitUntukUrutan, gayaPovAffiliate, gayaBerjalanAffiliate, gayaHangerAffiliate, parseVarianProdukAffiliate, MAKS_VARIAN_PRODUK_AFFILIATE, parseFotoProdukAffiliate, MAKS_FOTO_PRODUK_AFFILIATE, tandaDuplikatScriptAffiliate, scriptMiripAffiliate, POLA_HOOK_AFFILIATE, validasiTemplateDialogAffiliate, templateDialogAffiliate, normalisasiTemplateDialogAffiliate, kataMinimumWajibAffiliate } from '@/lib/affiliateAuto'
+import { promptKonsistensiAffiliate, urutanMediaAffiliate, varianAntrean, sanitasiNamaFile, namaFileVideoAffiliate, varianScriptTidakLengkap, DURASI_VIDEO_AFFILIATE, durasiVideoAffiliate, maksKataScriptAffiliate, targetKataNarasiAffiliate, panduanNarasiAffiliate, aturanAntiOverclaim, deteksiOverclaim, deteksiOverclaimDenganProduk, narasiKepanjangan, rapikanNarasiAffiliate, sanitasiCaptionVarianAffiliate, tampilanKuotaAffiliate, type KuotaAiStudioAffiliate, estimasiDetikBaca, outfitUntukUrutan, gayaPovAffiliate, gayaBerjalanAffiliate, gayaHangerAffiliate, parseVarianProdukAffiliate, MAKS_VARIAN_PRODUK_AFFILIATE, parseFotoProdukAffiliate, MAKS_FOTO_PRODUK_AFFILIATE, tandaDuplikatScriptAffiliate, scriptMiripAffiliate, POLA_HOOK_AFFILIATE, validasiTemplateDialogAffiliate, templateDialogAffiliate, normalisasiTemplateDialogAffiliate, dialogSederhanaAffiliate, kataMinimumWajibAffiliate } from '@/lib/affiliateAuto'
 import { startGenerationTask, removeActiveTask, throwIfGenerationStopped, GenerationStoppedError } from '@/lib/backgroundTasks'
 import { putarGemini, kunciGeminiPribadi } from '@/lib/geminiRotation'
 import { runNexabotJobWithSessionFallback } from '@/pages/image-to-video/nexabotSessionFallback'
@@ -939,6 +939,7 @@ export default function AffiliateAutomationPage() {
     const admin = user?.role === 'admin'
     const model = ref.media.length ? 'i2v' : 't2v'
     let tiket: number | null = null
+    let anomaliFinal: string | null = null
     try {
       throwIfGenerationStopped(taskId)
       const mulai = await api(`/variants/${v.id}/start`, { method: 'POST', body: JSON.stringify({ model }) })
@@ -950,10 +951,10 @@ export default function AffiliateAutomationPage() {
         // di-refund saat aplikasi dibuka lagi.
         rememberPendingCharge('nexabot', { usageId: tiket, model })
       }
-      const promptVideo = promptKonsistensiAffiliate({
+      const buatPromptVideo = (scriptAktif: string, ctaAktif: string, tingkatSederhana: number) => promptKonsistensiAffiliate({
         videoPrompt: v.video_prompt,
-        script: v.script,
-        cta: v.cta,
+        script: scriptAktif,
+        cta: ctaAktif,
         durationSeconds: durasiVideoAffiliate(camp?.video_duration),
         outfit: v.outfit,
         namaProduk: prod?.name || 'produk',
@@ -968,6 +969,7 @@ export default function AffiliateAutomationPage() {
         style: camp?.style,
         productVariants: camp?.product_variants,
         audioMode: camp?.audio_mode,
+        tingkatSederhana,
       })
       const url = await runNexabotJobWithSessionFallback<string>(
         async (auth, via) => {
@@ -978,11 +980,13 @@ export default function AffiliateAutomationPage() {
           // adanya dengan peringatan jujur bila masih anomali.
           let authSubmit = auth
           let submit: Awaited<ReturnType<typeof submitNexabot>> | null = null
-          for (let percobaan = 0; percobaan < 2; percobaan++) {
-          setStatus(percobaan ? 'Audio anomali terbukti — generate ulang otomatis sekali…' : `Mengirim video ke ARKX Nxbot (${via})…`)
+          let scriptAktif = v.script
+          let ctaAktif = v.cta || ''
+          for (let percobaan = 0; percobaan < 4; percobaan++) {
+          setStatus(percobaan ? `Audio anomali terbukti — generate ulang otomatis ke-${percobaan} dari 3, dialog/prompt lebih sederhana…` : `Mengirim video ke ARKX Nxbot (${via})…`)
           submit = await runWithNexabotThrottleRetry(
             () => submitNexabot(
-              { mode: model, prompt: promptVideo, ratio: 2, resolution: 720, duration: durasiVideoAffiliate(camp?.video_duration), ...(ref.media.length ? { media: ref.media } : {}) },
+              { mode: model, prompt: buatPromptVideo(scriptAktif, ctaAktif, percobaan), ratio: 2, resolution: 720, duration: durasiVideoAffiliate(camp?.video_duration), ...(ref.media.length ? { media: ref.media } : {}) },
               authSubmit,
               { onRetry: ({ message, delayMs }) => setStatus(`${message} — submit diulang dalam ${Math.ceil(delayMs / 1000)}s…`) },
             ),
@@ -998,19 +1002,26 @@ export default function AffiliateAutomationPage() {
           // dialog asli Omni 1.2 dipertahankan (lip-sync sinkron, tanpa
           // TTS overlay); POV = voiceover native Omni dipertahankan.
           const saved = await saveNexabotResult(submit.jobId, authSubmit, `affiliate-auto-${submit.jobId}.mp4`, undefined, {
-            narasi: [v.script.trim(), (v.cta || '').trim()].filter(Boolean).join(' '),
+            narasi: [scriptAktif.trim(), ctaAktif.trim()].filter(Boolean).join(' '),
             narasiStyle: camp?.style,
             narasiAudioMode: camp?.audio_mode,
             narasiModel: model,
           })
           if (saved.ok && saved.url) {
-            if (saved.narasi?.anomali && percobaan === 0 && camp?.audio_mode !== 'sinematik' && (admin || saved.narasi.tiketRetry)) {
+            if (saved.narasi?.anomali && percobaan < 3 && camp?.audio_mode !== 'sinematik' && (admin || saved.narasi.tiketRetry)) {
               authSubmit = { ...auth, ticket: saved.narasi.tiketRetry ?? auth.ticket }
-              toast('Audio Omni anomali terbukti — generate ulang otomatis sekali tanpa potong saldo lagi', 'error')
+              const dialogBerikut = dialogSederhanaAffiliate({
+                script: v.script, cta: v.cta, varian: camp?.product_variants,
+                durasiDetik: durasiVideoAffiliate(camp?.video_duration), seed: v.id, tingkat: percobaan + 1,
+              })
+              scriptAktif = dialogBerikut.script
+              ctaAktif = dialogBerikut.cta
+              toast(`Audio Omni anomali terbukti — generate ulang otomatis ke-${percobaan + 1} dari 3 dengan dialog/prompt lebih sederhana, tanpa potong saldo lagi`, 'error')
               continue
             }
             if (saved.narasi?.anomali) {
-              toast(`Video selesai, tapi audio masih anomali sesudah generate ulang (${saved.narasi.reason || 'cek suara videonya'})`, 'error')
+              anomaliFinal = `Audio masih anomali sesudah ${percobaan}x generate ulang (${saved.narasi.reason || 'cek suara videonya'}) — perlu generate ulang manual, hasil ini belum bersih.`
+              toast(anomaliFinal, 'error')
             } else if (saved.narasi && !saved.narasi.applied) {
               toast(`Video selesai, tapi narasi gagal ditangani (${saved.narasi.reason || 'tanpa keterangan'}) — cek suara videonya`, 'error')
             } else if (saved.narasi?.sumber === 'tts-fallback') {
@@ -1064,11 +1075,13 @@ export default function AffiliateAutomationPage() {
         } catch { /* url relatif: pakai apa adanya */ }
         return url
       })()
-      const selesai = await api(`/variants/${v.id}/complete`, { method: 'POST', body: JSON.stringify({ result_url: urlSimpan }) })
+      const selesai = await api(`/variants/${v.id}/complete`, { method: 'POST', body: JSON.stringify({ result_url: urlSimpan, ...(anomaliFinal ? { status: 'needs_retry', error: anomaliFinal } : {}) }) })
       setVariants((rows) => rows.map((r) => (r.id === v.id ? selesai.variant : r)))
       hapusUnduhanSementara(v.id)
+      if (anomaliFinal) throw new Error(anomaliFinal)
       return url
     } catch (e: any) {
+      if (anomaliFinal) throw e
       // Endpoint /fail menandai failed + refund idempoten dalam satu
       // transaksi; refund ditolak server bila tiket sudah consumed
       // (job terbentuk di upstream) supaya hasil sukses tidak bisa
@@ -1294,7 +1307,7 @@ export default function AffiliateAutomationPage() {
   // belum tersimpan ke server sesinya (unduhanSementara) supaya tidak
   // hilang. File diunduh berurutan (video besar) dengan progres di status.
   const downloadSemuaVideo = async () => {
-    const siap = variants.filter((v) => v.result_url || unduhanSementara[v.id])
+    const siap = variants.filter((v) => (v.status === 'done' && v.result_url) || unduhanSementara[v.id])
     if (!siap.length || busyRef.current) return
     const camp = campaigns.find((c) => c.id === campaignId)
     aturBusy('download-all')
@@ -1346,7 +1359,7 @@ export default function AffiliateAutomationPage() {
     aiStudio: summary?.aiStudio ?? null,
     adaKunciPribadi: kunciGeminiPribadi().length > 0,
   })
-  const jumlahVideoSiapUnduh = variants.filter((v) => v.result_url || unduhanSementara[v.id]).length
+  const jumlahVideoSiapUnduh = variants.filter((v) => (v.status === 'done' && v.result_url) || unduhanSementara[v.id]).length
   // Harga generate satuan dari wallet server; sebelum wallet termuat jangan
   // menampilkan angka tebakan — tulis sedang dimuat.
   const adminPage = user?.role === 'admin'
@@ -1821,7 +1834,7 @@ export default function AffiliateAutomationPage() {
             <div key={v.id} className="rounded-xl border border-border p-3 space-y-2">
               <div className="flex items-center gap-2">
                 <Megaphone className="h-4 w-4" /><span className="text-sm font-semibold">Varian {i + 1}</span>
-                <Badge>{v.status}</Badge>
+                <Badge>{v.status === 'needs_retry' ? 'perlu generate ulang' : v.status}</Badge>
                 {(() => {
                   const prodBadge = products.find((p) => p.id === campaigns.find((c) => c.id === v.campaign_id)?.product_id)
                   const konteksBadge = prodBadge ? `${prodBadge.name} ${prodBadge.description || ''} ${prodBadge.category || ''}` : ''
@@ -1849,7 +1862,7 @@ export default function AffiliateAutomationPage() {
                 })()}
                 <span className="flex-1" />
                 <Button size="sm" variant="ghost" onClick={() => salin(`${v.caption}\n\n${v.hashtags}`)}><Copy className="h-4 w-4" /> Caption</Button>
-                {(v.status === 'failed' || v.status === 'generating') && (
+                {(v.status === 'failed' || v.status === 'generating' || v.status === 'needs_retry') && (
                   <Button size="sm" variant="ghost" onClick={() => generateVideo(v)} disabled={!!busy}>
                     <RotateCcw className="h-4 w-4" /> Retry
                   </Button>

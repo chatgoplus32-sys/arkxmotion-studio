@@ -359,18 +359,18 @@ test('durasiVideoAffiliate: hanya 5/10/15 yang lolos, sisanya default 15', () =>
   assert.equal(durasiVideoAffiliate('tiga puluh'), 15)
 })
 
-test('narasiKepanjanganServer: maks selaras klien 8/16/25, target 7/16/25', async () => {
+test('narasiKepanjanganServer: maks selaras klien 6/12/18, target 6/12/18', async () => {
   const { targetKataNarasiServer } = await import('../server/lib/affiliateBulkWorker.ts')
-  assert.deepEqual(targetKataNarasiServer(5), { target: 7, maks: 8 })
-  assert.deepEqual(targetKataNarasiServer(10), { target: 16, maks: 16 })
-  assert.deepEqual(targetKataNarasiServer(15), { target: 25, maks: 25 })
-  const pas = Array.from({ length: 21 }, () => 'kata').join(' ')
+  assert.deepEqual(targetKataNarasiServer(5), { target: 6, maks: 6 })
+  assert.deepEqual(targetKataNarasiServer(10), { target: 12, maks: 12 })
+  assert.deepEqual(targetKataNarasiServer(15), { target: 18, maks: 18 })
+  const pas = Array.from({ length: 14 }, () => 'kata').join(' ')
   const cta = 'beli sekarang di keranjang'
-  assert.equal(narasiKepanjanganServer(pas, cta, 15), null, '21+4=25 kata pas di batas')
+  assert.equal(narasiKepanjanganServer(pas, cta, 15), null, '14+4=18 kata pas di batas')
   const lebih = narasiKepanjanganServer(`${pas} tambahan`, cta, 15)
-  assert.deepEqual(lebih, { kata: 26, maks: 25 })
-  assert.deepEqual(narasiKepanjanganServer(pas, cta, 10), { kata: 25, maks: 16 })
-  assert.deepEqual(narasiKepanjanganServer(pas, cta, 5), { kata: 25, maks: 8 })
+  assert.deepEqual(lebih, { kata: 19, maks: 18 })
+  assert.deepEqual(narasiKepanjanganServer(pas, cta, 10), { kata: 18, maks: 12 })
+  assert.deepEqual(narasiKepanjanganServer(pas, cta, 5), { kata: 18, maks: 6 })
   // Script pendek lama tetap lolos (pacing campuran yang mengisinya).
   assert.equal(narasiKepanjanganServer('kaos hitam putih biru', 'cek keranjang', 15), null)
 })
@@ -1147,7 +1147,7 @@ test('audit HTTP: guard generating, /start cek panjang, /fail refund idempoten s
   }
 })
 
-test('anomali audio terbukti: generate ulang otomatis sekali, saldo tidak dipotong lagi', async () => {
+test('anomali audio terbukti: generate ulang bertingkat, saldo tidak dipotong lagi', async () => {
   const { userId, campaignId, ids } = seedCampaign(1)
   const run = buatBulkRun(userId, campaignId, 1)
   let narasiKe = 0
@@ -1169,18 +1169,20 @@ test('anomali audio terbukti: generate ulang otomatis sekali, saldo tidak dipoto
   assert.deepEqual(calls.refund, [])
   assert.equal(varianDb(ids[0]).status, 'done')
   const tampil = bacaBulkRunUntukKlien(akhir)
-  assert.ok(tampil.log_lines.some((l) => l.includes('generate ulang otomatis sekali')), tampil.log_lines.join('\n'))
+  assert.ok(tampil.log_lines.some((l) => l.includes('generate ulang otomatis ke-1 dari 3')), tampil.log_lines.join('\n'))
 })
 
-test('anomali dua kali: hasil kedua disimpan apa adanya, tidak loop generate', async () => {
+test('anomali terus: retry 3x makin sederhana lalu needs_retry, bukan done', async () => {
   const { userId, campaignId, ids } = seedCampaign(1)
   const run = buatBulkRun(userId, campaignId, 1)
   const { deps, calls } = depsStub({
     narasi: async (buf: Buffer) => ({ buffer: buf, applied: true, sumber: 'omni' as const, anomali: true, reason: 'anomali ekor' }),
   })
   await prosesBulkRun(run.id, deps)
-  assert.equal(calls.submit, 2, 'maks satu generate ulang')
+  assert.equal(calls.submit, 4, 'awal + maks tiga generate ulang')
   assert.equal(calls.deduct, 1)
   assert.equal(calls.simpan, 1)
-  assert.equal(varianDb(ids[0]).status, 'done')
+  assert.equal(varianDb(ids[0]).status, 'needs_retry', 'anomali final jangan ditandai done bersih')
+  assert.match(varianDb(ids[0]).error, /perlu generate ulang manual/)
+  assert.equal(calls.refund.length, 1, 'saldo direfund untuk generate manual')
 })

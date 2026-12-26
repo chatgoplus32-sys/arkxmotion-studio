@@ -65,7 +65,7 @@ export function teksNarasiAffiliate(script?: string | null, cta?: string | null)
  */
 export function targetKataNarasiAffiliateServer(durasiDetik: number): { target: number; maks: number } {
   const d = [5, 10, 15].includes(Number(durasiDetik)) ? Number(durasiDetik) : 15
-  return { 5: { target: 7, maks: 8 }, 10: { target: 16, maks: 16 }, 15: { target: 25, maks: 25 } }[d as 5 | 10 | 15]
+  return { 5: { target: 6, maks: 6 }, 10: { target: 12, maks: 12 }, 15: { target: 18, maks: 18 } }[d as 5 | 10 | 15]
 }
 export function maksKataNarasiAffiliateServer(durasiDetik: number): number {
   return targetKataNarasiAffiliateServer(durasiDetik).maks
@@ -636,8 +636,9 @@ export function alasanTranskripAffiliate(
   }
   const t = kataBandingKetat(transkrip)
   const s = kataBandingKetat(scriptCta)
-  if (/^(halo|hai|hei|selamat|kenalkan|perkenalkan)$/.test(t[0] || '') && t[0] !== s[0]) {
-    return `sapaan karangan di awal transkrip (${t.slice(0, 4).join(' ')})`
+  const sapaan = t.find((k) => /^(halo|hai|hei|selamat|kenalkan|perkenalkan)$/.test(k) && !s.includes(k))
+  if (sapaan) {
+    return `sapaan karangan di transkrip (${sapaan}${t.filter((k) => k === sapaan).length > 1 ? ' berulang' : ''})`
   }
   if (!t.slice(0, 3).includes(s[0])) {
     return `hook tidak terucap di awal transkrip (mulai: ${t.slice(0, 4).join(' ')})`

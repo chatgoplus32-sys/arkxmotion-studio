@@ -545,8 +545,8 @@ router.patch('/variants/:id', authenticateToken, (req: AuthRequest, res: Respons
     return res.status(400).json({ error: 'result_url hanya ditulis lewat jalur generate (endpoint /complete)' })
   }
   const status = req.body?.status === undefined ? milik.status : String(req.body.status)
-  if (milik.status !== 'generating' && !STATUS_VARIAN_KLIEN.includes(status)) {
-    return res.status(400).json({ error: "Status varian tidak valid (klien hanya boleh draft/queued/failed; 'done' dan 'generating' ditulis server)" })
+  if (milik.status !== 'generating' && status !== milik.status && !STATUS_VARIAN_KLIEN.includes(status)) {
+    return res.status(400).json({ error: "Status varian tidak valid (klien hanya boleh draft/queued/failed; 'done', 'generating', dan 'needs_retry' ditulis server)" })
   }
   db.prepare(
     `UPDATE affiliate_auto_variant SET hook = ?, script = ?, cta = ?, outfit = ?, caption = ?, hashtags = ?,
@@ -724,10 +724,24 @@ router.post('/variants/:id/complete', authenticateToken, (req: AuthRequest, res:
   if (!resultUrlValid(resultUrl)) {
     return res.status(400).json({ error: 'URL hasil video tidak valid (harus URL R2/CDN server; URL blob: sementara tidak bisa disimpan sebagai hasil)' })
   }
+  const perluUlang = req.body?.status === 'needs_retry'
+  const pesanUlang = perluUlang
+    ? teks(req.body?.error, 500) || 'Audio masih anomali sesudah generate ulang — perlu generate ulang manual, hasil ini belum bersih.'
+    : ''
   const ubah = db.prepare(
-    "UPDATE affiliate_auto_variant SET status = 'done', result_url = ?, error = '', updated_at = CURRENT_TIMESTAMP WHERE id = ? AND user_id = ? AND status = 'generating'",
-  ).run(resultUrl, id, req.user!.id)
-  if (ubah.changes > 0) {
+    "UPDATE affiliate_auto_variant SET status = ?, result_url = ?, error = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND user_id = ? AND status = 'generating'",
+  ).run(perluUlang ? 'needs_retry' : 'done', resultUrl, pesanUlang, id, req.user!.id)
+  if (ubah.changes > 0 && perluUlang) {
+    try {
+      createNotificationOnce({
+        userId: req.user!.id,
+        type: 'error',
+        title: 'Video Affiliate perlu generate ulang',
+        message: `Affiliate Automation · varian #${id} — ${pesanUlang}`,
+        link: '/generate/affiliate-automation',
+      })
+    } catch { /* notifikasi tidak boleh menggagalkan complete */ }
+  } else if (ubah.changes > 0) {
     // Catatan in-app bahwa varian ini SUDAH jadi + tersimpan di campaign:
     // member yang berpindah tab/perangkat tidak generate ulang (saldo
     // terpotong lagi). Idempoten per varian.
