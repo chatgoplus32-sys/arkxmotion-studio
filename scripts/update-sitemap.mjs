@@ -4,7 +4,8 @@ import { resolve } from 'node:path'
 
 const root = resolve(import.meta.dirname, '..')
 const template = resolve(root, 'public/sitemap.xml')
-const output = resolve(root, 'dist/sitemap.xml')
+// Deploy cepat membangun ke dist-next lalu swap; argumen pertama = outDir.
+const output = resolve(root, process.argv[2] || 'dist', 'sitemap.xml')
 
 if (!existsSync(template)) {
   console.warn('[sitemap] public/sitemap.xml tidak ada — dilewati')
