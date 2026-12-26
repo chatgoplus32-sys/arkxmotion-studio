@@ -33,9 +33,9 @@ const {
 } = await import('../server/lib/affiliateNarasi.ts')
 
 test('teks narasi = script + CTA wajib Klik keranjang, CTA kosong dilengkapi', () => {
-  assert.equal(teksNarasiAffiliate('Cari kaos nyaman?', 'Klik keranjang..'), 'Cari kaos nyaman? Klik keranjang.')
-  assert.equal(teksNarasiAffiliate('Stop dulu Kaos denim terus nah Kaos abu abu', ''), 'Stop dulu Kaos denim terus nah Kaos abu abu. Klik keranjang.')
-  assert.equal(teksNarasiAffiliate('', 'Hanya CTA'), 'Klik keranjang.')
+  assert.equal(teksNarasiAffiliate('Cari kaos nyaman?', 'Klik keranjang sekarang jangan sampai habis..'), 'Cari kaos nyaman? Klik keranjang sekarang jangan sampai habis.')
+  assert.equal(teksNarasiAffiliate('Stop dulu Kaos denim terus nah Kaos abu abu', ''), 'Stop dulu Kaos denim terus nah Kaos abu abu. Klik keranjang sekarang jangan sampai habis.')
+  assert.equal(teksNarasiAffiliate('', 'Hanya CTA'), 'Klik keranjang sekarang jangan sampai habis.')
   assert.equal(teksNarasiAffiliate(null, undefined), '')
   assert.equal(teksNarasiAffiliate('  ', ' '), '')
 })
@@ -82,7 +82,7 @@ test('jamin narasi: script+CTA kosong -> dilewati aman dengan reason', async () 
 test('POV: voiceover native Omni terdengar -> dipertahankan, TTS tidak dipanggil', async () => {
   const asli = Buffer.from([7])
   let ttsDipanggil = false
-  const hasil = await jaminNarasiAffiliate(asli, { userId: 9, script: 'Kaos hitam putih biru.', cta: 'Klik keranjang..', style: 'Review POV' }, {
+  const hasil = await jaminNarasiAffiliate(asli, { userId: 9, script: 'Kaos hitam putih biru.', cta: 'Klik keranjang sekarang jangan sampai habis..', style: 'Review POV' }, {
     probeAudioAsli: async () => ({ adaAudio: true, durasiDetik: 15, meanDb: -22, maxDb: -2, heningDetik: 2 }),
     buatVoiceover: async () => { ttsDipanggil = true; return Buffer.alloc(0) },
   })
@@ -94,7 +94,7 @@ test('POV: voiceover native Omni terdengar -> dipertahankan, TTS tidak dipanggil
 
 test('POV: audio Omni nyaris bisu -> TANPA TTS, peringatan generate ulang', async () => {
   let ttsDipanggil = false
-  const hasil = await jaminNarasiAffiliate(Buffer.from([7]), { userId: 9, script: 'Kaos hitam putih biru.', cta: 'Klik keranjang..', style: 'Unboxing POV' }, {
+  const hasil = await jaminNarasiAffiliate(Buffer.from([7]), { userId: 9, script: 'Kaos hitam putih biru.', cta: 'Klik keranjang sekarang jangan sampai habis..', style: 'Unboxing POV' }, {
     probeAudioAsli: async () => ({ adaAudio: false, durasiDetik: 15, meanDb: null, maxDb: null, heningDetik: 15 }),
     buatVoiceover: async () => { ttsDipanggil = true; return Buffer.alloc(0) },
   })
@@ -234,13 +234,13 @@ test('anti-overclaim + anggaran kata aktif di panduan gaya POV/varian/berjalan',
   for (const gaya of ['Unboxing POV', 'Review POV', 'Pamer Varian Model Berjalan']) {
     const panduan = panduanNarasiAffiliate(gaya, 15, ['Kaos Hitam', 'Kaos Putih', 'Kemeja Biru'])
     assert.match(panduan, /ANTI OVERCLAIM|DILARANG klaim|Harga TIDAK diucapkan/, gaya)
-    assert.match(panduan, /TARGET 10-12 kata/, gaya)
+    assert.match(panduan, /TARGET 22-24 kata/, gaya)
     assert.match(panduan, /HOOK (MENJUAL|PENASARAN)/, gaya)
-    assert.match(panduan, /MAKSIMAL 12 kata/, gaya)
-    assert.match(panduan, /Jatah script = 12 dikurangi kata CTA/, gaya)
+    assert.match(panduan, /MAKSIMAL 25 kata/, gaya)
+    assert.match(panduan, /Jatah script = 24 dikurangi kata CTA/, gaya)
     assert.match(panduan, /KALIMAT HARUS LENGKAP/, gaya)
     assert.match(panduan, /CTA persis/, gaya)
-    assert.match(panduan, /hening panjang|dialog ultra pendek/, gaya)
+    assert.match(panduan, /hook menantang mulai detik 0|STRUKTUR WAJIB/, gaya)
   }
 })
 
@@ -361,23 +361,23 @@ test('campuran ffmpeg pacing lokal: voiceover pendek + jeda mengisi video 15 dtk
 // ── Audit ketat 25 Des 2026 ─────────────────────────────────────────────
 
 test('audit: batas kata server 6/10/12 target 6/10/12 + pangkas aman CTA utuh', async () => {
-  assert.deepEqual(targetKataNarasiAffiliateServer(5), { target: 6, maks: 6 })
-  assert.deepEqual(targetKataNarasiAffiliateServer(10), { target: 10, maks: 10 })
-  assert.deepEqual(targetKataNarasiAffiliateServer(15), { target: 12, maks: 12 })
+  assert.deepEqual(targetKataNarasiAffiliateServer(5), { target: 10, maks: 11 })
+  assert.deepEqual(targetKataNarasiAffiliateServer(10), { target: 17, maks: 18 })
+  assert.deepEqual(targetKataNarasiAffiliateServer(15), { target: 24, maks: 25 })
   const scriptPanjang = Array.from({ length: 30 }, (_, i) => `kata${i}`).join(' ') + ' dengan'
-  const cta = 'Klik keranjang.'
+  const cta = 'Klik keranjang sekarang jangan sampai habis.'
   const hasil = pangkasNarasiAman(scriptPanjang, cta, 15)
   assert.ok(hasil)
   assert.equal(hasil.cta, cta, 'CTA utuh persis')
   assert.equal(hasil.dipangkas, true)
-  assert.ok(hasil.kata <= 12, `total ${hasil.kata} <= 12`)
+  assert.ok(hasil.kata <= 25, `total ${hasil.kata} <= 25`)
   assert.ok(!/\bdengan\.$/.test(hasil.script), 'kata gantung ekor dibuang')
   // CTA kosong/salah/kepanjangan dinormalisasi ke CTA wajib dua kata,
   // bukan diteruskan/ditolak: script+CTA tetap masuk anggaran.
   const ctaKosong = pangkasNarasiAman('Stop dulu Kaos denim terus nah Kaos abu abu', '', 15)
-  assert.equal(ctaKosong?.cta, 'Klik keranjang.')
-  assert.equal(ctaKosong?.kata, 11)
-  assert.equal(pangkasNarasiAman('halo', Array.from({ length: 28 }, () => 'beli').join(' '), 15)?.cta, 'Klik keranjang.')
+  assert.equal(ctaKosong?.cta, 'Klik keranjang sekarang jangan sampai habis.')
+  assert.equal(ctaKosong?.kata, 15)
+  assert.equal(pangkasNarasiAman('halo', Array.from({ length: 28 }, () => 'beli').join(' '), 15)?.cta, 'Klik keranjang sekarang jangan sampai habis.')
   // Jamin narasi: kepanjangan dipangkas, TANPA TTS, peringatan tercatat.
   const terkirim: string[] = []
   const jamin = await jaminNarasiAffiliate(Buffer.from([1]), {
@@ -480,7 +480,7 @@ test('hanger: frame awal dipotong sebelum probe, gagal potong pakai asli + reaso
   const terpotong = Buffer.from([9, 9])
   let probeBuffer: Buffer | null = null
   const ok = await jaminNarasiAffiliate(asli, {
-    userId: 1, script: 'Kemeja navy rapi.', cta: 'Klik keranjang.', style: 'Pamer Varian Pegang Hanger', durationSeconds: 15,
+    userId: 1, script: 'Kemeja navy rapi.', cta: 'Klik keranjang sekarang jangan sampai habis.', style: 'Pamer Varian Pegang Hanger', durationSeconds: 15,
   }, {
     potongAwalHanger: async () => terpotong,
     probeAudioAsli: async (b) => { probeBuffer = b; return { adaAudio: true, durasiDetik: 14.6, meanDb: -20, maxDb: -3, heningDetik: 1 } },
@@ -489,7 +489,7 @@ test('hanger: frame awal dipotong sebelum probe, gagal potong pakai asli + reaso
   assert.equal(probeBuffer, terpotong, 'probe membaca video sesudah dipotong')
   assert.match(ok.reason || '', /frame awal hanger dipotong 1 detik/)
   const gagal = await jaminNarasiAffiliate(asli, {
-    userId: 1, script: 'Kemeja navy rapi.', cta: 'Klik keranjang.', style: 'Pamer Varian Pegang Hanger', durationSeconds: 15,
+    userId: 1, script: 'Kemeja navy rapi.', cta: 'Klik keranjang sekarang jangan sampai habis.', style: 'Pamer Varian Pegang Hanger', durationSeconds: 15,
   }, {
     potongAwalHanger: async () => { throw new Error('ffmpeg macet') },
     probeAudioAsli: async () => ({ adaAudio: true, durasiDetik: 15, meanDb: -20, maxDb: -3, heningDetik: 1 }),
@@ -499,7 +499,7 @@ test('hanger: frame awal dipotong sebelum probe, gagal potong pakai asli + reaso
   // Gaya lain tidak dipotong.
   let dipanggil = false
   await jaminNarasiAffiliate(asli, {
-    userId: 1, script: 'Kemeja navy rapi.', cta: 'Klik keranjang.', style: 'Pamer Varian Model Berjalan', durationSeconds: 15,
+    userId: 1, script: 'Kemeja navy rapi.', cta: 'Klik keranjang sekarang jangan sampai habis.', style: 'Pamer Varian Model Berjalan', durationSeconds: 15,
   }, {
     potongAwalHanger: async () => { dipanggil = true; return terpotong },
     probeAudioAsli: async () => ({ adaAudio: true, durasiDetik: 15, meanDb: -20, maxDb: -3, heningDetik: 1 }),
@@ -548,7 +548,7 @@ test('transkrip verifikasi: cocok dipertahankan, musik kosong/anomali ekor TANPA
 
 test('transkrip KETAT affiliate: anomali tengah/ekor/pengulangan/sapaan ditolak, cocok lolos', async () => {
   const script = 'Stop dulu, Kaos Hitam bukan yang terakhir! terus nah Kaos Putih terakhir, jangan salah pilih.'
-  const cta = 'Klik keranjang.'
+  const cta = 'Klik keranjang sekarang jangan sampai habis.'
   const utuh = `${script} ${cta}`
   const ketat = { ketat: true }
   assert.equal(alasanTranskripAffiliate(utuh, utuh, ketat), null)
@@ -593,7 +593,17 @@ test('tiket retry affiliate: gratis sekali per job anomali, idempoten', async ()
 })
 
 test('transkrip ketat menolak halo halo berulang dan sapaan sisipan', () => {
-  const dialog = 'Biasa saja? Kaos denim belum yang akhir! Terus nah Kaos abu abu terakhir. Klik keranjang..'
+  const dialog = 'Biasa saja? Kaos denim belum yang akhir! Terus nah Kaos abu abu terakhir. Klik keranjang sekarang jangan sampai habis..'
   assert.match(alasanTranskripAffiliate(`halo halo ${dialog}`, dialog, { ketat: true })!, /sapaan karangan.*berulang/)
   assert.match(alasanTranskripAffiliate(dialog.replace('Terus nah', 'halo terus nah'), dialog, { ketat: true })!, /sapaan karangan/)
+})
+
+test('transkrip ketat menolak varian ASR sapaan hallo/helo/hello di posisi mana pun', () => {
+  const dialog = 'Tahan dulu, Kaos denim! terus nah Kaos abu abu. Klik keranjang sekarang jangan sampai habis.'
+  for (const varian of ['hallo', 'helo', 'hello', 'haloo', 'haii', 'halohalo']) {
+    assert.match(alasanTranskripAffiliate(`${varian} ${dialog}`, dialog, { ketat: true })!, /sapaan karangan/, `${varian} di awal`)
+    assert.match(alasanTranskripAffiliate(dialog.replace('terus nah', `${varian} terus nah`), dialog, { ketat: true })!, /sapaan karangan/, `${varian} di tengah`)
+    assert.match(alasanTranskripAffiliate(`${dialog} ${varian}`, dialog, { ketat: true })!, /sapaan karangan/, `${varian} di akhir`)
+  }
+  assert.equal(alasanTranskripAffiliate(dialog, dialog, { ketat: true }), null, 'dialog bersih tetap lolos')
 })

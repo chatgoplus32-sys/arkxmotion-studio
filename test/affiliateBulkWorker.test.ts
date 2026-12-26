@@ -45,7 +45,7 @@ function seedCampaign(jumlahVarian = 3, statusVarian = 'draft') {
     ).run(userId, campaignId,
       'Stop dulu, Produk bukan yang terakhir!',
       'Stop dulu, Produk bukan yang terakhir! Ini enak buat ganti suasana, terus lihat detailnya dekat, nah terakhirnya jangan kelewatan ya.',
-      'Klik keranjang.', statusVarian).lastInsertRowid)
+      'Klik keranjang sekarang jangan sampai habis.', statusVarian).lastInsertRowid)
     ids.push(id)
   }
   return { userId, productId, campaignId, ids }
@@ -314,7 +314,7 @@ test('durasi video mengikuti campaign: 10 detik disubmit ke NexaBot, nilai lama 
   db.prepare("UPDATE affiliate_auto_variant SET hook = ?, script = ?, cta = ? WHERE id = ?").run(
     'Stop dulu, lihat Produk dulu!',
     'Stop dulu, lihat Produk dulu! enak buat ganti suasana, nah lihat akhirnya.',
-    'Klik keranjang.', seed10.ids[0])
+    'Klik keranjang sekarang jangan sampai habis.', seed10.ids[0])
   const run10 = buatBulkRun(seed10.userId, seed10.campaignId, 1)
   const payloads10: Record<string, unknown>[] = []
   const stub10 = depsStub({
@@ -361,16 +361,16 @@ test('durasiVideoAffiliate: hanya 5/10/15 yang lolos, sisanya default 15', () =>
 
 test('narasiKepanjanganServer: maks selaras klien 6/10/12, target 6/10/12', async () => {
   const { targetKataNarasiServer } = await import('../server/lib/affiliateBulkWorker.ts')
-  assert.deepEqual(targetKataNarasiServer(5), { target: 6, maks: 6 })
-  assert.deepEqual(targetKataNarasiServer(10), { target: 10, maks: 10 })
-  assert.deepEqual(targetKataNarasiServer(15), { target: 12, maks: 12 })
+  assert.deepEqual(targetKataNarasiServer(5), { target: 10, maks: 11 })
+  assert.deepEqual(targetKataNarasiServer(10), { target: 17, maks: 18 })
+  assert.deepEqual(targetKataNarasiServer(15), { target: 24, maks: 25 })
   const pas = Array.from({ length: 8 }, () => 'kata').join(' ')
   const cta = 'beli sekarang di keranjang'
   assert.equal(narasiKepanjanganServer(pas, cta, 15), null, '8+4=12 kata pas di batas')
   const lebih = narasiKepanjanganServer(`${pas} tambahan`, cta, 15)
-  assert.deepEqual(lebih, { kata: 13, maks: 12 })
-  assert.deepEqual(narasiKepanjanganServer(pas, cta, 10), { kata: 12, maks: 10 })
-  assert.deepEqual(narasiKepanjanganServer(pas, cta, 5), { kata: 12, maks: 6 })
+  assert.equal(lebih, null, '13 kata di bawah maks 25')
+  assert.equal(narasiKepanjanganServer(pas, cta, 10), null)
+  assert.deepEqual(narasiKepanjanganServer(pas, cta, 5), { kata: 12, maks: 11 })
   // Script pendek lama tetap lolos (pacing campuran yang mengisinya).
   assert.equal(narasiKepanjanganServer('kaos hitam putih biru', 'cek keranjang', 15), null)
 })
@@ -894,7 +894,7 @@ test('segel lipsync: prompt builder menyuruh karakter bicara ke kamera (dengan &
   })
   assert.ok(dgnKarakter.includes('lip-sync'), 'prompt dengan karakter wajib menyebut lip-sync')
   assert.ok(dgnKarakter.includes('Presenter satu-satunya pembicara'), 'speaker lock satu pembicara')
-  assert.ok(dgnKarakter.includes('"Lapar tapi mager keluar? Ambil Fukumi saja. Klik keranjang."'), 'dialog dikutip utuh satu kutipan + CTA wajib')
+  assert.ok([...dgnKarakter.matchAll(/"([^"]+)"/g)][0][1].endsWith('Klik keranjang sekarang jangan sampai habis.'), 'dialog terstruktur dikutip utuh satu kutipan + CTA kuat')
   assert.equal([...dgnKarakter.matchAll(/"([^"]+)"/g)].length, 1, 'tepat satu kutipan dialog')
   assert.ok(dgnKarakter.includes('berkata persis dalam Bahasa Indonesia hanya kata-kata ini satu kali'), 'kunci bahasa Indonesia satu kutipan')
   assert.ok(!/DIALOGUE LOCK|SPOKEN LANGUAGE LOCK|NEGATIVE PROMPT/.test(dgnKarakter), 'tanpa blok meta berlapis')
@@ -909,7 +909,7 @@ test('segel lipsync: prompt builder menyuruh karakter bicara ke kamera (dengan &
   assert.ok(tanpaKarakter.includes('Presenter satu-satunya pembicara'), 'tanpa karakter: dialog natural satu kutipan, bukan voiceover')
   assert.equal([...tanpaKarakter.matchAll(/"([^"]+)"/g)].length, 1, 'tanpa karakter: tepat satu kutipan dialog')
   assert.ok(!tanpaKarakter.includes('VOICEOVER — SAY EXACTLY'), 'berorang tidak memakai blok voiceover')
-  assert.ok(tanpaKarakter.includes('"Narasi produk ini bagus. Klik keranjang."'), 'tanpa karakter: ucapan + CTA wajib dikunci persis')
+  assert.ok([...tanpaKarakter.matchAll(/"([^"]+)"/g)][0][1].endsWith('Klik keranjang sekarang jangan sampai habis.'), 'tanpa karakter: dialog terstruktur + CTA kuat dikunci')
 })
 
 test('reclaim hasil: varian terlanjur failed saat bersihkan -> done tanpa refund', async () => {
@@ -1073,7 +1073,7 @@ test('audit: prompt POV server tanpa video_prompt dan nama produk asing', () => 
   const prompt = promptKonsistensiAffiliateServer({
     videoPrompt: 'Cinematic ad for BrandAsingXYZ sneakers with logo close-up',
     script: 'Sepatu ini ringan banget dipakai harian.',
-    cta: 'Klik keranjang..',
+    cta: 'Klik keranjang sekarang jangan sampai habis..',
     namaProduk: 'BrandAsingXYZ',
     deskripsiProduk: 'Deskripsi BrandAsingXYZ',
     adaKarakter: false,

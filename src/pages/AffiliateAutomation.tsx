@@ -605,16 +605,16 @@ export default function AffiliateAutomationPage() {
             `Buat ${ukuranChunk} variasi konten affiliate gaya "${camp.style}" dalam bahasa ${camp.language}, untuk video vertikal ${durasiScript} detik.`,
             `Produk: ${prod.name}. Deskripsi: ${prod.description || '-'}. Harga: ${prod.price || '-'}. Kategori: ${prod.category || '-'}.`,
             `Target audiens: ${camp.audience || 'umum'}. Catatan karakter: ${camp.character_note || '-'}.`,
-            panduanNarasiAffiliate(camp.style, durasiScript, camp.product_variants, { antiOverclaim, harga: prod.price || undefined }),
+            panduanNarasiAffiliate(camp.style, durasiScript, camp.product_variants, { antiOverclaim, harga: prod.price || undefined, namaProduk: prod.name, deskripsiProduk: prod.description, kategoriProduk: prod.category }),
             gayaHangerAffiliate(camp.style)
-              ? 'Setiap varian: hook 1 kalimat pendek (maks 5 kata), script voiceover sebagai satu narasi mengalir (bukan bullet), cta wajib persis "Klik keranjang." (tidak boleh kosong/berbeda), caption siap posting, hashtags (8-12, pisah spasi), video_prompt bahasa Inggris singkat untuk video vertikal 9:16 gaya pegang hanger: presenter yang sama wajah besar menghadap kamera dan BERBICARA langsung ke kamera hanya di jendela dialog tengah dengan hening panjang sebelum dan sesudahnya (mulut bergerak jelas lip-sync saat dialog) sambil mengangkat pakaian tiap varian di hanger kayu ke depan dada, menukar hanger per varian, dan fase terakhir memegang dua hanger sekaligus kiri-kanan membandingkan dua varian terakhir; outfit presenter sendiri tetap sama sepanjang video, latar sama atau berubah ringan saja. DILARANG outfit presenter ikut berganti, pose senyum mulut tertutup diam, dan pakaian di hanger menutupi wajah/mulut.'
+              ? 'Setiap varian: hook menantang 1 kalimat (6-8 kata untuk 15 detik), script voiceover sebagai satu narasi mengalir (bukan bullet), cta wajib persis "Klik keranjang sekarang jangan sampai habis." (tidak boleh kosong/berbeda), caption siap posting, hashtags (8-12, pisah spasi), video_prompt bahasa Inggris singkat untuk video vertikal 9:16 gaya pegang hanger: presenter yang sama wajah besar menghadap kamera dan BERBICARA langsung ke kamera sejak detik 0 sampai CTA selesai (mulut bergerak jelas lip-sync) sambil mengangkat pakaian tiap varian di hanger kayu ke depan dada, menukar hanger per varian, dan fase terakhir memegang dua hanger sekaligus kiri-kanan membandingkan dua varian terakhir; outfit presenter sendiri tetap sama sepanjang video, latar sama atau berubah ringan saja. DILARANG outfit presenter ikut berganti, pose senyum mulut tertutup diam, dan pakaian di hanger menutupi wajah/mulut.'
               : gayaPovAffiliate(camp.style)
-              ? 'Setiap varian: hook 1 kalimat pendek (maks 5 kata), script voiceover sebagai satu narasi mengalir (bukan bullet), cta wajib persis "Klik keranjang." (tidak boleh kosong/berbeda), caption siap posting, hashtags (8-12, pisah spasi), video_prompt bahasa Inggris untuk video vertikal 9:16 gaya POV: kamera sudut pandang orang pertama, HANYA tangan yang membuka/memegang/menunjukkan produk, tanpa wajah/orang/cermin, narasi voiceover.'
+              ? 'Setiap varian: hook menantang 1 kalimat (6-8 kata untuk 15 detik), script voiceover sebagai satu narasi mengalir (bukan bullet), cta wajib persis "Klik keranjang sekarang jangan sampai habis." (tidak boleh kosong/berbeda), caption siap posting, hashtags (8-12, pisah spasi), video_prompt bahasa Inggris untuk video vertikal 9:16 gaya POV: kamera sudut pandang orang pertama, HANYA tangan yang membuka/memegang/menunjukkan produk, tanpa wajah/orang/cermin, narasi voiceover.'
               : gayaBerjalanAffiliate(camp.style)
-                ? 'Setiap varian: hook 1 kalimat pendek (maks 5 kata), script voiceover sebagai satu narasi mengalir (bukan bullet), cta wajib persis "Klik keranjang." (tidak boleh kosong/berbeda), caption siap posting, hashtags (8-12, pisah spasi), video_prompt bahasa Inggris untuk video vertikal 9:16 gaya model berjalan multi-scene: model yang sama berjalan santai natural di teras rooftop modern, banyak scene dengan angle kamera berganti-ganti dari depan, samping profil, dan tiga perempat (kamera tracking/panning mengikuti langkah, pakaian terlihat jelas dari depan dan samping), BERBICARA ke kamera hanya di jendela dialog tengah dengan hening panjang sebelum dan sesudahnya (mulut terlihat lip-sync saat dialog), outfit berganti tiap varian warna/tipe, wajah tetap sama. DILARANG hanya berjalan lurus dari depan satu angle, full-body jauh, pose senyum mulut tertutup diam, dan membelakangi kamera sampai mulut tidak terlihat.'
-                : 'Setiap varian: hook 1 kalimat pendek (maks 5 kata), script voiceover sebagai satu narasi mengalir (bukan bullet), cta wajib persis "Klik keranjang." (tidak boleh kosong/berbeda), caption siap posting, hashtags (8-12, pisah spasi), video_prompt bahasa Inggris untuk video vertikal 9:16: presenter MEDIUM SHOT pinggang ke atas (atau lebih dekat), wajah besar, SELALU menghadap kamera sambil memegang/menunjukkan produk di samping wajah/badan tanpa menutupi mulut, dan BERBICARA langsung ke kamera hanya di jendela dialog tengah dengan mulut bergerak jelas mengartikulasi narasi (hening panjang sebelum dan sesudah dialog; bukan adegan membelakangi/b-roll bisu/pose senyum mulut tertutup diam/full-body jauh wajah kecil).',
+                ? 'Setiap varian: hook menantang 1 kalimat (6-8 kata untuk 15 detik), script voiceover sebagai satu narasi mengalir (bukan bullet), cta wajib persis "Klik keranjang sekarang jangan sampai habis." (tidak boleh kosong/berbeda), caption siap posting, hashtags (8-12, pisah spasi), video_prompt bahasa Inggris untuk video vertikal 9:16 gaya model berjalan multi-scene: model yang sama berjalan santai natural di teras rooftop modern, banyak scene dengan angle kamera berganti-ganti dari depan, samping profil, dan tiga perempat (kamera tracking/panning mengikuti langkah, pakaian terlihat jelas dari depan dan samping), BERBICARA ke kamera sejak detik 0 sampai CTA selesai (mulut terlihat lip-sync), outfit berganti tiap varian warna/tipe, wajah tetap sama. DILARANG hanya berjalan lurus dari depan satu angle, full-body jauh, pose senyum mulut tertutup diam, dan membelakangi kamera sampai mulut tidak terlihat.'
+                : 'Setiap varian: hook menantang 1 kalimat (6-8 kata untuk 15 detik), script voiceover sebagai satu narasi mengalir (bukan bullet), cta wajib persis "Klik keranjang sekarang jangan sampai habis." (tidak boleh kosong/berbeda), caption siap posting, hashtags (8-12, pisah spasi), video_prompt bahasa Inggris untuk video vertikal 9:16: presenter MEDIUM SHOT pinggang ke atas (atau lebih dekat), wajah besar, SELALU menghadap kamera sambil memegang/menunjukkan produk di samping wajah/badan tanpa menutupi mulut, dan BERBICARA langsung ke kamera sejak detik 0 sampai CTA selesai dengan mulut bergerak jelas mengartikulasi narasi ( bukan adegan membelakangi/b-roll bisu/pose senyum mulut tertutup diam/full-body jauh wajah kecil).',
             'DILARANG membuat klaim produk di luar data di atas (manfaat, garansi, diskon, testimoni). Bahasa natural.',
-            `WAJIB BERBEDA ANTARVARIAN — sudut tiap varian PERSIS berurutan: ${daftarSudut}. Pola hook tiap varian PERSIS berurutan dari bank 24 pola: ${daftarPolaHook}. DILARANG hook/script antarvarian yang hanya berganti sinonim, membuka dengan kata atau kalimat pertama yang sama, atau memakai struktur kalimat yang sama; kata pertama hook DAN script tiap varian wajib berbeda satu sama lain; CTA semua varian wajib persis "Klik keranjang." sekali. Hook tiap varian wajib memancing penasaran secara spesifik tentang produk ini (pertanyaan/kejutan yang jawabannya ada di video), bukan pembuka generik.`,
+            `WAJIB BERBEDA ANTARVARIAN — sudut tiap varian PERSIS berurutan: ${daftarSudut}. Pola hook tiap varian PERSIS berurutan dari bank 24 pola: ${daftarPolaHook}. DILARANG hook/script antarvarian yang hanya berganti sinonim, membuka dengan kata atau kalimat pertama yang sama, atau memakai struktur kalimat yang sama; kata pertama hook DAN script tiap varian wajib berbeda satu sama lain; CTA semua varian wajib persis "Klik keranjang sekarang jangan sampai habis." sekali. Hook tiap varian wajib memancing penasaran secara spesifik tentang produk ini (pertanyaan/kejutan yang jawabannya ada di video), bukan pembuka generik.`,
             ...((hookLama.length || hookBaru.length) ? [`DILARANG mengulang atau meniru hook/script varian LAMA campaign ini yang sudah pernah dibuat: ${[...hookLama, ...hookBaru].slice(-24).map((h) => `“${h}”`).join('; ')}. Sudut, kata pertama, dan redaksi varian baru wajib berbeda dari daftar lama itu.`] : []),
           ].join('\n')
           const geminiBody = {
@@ -669,18 +669,18 @@ export default function AffiliateAutomationPage() {
               // bawaan aman per gaya. Satu field kosong AI tidak lagi
               // menggagalkan varian (apalagi seluruh batch).
               const scriptMentah = String(v?.script || v?.hook || '')
-              const rapi = rapikanNarasiAffiliate(scriptMentah, String(v?.cta || ''), durasiScript, camp.product_variants, { harga: prod?.price, namaProduk: prod?.name, seed, hookTerpakai })
+              const rapi = rapikanNarasiAffiliate(scriptMentah, String(v?.cta || ''), durasiScript, camp.product_variants, { harga: prod?.price, namaProduk: prod?.name, deskripsiProduk: prod?.description, kategoriProduk: prod?.category, gaya: camp.style, seed, hookTerpakai })
               let hook = rapi.hook || String(v?.hook || '').trim()
               let script = rapi.script
               let cta = rapi.cta
               if (!script && hook) script = hook
               if (!hook && script) hook = script.split(/(?<=[.!?…])\s+/)[0]
-              if (!cta) cta = 'Klik keranjang.'
+              if (!cta) cta = 'Klik keranjang sekarang jangan sampai habis.'
               // Anti Overclaim ON: klaim berlebihan di script/CTA diganti
               // template aman, di caption diganti caption netral — bukan
               // varian dibuang/generate gagal.
               if (antiOverclaim && deteksiOverclaimDenganProduk([script, cta], `${prod.name} ${prod.description || ''}`).length) {
-                const tpl = templateDialogAffiliate({ varian: varianProduk, durasiDetik: durasiScript, seed, harga: prod?.price, namaProduk: prod?.name })
+                const tpl = templateDialogAffiliate({ gaya: camp.style, varian: varianProduk, durasiDetik: durasiScript, seed, harga: prod?.price, namaProduk: prod?.name, deskripsiProduk: prod?.description, kategoriProduk: prod?.category })
                 hook = tpl.hook; script = tpl.script; cta = tpl.cta
               }
               if (hook) hookTerpakai.push(hook)
@@ -981,7 +981,7 @@ export default function AffiliateAutomationPage() {
           let authSubmit = auth
           let submit: Awaited<ReturnType<typeof submitNexabot>> | null = null
           let scriptAktif = v.script
-          let ctaAktif = 'Klik keranjang.'
+          let ctaAktif = 'Klik keranjang sekarang jangan sampai habis.'
           for (let percobaan = 0; percobaan < 4; percobaan++) {
           setStatus(percobaan ? `Audio anomali terbukti — generate ulang otomatis ke-${percobaan} dari 3, dialog/prompt lebih sederhana…` : `Mengirim video ke ARKX Nxbot (${via})…`)
           submit = await runWithNexabotThrottleRetry(
@@ -1011,7 +1011,8 @@ export default function AffiliateAutomationPage() {
             if (saved.narasi?.anomali && percobaan < 3 && camp?.audio_mode !== 'sinematik' && (admin || saved.narasi.tiketRetry)) {
               authSubmit = { ...auth, ticket: saved.narasi.tiketRetry ?? auth.ticket }
               const dialogBerikut = dialogSederhanaAffiliate({
-                script: v.script, cta: v.cta, varian: camp?.product_variants,
+                script: v.script, cta: v.cta, varian: camp?.product_variants, gaya: camp?.style,
+                namaProduk: prod?.name, deskripsiProduk: prod?.description, kategoriProduk: prod?.category,
                 durasiDetik: durasiVideoAffiliate(camp?.video_duration), seed: v.id, tingkat: percobaan + 1,
               })
               scriptAktif = dialogBerikut.script
@@ -1105,7 +1106,7 @@ export default function AffiliateAutomationPage() {
     const normalSatuan = normalisasiTemplateDialogAffiliate({
       script: v.script, cta: v.cta, hook: v.hook, gaya: camp?.style,
       varian: camp?.product_variants, durasiDetik: durCamp, seed: v.id,
-      harga: products.find((p) => p.id === camp?.product_id)?.price, namaProduk: products.find((p) => p.id === camp?.product_id)?.name,
+      harga: products.find((p) => p.id === camp?.product_id)?.price, namaProduk: products.find((p) => p.id === camp?.product_id)?.name, deskripsiProduk: products.find((p) => p.id === camp?.product_id)?.description, kategoriProduk: products.find((p) => p.id === camp?.product_id)?.category,
     })
     if (normalSatuan.salahAkhir.length) {
       toast(`Template dialog terkunci menolak generate: ${normalSatuan.salahAkhir.join('; ')} — buat ulang script AI supaya dialog dibangun template`, 'error')
@@ -1186,7 +1187,7 @@ export default function AffiliateAutomationPage() {
       const normalBulk = normalisasiTemplateDialogAffiliate({
         script: antre[i]!.script, cta: antre[i]!.cta, hook: antre[i]!.hook, gaya: campTemplateBulk?.style,
         varian: campTemplateBulk?.product_variants, durasiDetik: durBulk, seed: antre[i]!.id,
-        harga: products.find((p) => p.id === campTemplateBulk?.product_id)?.price, namaProduk: products.find((p) => p.id === campTemplateBulk?.product_id)?.name,
+        harga: products.find((p) => p.id === campTemplateBulk?.product_id)?.price, namaProduk: products.find((p) => p.id === campTemplateBulk?.product_id)?.name, deskripsiProduk: products.find((p) => p.id === campTemplateBulk?.product_id)?.description, kategoriProduk: products.find((p) => p.id === campTemplateBulk?.product_id)?.category,
       })
       if (normalBulk.salahAkhir.length) { salahBulk.push(...normalBulk.salahAkhir); continue }
       if (normalBulk.dinormalisasi) {
@@ -1874,7 +1875,7 @@ export default function AffiliateAutomationPage() {
               </div>
               <div><Label>Hook</Label><Input defaultValue={v.hook} disabled={!!busy} onBlur={(e) => e.target.value !== v.hook && void simpanEditVarian(v, { hook: e.target.value })} /></div>
               <div><Label>Script voiceover</Label><textarea className={inputCls} rows={2} defaultValue={v.script} disabled={!!busy} onBlur={(e) => e.target.value !== v.script && void simpanEditVarian(v, { script: e.target.value })} /></div>
-              <div><Label>CTA (ikut diucapkan di akhir narasi)</Label><Input defaultValue="Klik keranjang." disabled={!!busy} placeholder="Klik keranjang." onBlur={(e) => { e.target.value = 'Klik keranjang.'; if ((v.cta || '') !== 'Klik keranjang.') void simpanEditVarian(v, { cta: 'Klik keranjang.' }) }} /></div>
+              <div><Label>CTA (ikut diucapkan di akhir narasi)</Label><Input defaultValue="Klik keranjang sekarang jangan sampai habis." disabled={!!busy} placeholder="Klik keranjang sekarang jangan sampai habis." onBlur={(e) => { e.target.value = 'Klik keranjang sekarang jangan sampai habis.'; if ((v.cta || '') !== 'Klik keranjang sekarang jangan sampai habis.') void simpanEditVarian(v, { cta: 'Klik keranjang sekarang jangan sampai habis.' }) }} /></div>
               <div><Label>Outfit &amp; nuansa (opsional — kosongkan untuk pakai outfit foto referensi)</Label><Input defaultValue={v.outfit || ''} disabled={!!busy} placeholder="mis. Blazer krem elegan, di kafe modern sore hari" onBlur={(e) => e.target.value !== (v.outfit || '') && void simpanEditVarian(v, { outfit: e.target.value })} /></div>
               <div><Label>Caption</Label><textarea className={inputCls} rows={2} defaultValue={v.caption} disabled={!!busy} onBlur={(e) => e.target.value !== v.caption && void simpanEditVarian(v, { caption: e.target.value })} /></div>
               <p className="text-xs text-muted-foreground">{v.hashtags}</p>

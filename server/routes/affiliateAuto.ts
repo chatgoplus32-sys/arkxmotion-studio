@@ -23,7 +23,7 @@ import { requirePro } from '../middleware/requirePro.js'
 import { walletUserIdFor } from '../lib/effectiveWallet.js'
 import { canClientRefund } from '../lib/refundGuard.js'
 import { studioQuotaStatus } from '../lib/studioAi.js'
-import { parseVarianProdukAffiliate, parseFotoProdukAffiliate, validasiTemplateDialogAffiliate, normalisasiTemplateDialogAffiliate, kataMinimumWajibAffiliate, CTA_WAJIB_AFFILIATE } from '../../shared/affiliatePov.js'
+import { parseVarianProdukAffiliate, parseFotoProdukAffiliate, validasiTemplateDialogAffiliate, normalisasiTemplateDialogAffiliate, kataMinimumWajibAffiliate, CTA_WAJIB_AFFILIATE, ctaAffiliate } from '../../shared/affiliatePov.js'
 import {
   addSocialConnection, listSocialConnections, deleteSocialConnection,
   addScheduledPost, listScheduledPosts, deleteScheduledPost, getSocialConnectionFull, listPippitAccounts,
@@ -170,6 +170,21 @@ function produkMilik(userId: number, id: number) {
 }
 function campaignMilik(userId: number, id: number) {
   return db.prepare('SELECT * FROM affiliate_auto_campaign WHERE id = ? AND user_id = ?').get(id, userId) as any
+}
+
+/** Script yang disimpan/diedit/dibaca selalu terstruktur: hook
+ *  menantang + detail produk + varian + CTA kuat sesuai durasi.
+ *  Script ultra pendek/tanpa detail dibangun ulang template, bukan
+ *  disimpan apa adanya untuk diimprovisasi Omni. */
+function normalisasiSimpanAffiliate(userId: number, campaign: any, v: { hook?: string; script?: string; cta?: string }, seed: number) {
+  const produk = campaign ? produkMilik(userId, campaign.product_id) : null
+  return normalisasiTemplateDialogAffiliate({
+    script: String(v.script || ''), cta: String(v.cta || ''), hook: String(v.hook || ''),
+    gaya: campaign?.style, varian: campaign?.product_variants,
+    durasiDetik: durasiVideoAffiliate(campaign?.video_duration), seed,
+    harga: produk?.price, namaProduk: produk?.name,
+    deskripsiProduk: produk?.description, kategoriProduk: produk?.category,
+  })
 }
 
 // ── Batas P1-6 (disetujui user 2026-12-07) ──────────────────────────────
@@ -475,15 +490,26 @@ router.get('/campaigns/:id/variants', authenticateToken, (req: AuthRequest, res:
   if (!id || !campaignMilik(req.user!.id, id)) return res.status(404).json({ error: 'Campaign tidak ditemukan' })
   pulihkanVarianMacet(req.user!.id)
   // CTA wajib semua gaya: varian lama yang CTA-nya kosong/salah
-  // (bukti live Hanger: UI hanya placeholder "Klik keranjang.")
+  // (bukti live Hanger: UI hanya placeholder "Klik keranjang sekarang jangan sampai habis.")
   // dilengkapi permanen saat dibaca, bukan hanya saat generate.
+  const campaignBaca = campaignMilik(req.user!.id, id)
+  const ctaBaca = ctaAffiliate(durasiVideoAffiliate(campaignBaca?.video_duration))
   db.prepare(
     `UPDATE affiliate_auto_variant SET cta = ?
      WHERE campaign_id = ? AND user_id = ? AND (cta IS NULL OR trim(cta) <> ?)`,
-  ).run(CTA_WAJIB_AFFILIATE, id, req.user!.id, CTA_WAJIB_AFFILIATE)
+  ).run(ctaBaca, id, req.user!.id, ctaBaca)
   const rows = db.prepare(
     'SELECT * FROM affiliate_auto_variant WHERE campaign_id = ? AND user_id = ? ORDER BY id ASC LIMIT 500',
-  ).all(id, req.user!.id)
+  ).all(id, req.user!.id) as any[]
+  for (const row of rows) {
+    if (row.status === 'generating') continue
+    const normal = normalisasiSimpanAffiliate(req.user!.id, campaignBaca, row, row.id)
+    if (normal.dinormalisasi && !normal.salahAkhir.length) {
+      db.prepare('UPDATE affiliate_auto_variant SET hook = ?, script = ?, cta = ? WHERE id = ? AND user_id = ?')
+        .run(normal.hook, normal.script, normal.cta, row.id, req.user!.id)
+      row.hook = normal.hook; row.script = normal.script; row.cta = normal.cta
+    }
+  }
   res.json({ variants: rows })
 })
 
@@ -506,13 +532,17 @@ router.post('/campaigns/:id/scripts', authenticateToken, (req: AuthRequest, res:
     `INSERT INTO affiliate_auto_variant (user_id, campaign_id, hook, script, cta, outfit, caption, hashtags, video_prompt, status)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft')`,
   )
+  const campaignSimpan = campaignMilik(req.user!.id, id)
+  const jumlahAda = (db.prepare('SELECT COUNT(*) n FROM affiliate_auto_variant WHERE campaign_id = ? AND user_id = ?').get(id, req.user!.id) as { n: number }).n
   const ids: number[] = []
   const tx = db.transaction(() => {
-    for (const v of variants) {
-      const info = insert.run(req.user!.id, id, teks(v?.hook, 500), teks(v?.script, 3000), CTA_WAJIB_AFFILIATE, teks(v?.outfit, 300),
+    variants.forEach((v: any, i: number) => {
+      const normal = normalisasiSimpanAffiliate(req.user!.id, campaignSimpan,
+        { hook: teks(v?.hook, 500), script: teks(v?.script, 3000), cta: teks(v?.cta, 500) }, jumlahAda + i)
+      const info = insert.run(req.user!.id, id, normal.hook, normal.script, normal.cta, teks(v?.outfit, 300),
         teks(v?.caption, 3000), teks(v?.hashtags, 1000), teks(v?.video_prompt, 3000))
       ids.push(Number(info.lastInsertRowid))
-    }
+    })
     // Statistik pemakaian dicatat di transaksi yang sama dengan INSERT
     // varian — bukan kuota, tidak pernah menolak generate.
     catatScriptHariIni(req.user!.id, variants.length)
@@ -555,14 +585,20 @@ router.patch('/variants/:id', authenticateToken, (req: AuthRequest, res: Respons
   if (milik.status !== 'generating' && status !== milik.status && !STATUS_VARIAN_KLIEN.includes(status)) {
     return res.status(400).json({ error: "Status varian tidak valid (klien hanya boleh draft/queued/failed; 'done', 'generating', dan 'needs_retry' ditulis server)" })
   }
+  const campaignPatch = campaignMilik(req.user!.id, milik.campaign_id)
+  const normalPatch = normalisasiSimpanAffiliate(req.user!.id, campaignPatch, {
+    hook: req.body?.hook === undefined ? milik.hook : teks(req.body.hook, 500),
+    script: req.body?.script === undefined ? milik.script : teks(req.body.script, 3000),
+    cta: req.body?.cta === undefined ? milik.cta : teks(req.body.cta, 500),
+  }, id)
   db.prepare(
     `UPDATE affiliate_auto_variant SET hook = ?, script = ?, cta = ?, outfit = ?, caption = ?, hashtags = ?,
        video_prompt = ?, status = ?, error = ?, updated_at = CURRENT_TIMESTAMP
      WHERE id = ? AND user_id = ?`,
   ).run(
-    req.body?.hook === undefined ? milik.hook : teks(req.body.hook, 500),
-    req.body?.script === undefined ? milik.script : teks(req.body.script, 3000),
-    CTA_WAJIB_AFFILIATE,
+    normalPatch.hook,
+    normalPatch.script,
+    normalPatch.cta,
     req.body?.outfit === undefined ? (milik.outfit ?? '') : teks(req.body.outfit, 300),
     req.body?.caption === undefined ? milik.caption : teks(req.body.caption, 3000),
     req.body?.hashtags === undefined ? milik.hashtags : teks(req.body.hashtags, 1000),
@@ -614,7 +650,7 @@ router.post('/variants/:id/start', authenticateToken, (req: AuthRequest, res: Re
   const normalStart = normalisasiTemplateDialogAffiliate({
     script: milik.script, cta: milik.cta, hook: milik.hook, gaya: campaignStart?.style,
     varian: campaignStart?.product_variants, durasiDetik: durasiStart, seed: milik.id,
-    harga: produkStart?.price, namaProduk: produkStart?.name,
+    harga: produkStart?.price, namaProduk: produkStart?.name, deskripsiProduk: produkStart?.description, kategoriProduk: produkStart?.category,
   })
   if (normalStart.salahAkhir.length) {
     return res.status(400).json({

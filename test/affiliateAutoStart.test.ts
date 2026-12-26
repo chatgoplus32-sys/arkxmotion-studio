@@ -248,18 +248,18 @@ test('regresi live Hanger: CTA kosong disimpan/diedit/dibaca selalu Klik keranja
     variants: [{ hook: 'Stop dulu, Kaos denim!', script, cta: '', video_prompt: 'hanger', caption: 'Kaos', hashtags: '#kaos' }],
   })
   assert.equal(simpan.status, 201, JSON.stringify(simpan.data))
-  assert.equal(simpan.data.variants[0].cta, 'Klik keranjang.')
+  assert.equal(simpan.data.variants[0].cta, 'Klik keranjang sekarang jangan sampai habis.')
   const total = `${simpan.data.variants[0].script} ${simpan.data.variants[0].cta}`.split(/\s+/).filter(Boolean).length
-  assert.ok(total >= 10 && total <= 12, `script+CTA ${total} kata harus 10-12 untuk 15 detik`)
+  assert.ok(total >= 22 && total <= 25, `script+CTA ${total} kata harus 10-12 untuk 15 detik`)
   const variantId = simpan.data.variants[0].id
 
   const editKosong = await api('PATCH', `/api/affiliate-auto/variants/${variantId}`, token, { cta: '' })
   assert.equal(editKosong.status, 200, JSON.stringify(editKosong.data))
-  assert.equal(editKosong.data.variant.cta, 'Klik keranjang.')
+  assert.equal(editKosong.data.variant.cta, 'Klik keranjang sekarang jangan sampai habis.')
 
   // Varian lama yang terlanjur kosong di DB dilengkapi saat dibaca.
   db.prepare("UPDATE affiliate_auto_variant SET cta = '' WHERE id = ?").run(variantId)
   const daftar = await api('GET', `/api/affiliate-auto/campaigns/${campaignId}/variants`, token)
-  assert.equal(daftar.data.variants[0].cta, 'Klik keranjang.')
-  assert.equal(varianDb(variantId).cta, 'Klik keranjang.')
+  assert.equal(daftar.data.variants[0].cta, 'Klik keranjang sekarang jangan sampai habis.')
+  assert.equal(varianDb(variantId).cta, 'Klik keranjang sekarang jangan sampai habis.')
 })

@@ -40,7 +40,7 @@ import path from 'node:path'
 import { promisify } from 'node:util'
 import { MAX_TEXT_CHARS, TTS_MODEL, mintaGeminiTts, wavDariJawabanTts } from './geminiTts.js'
 import { finalizeStudioUsage, pesanBatasStudioAi, reserveStudioUsage, studioGeminiKey } from './studioAi.js'
-import { CTA_WAJIB_AFFILIATE, gayaHangerAffiliate, gayaPovAffiliate } from '../../shared/affiliatePov.js'
+import { CTA_WAJIB_AFFILIATE, ctaAffiliate, gayaHangerAffiliate, gayaPovAffiliate } from '../../shared/affiliatePov.js'
 
 const execFileAsync = promisify(execFile)
 
@@ -51,17 +51,18 @@ export const DELIVERY_NARASI_AFFILIATE = 'energetic'
 /**
  * Teks yang diucapkan persis: script + CTA wajib. CTA kosong/salah
  * (bukti live Hanger: field CTA kosong, hanya placeholder UI) selalu
- * dilengkapi "Klik keranjang." supaya prompt dan verifikasi transkrip
+ * dilengkapi "Klik keranjang sekarang jangan sampai habis." supaya prompt dan verifikasi transkrip
  * mengharapkan dialog yang sama. Script yang sudah berakhir CTA itu
  * tidak digandakan; script+CTA sama-sama kosong tetap kosong.
  */
-export function teksNarasiAffiliate(script?: string | null, cta?: string | null): string {
+export function teksNarasiAffiliate(script?: string | null, cta?: string | null, durasiDetik?: number): string {
   const scriptRapi = String(script || '').trim()
   const ctaRapi = String(cta || '').trim()
   if (!scriptRapi && !ctaRapi) return ''
-  if (/\bklik keranjang[.!?…]?$/i.test(scriptRapi)) return scriptRapi
-  const scriptTutup = scriptRapi && !/[.!?…]$/.test(scriptRapi) ? `${scriptRapi}.` : scriptRapi
-  return [scriptTutup, CTA_WAJIB_AFFILIATE].filter(Boolean).join(' ')
+  const scriptBersih = scriptRapi.replace(/\s*klik keranjang(?: sekarang(?: jangan sampai habis)?)?[.!?…]?$/i, '').trim()
+  if (!scriptBersih) return ctaAffiliate(durasiDetik)
+  const scriptTutup = scriptBersih && !/[.!?…]$/.test(scriptBersih) ? `${scriptBersih}.` : scriptBersih
+  return [scriptTutup, ctaAffiliate(durasiDetik)].filter(Boolean).join(' ')
 }
 
 /**
@@ -76,7 +77,7 @@ export function teksNarasiAffiliate(script?: string | null, cta?: string | null)
  */
 export function targetKataNarasiAffiliateServer(durasiDetik: number): { target: number; maks: number } {
   const d = [5, 10, 15].includes(Number(durasiDetik)) ? Number(durasiDetik) : 15
-  return { 5: { target: 6, maks: 6 }, 10: { target: 10, maks: 10 }, 15: { target: 12, maks: 12 } }[d as 5 | 10 | 15]
+  return { 5: { target: 10, maks: 11 }, 10: { target: 17, maks: 18 }, 15: { target: 24, maks: 25 } }[d as 5 | 10 | 15]
 }
 export function maksKataNarasiAffiliateServer(durasiDetik: number): number {
   return targetKataNarasiAffiliateServer(durasiDetik).maks
@@ -105,8 +106,8 @@ export function pangkasNarasiAman(
   cta?: string | null,
   durasiDetik?: number | null,
 ): NarasiDipangkas | null {
-  const scriptRapi = String(script || '').trim()
-  const ctaRapi = scriptRapi ? (/\bklik keranjang[.!?…]?$/i.test(scriptRapi) ? '' : CTA_WAJIB_AFFILIATE) : String(cta || '').trim()
+  const scriptRapi = String(script || '').trim().replace(/\s*klik keranjang(?: sekarang(?: jangan sampai habis)?)?[.!?…]?$/i, '').trim()
+  const ctaRapi = scriptRapi ? ctaAffiliate(Number(durasiDetik) || undefined) : String(cta || '').trim()
   if (!durasiDetik || ![5, 10, 15].includes(Number(durasiDetik))) {
     return { script: scriptRapi, cta: ctaRapi, dipangkas: false, kata: hitungKataNarasi(`${scriptRapi} ${ctaRapi}`), maks: 0 }
   }
@@ -647,9 +648,16 @@ export function alasanTranskripAffiliate(
   }
   const t = kataBandingKetat(transkrip)
   const s = kataBandingKetat(scriptCta)
-  const sapaan = t.find((k) => /^(halo|hai|hei|selamat|kenalkan|perkenalkan)$/.test(k) && !s.includes(k))
+  // Sapaan ditolak di posisi MANA PUN (awal/tengah/akhir), termasuk
+  // varian ejaan ASR hallo/helo/hello/haloo/haii dan gabungan
+  // "halohalo" — bukti live 27 Des 2026 gaya Pamer Berjalan masih
+  // bocor sapaan. Tanpa kecuali isi script: dialog affiliate tidak
+  // pernah sah memuat sapaan, jadi kemunculannya selalu anomali.
+  const polaSapaan = /^(ha+l+o+|he+l+o+|ha+i+|he+i+|assalamualaikum|selamat|kenalkan|perkenalkan)$/
+  const sapaan = t.find((k) => polaSapaan.test(k) || /^(ha+l+o+){2,}$/.test(k))
   if (sapaan) {
-    return `sapaan karangan di transkrip (${sapaan}${t.filter((k) => k === sapaan).length > 1 ? ' berulang' : ''})`
+    const jumlah = t.filter((k) => polaSapaan.test(k) || /^(ha+l+o+){2,}$/.test(k)).length
+    return `sapaan karangan di transkrip (${sapaan}${jumlah > 1 ? ' berulang' : ''})`
   }
   if (!t.slice(0, 3).includes(s[0])) {
     return `hook tidak terucap di awal transkrip (mulai: ${t.slice(0, 4).join(' ')})`
@@ -840,7 +848,7 @@ export async function jaminNarasiAffiliate(
     }
   }
   if (String(opts.audioMode || '').trim() === 'sinematik') return { buffer: video, applied: true, sumber: 'omni', reason: [catatanPotong, 'mode sinematik: musik latar saja, tanpa voiceover/TTS'].filter(Boolean).join('; ') }
-  const teks = teksNarasiAffiliate(opts.script, opts.cta)
+  const teks = teksNarasiAffiliate(opts.script, opts.cta, opts.durationSeconds || undefined)
   if (!teks) return { buffer: video, applied: false, sumber: 'asli', reason: [catatanPotong, 'script+CTA kosong — tidak ada narasi untuk diucapkan'].filter(Boolean).join('; ') }
   // Kepanjangan untuk durasinya: pangkas script saja, CTA utuh; CTA
   // sendiri kepanjangan -> tolak jelas (bukan terpotong diam-diam).
@@ -884,7 +892,7 @@ export async function jaminNarasiAffiliate(
       // lama (suara asli) + reason, bukan ditimpa tanpa bukti.
       try {
         const transkrip = await (deps.transkripAudioAsli || transkripAudioAsliAffiliate)(video, opts.userId)
-        const alasanTranskrip = alasanTranskripAffiliate(transkrip, teksNarasiAffiliate(rapi.script, rapi.cta), { ketat: true })
+        const alasanTranskrip = alasanTranskripAffiliate(transkrip, teksNarasiAffiliate(rapi.script, rapi.cta, opts.durationSeconds || undefined), { ketat: true })
         if (!alasanTranskrip) {
           return { buffer: video, applied: true, sumber: 'omni', reason: [catatanPangkas, 'transkrip audio asli cocok script+CTA (verifikasi ketat)'].filter(Boolean).join('; ') }
         }

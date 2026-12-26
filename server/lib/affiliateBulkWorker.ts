@@ -567,7 +567,7 @@ export function promptKonsistensiAffiliateServer(opts: {
     : lipSyncBerorang ? [stagingLipSyncAffiliate({ berjalan, pamerVarian })]
     // POV: VOICEOVER LOCK paling depan — bukti live 25 Des 2026 voiceover
     // hilang (audio musik saja) saat blok ucapan hanya di akhir prompt.
-    : [blokUcapanAffiliate({ script: opts.script, cta: opts.cta, durasiDetik: opts.durationSeconds, pov, berjalan, pamerVarian: intiVarian })]
+    : [blokUcapanAffiliate({ script: opts.script, cta: opts.cta, durasiDetik: opts.durationSeconds, pov, berjalan, pamerVarian: intiVarian, gaya: opts.style, varian: varianProduk, seed: opts.latarSeed, namaProduk: opts.namaProduk, deskripsiProduk: opts.deskripsiProduk, kategoriProduk: (opts as any).kategoriProduk })]
   // POV: video_prompt AI TIDAK disertakan — isinya sering menyebut nama
   // produk/brand asing dari hasil generate script dan menenggelamkan
   // staging tangan-saja; adegan POV cukup dari staging + foto referensi.
@@ -630,6 +630,12 @@ export function promptKonsistensiAffiliateServer(opts: {
     pov,
     berjalan,
     pamerVarian: intiVarian,
+    gaya: opts.style,
+    varian: varianProduk,
+    seed: opts.latarSeed,
+    namaProduk: opts.namaProduk,
+    deskripsiProduk: opts.deskripsiProduk,
+    kategoriProduk: (opts as any).kategoriProduk,
   }))
   return baris.filter(Boolean).join('\n')
 }
@@ -1254,7 +1260,7 @@ async function prosesSatuVarianBulkDalam(
     const normalBulk = normalisasiTemplateDialogAffiliate({
       script: variant.script, cta: variant.cta, hook: variant.hook, gaya: campaign.style,
       varian: campaign.product_variants, durasiDetik: durasiVarian, seed: variant.id,
-      harga: product.price, namaProduk: product.name,
+      harga: product.price, namaProduk: product.name, deskripsiProduk: product.description, kategoriProduk: (product as any).category,
     })
     if (normalBulk.salahAkhir.length) {
       const pesan = `Template dialog terkunci menolak generate: ${normalBulk.salahAkhir.join('; ')}. Buat ulang script AI.`
@@ -1469,7 +1475,8 @@ async function prosesSatuVarianBulkDalam(
             cekBerhentiFinishing()
             const tingkatBerikut = jumlahUlangAnomali + 1
             const dialogBerikut = dialogSederhanaAffiliate({
-              script: variant.script, cta: variant.cta, varian: campaign.product_variants,
+              script: variant.script, cta: variant.cta, varian: campaign.product_variants, gaya: campaign.style,
+              namaProduk: product.name, deskripsiProduk: product.description, kategoriProduk: (product as any).category,
               durasiDetik: durasiVarian, seed: variant.id, tingkat: tingkatBerikut,
             })
             const scriptSebelum = scriptAktif
