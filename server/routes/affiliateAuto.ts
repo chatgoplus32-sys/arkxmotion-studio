@@ -23,7 +23,7 @@ import { requirePro } from '../middleware/requirePro.js'
 import { walletUserIdFor } from '../lib/effectiveWallet.js'
 import { canClientRefund } from '../lib/refundGuard.js'
 import { studioQuotaStatus } from '../lib/studioAi.js'
-import { parseVarianProdukAffiliate, parseFotoProdukAffiliate, validasiTemplateDialogAffiliate, normalisasiTemplateDialogAffiliate, kataMinimumWajibAffiliate } from '../../shared/affiliatePov.js'
+import { parseVarianProdukAffiliate, parseFotoProdukAffiliate, validasiTemplateDialogAffiliate, normalisasiTemplateDialogAffiliate, kataMinimumWajibAffiliate, CTA_WAJIB_AFFILIATE } from '../../shared/affiliatePov.js'
 import {
   addSocialConnection, listSocialConnections, deleteSocialConnection,
   addScheduledPost, listScheduledPosts, deleteScheduledPost, getSocialConnectionFull, listPippitAccounts,
@@ -474,6 +474,13 @@ router.get('/campaigns/:id/variants', authenticateToken, (req: AuthRequest, res:
   const id = idValid(req.params.id)
   if (!id || !campaignMilik(req.user!.id, id)) return res.status(404).json({ error: 'Campaign tidak ditemukan' })
   pulihkanVarianMacet(req.user!.id)
+  // CTA wajib semua gaya: varian lama yang CTA-nya kosong/salah
+  // (bukti live Hanger: UI hanya placeholder "Klik keranjang.")
+  // dilengkapi permanen saat dibaca, bukan hanya saat generate.
+  db.prepare(
+    `UPDATE affiliate_auto_variant SET cta = ?
+     WHERE campaign_id = ? AND user_id = ? AND (cta IS NULL OR trim(cta) <> ?)`,
+  ).run(CTA_WAJIB_AFFILIATE, id, req.user!.id, CTA_WAJIB_AFFILIATE)
   const rows = db.prepare(
     'SELECT * FROM affiliate_auto_variant WHERE campaign_id = ? AND user_id = ? ORDER BY id ASC LIMIT 500',
   ).all(id, req.user!.id)
@@ -502,7 +509,7 @@ router.post('/campaigns/:id/scripts', authenticateToken, (req: AuthRequest, res:
   const ids: number[] = []
   const tx = db.transaction(() => {
     for (const v of variants) {
-      const info = insert.run(req.user!.id, id, teks(v?.hook, 500), teks(v?.script, 3000), teks(v?.cta, 500), teks(v?.outfit, 300),
+      const info = insert.run(req.user!.id, id, teks(v?.hook, 500), teks(v?.script, 3000), CTA_WAJIB_AFFILIATE, teks(v?.outfit, 300),
         teks(v?.caption, 3000), teks(v?.hashtags, 1000), teks(v?.video_prompt, 3000))
       ids.push(Number(info.lastInsertRowid))
     }
@@ -555,7 +562,7 @@ router.patch('/variants/:id', authenticateToken, (req: AuthRequest, res: Respons
   ).run(
     req.body?.hook === undefined ? milik.hook : teks(req.body.hook, 500),
     req.body?.script === undefined ? milik.script : teks(req.body.script, 3000),
-    req.body?.cta === undefined ? milik.cta : teks(req.body.cta, 500),
+    CTA_WAJIB_AFFILIATE,
     req.body?.outfit === undefined ? (milik.outfit ?? '') : teks(req.body.outfit, 300),
     req.body?.caption === undefined ? milik.caption : teks(req.body.caption, 3000),
     req.body?.hashtags === undefined ? milik.hashtags : teks(req.body.hashtags, 1000),

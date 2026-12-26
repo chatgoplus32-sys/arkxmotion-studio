@@ -231,3 +231,35 @@ test('P1-2: /start varian generating ditolak tanpa memotong saldo', async () => 
   assert.equal(hitungVideoHariIni(userId), 0)
   assert.equal(jumlahUsage(userId, 't2v'), 0)
 })
+
+test('regresi live Hanger: CTA kosong disimpan/diedit/dibaca selalu Klik keranjang', async () => {
+  const { userId, token } = seedUser('user')
+  const productId = Number(
+    db.prepare("INSERT INTO affiliate_auto_product (user_id, url, marketplace, name) VALUES (?, 'https://shopee.co.id/kaos', 'shopee', 'Kaos')").run(userId).lastInsertRowid,
+  )
+  const campaignId = Number(
+    db.prepare(
+      "INSERT INTO affiliate_auto_campaign (user_id, product_id, name, style, product_variants, video_duration) VALUES (?, ?, 'Kaos Hanger', 'Pamer Varian Pegang Hanger', ?, 15)",
+    ).run(userId, productId, 'Kaos denim\nKaos abu abu').lastInsertRowid,
+  )
+  const script = 'Stop dulu Kaos denim terus nah Kaos abu abu'
+  const simpan = await api('POST', `/api/affiliate-auto/campaigns/${campaignId}/scripts`, token, {
+    count: 1,
+    variants: [{ hook: 'Stop dulu, Kaos denim!', script, cta: '', video_prompt: 'hanger', caption: 'Kaos', hashtags: '#kaos' }],
+  })
+  assert.equal(simpan.status, 201, JSON.stringify(simpan.data))
+  assert.equal(simpan.data.variants[0].cta, 'Klik keranjang.')
+  const total = `${simpan.data.variants[0].script} ${simpan.data.variants[0].cta}`.split(/\s+/).filter(Boolean).length
+  assert.ok(total >= 10 && total <= 12, `script+CTA ${total} kata harus 10-12 untuk 15 detik`)
+  const variantId = simpan.data.variants[0].id
+
+  const editKosong = await api('PATCH', `/api/affiliate-auto/variants/${variantId}`, token, { cta: '' })
+  assert.equal(editKosong.status, 200, JSON.stringify(editKosong.data))
+  assert.equal(editKosong.data.variant.cta, 'Klik keranjang.')
+
+  // Varian lama yang terlanjur kosong di DB dilengkapi saat dibaca.
+  db.prepare("UPDATE affiliate_auto_variant SET cta = '' WHERE id = ?").run(variantId)
+  const daftar = await api('GET', `/api/affiliate-auto/campaigns/${campaignId}/variants`, token)
+  assert.equal(daftar.data.variants[0].cta, 'Klik keranjang.')
+  assert.equal(varianDb(variantId).cta, 'Klik keranjang.')
+})

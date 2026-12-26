@@ -3,6 +3,14 @@
 // client (src/lib/affiliateAuto.ts) dan server (affiliateBulkWorker) supaya
 // prompt satuan dan bulk tidak pernah meleset.
 
+/**
+ * CTA wajib semua gaya affiliate. Bukti uji live Hanger 27 Des 2026:
+ * script 9 kata tersimpan dengan CTA kosong (UI hanya placeholder),
+ * sehingga dialog prompt tidak memuat CTA. CTA tidak boleh bergantung
+ * field AI/manual: kosong/salah selalu dinormalisasi ke frasa ini.
+ */
+export const CTA_WAJIB_AFFILIATE = 'Klik keranjang.'
+
 export const GAYA_UNBOXING_POV = 'Unboxing POV'
 export const GAYA_REVIEW_POV = 'Review POV'
 export const GAYA_POV_AFFILIATE = [GAYA_UNBOXING_POV, GAYA_REVIEW_POV] as const
@@ -601,7 +609,7 @@ export function naturalisasiDialogAffiliate(
 // CTA dikunci persis dua kata: variasi sekarang/kuning/ya terbukti
 // memicu loop pengulangan frasa klik keranjang pada uji live kedua.
 export const CTA_TEMPLATE_AFFILIATE = [
-  'Klik keranjang.',
+  CTA_WAJIB_AFFILIATE,
 ] as const
 
 /**
@@ -656,7 +664,7 @@ export function templateDialogAffiliate(opts: {
   // dieja "lima puluh ribu" memicu kata anomali/halo berulang).
   // Harga tetap boleh ada di caption/deskripsi, dialog cukup CTA pendek.
   void opts.harga
-  let cta = 'Klik keranjang.'
+  let cta = CTA_WAJIB_AFFILIATE
   const kataCta = hitungKataAffiliate(cta)
   const { efektif } = varian.length >= 2
     ? varianEfektifAffiliate(varian, durasi, kataCta)
@@ -727,7 +735,7 @@ export function templateDialogAffiliate(opts: {
   // builder tidak boleh menghasilkan dialog yang ditolak validatornya
   // sendiri: padatkan CTA ke bentuk terpendek (harga tetap disebut).
   if (hitungKataAffiliate(scriptFinal) + kataCta > targetTotal) {
-    const ctaPendek = 'Klik keranjang.'
+    const ctaPendek = CTA_WAJIB_AFFILIATE
     if (hitungKataAffiliate(ctaPendek) < kataCta) cta = ctaPendek
   }
   const hook = scriptFinal.match(/(?:[^.!?]|\.(?=\d))+[.!?…]?/)?.[0]?.trim() || scriptFinal
@@ -982,7 +990,7 @@ export function dialogSederhanaAffiliate(opts: {
   const tingkat = Math.max(1, Math.min(3, Math.floor(opts.tingkat || 1)))
   const varian = parseVarianProdukAffiliate(opts.varian)
   const durasi = [5, 10, 15].includes(Number(opts.durasiDetik)) ? Number(opts.durasiDetik) : 15
-  const cta = 'Klik keranjang.'
+  const cta = CTA_WAJIB_AFFILIATE
   if (tingkat === 1) {
     const normal = normalisasiTemplateDialogAffiliate({
       script: opts.script, cta, varian,
@@ -1423,7 +1431,7 @@ export function blokUcapanAffiliate(opts: {
   tingkatSederhana?: number
 }): string {
   const scriptRapi = String(opts.script || '').replace(/["\u201c\u201d]/g, '').replace(/\s+/g, ' ').trim()
-  const ctaRapi = String(opts.cta || '').trim() ? 'Klik keranjang.' : ''
+  const ctaRapi = (scriptRapi || String(opts.cta || '').trim()) && !/\bklik keranjang[.!?…]?$/i.test(scriptRapi) ? CTA_WAJIB_AFFILIATE : ''
   const dialog = [scriptRapi && ctaRapi && !/[.!?…]$/.test(scriptRapi) ? `${scriptRapi}.` : scriptRapi, ctaRapi]
     .filter(Boolean).join(' ')
   if (!dialog) {
@@ -1638,8 +1646,9 @@ export function susunPromptPovAffiliate(opts: {
   const durasi = Number.isFinite(d) && d > 0 ? d : 15
   const review = String(opts.style || '').trim() === GAYA_REVIEW_POV
   const varianSemua = parseVarianProdukAffiliate(opts.varianProduk)
+  const sinematik = String(opts.audioMode || '').trim() === 'sinematik'
   const varian = varianSemua.length >= 2
-    ? varianEfektifAffiliate(varianSemua, durasi, hitungKataAffiliate(opts.cta || '') || undefined).efektif
+    ? varianEfektifAffiliate(varianSemua, durasi, sinematik ? 0 : hitungKataAffiliate(CTA_WAJIB_AFFILIATE)).efektif
     : varianSemua
   const latar = LATAR_POV_AFFILIATE[Math.abs(Math.floor(opts.latarSeed || 0)) % LATAR_POV_AFFILIATE.length]
   const pembuka = `Video vertikal 9:16 selama ${formatDetikId(durasi)} detik, satu klip utuh, kamera POV seperti mata pemilik tangan yang melihat ke bawah ke ${latar}. `
@@ -1675,7 +1684,6 @@ export function susunPromptPovAffiliate(opts: {
       ? `Kamera diam dari atas meja. Tangan menunjukkan ${varian.join(', lalu ')} satu per satu dengan potongan tegas, gerakan sangat pelan.`
       : 'Kamera diam dari atas meja. Tangan memegang produk di tengah frame, gerakan sangat pelan.'
   }
-  const sinematik = String(opts.audioMode || '').trim() === 'sinematik'
   const adeganPenuh = pembuka + adegan + ' ' + larangan + (referensi ? ' ' + referensi : '')
   if (sinematik) {
     return [
@@ -1774,7 +1782,7 @@ export function susunPromptBerorangAffiliate(opts: {
   // kutipan di catatan/outfit/video_prompt dibuang seluruhnya di bawah,
   // supaya dialog satu-satunya kutipan di seluruh prompt.
   const scriptRapi = String(opts.script || '').replace(/["\u201c\u201d]/g, '').replace(/\s+/g, ' ').trim()
-  const ctaRapi = String(opts.cta || '').trim() ? 'Klik keranjang.' : ''
+  const ctaRapi = (scriptRapi || String(opts.cta || '').trim()) && !/\bklik keranjang[.!?…]?$/i.test(scriptRapi) ? CTA_WAJIB_AFFILIATE : ''
   // Hanya varian efektif per durasi yang tampil/disebut; sisanya tidak
   // dijanjikan (script mengungkapkannya jujur lewat rapikanNarasi).
   const varian = varianSemua.length >= 2

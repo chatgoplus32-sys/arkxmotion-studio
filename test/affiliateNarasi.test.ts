@@ -32,10 +32,10 @@ const {
   alasanTranskripAffiliate,
 } = await import('../server/lib/affiliateNarasi.ts')
 
-test('teks narasi = script + CTA persis, yang kosong dilewati', () => {
-  assert.equal(teksNarasiAffiliate('Cari kaos nyaman?', 'Klik keranjang..'), 'Cari kaos nyaman? Klik keranjang..')
-  assert.equal(teksNarasiAffiliate('Hanya script', ''), 'Hanya script')
-  assert.equal(teksNarasiAffiliate('', 'Hanya CTA'), 'Hanya CTA')
+test('teks narasi = script + CTA wajib Klik keranjang, CTA kosong dilengkapi', () => {
+  assert.equal(teksNarasiAffiliate('Cari kaos nyaman?', 'Klik keranjang..'), 'Cari kaos nyaman? Klik keranjang.')
+  assert.equal(teksNarasiAffiliate('Stop dulu Kaos denim terus nah Kaos abu abu', ''), 'Stop dulu Kaos denim terus nah Kaos abu abu. Klik keranjang.')
+  assert.equal(teksNarasiAffiliate('', 'Hanya CTA'), 'Klik keranjang.')
   assert.equal(teksNarasiAffiliate(null, undefined), '')
   assert.equal(teksNarasiAffiliate('  ', ' '), '')
 })
@@ -372,8 +372,12 @@ test('audit: batas kata server 6/10/12 target 6/10/12 + pangkas aman CTA utuh', 
   assert.equal(hasil.dipangkas, true)
   assert.ok(hasil.kata <= 12, `total ${hasil.kata} <= 12`)
   assert.ok(!/\bdengan\.$/.test(hasil.script), 'kata gantung ekor dibuang')
-  // CTA sendiri kepanjangan: ditolak (null), bukan dipotong.
-  assert.equal(pangkasNarasiAman('halo', Array.from({ length: 28 }, () => 'beli').join(' '), 15), null)
+  // CTA kosong/salah/kepanjangan dinormalisasi ke CTA wajib dua kata,
+  // bukan diteruskan/ditolak: script+CTA tetap masuk anggaran.
+  const ctaKosong = pangkasNarasiAman('Stop dulu Kaos denim terus nah Kaos abu abu', '', 15)
+  assert.equal(ctaKosong?.cta, 'Klik keranjang.')
+  assert.equal(ctaKosong?.kata, 11)
+  assert.equal(pangkasNarasiAman('halo', Array.from({ length: 28 }, () => 'beli').join(' '), 15)?.cta, 'Klik keranjang.')
   // Jamin narasi: kepanjangan dipangkas, TANPA TTS, peringatan tercatat.
   const terkirim: string[] = []
   const jamin = await jaminNarasiAffiliate(Buffer.from([1]), {
@@ -387,14 +391,14 @@ test('audit: batas kata server 6/10/12 target 6/10/12 + pangkas aman CTA utuh', 
   assert.equal(jamin.sumber, 'omni')
   assert.match(jamin.reason || '', /dipangkas aman/)
   assert.deepEqual(terkirim, [], 'TTS tidak pernah dipanggil')
-  // CTA kepanjangan: applied false + alasan jelas, TTS tidak dipanggil.
+  // CTA kepanjangan dinormalisasi ke CTA wajib dua kata, bukan ditolak.
   let tts = false
   const tolak = await jaminNarasiAffiliate(Buffer.from([1]), {
     userId: 1, script: 'halo', cta: Array.from({ length: 28 }, () => 'beli').join(' '),
     style: 'Review POV', durationSeconds: 15,
   }, { buatVoiceover: async () => { tts = true; return Buffer.alloc(0) } })
-  assert.equal(tolak.applied, false)
-  assert.match(tolak.reason || '', /CTA kepanjangan/)
+  assert.equal(tolak.applied, true)
+  assert.doesNotMatch(tolak.reason || '', /CTA kepanjangan/)
   assert.equal(tts, false)
 })
 

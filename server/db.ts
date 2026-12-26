@@ -2087,7 +2087,7 @@ db.exec(`
     campaign_id INTEGER NOT NULL REFERENCES affiliate_auto_campaign(id) ON DELETE CASCADE,
     hook TEXT NOT NULL DEFAULT '',
     script TEXT NOT NULL DEFAULT '',
-    cta TEXT NOT NULL DEFAULT '',
+    cta TEXT NOT NULL DEFAULT 'Klik keranjang.',
     outfit TEXT NOT NULL DEFAULT '',
     caption TEXT NOT NULL DEFAULT '',
     hashtags TEXT NOT NULL DEFAULT '',
@@ -2267,7 +2267,7 @@ if (!kolomVarian.some((c) => c.name === 'outfit')) {
             campaign_id INTEGER NOT NULL REFERENCES affiliate_auto_campaign(id) ON DELETE CASCADE,
             hook TEXT NOT NULL DEFAULT '',
             script TEXT NOT NULL DEFAULT '',
-            cta TEXT NOT NULL DEFAULT '',
+            cta TEXT NOT NULL DEFAULT 'Klik keranjang.',
             outfit TEXT NOT NULL DEFAULT '',
             caption TEXT NOT NULL DEFAULT '',
             hashtags TEXT NOT NULL DEFAULT '',
@@ -2293,6 +2293,11 @@ if (!kolomVarian.some((c) => c.name === 'outfit')) {
     }
   }
 }
+
+// CTA wajib semua gaya affiliate: varian lama CTA kosong/salah
+// (bukti live Hanger 27 Des 2026, UI hanya placeholder) dilengkapi
+// permanen saat boot. Idempotent.
+db.exec("UPDATE affiliate_auto_variant SET cta = 'Klik keranjang.' WHERE cta IS NULL OR trim(cta) <> 'Klik keranjang.'")
 
 // Migrasi P1-1 (audit 7 Des 2026): tabel affiliate_auto_daily_usage di DB
 // lama punya CHECK(jenis IN ('video')) yang menolak baris 'script', dan

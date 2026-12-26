@@ -47,8 +47,8 @@ export function deteksiOverclaimDenganProduk(
   return hasil
 }
 export { DAFTAR_OUTFIT_PRESET_AFFILIATE, outfitUntukUrutan } from '../../shared/affiliateOutfit.js'
-import { gayaPovAffiliate, stagingPovAffiliate, gayaBerjalanAffiliate, gayaHangerAffiliate, stagingBerjalanAffiliate, stagingLipSyncAffiliate, blokUcapanAffiliate, parseVarianProdukAffiliate, stagingVarianProdukAffiliate, promptIntiVarianBerorangAffiliate, panduanVarianProdukAffiliate, susunPromptBerorangAffiliate, susunPromptPovAffiliate, targetKataNarasiAffiliate, varianEfektifAffiliate, hookPenasaranAffiliate, hookGenerikAffiliate, hookMiripAffiliate, POLA_HOOK_AFFILIATE, dialogVarianAffiliate, naturalisasiDialogAffiliate, templateDialogAffiliate, validasiTemplateDialogAffiliate, normalisasiTemplateDialogAffiliate, dialogSederhanaAffiliate, kataMinimumWajibAffiliate, ejaHargaAffiliate, CTA_TEMPLATE_AFFILIATE, jatahKataHookAffiliate, jatahKataCtaAffiliate, deadlineUcapanAffiliate, KATA_PER_DETIK_NARASI_AFFILIATE, hitungKataAffiliate, desainVisualAffiliate, DESAIN_VISUAL_AFFILIATE } from '../../shared/affiliatePov.js'
-export { gayaPovAffiliate, gayaBerjalanAffiliate, gayaHangerAffiliate, GAYA_UNBOXING_POV, GAYA_REVIEW_POV, GAYA_PAMER_VARIAN_BERJALAN, GAYA_PAMER_VARIAN_HANGER, parseVarianProdukAffiliate, MAKS_VARIAN_PRODUK_AFFILIATE, parseFotoProdukAffiliate, MAKS_FOTO_PRODUK_AFFILIATE, karakterPriaAffiliate, karakterWanitaAffiliate, catatanKarakterAmanAffiliate, targetKataNarasiAffiliate, varianEfektifAffiliate, hookPenasaranAffiliate, hookGenerikAffiliate, hookMiripAffiliate, POLA_HOOK_AFFILIATE, dialogVarianAffiliate, naturalisasiDialogAffiliate, templateDialogAffiliate, validasiTemplateDialogAffiliate, normalisasiTemplateDialogAffiliate, dialogSederhanaAffiliate, kataMinimumWajibAffiliate, ejaHargaAffiliate, CTA_TEMPLATE_AFFILIATE, jatahKataHookAffiliate, jatahKataCtaAffiliate, deadlineUcapanAffiliate, desainVisualAffiliate, DESAIN_VISUAL_AFFILIATE } from '../../shared/affiliatePov.js'
+import { gayaPovAffiliate, stagingPovAffiliate, gayaBerjalanAffiliate, gayaHangerAffiliate, stagingBerjalanAffiliate, stagingLipSyncAffiliate, blokUcapanAffiliate, parseVarianProdukAffiliate, stagingVarianProdukAffiliate, promptIntiVarianBerorangAffiliate, panduanVarianProdukAffiliate, susunPromptBerorangAffiliate, susunPromptPovAffiliate, targetKataNarasiAffiliate, varianEfektifAffiliate, hookPenasaranAffiliate, hookGenerikAffiliate, hookMiripAffiliate, POLA_HOOK_AFFILIATE, dialogVarianAffiliate, naturalisasiDialogAffiliate, templateDialogAffiliate, validasiTemplateDialogAffiliate, normalisasiTemplateDialogAffiliate, dialogSederhanaAffiliate, kataMinimumWajibAffiliate, ejaHargaAffiliate, CTA_TEMPLATE_AFFILIATE, CTA_WAJIB_AFFILIATE, jatahKataHookAffiliate, jatahKataCtaAffiliate, deadlineUcapanAffiliate, KATA_PER_DETIK_NARASI_AFFILIATE, hitungKataAffiliate, desainVisualAffiliate, DESAIN_VISUAL_AFFILIATE } from '../../shared/affiliatePov.js'
+export { gayaPovAffiliate, gayaBerjalanAffiliate, gayaHangerAffiliate, GAYA_UNBOXING_POV, GAYA_REVIEW_POV, GAYA_PAMER_VARIAN_BERJALAN, GAYA_PAMER_VARIAN_HANGER, parseVarianProdukAffiliate, MAKS_VARIAN_PRODUK_AFFILIATE, parseFotoProdukAffiliate, MAKS_FOTO_PRODUK_AFFILIATE, karakterPriaAffiliate, karakterWanitaAffiliate, catatanKarakterAmanAffiliate, targetKataNarasiAffiliate, varianEfektifAffiliate, hookPenasaranAffiliate, hookGenerikAffiliate, hookMiripAffiliate, POLA_HOOK_AFFILIATE, dialogVarianAffiliate, naturalisasiDialogAffiliate, templateDialogAffiliate, validasiTemplateDialogAffiliate, normalisasiTemplateDialogAffiliate, dialogSederhanaAffiliate, kataMinimumWajibAffiliate, ejaHargaAffiliate, CTA_TEMPLATE_AFFILIATE, CTA_WAJIB_AFFILIATE, jatahKataHookAffiliate, jatahKataCtaAffiliate, deadlineUcapanAffiliate, desainVisualAffiliate, DESAIN_VISUAL_AFFILIATE } from '../../shared/affiliatePov.js'
 export type { TargetKataNarasiAffiliate, VarianEfektifAffiliate } from '../../shared/affiliatePov.js'
 
 export interface ReferensiAffiliate {
@@ -172,7 +172,7 @@ export function promptKonsistensiAffiliate(opts: {
   if (!intiVarian && !pov) baris.push(opts.videoPrompt.trim())
   if (pov) baris.push(stagingPovAffiliate(opts.style, opts.latarSeed))
   if (berjalan && !intiVarian) baris.push(stagingBerjalanAffiliate(pamerVarian))
-  if (pamerVarian && pov) baris.push(stagingVarianProdukAffiliate(varianProduk, { pov, berjalan, durasiDetik: opts.durationSeconds, latarSeed: opts.latarSeed, kataCta: hitungKataAffiliate(opts.cta || '') || undefined }))
+  if (pamerVarian && pov) baris.push(stagingVarianProdukAffiliate(varianProduk, { pov, berjalan, durasiDetik: opts.durationSeconds, latarSeed: opts.latarSeed, kataCta: hitungKataAffiliate(CTA_WAJIB_AFFILIATE) }))
   if (pov && opts.fotoStoryboard) {
     // Jumlah panel storyboard tidak diketahui — jangan dikarang dari
     // daftar varian; sebut gambarnya apa adanya (paritas server).
@@ -465,7 +465,7 @@ function sanitasiCtaVarianAffiliate(
   }
   // Harga tidak diucapkan (memicu anomali); buang ejaan/angka harga CTA.
   if (c && /\b(rp|rupiah|ribu|juta|harga)\b/i.test(c)) return 'Klik keranjang.'
-  return /^klik keranjang[.!]?$/i.test(c) ? 'Klik keranjang.' : 'Klik keranjang.'
+  return CTA_WAJIB_AFFILIATE
 }
 
 /** Kosakata aman untuk segmentasi hashtag gabungan. */

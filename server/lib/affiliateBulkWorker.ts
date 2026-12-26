@@ -92,7 +92,7 @@ import {
   STALE_GENERATING_MINUTES,
 } from '../routes/affiliateAuto.js'
 import { deteksiOverclaimDenganProduk } from '../../shared/affiliateOverclaim.js'
-import { gayaPovAffiliate, stagingPovAffiliate, gayaBerjalanAffiliate, gayaHangerAffiliate, stagingBerjalanAffiliate, stagingLipSyncAffiliate, blokUcapanAffiliate, parseVarianProdukAffiliate, stagingVarianProdukAffiliate, promptIntiVarianBerorangAffiliate, susunPromptBerorangAffiliate, susunPromptPovAffiliate, parseFotoProdukAffiliate, validasiTemplateDialogAffiliate, normalisasiTemplateDialogAffiliate, dialogSederhanaAffiliate, kataMinimumWajibAffiliate } from '../../shared/affiliatePov.js'
+import { gayaPovAffiliate, stagingPovAffiliate, gayaBerjalanAffiliate, gayaHangerAffiliate, stagingBerjalanAffiliate, stagingLipSyncAffiliate, blokUcapanAffiliate, parseVarianProdukAffiliate, stagingVarianProdukAffiliate, promptIntiVarianBerorangAffiliate, susunPromptBerorangAffiliate, susunPromptPovAffiliate, parseFotoProdukAffiliate, validasiTemplateDialogAffiliate, normalisasiTemplateDialogAffiliate, dialogSederhanaAffiliate, kataMinimumWajibAffiliate, CTA_WAJIB_AFFILIATE } from '../../shared/affiliatePov.js'
 import { outfitUntukUrutan } from '../../shared/affiliateOutfit.js'
 import { isAdminUser } from './nexabotChargeTicket.js'
 import { gabungFotoJadiGrid } from './aspectCrop.js'
@@ -1172,7 +1172,7 @@ async function prosesSatuVarianBulkDalam(
   // ulang anomali (termasuk jalur resume) memakai prompt/media persis
   // sama — script terbaca saat dipanggil (sesudah normalisasi).
   let scriptAktif = variant.script
-  let ctaAktif = variant.cta
+  let ctaAktif = variant.cta?.trim() ? variant.cta : CTA_WAJIB_AFFILIATE
   let jumlahUlangAnomali = 0
   const buatPayloadGenerate = () => validateOmniFlashPayload({
     mode: media.media.length ? 'i2v' : 't2v',

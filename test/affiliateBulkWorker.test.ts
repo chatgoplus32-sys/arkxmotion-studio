@@ -894,7 +894,7 @@ test('segel lipsync: prompt builder menyuruh karakter bicara ke kamera (dengan &
   })
   assert.ok(dgnKarakter.includes('lip-sync'), 'prompt dengan karakter wajib menyebut lip-sync')
   assert.ok(dgnKarakter.includes('Presenter satu-satunya pembicara'), 'speaker lock satu pembicara')
-  assert.ok(dgnKarakter.includes('"Lapar tapi mager keluar? Ambil Fukumi saja."'), 'dialog dikutip utuh satu kutipan')
+  assert.ok(dgnKarakter.includes('"Lapar tapi mager keluar? Ambil Fukumi saja. Klik keranjang."'), 'dialog dikutip utuh satu kutipan + CTA wajib')
   assert.equal([...dgnKarakter.matchAll(/"([^"]+)"/g)].length, 1, 'tepat satu kutipan dialog')
   assert.ok(dgnKarakter.includes('berkata persis dalam Bahasa Indonesia hanya kata-kata ini satu kali'), 'kunci bahasa Indonesia satu kutipan')
   assert.ok(!/DIALOGUE LOCK|SPOKEN LANGUAGE LOCK|NEGATIVE PROMPT/.test(dgnKarakter), 'tanpa blok meta berlapis')
@@ -909,7 +909,7 @@ test('segel lipsync: prompt builder menyuruh karakter bicara ke kamera (dengan &
   assert.ok(tanpaKarakter.includes('Presenter satu-satunya pembicara'), 'tanpa karakter: dialog natural satu kutipan, bukan voiceover')
   assert.equal([...tanpaKarakter.matchAll(/"([^"]+)"/g)].length, 1, 'tanpa karakter: tepat satu kutipan dialog')
   assert.ok(!tanpaKarakter.includes('VOICEOVER — SAY EXACTLY'), 'berorang tidak memakai blok voiceover')
-  assert.ok(tanpaKarakter.includes('"Narasi produk ini bagus."'), 'tanpa karakter: ucapan tetap dikunci persis')
+  assert.ok(tanpaKarakter.includes('"Narasi produk ini bagus. Klik keranjang."'), 'tanpa karakter: ucapan + CTA wajib dikunci persis')
 })
 
 test('reclaim hasil: varian terlanjur failed saat bersihkan -> done tanpa refund', async () => {

@@ -207,9 +207,10 @@ test('prompt konsistensi: narasi yang diucapkan = script LALU CTA (sesuai lip-sy
   assert.match(p, /tanpa sapaan\/kata tambahan\/asing/)
   assert.doesNotMatch(p, /SCENE STAGE|HARD RULES|CONTINUITY LOCK|ACTION TIMELINE/)
   assert.ok(p.indexOf('Wangi banget') < p.indexOf('Klik keranjang'), 'urutan script lalu CTA')
-  // Tanpa CTA: perilaku lama persis (script saja).
+  // CTA kosong dilengkapi wajib Klik keranjang (bukti live Hanger:
+  // field CTA kosong hanya placeholder, dialog kehilangan CTA).
   const tanpaCta = promptKonsistensiAffiliate({ ...dasar, cta: '', adaKarakter: true, adaProduk: false })
-  assert.ok(tanpaCta.includes('"Wangi banget tahan lama"'))
+  assert.ok(tanpaCta.includes('"Wangi banget tahan lama. Klik keranjang."'))
 })
 
 test('prompt konsistensi menyesuaikan foto referensi', () => {
@@ -2238,4 +2239,36 @@ test('regresi live kedua 26 Des 2026: bandingkan/kaget/terakhir berulang + CTA k
   assert.match(prompt3, /hening panjang detik 0-6 tanpa suara orang, baru mulai detik 6 kata pertama hook/)
   assert.match(prompt3, /selesai paling lambat detik 9, lalu hening panjang sampai akhir/)
   assert.match(prompt3, /Mulut tertutup selama hening sebelum dan sesudah dialog/)
+})
+
+
+test('regresi live Hanger: CTA kosong dilengkapi Klik keranjang di semua gaya, total 10-12 kata', async () => {
+  const { normalisasiTemplateDialogAffiliate, hitungKataAffiliate } = await import('../shared/affiliatePov.ts')
+  const script = 'Stop dulu Kaos denim terus nah Kaos abu abu'
+  const varian = ['Kaos denim', 'Kaos abu abu']
+  for (const style of AFFILIATE_STYLES) {
+    const dasar = {
+      videoPrompt: 'x', script, cta: '', durationSeconds: 15,
+      namaProduk: 'Kaos', adaKarakter: true, adaProduk: true,
+      style, productVariants: varian,
+    }
+    const p = promptKonsistensiAffiliate(dasar)
+    assert.equal(promptKonsistensiAffiliateServer(dasar), p, `${style}: paritas server`)
+    const terkutip = [...p.matchAll(/"([^"]+)"/g)].map((m) => m[1])
+    assert.deepEqual(terkutip, ['Stop dulu Kaos denim terus nah Kaos abu abu. Klik keranjang.'], `${style}: dialog memuat CTA wajib sekali`)
+    const totalPrompt = hitungKataAffiliate(terkutip[0])
+    assert.ok(totalPrompt >= 10 && totalPrompt <= 12, `${style}: script+CTA ${totalPrompt} kata harus 10-12 untuk 15 detik`)
+    const n = normalisasiTemplateDialogAffiliate({
+      hook: 'Stop dulu, Kaos denim!', script, cta: '', gaya: style,
+      varian, durasiDetik: 15, seed: 1,
+    })
+    assert.equal(n.cta, 'Klik keranjang.', `${style}: CTA hasil normalisasi wajib terisi`)
+    assert.deepEqual(n.salahAkhir, [], `${style}: normalisasi lolos validator`)
+    const totalNormal = hitungKataAffiliate(`${n.script} ${n.cta}`)
+    assert.ok(totalNormal >= 10 && totalNormal <= 12, `${style}: script+CTA normal ${totalNormal} kata harus 10-12`)
+  }
+  const rapi = rapikanNarasiAffiliate(script, '', 15, varian)
+  assert.equal(rapi.cta, 'Klik keranjang.')
+  const totalRapi = rapi.script.split(/\s+/).filter(Boolean).length + rapi.cta.split(/\s+/).filter(Boolean).length
+  assert.ok(totalRapi >= 10 && totalRapi <= 12, `rapikan script+CTA ${totalRapi} kata harus 10-12`)
 })

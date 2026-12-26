@@ -40,7 +40,7 @@ import path from 'node:path'
 import { promisify } from 'node:util'
 import { MAX_TEXT_CHARS, TTS_MODEL, mintaGeminiTts, wavDariJawabanTts } from './geminiTts.js'
 import { finalizeStudioUsage, pesanBatasStudioAi, reserveStudioUsage, studioGeminiKey } from './studioAi.js'
-import { gayaHangerAffiliate, gayaPovAffiliate } from '../../shared/affiliatePov.js'
+import { CTA_WAJIB_AFFILIATE, gayaHangerAffiliate, gayaPovAffiliate } from '../../shared/affiliatePov.js'
 
 const execFileAsync = promisify(execFile)
 
@@ -48,9 +48,20 @@ const execFileAsync = promisify(execFile)
 export const SUARA_NARASI_AFFILIATE = 'Kore'
 export const DELIVERY_NARASI_AFFILIATE = 'energetic'
 
-/** Teks yang diucapkan persis: script + CTA (yang kosong dilewati). */
+/**
+ * Teks yang diucapkan persis: script + CTA wajib. CTA kosong/salah
+ * (bukti live Hanger: field CTA kosong, hanya placeholder UI) selalu
+ * dilengkapi "Klik keranjang." supaya prompt dan verifikasi transkrip
+ * mengharapkan dialog yang sama. Script yang sudah berakhir CTA itu
+ * tidak digandakan; script+CTA sama-sama kosong tetap kosong.
+ */
 export function teksNarasiAffiliate(script?: string | null, cta?: string | null): string {
-  return [String(script || '').trim(), String(cta || '').trim()].filter(Boolean).join(' ')
+  const scriptRapi = String(script || '').trim()
+  const ctaRapi = String(cta || '').trim()
+  if (!scriptRapi && !ctaRapi) return ''
+  if (/\bklik keranjang[.!?…]?$/i.test(scriptRapi)) return scriptRapi
+  const scriptTutup = scriptRapi && !/[.!?…]$/.test(scriptRapi) ? `${scriptRapi}.` : scriptRapi
+  return [scriptTutup, CTA_WAJIB_AFFILIATE].filter(Boolean).join(' ')
 }
 
 /**
@@ -95,7 +106,7 @@ export function pangkasNarasiAman(
   durasiDetik?: number | null,
 ): NarasiDipangkas | null {
   const scriptRapi = String(script || '').trim()
-  const ctaRapi = String(cta || '').trim()
+  const ctaRapi = scriptRapi ? (/\bklik keranjang[.!?…]?$/i.test(scriptRapi) ? '' : CTA_WAJIB_AFFILIATE) : String(cta || '').trim()
   if (!durasiDetik || ![5, 10, 15].includes(Number(durasiDetik))) {
     return { script: scriptRapi, cta: ctaRapi, dipangkas: false, kata: hitungKataNarasi(`${scriptRapi} ${ctaRapi}`), maks: 0 }
   }
