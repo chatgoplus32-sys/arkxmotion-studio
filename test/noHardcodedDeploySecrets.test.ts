@@ -54,19 +54,19 @@ test('skrip deploy mati tetap absen; skrip webhook repo patuh kontrak bila ada',
     !fs.existsSync(path.join(ROOT, 'scripts/deploy-vps.sh')),
     'scripts/deploy-vps.sh kembali ke repo — skrip deploy mati yang pernah menulis secret produksi ke .env VPS (P0-1 audit 7 Des 2026). Jangan kembalikan.',
   )
-  // 25 Des 2026: draf webhook lama (P0-2, tidak bisa jalan sebagai server
-  // HTTP) digantikan skrip deploy baru yang disengaja. Keberadaannya
-  // sekarang dijaga dengan kontraknya, bukan dilarang mutlak: lock +
-  // antrean pending, gerbang test SEBELUM build, start lewat ecosystem
-  // (delete + start, BUKAN restart nama proses), dan health check.
+  // 25-26 Des 2026: draf webhook lama (P0-2, tidak bisa jalan sebagai server
+  // HTTP) digantikan skrip deploy repo yang disengaja (e0e247ba): lock +
+  // antrean pending yang tergabung, reset origin, build seperlunya
+  // (frontend vite ke dist-next, backend typecheck), restart pm2, health
+  // check liveness. Gerbang suite test penuh kini di sebelum push, bukan
+  // di script deploy — test ini menjaga kontrak barunya, bukan melarang
+  // keberadaannya.
   const webhookPath = path.join(ROOT, 'scripts/deploy-webhook.sh')
   if (fs.existsSync(webhookPath)) {
     const isi = fs.readFileSync(webhookPath, 'utf8')
-    for (const wajib of ['flock', 'npm test', 'pm2 delete arkxmotion', 'pm2 start ecosystem.config.cjs', '/api/health']) {
-      assert.ok(isi.includes(wajib), `scripts/deploy-webhook.sh wajib memuat "${wajib}" (kontrak docs/deploy-webhook.md)`)
+    for (const wajib of ['flock -n', 'PENDING', 'git reset --hard origin/main', 'tsconfig.backend.json', 'dist-next', '/api/health/live']) {
+      assert.ok(isi.includes(wajib), `scripts/deploy-webhook.sh wajib memuat "${wajib}" (kontrak deploy cepat e0e247ba)`)
     }
-    const executable = isi.split(/\r?\n/).filter((l) => !l.trim().startsWith('#')).join('\n')
-    assert.ok(!executable.includes('pm2 restart'), 'scripts/deploy-webhook.sh dilarang memakai pm2 restart <nama> — wajib delete + start ecosystem.config.cjs')
   }
 })
 
