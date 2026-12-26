@@ -237,7 +237,11 @@ deploy_sekali() {
   log "deploy $SEBELUM -> $TARGET percobaan $PERCOBAAN (frontend=$perlu_frontend restart=$perlu_restart cek_backend=$perlu_cek_backend)"
 
   lock_sesudah=$(md5sum package-lock.json 2>/dev/null | cut -d' ' -f1)
-  if [ "$lock_sebelum" != "$lock_sesudah" ]; then
+  # Lock sama saja belum tentu node_modules utuh: npm ci percobaan sebelumnya
+  # yang gagal di tengah meninggalkan node_modules setengah jadi — binary
+  # vite/tsc hilang membuat build-frontend gagal MODULE_NOT_FOUND dan retry
+  # kedua ikut gagal karena ci dilewati (live 26 Des 2026, target 1e4fb5c9).
+  if [ "$lock_sebelum" != "$lock_sesudah" ] || [ ! -x node_modules/.bin/vite ] || [ ! -x node_modules/.bin/tsc ]; then
     if ! npm_ci; then
       disk_balikin
       return 1
