@@ -43,8 +43,8 @@ function seedCampaign(jumlahVarian = 3, statusVarian = 'draft') {
     const id = Number(db.prepare(
       "INSERT INTO affiliate_auto_variant (user_id, campaign_id, hook, script, cta, video_prompt, status) VALUES (?, ?, ?, ?, ?, 'prompt video', ?)",
     ).run(userId, campaignId,
-      'Stop checkout, Produk bukan yang terakhir!',
-      'Stop checkout, Produk bukan yang terakhir! Ini enak buat ganti suasana, terus lihat detailnya dekat, nah terakhirnya jangan kelewatan ya.',
+      'Stop dulu, Produk bukan yang terakhir!',
+      'Stop dulu, Produk bukan yang terakhir! Ini enak buat ganti suasana, terus lihat detailnya dekat, nah terakhirnya jangan kelewatan ya.',
       'Klik keranjang bawah sekarang juga.', statusVarian).lastInsertRowid)
     ids.push(id)
   }
@@ -287,7 +287,7 @@ test('bulk run sukses: 3 varian selesai, saldo dipotong 3x, tanpa refund', async
     assert.equal(v.result_url, 'https://bucket.test.r2.dev/video.mp4')
   }
   const tampil = bacaBulkRunUntukKlien(akhir)
-  assert.ok(tampil.log_lines.some((l) => l.includes('Selesai: Stop checkout')))
+  assert.ok(tampil.log_lines.some((l) => l.includes('Selesai: Stop dulu')))
 })
 
 test('durasi video mengikuti campaign: 10 detik disubmit ke NexaBot, nilai lama 30 ternormalisasi ke 15, default 15 detik', async () => {
@@ -312,8 +312,8 @@ test('durasi video mengikuti campaign: 10 detik disubmit ke NexaBot, nilai lama 
   const seed10 = seedCampaign(1)
   db.prepare('UPDATE affiliate_auto_campaign SET video_duration = 10 WHERE id = ?').run(seed10.campaignId)
   db.prepare("UPDATE affiliate_auto_variant SET hook = ?, script = ?, cta = ? WHERE id = ?").run(
-    'Stop checkout, lihat Produk dulu!',
-    'Stop checkout, lihat Produk dulu! enak buat ganti suasana, nah lihat akhirnya.',
+    'Stop dulu, lihat Produk dulu!',
+    'Stop dulu, lihat Produk dulu! enak buat ganti suasana, nah lihat akhirnya.',
     'Klik keranjang sekarang juga.', seed10.ids[0])
   const run10 = buatBulkRun(seed10.userId, seed10.campaignId, 1)
   const payloads10: Record<string, unknown>[] = []
@@ -359,18 +359,18 @@ test('durasiVideoAffiliate: hanya 5/10/15 yang lolos, sisanya default 15', () =>
   assert.equal(durasiVideoAffiliate('tiga puluh'), 15)
 })
 
-test('narasiKepanjanganServer: maks selaras klien 8/18/27, target 7/16/25', async () => {
+test('narasiKepanjanganServer: maks selaras klien 8/16/25, target 7/16/25', async () => {
   const { targetKataNarasiServer } = await import('../server/lib/affiliateBulkWorker.ts')
   assert.deepEqual(targetKataNarasiServer(5), { target: 7, maks: 8 })
-  assert.deepEqual(targetKataNarasiServer(10), { target: 16, maks: 18 })
-  assert.deepEqual(targetKataNarasiServer(15), { target: 25, maks: 27 })
-  const pas = Array.from({ length: 23 }, () => 'kata').join(' ')
+  assert.deepEqual(targetKataNarasiServer(10), { target: 16, maks: 16 })
+  assert.deepEqual(targetKataNarasiServer(15), { target: 25, maks: 25 })
+  const pas = Array.from({ length: 21 }, () => 'kata').join(' ')
   const cta = 'beli sekarang di keranjang'
-  assert.equal(narasiKepanjanganServer(pas, cta, 15), null, '23+4=27 kata pas di batas')
+  assert.equal(narasiKepanjanganServer(pas, cta, 15), null, '21+4=25 kata pas di batas')
   const lebih = narasiKepanjanganServer(`${pas} tambahan`, cta, 15)
-  assert.deepEqual(lebih, { kata: 28, maks: 27 })
-  assert.deepEqual(narasiKepanjanganServer(pas, cta, 10), { kata: 27, maks: 18 })
-  assert.deepEqual(narasiKepanjanganServer(pas, cta, 5), { kata: 27, maks: 8 })
+  assert.deepEqual(lebih, { kata: 26, maks: 25 })
+  assert.deepEqual(narasiKepanjanganServer(pas, cta, 10), { kata: 25, maks: 16 })
+  assert.deepEqual(narasiKepanjanganServer(pas, cta, 5), { kata: 25, maks: 8 })
   // Script pendek lama tetap lolos (pacing campuran yang mengisinya).
   assert.equal(narasiKepanjanganServer('kaos hitam putih biru', 'cek keranjang', 15), null)
 })
@@ -1120,8 +1120,8 @@ test('audit HTTP: guard generating, /start cek panjang, /fail refund idempoten s
 
     // Script wajar: /start memotong + generating.
     db.prepare("UPDATE affiliate_auto_variant SET hook = ?, script = ?, cta = ? WHERE id = ?").run(
-      'Stop checkout, Produk bukan yang terakhir!',
-      'Stop checkout, Produk bukan yang terakhir! Ini enak buat ganti suasana, terus lihat detailnya dekat, nah terakhirnya jangan kelewatan ya.',
+      'Stop dulu, Produk bukan yang terakhir!',
+      'Stop dulu, Produk bukan yang terakhir! Ini enak buat ganti suasana, terus lihat detailnya dekat, nah terakhirnya jangan kelewatan ya.',
       'Klik keranjang bawah sekarang juga.', ids[0])
     const mulai = await api('POST', `/api/affiliate-auto/variants/${ids[0]}/start`, { model: 't2v' })
     assert.equal(mulai.status, 200, JSON.stringify(mulai.data))
@@ -1135,7 +1135,7 @@ test('audit HTTP: guard generating, /start cek panjang, /fail refund idempoten s
     assert.equal((await api('DELETE', `/api/affiliate-auto/variants/${ids[0]}`)).status, 409)
     assert.equal((await api('PATCH', `/api/affiliate-auto/variants/${ids[0]}`, { caption: 'caption baru' })).status, 200)
     assert.equal(varianDb(ids[0]).status, 'generating')
-    assert.match(varianDb(ids[0]).script, /^Stop checkout, Produk/)
+    assert.match(varianDb(ids[0]).script, /^Stop dulu, Produk/)
 
     // /fail sesudah job (timeout/unduh/complete): refund sekali saja.
     const gagal1 = await api('POST', `/api/affiliate-auto/variants/${ids[0]}/fail`, { usage_id: usageId, error: 'polling timeout' })

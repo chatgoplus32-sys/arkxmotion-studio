@@ -163,7 +163,7 @@ export function durasiVideoAffiliate(value: unknown): DurasiVideoAffiliate {
 
 /**
  * Batas kata narasi server selaras klien (audit ketat 25 Des 2026):
- * maks script+CTA 5 dtk=8, 10 dtk=18, 15 dtk=27; target 7/16/25 (tempo nyata Omni ±2 kata/detik, efektif 1,8).
+ * maks script+CTA 5 dtk=8, 10 dtk=16, 15 dtk=25; target 7/16/25 (tempo nyata Omni ±2 kata/detik, efektif 1,8).
  * Di atas maks worker menggagalkan SEBELUM klaim/potong saldo supaya
  * CTA tidak terpotong di video jadi.
  */
@@ -1393,8 +1393,7 @@ async function prosesSatuVarianBulkDalam(
         cekBerhentiFinishing()
         // Narasi SEBELUM pembersih watermark: cleaner menjalankan
         // loudnorm -16 LUFS yang mengangkat audio nyaris bisu melewati
-        // ambang probe, sehingga fallback TTS berorang tidak akan
-        // pernah terpicu bila probe membaca buffer hasil loudnorm.
+        // ambang probe, sehingga probe audio Omni tidak membaca buffer hasil loudnorm.
         // POV tangan voiceover native Omni; gagal narasi bukan gagal varian.
         let buf = bufMentah
         try {

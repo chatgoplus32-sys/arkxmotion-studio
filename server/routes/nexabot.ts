@@ -2862,8 +2862,7 @@ async function simpanHasilJob(
     // Narasi Affiliate Automation (jalur satuan): klien mengirim teks
     // script+CTA + gaya campaign. Berorang: dialog audio native Omni 1.2
     // dipertahankan apa adanya (tanpa TTS overlay/ducking, lip-sync
-    // sinkron; fallback TTS hanya bila nyaris bisu). POV: TTS overlay
-    // dicampur. Hanya hasil affiliate (affiliate-auto-*) + teks wajar;
+    // sinkron; tanpa TTS sama sekali). POV: voiceover native Omni. Hanya hasil affiliate (affiliate-auto-*) + teks wajar;
     // gagal narasi tidak menggagalkan simpan, status dilaporkan ke klien.
     let narasi: { applied: boolean; sumber?: string; reason?: string } | undefined
     const teksNarasi = typeof req.body?.narasi === 'string' ? req.body.narasi.trim().slice(0, 600) : ''

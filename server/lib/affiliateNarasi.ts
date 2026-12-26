@@ -57,7 +57,7 @@ export function teksNarasiAffiliate(script?: string | null, cta?: string | null)
  * Anggaran kata script+CTA selaras klien (tempo nyata Omni terukur
  * ±2 kata/detik, bukti live 25 Des 2026 Rivilla: script 15 kata total
  * diimprovisasi ±30-33 kata, hook/CTA hilang):
- * maks 5 dtk=8, 10 dtk=18, 15 dtk=27; target penulisan 7/16/25
+ * maks 5 dtk=8, 10 dtk=16, 15 dtk=25 (=target, CTA selesai sebelum deadline); target penulisan 7/16/25
  * (1,8 kata/detik efektif, deadline durasi-1,0).
  * Di atas maks ucapan rawan terpotong sebelum CTA selesai, jadi server
  * menolak di /start & bulk sebelum potong saldo, dan finishing hanya
@@ -65,7 +65,7 @@ export function teksNarasiAffiliate(script?: string | null, cta?: string | null)
  */
 export function targetKataNarasiAffiliateServer(durasiDetik: number): { target: number; maks: number } {
   const d = [5, 10, 15].includes(Number(durasiDetik)) ? Number(durasiDetik) : 15
-  return { 5: { target: 7, maks: 8 }, 10: { target: 16, maks: 18 }, 15: { target: 25, maks: 27 } }[d as 5 | 10 | 15]
+  return { 5: { target: 7, maks: 8 }, 10: { target: 16, maks: 16 }, 15: { target: 25, maks: 25 } }[d as 5 | 10 | 15]
 }
 export function maksKataNarasiAffiliateServer(durasiDetik: number): number {
   return targetKataNarasiAffiliateServer(durasiDetik).maks
@@ -709,10 +709,11 @@ export async function potongAwalHangerAffiliate(video: Buffer): Promise<Buffer> 
  * melempar: kegagalan -> buffer asli + applied:false + reason supaya
  * pemanggil mencatatnya (bukan diam).
  *
- * - POV & berorang: suara asli Omni 1.2 dipertahankan apa adanya
- *   (voiceover/dialog native, tanpa TTS overlay),
- *   tanpa ducking) selama terdengar; nyaris bisu -> fallback TTS overlay
- *   + alasan tercatat di reason. Probe gagal -> suara asli dipertahankan
+ * - POV & berorang: suara asli Omni Flash 1.2 dipertahankan apa adanya
+ *   (voiceover/dialog native, TANPA TTS overlay sama sekali — keputusan
+ *   Alexander 26 Des 2026); audio bermasalah/anomali -> video asli +
+ *   peringatan generate ulang di reason, bukan diganti TTS. Probe gagal
+ *   -> suara asli dipertahankan
  *   (applied:true, sumber omni, reason mencatat probe gagal) karena
  *   menimpa TTS tanpa bukti bisu akan merusak lip-sync yang diminta.
  */
@@ -751,22 +752,6 @@ export async function jaminNarasiAffiliate(
   const catatanPangkas = [catatanPotong, rapi.dipangkas
     ? `narasi dipangkas aman ke ${rapi.kata}/${rapi.maks} kata (CTA utuh)`
     : ''].filter(Boolean).join('; ')
-  const campurTts = async (sumber: 'tts' | 'tts-fallback', alasan?: string): Promise<HasilNarasiAffiliate> => {
-    const buatVo = deps.buatVoiceover || buatVoiceoverAffiliate
-    // Script dan CTA di-TTS terpisah supaya CTA bisa ditempatkan pasti
-    // di akhir (selesai durasi-0,4) walau segmentasi silence gagal.
-    let buffer: Buffer
-    if (rapi.script && rapi.cta) {
-      const wavScript = await buatVo(opts.userId, rapi.script)
-      const wavCta = await buatVo(opts.userId, rapi.cta)
-      buffer = await (deps.campur || campurNarasiKeVideo)(video, wavScript, wavCta)
-    } else {
-      const wav = await buatVo(opts.userId, teksNarasiAffiliate(rapi.script, rapi.cta))
-      buffer = await (deps.campur || campurNarasiKeVideo)(video, wav)
-    }
-    const reason = [alasan, catatanPangkas].filter(Boolean).join('; ')
-    return { buffer, applied: true, sumber, ...(reason ? { reason } : {}) }
-  }
   try {
     if (mode === 'berorang-omni' || mode === 'pov-omni') {
       let info: InfoAudioAsliAffiliate
@@ -781,7 +766,12 @@ export async function jaminNarasiAffiliate(
         }
       }
       const alasan = alasanFallbackTtsAffiliate(info)
-      if (alasan) return await campurTts('tts-fallback', `fallback TTS overlay: ${alasan}`)
+      if (alasan) {
+        return {
+          buffer: video, applied: true, sumber: 'omni',
+          reason: [catatanPangkas, `audio Omni 1.2 bermasalah (${alasan}) — TANPA TTS overlay sesuai setting, generate ulang disarankan`].filter(Boolean).join('; '),
+        }
+      }
       // Volume lolos belum membuktikan isi: transkripsikan dan bandingkan
       // script+CTA. Cocok = suara asli dipertahankan (lip sync utuh).
       // Kosong/tidak cocok/anomali ekor (termasuk musik keras tanpa
@@ -793,7 +783,10 @@ export async function jaminNarasiAffiliate(
         if (!alasanTranskrip) {
           return { buffer: video, applied: true, sumber: 'omni', reason: [catatanPangkas, 'transkrip audio asli cocok script+CTA'].filter(Boolean).join('; ') }
         }
-        return await campurTts('tts-fallback', `fallback TTS overlay: ${alasanTranskrip}`)
+        return {
+          buffer: video, applied: true, sumber: 'omni',
+          reason: [catatanPangkas, `audio Omni 1.2 bermasalah (${alasanTranskrip}) — TANPA TTS overlay sesuai setting, generate ulang disarankan`].filter(Boolean).join('; '),
+        }
       } catch (e: any) {
         return {
           buffer: video, applied: true, sumber: 'omni',
@@ -801,7 +794,7 @@ export async function jaminNarasiAffiliate(
         }
       }
     }
-    return await campurTts('tts')
+    return { buffer: video, applied: true, sumber: 'omni', reason: [catatanPangkas, 'suara asli Omni 1.2 dipertahankan, tanpa TTS'].filter(Boolean).join('; ') }
   } catch (e: any) {
     return { buffer: video, applied: false, sumber: 'asli', reason: [catatanPotong, String(e?.message || e).slice(0, 300)].filter(Boolean).join('; ') }
   }

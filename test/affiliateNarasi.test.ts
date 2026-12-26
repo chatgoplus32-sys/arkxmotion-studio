@@ -54,17 +54,19 @@ test('filter campuran: voiceover loudnorm di depan, audio asli di-ducking', () =
   assert.doesNotMatch(filterCampurNarasi({ adaAudioAsli: true, tempo: 1 }), /atempo/)
 })
 
-test('jamin narasi: fallback TTS gagal -> video asli + reason, tidak melempar', async () => {
+test('jamin narasi: audio Omni bisu -> TANPA TTS, video asli + peringatan generate ulang', async () => {
   const asli = Buffer.from([1, 2, 3])
+  let ttsDipanggil = false
   const hasil = await jaminNarasiAffiliate(asli, { userId: 1, script: 'Halo', cta: 'Beli', style: 'Review POV' }, {
     probeAudioAsli: async () => ({ adaAudio: false, durasiDetik: 15, meanDb: null, maxDb: null, heningDetik: 15 }),
-    buatVoiceover: async () => { throw new Error('TTS sibuk (HTTP 429)') },
+    buatVoiceover: async () => { ttsDipanggil = true; return Buffer.alloc(0) },
   })
-  assert.equal(hasil.applied, false)
+  assert.equal(hasil.applied, true)
+  assert.equal(hasil.sumber, 'omni')
   assert.equal(hasil.buffer, asli)
-  assert.match(hasil.reason || '', /TTS sibuk/)
+  assert.equal(ttsDipanggil, false, 'semua voiceover Omni Flash 1.2, bukan TTS')
+  assert.match(hasil.reason || '', /TANPA TTS overlay.*generate ulang/)
 })
-
 test('jamin narasi: script+CTA kosong -> dilewati aman dengan reason', async () => {
   const asli = Buffer.from([4, 5])
   let ttsDipanggil = false
@@ -90,20 +92,18 @@ test('POV: voiceover native Omni terdengar -> dipertahankan, TTS tidak dipanggil
   assert.equal(ttsDipanggil, false, 'voiceover POV dari Omni 1.2, bukan TTS')
 })
 
-test('POV: audio Omni nyaris bisu -> fallback TTS script & CTA terpisah persis', async () => {
-  const teksTerkirim: string[] = []
+test('POV: audio Omni nyaris bisu -> TANPA TTS, peringatan generate ulang', async () => {
+  let ttsDipanggil = false
   const hasil = await jaminNarasiAffiliate(Buffer.from([7]), { userId: 9, script: 'Kaos hitam putih biru.', cta: 'Cek keranjang kuning.', style: 'Unboxing POV' }, {
     probeAudioAsli: async () => ({ adaAudio: false, durasiDetik: 15, meanDb: null, maxDb: null, heningDetik: 15 }),
-    buatVoiceover: async (_userId, text) => { teksTerkirim.push(text); return Buffer.from([teksTerkirim.length]) },
-    campur: async (video, wav, wavCta) => Buffer.concat([video, wav, wavCta || Buffer.alloc(0)]),
+    buatVoiceover: async () => { ttsDipanggil = true; return Buffer.alloc(0) },
   })
-  assert.deepEqual(teksTerkirim, ['Kaos hitam putih biru.', 'Cek keranjang kuning.'])
+  assert.equal(ttsDipanggil, false)
   assert.equal(hasil.applied, true)
-  assert.equal(hasil.sumber, 'tts-fallback')
-  assert.deepEqual([...hasil.buffer], [7, 1, 2])
+  assert.equal(hasil.sumber, 'omni')
+  assert.deepEqual([...hasil.buffer], [7])
+  assert.match(hasil.reason || '', /TANPA TTS overlay/)
 })
-
-
 test('mode narasi: POV = voiceover native Omni, berorang/berjalan = dialog Omni', () => {
   assert.equal(modeNarasiAffiliate('Review POV'), 'pov-omni')
   assert.equal(modeNarasiAffiliate('Unboxing POV'), 'pov-omni')
@@ -127,22 +127,20 @@ test('berorang: suara asli Omni terdengar -> dipertahankan, TTS tidak dipanggil'
   assert.equal(ttsDipanggil, false)
 })
 
-test('berorang: audio asli nyaris bisu -> fallback TTS overlay + alasan tercatat', async () => {
-  const teksTerkirim: string[] = []
+test('berorang: audio asli nyaris bisu -> TANPA TTS overlay, lip sync tidak dirusak', async () => {
+  let ttsDipanggil = false
   const hasil = await jaminNarasiAffiliate(Buffer.from([7]), {
     userId: 1, script: 'Kaos hitam ini nyaman.', cta: 'Cek keranjang.', style: 'Product Review',
   }, {
     probeAudioAsli: async () => ({ adaAudio: true, durasiDetik: 15, meanDb: -52, maxDb: -35, heningDetik: 14.5 }),
-    buatVoiceover: async (_u, text) => { teksTerkirim.push(text); return Buffer.from([teksTerkirim.length]) },
-    campur: async (video, wav, wavCta) => Buffer.concat([video, wav, wavCta || Buffer.alloc(0)]),
+    buatVoiceover: async () => { ttsDipanggil = true; return Buffer.alloc(0) },
   })
+  assert.equal(ttsDipanggil, false)
   assert.equal(hasil.applied, true)
-  assert.equal(hasil.sumber, 'tts-fallback')
-  assert.match(hasil.reason || '', /fallback TTS overlay: audio asli nyaris bisu/)
-  assert.deepEqual(teksTerkirim, ['Kaos hitam ini nyaman.', 'Cek keranjang.'])
-  assert.deepEqual([...hasil.buffer], [7, 1, 2])
+  assert.equal(hasil.sumber, 'omni')
+  assert.match(hasil.reason || '', /TANPA TTS overlay.*generate ulang/)
+  assert.deepEqual([...hasil.buffer], [7])
 })
-
 test('berorang: probe gagal -> suara asli dipertahankan, bukan ditimpa TTS', async () => {
   const asli = Buffer.from([5])
   let ttsDipanggil = false
@@ -238,7 +236,7 @@ test('anti-overclaim + anggaran kata aktif di panduan gaya POV/varian/berjalan',
     assert.match(panduan, /ANTI OVERCLAIM|DILARANG klaim|Narasi boleh menyebut nama produk/, gaya)
     assert.match(panduan, /TARGET 23-25 kata/, gaya)
     assert.match(panduan, /HOOK (MENJUAL|PENASARAN)/, gaya)
-    assert.match(panduan, /MAKSIMAL 27 kata/, gaya)
+    assert.match(panduan, /MAKSIMAL 25 kata/, gaya)
     assert.match(panduan, /Jatah script = 25 dikurangi kata CTA/, gaya)
     assert.match(panduan, /KALIMAT HARUS LENGKAP/, gaya)
     assert.match(panduan, /CTA kalimat terakhir|CTA di akhir/, gaya)
@@ -362,21 +360,21 @@ test('campuran ffmpeg pacing lokal: voiceover pendek + jeda mengisi video 15 dtk
 
 // ── Audit ketat 25 Des 2026 ─────────────────────────────────────────────
 
-test('audit: batas kata server 8/18/27 target 7/16/25 + pangkas aman CTA utuh', async () => {
+test('audit: batas kata server 8/16/25 target 7/16/25 + pangkas aman CTA utuh', async () => {
   assert.deepEqual(targetKataNarasiAffiliateServer(5), { target: 7, maks: 8 })
-  assert.deepEqual(targetKataNarasiAffiliateServer(10), { target: 16, maks: 18 })
-  assert.deepEqual(targetKataNarasiAffiliateServer(15), { target: 25, maks: 27 })
+  assert.deepEqual(targetKataNarasiAffiliateServer(10), { target: 16, maks: 16 })
+  assert.deepEqual(targetKataNarasiAffiliateServer(15), { target: 25, maks: 25 })
   const scriptPanjang = Array.from({ length: 30 }, (_, i) => `kata${i}`).join(' ') + ' dengan'
   const cta = 'Cek keranjang kuning sekarang.'
   const hasil = pangkasNarasiAman(scriptPanjang, cta, 15)
   assert.ok(hasil)
   assert.equal(hasil.cta, cta, 'CTA utuh persis')
   assert.equal(hasil.dipangkas, true)
-  assert.ok(hasil.kata <= 27, `total ${hasil.kata} <= 27`)
+  assert.ok(hasil.kata <= 25, `total ${hasil.kata} <= 25`)
   assert.ok(!/\bdengan\.$/.test(hasil.script), 'kata gantung ekor dibuang')
   // CTA sendiri kepanjangan: ditolak (null), bukan dipotong.
   assert.equal(pangkasNarasiAman('halo', Array.from({ length: 28 }, () => 'beli').join(' '), 15), null)
-  // Jamin narasi: kepanjangan dipangkas sebelum TTS, CTA utuh terkirim.
+  // Jamin narasi: kepanjangan dipangkas, TANPA TTS, peringatan tercatat.
   const terkirim: string[] = []
   const jamin = await jaminNarasiAffiliate(Buffer.from([1]), {
     userId: 1, script: scriptPanjang, cta, style: 'Review POV', durationSeconds: 15,
@@ -386,9 +384,9 @@ test('audit: batas kata server 8/18/27 target 7/16/25 + pangkas aman CTA utuh', 
     campur: async (video, wav, wavCta) => Buffer.concat([video, wav, wavCta || Buffer.alloc(0)]),
   })
   assert.equal(jamin.applied, true)
+  assert.equal(jamin.sumber, 'omni')
   assert.match(jamin.reason || '', /dipangkas aman/)
-  assert.equal(terkirim[1], cta)
-  assert.ok(terkirim.join(' ').split(/\s+/).length <= 27)
+  assert.deepEqual(terkirim, [], 'TTS tidak pernah dipanggil')
   // CTA kepanjangan: applied false + alasan jelas, TTS tidak dipanggil.
   let tts = false
   const tolak = await jaminNarasiAffiliate(Buffer.from([1]), {
@@ -506,7 +504,7 @@ test('hanger: frame awal dipotong sebelum probe, gagal potong pakai asli + reaso
 })
 
 
-test('transkrip verifikasi: cocok dipertahankan, musik kosong/anomali ekor fallback', async () => {
+test('transkrip verifikasi: cocok dipertahankan, musik kosong/anomali ekor TANPA TTS + peringatan', async () => {
   const script = 'Kaos hitam ini nyaman dipakai.'
   const cta = 'Cek keranjang sekarang.'
   assert.equal(alasanTranskripAffiliate('kaos hitam ini nyaman dipakai cek keranjang sekarang', `${script} ${cta}`), null)
@@ -515,15 +513,15 @@ test('transkrip verifikasi: cocok dipertahankan, musik kosong/anomali ekor fallb
   assert.match(alasanTranskripAffiliate('kaos hitam ini nyaman dipakai cek keranjang sekarang bahasa planet aneh sekali', `${script} ${cta}`)!, /anomali ekor/)
 
   const probe = async () => ({ adaAudio: true, durasiDetik: 15, meanDb: -18, maxDb: -1, heningDetik: 1 })
-  // Musik keras tanpa ucapan: volume lolos, transkrip kosong -> fallback.
+  // Musik keras tanpa ucapan: volume lolos, transkrip kosong -> tanpa TTS, peringatan.
   const musik = await jaminNarasiAffiliate(Buffer.from([7]), { userId: 1, script, cta, style: 'Review POV' }, {
     probeAudioAsli: probe,
     transkripAudioAsli: async () => '',
     buatVoiceover: async (_u, text) => Buffer.from([text.length]),
     campur: async (v, w, c) => Buffer.concat([v, w, c || Buffer.alloc(0)]),
   })
-  assert.equal(musik.sumber, 'tts-fallback')
-  assert.match(musik.reason || '', /transkrip audio asli kosong/)
+  assert.equal(musik.sumber, 'omni')
+  assert.match(musik.reason || '', /transkrip audio asli kosong.*TANPA TTS overlay/)
   // Transkrip cocok -> suara asli, TTS tidak dipanggil (lip sync utuh).
   let tts = false
   const cocok = await jaminNarasiAffiliate(Buffer.from([7]), { userId: 1, script, cta, style: 'Pamer Varian Pegang Hanger' }, {
