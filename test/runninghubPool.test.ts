@@ -274,3 +274,162 @@ test('claimDue melewati token rejected', () => {
   assert.ok(!due.some((c) => c.id === x1))
   assert.equal(due.length, 1)
 })
+// ── Cek ulang token rejected + recordCheck ─────────────────────────────────
+
+test('tokenById allowUnusable: rejected/kedaluwarsa/env rejected bisa dicek ulang', () => {
+  pool.rhPoolAddBulk([jwtValid('rej-cek')])
+  const [id] = ids()
+  pool.rhPoolMarkFailure(id, 'invalid', '412')
+  assert.equal(pool.rhPoolTokenById(id), null, 'jalur biasa tetap menolak rejected')
+  assert.equal(pool.rhPoolTokenById(id, { allowUnusable: true })?.id, id)
+
+  const expired = insertRaw(jwtKedaluwarsa('exp-cek'), 'jwt', 'exp-cek', 'rejected')
+  assert.equal(pool.rhPoolTokenById(expired), null)
+  assert.equal(pool.rhPoolTokenById(expired, { allowUnusable: true })?.id, expired)
+
+  process.env.RUNNINGHUB_ACCESS_TOKEN = jwtValid('env-rej')
+  pool.rhPoolRecordCheck(0, { ok: false, rejected: true, message: 'ditolak' })
+  assert.equal(pool.rhPoolTokenById(0), null)
+  assert.equal(pool.rhPoolTokenById(0, { allowUnusable: true })?.id, 0)
+})
+
+test('recordCheck ok: poin null tidak menimpa poin lama, rejected/cooldown bersih', () => {
+  pool.rhPoolAddBulk([jwtValid('poin-1')])
+  const [id] = ids()
+  pool.rhPoolRecordCheck(id, { ok: true, pointsBalance: 321, message: 'Aktif' })
+  assert.equal(pool.rhPoolList()[0].points_balance, 321)
+  const checkedAt = pool.rhPoolList()[0].points_checked_at
+
+  pool.rhPoolMarkFailure(id, 'invalid', '806')
+  assert.equal(pool.rhPoolList()[0].status, 'rejected')
+  pool.rhPoolRecordCheck(id, { ok: true, pointsBalance: null, message: 'Aktif lagi' })
+  const row = pool.rhPoolList()[0]
+  assert.equal(row.status, 'active', 'ok membersihkan rejected')
+  assert.equal(row.cooldown_until, 0)
+  assert.equal(row.last_error, '')
+  assert.equal(row.points_balance, 321, 'poin null tidak menimpa snapshot lama')
+  assert.equal(row.points_checked_at, checkedAt)
+
+  // Poin 0 yang benar-benar terbaca tetap disimpan (bukan dianggap null).
+  pool.rhPoolMarkFailure(id, 'saldo', '605')
+  pool.rhPoolRecordCheck(id, { ok: true, pointsBalance: 0, message: 'Aktif saldo 0' })
+  assert.equal(pool.rhPoolList()[0].status, 'active', 'ok membersihkan cooldown')
+  assert.equal(pool.rhPoolList()[0].points_balance, 0)
+})
+
+// ── Cek Semua: job latar ────────────────────────────────────────────────────
+
+test('Cek Semua latar: rejected dicek ulang, env hanya bila terkonfigurasi, hasil tercatat', async () => {
+  pool.rhPoolAddBulk([jwtValid('cek-ok'), jwtValid('cek-rej')])
+  const [, rej] = ids()
+  pool.rhPoolMarkFailure(rej, 'invalid', '412')
+
+  const diprobe: string[] = []
+  const probeFn = async (_token: string, kind: 'jwt' | 'key') => {
+    diprobe.push(kind)
+    return { ok: true, pointsBalance: 123, rejected: false, message: 'Aktif' }
+  }
+  const { started, progress, done } = pool.startRhPoolCheckAll(probeFn, { pacingMs: 0 })
+  assert.equal(started, true)
+  assert.equal(progress.total, 2, 'env id 0 tidak ikut bila tidak terkonfigurasi')
+  assert.ok(!('0' in progress.results))
+  const akhir = await done
+  assert.equal(akhir.running, false)
+  assert.equal(akhir.done, 2)
+  assert.equal(akhir.ok, 2)
+  assert.equal(akhir.failed, 0)
+  assert.equal(akhir.etaSeconds, 0)
+  assert.ok(akhir.startedAt && akhir.finishedAt && akhir.finishedAt >= akhir.startedAt)
+  assert.equal(diprobe.length, 2, 'token rejected ikut diprobe')
+  assert.equal(pool.rhPoolList().find((r) => r.id === rej)?.status, 'active', 'rejected pulih jadi active')
+  assert.equal(pool.rhPoolList().find((r) => r.id === rej)?.points_balance, 123)
+  assert.equal(pool.rhPoolCheckAllRunning(), false)
+
+  process.env.RUNNINGHUB_ACCESS_TOKEN = jwtValid('env-cek')
+  const kedua = pool.startRhPoolCheckAll(probeFn, { pacingMs: 0 })
+  assert.equal(kedua.progress.total, 3, 'env ikut bila terkonfigurasi')
+  const akhir2 = await kedua.done
+  assert.equal(akhir2.results[0]?.ok, true)
+})
+
+test('Cek Semua: klik dobel gabung job berjalan, konkurensi <= 8, hasil parsial tampil', async () => {
+  const banyak = Array.from({ length: 12 }, (_, i) => jwtValid(`par-${i}`))
+  pool.rhPoolAddBulk(banyak)
+  let aktif = 0
+  let maksAktif = 0
+  let calls = 0
+  const probeFn = async () => {
+    calls++
+    aktif++
+    maksAktif = Math.max(maksAktif, aktif)
+    await new Promise((r) => setTimeout(r, 60))
+    aktif--
+    return { ok: true, pointsBalance: 10, rejected: false, message: 'Aktif' }
+  }
+  const pertama = pool.startRhPoolCheckAll(probeFn, { pacingMs: 0 })
+  const dobel = pool.startRhPoolCheckAll(probeFn, { pacingMs: 0 })
+  assert.equal(pertama.started, true)
+  assert.equal(dobel.started, false, 'klik dobel tidak memulai job kedua')
+  assert.equal(pool.rhPoolCheckAllRunning(), true, 'status berjalan untuk guard clear-all')
+  assert.ok(pertama.progress.etaSeconds !== null && pertama.progress.etaSeconds >= 0)
+
+  await new Promise((r) => setTimeout(r, 90))
+  const parsial = pool.rhPoolCheckAllProgress()
+  assert.ok(parsial.done > 0 && parsial.done < parsial.total, `hasil parsial tercatat (${parsial.done}/${parsial.total})`)
+  assert.equal(Object.keys(parsial.results).length, parsial.done)
+
+  const akhir = await pertama.done
+  assert.equal(await dobel.done, akhir, 'klik dobel menunggu job yang sama')
+  assert.equal(calls, 12, 'tidak ada probe dobel')
+  assert.equal(akhir.done, 12)
+  assert.equal(akhir.ok, 12)
+  assert.ok(maksAktif > 1, 'benar-benar paralel')
+  assert.ok(maksAktif <= 8, `konkurensi terbatas 8 (maks ${maksAktif})`)
+  assert.equal(pool.RH_CHECK_ALL_CONCURRENCY, 8)
+})
+
+test('Cek Semua: probe satu token melempar tidak menggagalkan batch', async () => {
+  pool.rhPoolAddBulk([apiKey('x'), apiKey('y')])
+  const probeFn = async (token: string) => {
+    if (token.startsWith('x')) throw new Error(`boom ${token}`)
+    return { ok: false, pointsBalance: null, rejected: true, message: 'ditolak upstream' }
+  }
+  const { done } = pool.startRhPoolCheckAll(probeFn, { pacingMs: 0 })
+  const akhir = await done
+  assert.equal(akhir.done, 2)
+  assert.equal(akhir.ok, 0)
+  assert.equal(akhir.failed, 2)
+  assert.ok(!JSON.stringify(akhir.results).includes(apiKey('x')), 'token tidak bocor ke hasil')
+  assert.ok(pool.rhPoolList().some((r) => r.status === 'rejected'), 'hasil rejected tercatat ke DB')
+})
+
+// ── Probe API key (publicRunninghub) ────────────────────────────────────────
+
+test('probe API key: timeout terpasang, remainPower>0 menang atas remainCoins=0, null bukan 0', async () => {
+  const { rhProbePoolToken } = await import('../server/routes/publicRunninghub.js')
+  const realFetch = globalThis.fetch
+  let initTerakhir: any = null
+  let body: unknown = null
+  globalThis.fetch = (async (_input: any, init: any) => {
+    initTerakhir = init
+    return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } })
+  }) as typeof fetch
+  try {
+    body = { code: 0, msg: 'SUCCESS', data: { remainCoins: 0, remainPower: 500 } }
+    const power = await rhProbePoolToken(apiKey('k'), 'key')
+    assert.equal(power.ok, true)
+    assert.equal(power.pointsBalance, 500, 'remainPower tidak kalah remainCoins=0')
+    assert.ok(initTerakhir?.signal instanceof AbortSignal, 'probe API key membawa AbortSignal.timeout')
+
+    body = { code: 0, msg: 'SUCCESS', data: { remainCoins: null, remainPower: '', balance: null } }
+    const kosong = await rhProbePoolToken(apiKey('k'), 'key')
+    assert.equal(kosong.ok, true)
+    assert.equal(kosong.pointsBalance, null, 'poin null/kosong tidak jadi 0')
+
+    body = { code: 0, msg: 'SUCCESS', data: { remainCoins: 0, remainPower: 0 } }
+    const nol = await rhProbePoolToken(apiKey('k'), 'key')
+    assert.equal(nol.pointsBalance, 0, 'nol yang benar-benar terbaca tetap 0')
+  } finally {
+    globalThis.fetch = realFetch
+  }
+})

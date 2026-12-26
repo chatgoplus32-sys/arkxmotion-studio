@@ -3917,6 +3917,9 @@ export async function rhProbePoolToken(
       method: 'POST',
       headers: rhAuthHeaders(bersih),
       body: JSON.stringify({ apiKey: bersih, accessToken: bersih }),
+      // Tanpa timeout satu probe yang menggantung menahan Cek Semua;
+      // jalur JWT di atas sudah memakai AbortSignal.timeout.
+      signal: AbortSignal.timeout(15000),
     })
     const text = await apiRes.text()
     let data: any = null
@@ -3929,11 +3932,17 @@ export async function rhProbePoolToken(
       return { ok: false, pointsBalance: null, rejected: RH_KEY_REJECT_CODES.has(code), message: translateRhError(code, data.msg) }
     }
     const info = data.data || {}
-    let balance: number | null = null
-    for (const field of RH_BALANCE_FIELDS) {
-      const num = Number(info[field])
-      if (Number.isFinite(num)) { balance = num; break }
+    // rhNum: null/kosong = tidak terbaca (null), BUKAN 0 — Number(null)
+    // dan Number('') sama-sama 0 dan dulu menghentikan pencarian field
+    // berikutnya. Power adalah saldo yang dipotong saat generate, jadi
+    // remainPower/power > 0 tidak boleh kalah oleh remainCoins = 0
+    // (koin legacy yang sudah dikonversi ke poin di billing baru).
+    const terbaca: number[] = []
+    for (const field of ['remainPower', 'power', ...RH_BALANCE_FIELDS]) {
+      const num = rhNum(info[field])
+      if (num !== null && !terbaca.includes(num)) terbaca.push(num)
     }
+    const balance = terbaca.find((n) => n > 0) ?? terbaca[0] ?? null
     return { ok: true, pointsBalance: balance, rejected: false, message: balance !== null ? `API key valid · saldo ${balance}` : 'API key valid' }
   } catch (err: any) {
     return { ok: false, pointsBalance: null, rejected: false, message: `Gagal terhubung ke RunningHub: ${err?.message || err}` }

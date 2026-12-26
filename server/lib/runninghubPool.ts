@@ -224,16 +224,24 @@ export function rhPoolCandidates(): RhPoolCandidate[] {
   return [...out.slice(mulai), ...out.slice(0, mulai)]
 }
 
-/** Ambil satu kandidat berdasarkan id (afinitas task). Null kalau tak layak. */
-export function rhPoolTokenById(id: number): RhPoolCandidate | null {
+/**
+ * Ambil satu kandidat berdasarkan id (afinitas task). Null kalau tak layak.
+ * `allowUnusable` dipakai tombol Cek / Cek Semua: token rejected (termasuk
+ * JWT kedaluwarsa) harus tetap bisa dicek ulang supaya yang sudah pulih
+ * aktif lagi dan yang memang mati tercatat ditolak dari probe, bukan
+ * "tidak tersedia". Jalur relay biasa tidak memakai opsi ini.
+ */
+export function rhPoolTokenById(id: number, opts?: { allowUnusable?: boolean }): RhPoolCandidate | null {
   if (id === 0) {
     const env = envToken()
-    if (!env || envHealth.rejected || rhJwtExpired(env)) return null
+    if (!env) return null
+    if (!opts?.allowUnusable && (envHealth.rejected || rhJwtExpired(env))) return null
     return { id: 0, token: env, kind: rhJwtExp(env) !== null ? 'jwt' : 'key', label: 'Token env' }
   }
   const r = db.prepare('SELECT * FROM runninghub_master_token WHERE id = ?').get(id) as (RhPoolRow & { token: string }) | undefined
-  if (!r || r.status === 'rejected') return null
-  if (r.kind === 'jwt' && rhJwtExpired(r.token)) return null
+  if (!r) return null
+  if (!opts?.allowUnusable && r.status === 'rejected') return null
+  if (!opts?.allowUnusable && r.kind === 'jwt' && rhJwtExpired(r.token)) return null
   return { id: r.id, token: r.token, kind: r.kind, label: r.label || `Token #${r.id}`, points: r.points_balance }
 }
 
@@ -283,24 +291,201 @@ export function rhPoolUpdatePoints(id: number, pointsBalance: number | null): vo
 export function rhPoolRecordCheck(id: number, hasil: { ok: boolean; pointsBalance?: number | null; message?: string; rejected?: boolean }): void {
   const now = Date.now()
   if (id === 0) {
-    if (hasil.rejected) envHealth.rejected = true
+    if (hasil.rejected) { envHealth.rejected = true; envHealth.cooldownUntil = 0 }
     else if (hasil.ok) { envHealth.rejected = false; envHealth.cooldownUntil = 0 }
-    envHealth.lastError = String(hasil.message || '').slice(0, 300)
+    envHealth.lastError = hasil.ok && !hasil.rejected ? '' : String(hasil.message || '').slice(0, 300)
     return
   }
   if (hasil.rejected) {
-    db.prepare("UPDATE runninghub_master_token SET status = 'rejected', last_error = ?, updated_at = ? WHERE id = ?")
+    db.prepare("UPDATE runninghub_master_token SET status = 'rejected', cooldown_until = 0, last_error = ?, updated_at = ? WHERE id = ?")
       .run(String(hasil.message || '').slice(0, 300), now, id)
     return
   }
   if (hasil.ok) {
-    db.prepare(
-      "UPDATE runninghub_master_token SET status = 'active', cooldown_until = 0, last_error = '', points_balance = ?, points_checked_at = ?, updated_at = ? WHERE id = ?",
-    ).run(hasil.pointsBalance ?? null, now, now, id)
+    // OK membersihkan rejected/cooldown. Poin null (tidak terbaca) TIDAK
+    // menimpa snapshot poin lama dengan null — biarkan nilai terakhir
+    // tetap tampil; poin 0 yang benar-benar terbaca tetap disimpan.
+    if (typeof hasil.pointsBalance === 'number' && Number.isFinite(hasil.pointsBalance)) {
+      db.prepare(
+        "UPDATE runninghub_master_token SET status = 'active', cooldown_until = 0, last_error = '', points_balance = ?, points_checked_at = ?, updated_at = ? WHERE id = ?",
+      ).run(hasil.pointsBalance, now, now, id)
+    } else {
+      db.prepare(
+        "UPDATE runninghub_master_token SET status = 'active', cooldown_until = 0, last_error = '', updated_at = ? WHERE id = ?",
+      ).run(now, id)
+    }
   } else {
     db.prepare('UPDATE runninghub_master_token SET last_error = ?, updated_at = ? WHERE id = ?')
       .run(String(hasil.message || '').slice(0, 300), now, id)
   }
+}
+
+// ── Cek Semua: job latar progresif ───────────────────────────────────────
+// Meniru Cek Semua Kie (kiePool.ts): POST hanya MEMULAI job dan langsung
+// kembali, worker paralel terbatas berjalan di latar, hasil per token
+// tercatat begitu selesai, dan UI mem-poll progresnya. Probe diinject dari
+// route (rhProbePoolToken di publicRunninghub.ts) supaya modul pool tidak
+// mengimpor route (sirkular: route mengimpor pool untuk relay).
+export interface RhPoolProbeResult {
+  ok: boolean
+  pointsBalance: number | null
+  rejected: boolean
+  message: string
+}
+/** Probe satu token; persis tanda tangan rhProbePoolToken di route. */
+export type RhPoolProbeFn = (token: string, kind: 'jwt' | 'key') => Promise<RhPoolProbeResult>
+export interface RhPoolCheckAllResult {
+  ok: boolean
+  message: string
+  pointsBalance: number | null
+  rejected: boolean
+  checkedAt: number
+}
+export interface RhPoolCheckAllProgress {
+  running: boolean
+  total: number
+  done: number
+  ok: number
+  failed: number
+  results: Record<number, RhPoolCheckAllResult>
+  startedAt: number | null
+  finishedAt: number | null
+  /** Estimasi sisa waktu job (detik); null bila belum pernah jalan. */
+  etaSeconds: number | null
+}
+export interface RhPoolCheckAllOptions {
+  concurrency?: number
+  pacingMs?: number
+}
+
+/** Konkurensi Cek Semua RH: terbatas 8 worker. */
+export const RH_CHECK_ALL_CONCURRENCY = 8
+/** Pacing awal request agregat (ms) — ringan, menjaga laju ke upstream. */
+export const RH_CHECK_ALL_PACING_MS = 100
+
+const rhSleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, Math.max(0, ms)))
+
+let rhCheckAllState: RhPoolCheckAllProgress = {
+  running: false, total: 0, done: 0, ok: 0, failed: 0,
+  results: {}, startedAt: null, finishedAt: null, etaSeconds: null,
+}
+let rhCheckAllPromise: Promise<RhPoolCheckAllProgress> | null = null
+let rhCheckAllPacingMs = RH_CHECK_ALL_PACING_MS
+
+export function rhPoolCheckAllProgress(): RhPoolCheckAllProgress {
+  const st = rhCheckAllState
+  let etaSeconds: number | null = null
+  if (st.running && st.startedAt) {
+    const sisa = Math.max(0, st.total - st.done)
+    if (sisa === 0) etaSeconds = 0
+    else if (st.done > 0) {
+      // Laju nyata sejauh ini — paling akurat begitu ada hasil parsial.
+      etaSeconds = Math.ceil(((Date.now() - st.startedAt) / st.done) * sisa / 1000)
+    } else {
+      // Awal job: perkirakan dari pacing agregat + ekor latensi probe.
+      etaSeconds = Math.ceil((sisa * rhCheckAllPacingMs + 2000) / 1000)
+    }
+  } else if (st.finishedAt) {
+    etaSeconds = 0
+  }
+  return { ...st, etaSeconds, results: { ...st.results } }
+}
+
+/** Apakah job Cek Semua RH sedang berjalan (guard clear-all di route). */
+export function rhPoolCheckAllRunning(): boolean {
+  return rhCheckAllState.running
+}
+
+export function startRhPoolCheckAll(
+  probeFn: RhPoolProbeFn,
+  opts: RhPoolCheckAllOptions = {},
+): { started: boolean; progress: RhPoolCheckAllProgress; done: Promise<RhPoolCheckAllProgress> } {
+  // Klik dobel menggabungkan job yang sedang berjalan, bukan memulai
+  // probe kedua untuk token yang sama.
+  if (rhCheckAllState.running && rhCheckAllPromise) {
+    return { started: false, progress: rhPoolCheckAllProgress(), done: rhCheckAllPromise }
+  }
+  const concurrency = Math.min(RH_CHECK_ALL_CONCURRENCY, Math.max(1, Math.floor(opts.concurrency ?? RH_CHECK_ALL_CONCURRENCY)))
+  const pacingMs = Math.min(5000, Math.max(0, opts.pacingMs ?? RH_CHECK_ALL_PACING_MS))
+  rhCheckAllPacingMs = pacingMs
+  // Token env hanya ikut bila benar terkonfigurasi (dulu id 0 selalu ikut
+  // dan tercatat gagal). Token rejected ikut dicek ulang (allowUnusable
+  // di worker) supaya yang sudah pulih bisa aktif lagi.
+  const semuaId = [...(envToken() ? [0] : []), ...rhPoolList().map((t) => t.id)]
+  rhCheckAllState = {
+    running: true, total: semuaId.length, done: 0, ok: 0, failed: 0,
+    results: {}, startedAt: Date.now(), finishedAt: null, etaSeconds: null,
+  }
+  const catat = (id: number, r: RhPoolCheckAllResult) => {
+    rhCheckAllState.results[id] = r
+    rhCheckAllState.done += 1
+    if (r.ok) rhCheckAllState.ok += 1
+    else rhCheckAllState.failed += 1
+  }
+  // Pacing agregat: slot mulai request berikutnya, bukan jeda per worker,
+  // jadi laju total ke upstream terjaga walau worker-nya 8.
+  let nextStartAt = 0
+  const pace = async () => {
+    if (pacingMs <= 0) return
+    const t = Date.now()
+    const slot = Math.max(t, nextStartAt)
+    nextStartAt = slot + pacingMs
+    if (slot > t) await rhSleep(slot - t)
+  }
+  let cursor = 0
+  const worker = async () => {
+    for (;;) {
+      if (cursor >= semuaId.length) return
+      const id = semuaId[cursor++]
+      const kandidat = rhPoolTokenById(id, { allowUnusable: true })
+      if (!kandidat) {
+        catat(id, {
+          ok: false, rejected: false, pointsBalance: null, checkedAt: Date.now(),
+          message: 'Token tidak tersedia (sudah dihapus?)',
+        })
+        continue
+      }
+      try {
+        await pace()
+        const hasil = await probeFn(kandidat.token, kandidat.kind)
+        const bersih: RhPoolCheckAllResult = {
+          ok: !!hasil?.ok,
+          // Pesan upstream tidak boleh memantulkan nilai token ke UI/log.
+          message: String(hasil?.message || '').split(kandidat.token).join('[token disembunyikan]').slice(0, 300),
+          pointsBalance: typeof hasil?.pointsBalance === 'number' && Number.isFinite(hasil.pointsBalance)
+            ? hasil.pointsBalance
+            : null,
+          rejected: !!hasil?.rejected,
+          checkedAt: Date.now(),
+        }
+        try {
+          rhPoolRecordCheck(id, bersih)
+        } catch (recordErr: any) {
+          console.error('[rh-pool] check-all record error:', recordErr?.message || recordErr)
+        }
+        // Hasil parsial tercatat per token begitu selesai, bukan menunggu
+        // seluruh batch — UI yang mem-poll melihatnya langsung.
+        catat(id, bersih)
+      } catch (err: any) {
+        // Error per token tidak menggagalkan job; pesan tidak memuat token.
+        catat(id, {
+          ok: false, rejected: false, pointsBalance: null, checkedAt: Date.now(),
+          message: `Cek token gagal: ${String(err?.message || err).split(kandidat.token).join('[token disembunyikan]').slice(0, 200)}`,
+        })
+      }
+    }
+  }
+  rhCheckAllPromise = (async () => {
+    try {
+      await Promise.all(Array.from({ length: Math.min(concurrency, Math.max(1, semuaId.length)) }, () => worker()))
+    } finally {
+      rhCheckAllState.running = false
+      rhCheckAllState.finishedAt = Date.now()
+      console.log(`[rh-pool] check-all selesai: ${rhCheckAllState.done}/${rhCheckAllState.total} ok=${rhCheckAllState.ok} gagal=${rhCheckAllState.failed}`)
+    }
+    return rhPoolCheckAllProgress()
+  })()
+  return { started: true, progress: rhPoolCheckAllProgress(), done: rhCheckAllPromise }
 }
 
 // ── Afinitas task → token ─────────────────────────────────────────────────

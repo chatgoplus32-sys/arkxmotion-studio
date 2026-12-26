@@ -91,6 +91,9 @@ import {
   rhPoolSetLabel,
   rhPoolSummary,
   rhPoolTokenById,
+  rhPoolCheckAllProgress,
+  rhPoolCheckAllRunning,
+  startRhPoolCheckAll,
 } from '../lib/runninghubPool.js'
 import { rhProbePoolToken } from './publicRunninghub.js'
 import { rhPoolClaimProgress, runPoolDailyClaim } from '../lib/runninghubDailyClaim.js'
@@ -106,6 +109,7 @@ import {
   kiePoolTokenById,
   kieProbePoolToken,
   kiePoolCheckAllProgress,
+  kiePoolCheckAllRunning,
   kiePoolRememberCheck,
   startKiePoolCheckAll,
 } from '../lib/kiePool.js'
@@ -758,14 +762,17 @@ router.patch('/nexabot/queue', authenticateToken, requireAdmin, (req: AuthReques
     const body = (req.body || {}) as { concurrency?: unknown; bulk_concurrency?: unknown }
     const pesan: string[] = []
     let submitConcurrency = getNexabotSubmitQueueConfig().concurrency
-    if (body.concurrency !== undefined) {
-      submitConcurrency = setNexabotSubmitConcurrency(body.concurrency)
-      pesan.push(`Submit bersamaan per akun: ${submitConcurrency}`)
-    }
-    if (body.bulk_concurrency !== undefined) {
-      const bulk = setNexabotBulkConcurrency(body.bulk_concurrency)
-      pesan.push(`Video bulk bersamaan: ${bulk} (efektif ${bulkConcurrencyEfektif()} — dibatasi ${nexabotRealParallelism()} akun di pool)`)
-    }
+    // Atomik: nilai kedua invalid tidak boleh meninggalkan nilai pertama tersimpan.
+    db.transaction(() => {
+      if (body.concurrency !== undefined) {
+        submitConcurrency = setNexabotSubmitConcurrency(body.concurrency)
+        pesan.push(`Submit bersamaan per akun: ${submitConcurrency}`)
+      }
+      if (body.bulk_concurrency !== undefined) {
+        const bulk = setNexabotBulkConcurrency(body.bulk_concurrency)
+        pesan.push(`Video bulk bersamaan: ${bulk} (efektif ${bulkConcurrencyEfektif()} — dibatasi ${nexabotRealParallelism()} akun di pool)`)
+      }
+    })()
     if (pesan.length === 0) {
       return res.status(400).json({ error: 'Tidak ada pengaturan antrean yang dikirim' })
     }
@@ -1187,6 +1194,9 @@ router.post('/runninghub/pool/clear-all', authenticateToken, requireAdmin, (req:
     if (confirm !== 'HAPUS-SEMUA-TOKEN') {
       return res.status(400).json({ error: 'Konfirmasi tidak cocok. Token tidak dihapus.' })
     }
+    if (rhPoolCheckAllRunning() || rhPoolClaimProgress()?.running) {
+      return res.status(409).json({ error: 'Cek Semua / Klaim Poin RunningHub sedang berjalan — tunggu selesai sebelum menghapus semua token' })
+    }
     const deleted = rhPoolDeleteAll()
     console.log(`[admin-rh-pool] hapus SEMUA token (${deleted} baris)`)
     res.json({ ok: true, deleted, summary: rhPoolSummary(), tokens: rhPoolList() })
@@ -1212,8 +1222,8 @@ router.post('/runninghub/pool/:id/check', authenticateToken, requireAdmin, async
   try {
     const id = Number(req.params.id)
     if (!Number.isInteger(id) || id < 0) return res.status(400).json({ error: 'ID token tidak valid' })
-    const kandidat = rhPoolTokenById(id)
-    if (!kandidat) return res.status(404).json({ error: 'Token tidak ditemukan / sudah ditolak permanen' })
+    const kandidat = rhPoolTokenById(id, { allowUnusable: true })
+    if (!kandidat) return res.status(404).json({ error: 'Token tidak ditemukan' })
     const hasil = await rhProbePoolToken(kandidat.token, kandidat.kind)
     rhPoolRecordCheck(id, { ok: hasil.ok, pointsBalance: hasil.pointsBalance, message: hasil.message, rejected: hasil.rejected })
     res.json({ ok: true, check: hasil, summary: rhPoolSummary(), tokens: rhPoolList() })
@@ -1223,25 +1233,33 @@ router.post('/runninghub/pool/:id/check', authenticateToken, requireAdmin, async
   }
 })
 
-// Cek semua token sekaligus (paralel terbatas supaya tidak membanjiri upstream).
-router.post('/runninghub/pool/check-all', authenticateToken, requireAdmin, async (_req: AuthRequest, res: Response) => {
+// Cek semua token: job latar berprogres (pola Kie). Pool bisa 1000 token —
+// satu request HTTP menahan semua probe pasti kena timeout proxy dan hasil
+// parsial hilang di UI. POST memulai/menggabung job, GET memantau progres.
+router.post('/runninghub/pool/check-all', authenticateToken, requireAdmin, (_req: AuthRequest, res: Response) => {
   try {
-    const ids = [0, ...rhPoolList().map((t) => t.id)]
-    const hasilPerId: Record<number, { ok: boolean; message: string }> = {}
-    const CONCURRENCY = 5
-    for (let i = 0; i < ids.length; i += CONCURRENCY) {
-      const batch = ids.slice(i, i + CONCURRENCY)
-      await Promise.all(batch.map(async (id) => {
-        const kandidat = rhPoolTokenById(id)
-        if (!kandidat) { hasilPerId[id] = { ok: false, message: 'Token tidak tersedia' }; return }
-        const hasil = await rhProbePoolToken(kandidat.token, kandidat.kind)
-        rhPoolRecordCheck(id, { ok: hasil.ok, pointsBalance: hasil.pointsBalance, message: hasil.message, rejected: hasil.rejected })
-        hasilPerId[id] = { ok: hasil.ok, message: hasil.message }
-      }))
-    }
-    res.json({ ok: true, checked: ids.length, results: hasilPerId, summary: rhPoolSummary(), tokens: rhPoolList() })
+    const { started, progress } = startRhPoolCheckAll(rhProbePoolToken)
+    res.status(202).json({
+      ok: true,
+      started,
+      alreadyRunning: !started && progress.running,
+      progress,
+      checkProgress: progress,
+      summary: rhPoolSummary(),
+      tokens: rhPoolList(),
+    })
   } catch (error: any) {
     console.error('[admin-rh-pool] check-all error:', error?.message || error)
+    res.status(500).json({ error: 'Internal server error' })
+  }
+})
+
+router.get('/runninghub/pool/check-all', authenticateToken, requireAdmin, (_req: AuthRequest, res: Response) => {
+  try {
+    const progress = rhPoolCheckAllProgress()
+    res.json({ ok: true, progress, checkProgress: progress, summary: rhPoolSummary(), tokens: rhPoolList() })
+  } catch (error: any) {
+    console.error('[admin-rh-pool] check-all progress error:', error?.message || error)
     res.status(500).json({ error: 'Internal server error' })
   }
 })
@@ -1330,6 +1348,9 @@ router.post('/kie/pool/clear-all', authenticateToken, requireAdmin, (req: AuthRe
     const confirm = (req.body as any)?.confirm
     if (confirm !== 'HAPUS-SEMUA-TOKEN') {
       return res.status(400).json({ error: 'Konfirmasi tidak cocok. Token tidak dihapus.' })
+    }
+    if (kiePoolCheckAllRunning()) {
+      return res.status(409).json({ error: 'Cek Semua Kie sedang berjalan — tunggu selesai sebelum menghapus semua token' })
     }
     const deleted = kiePoolDeleteAll()
     console.log(`[admin-kie-pool] hapus SEMUA token (${deleted} baris)`)
@@ -2144,7 +2165,7 @@ router.get('/studio-ai/key', authenticateToken, requireAdmin, (_req: AuthRequest
 
 router.put('/studio-ai/key', authenticateToken, requireAdmin, (req: AuthRequest, res: Response) => {
   try {
-    const apiKey = String((req.body as any)?.apiKey || '').trim()
+    const apiKey = typeof (req.body as any)?.apiKey === 'string' ? (req.body as any).apiKey.trim() : ''
     if (!apiKey) return res.status(400).json({ error: 'API key Gemini wajib diisi' })
     if (apiKey.length < 20) {
       return res.status(400).json({ error: 'API key Gemini terlalu pendek — tempel kunci utuh dari Google AI Studio' })
@@ -2185,8 +2206,9 @@ router.get('/elevenlabs/master-key', authenticateToken, requireAdmin, (_req: Aut
 
 router.put('/elevenlabs/master-key', authenticateToken, requireAdmin, (req: AuthRequest, res: Response) => {
   try {
-    const apiKey = String((req.body as any)?.apiKey || '').trim()
+    const apiKey = typeof (req.body as any)?.apiKey === 'string' ? (req.body as any).apiKey.trim() : ''
     if (!apiKey) return res.status(400).json({ error: 'API key ElevenLabs kosong' })
+    if (apiKey.length < 20) return res.status(400).json({ error: 'API key ElevenLabs terlalu pendek — tempel kunci utuh' })
     db.prepare(
       `INSERT INTO app_settings (key, value, updated_at) VALUES (?, ?, CURRENT_TIMESTAMP)
        ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = CURRENT_TIMESTAMP`,
@@ -2232,12 +2254,16 @@ router.get('/muse/credentials', authenticateToken, requireAdmin, (_req: AuthRequ
 })
 router.put('/muse/credentials', authenticateToken, requireAdmin, (req: AuthRequest, res: Response) => {
   try {
-    const apiKey = String(req.body?.apiKey || '').trim()
-    const base = String(req.body?.base || '').trim()
+    const apiKey = typeof req.body?.apiKey === 'string' ? req.body.apiKey.trim() : ''
+    const base = typeof req.body?.base === 'string' ? req.body.base.trim() : ''
     if (!apiKey && !base) return res.status(400).json({ error: 'Isi apiKey atau base URL' })
     saveMuseCredentials(apiKey, base)
     res.json({ ok: true, ...museStatus() })
-  } catch (error) { console.error('[admin-muse] put:', error); res.status(500).json({ error: 'Internal server error' }) }
+  } catch (error: any) {
+    // Pesan validasi base URL memang untuk admin; error lain generik.
+    if (error?.name === 'MuseBaseValidationError') return res.status(400).json({ error: error.message })
+    console.error('[admin-muse] put:', error); res.status(500).json({ error: 'Internal server error' })
+  }
 })
 router.delete('/muse/credentials', authenticateToken, requireAdmin, (_req: AuthRequest, res: Response) => {
   try { deleteMuseCredentials(); res.json({ ok: true, ...museStatus() }) }
@@ -2257,72 +2283,77 @@ router.post('/muse/credentials/check', authenticateToken, requireAdmin, async (_
 })
 
 // ─── System Settings ───────────────────────────────────────────────
+//
+// ALLOWLIST, bukan denylist: formulir umum hanya boleh membaca/menulis enam
+// key di bawah. Kredensial induk, fee, guard, dan key sensitif lain punya
+// endpoint sendiri — key secret baru di masa depan tidak otomatis bocor
+// lewat daftar ini.
 
-// GET /api/admin/settings — list all settings
+const SETTINGS_ALLOWLIST: Record<string, (v: string) => boolean> = {
+  membership_fee: (v) => /^\d{1,12}$/.test(v),
+  app_name: (v) => v.length >= 1 && v.length <= 80,
+  default_credits: (v) => /^\d{1,9}$/.test(v),
+  max_credits_per_gen: (v) => /^\d{1,9}$/.test(v),
+  maintenance_mode: (v) => v === 'true' || v === 'false',
+  registration_open: (v) => v === 'true' || v === 'false',
+}
+
+// GET /api/admin/settings — hanya key allowlist formulir umum
 router.get('/settings', authenticateToken, requireAdmin, (_req: AuthRequest, res: Response) => {
   try {
-    const rows = db.prepare('SELECT key, value, updated_at FROM app_settings ORDER BY key').all() as any[]
+    const keys = Object.keys(SETTINGS_ALLOWLIST)
+    const rows = db
+      .prepare(`SELECT key, value FROM app_settings WHERE key IN (${keys.map(() => '?').join(', ')})`)
+      .all(...keys) as any[]
     const settings: Record<string, string> = {}
-    rows.forEach(r => {
-      // Kredensial induk provider punya endpoint sendiri yang hanya
-      // mengembalikan status. Jangan pernah bocorkan nilainya lewat daftar
-      // pengaturan umum.
-      if (r.key === MASTER_KEY_SETTING || r.key === MASTER_COOKIE_SETTING || r.key === ACCOUNTS_SETTING) return
-      if (r.key === STUDIO_KEY_SETTING) return
-      if (r.key === ELEVENLABS_KEY_SETTING) return
-      if (PROVIDER_MASTER_SETTING_KEYS.includes(r.key)) return
-      if (r.key === 'muse_api_key' || r.key === 'muse_api_base') return
-      settings[r.key] = r.value
-    })
-
-    // Also get provider maintenance status
+    rows.forEach((r) => { settings[r.key] = r.value })
     const maintenance = db.prepare('SELECT provider, is_maintenance, message FROM provider_maintenance ORDER BY provider').all() as any[]
-
     res.json({ settings, maintenance })
   } catch (err: any) {
     console.error('[admin-settings] error:', err.message)
-    res.status(500).json({ error: err.message })
+    res.status(500).json({ error: 'Internal server error' })
   }
 })
 
-// PUT /api/admin/settings — update settings
+// PUT /api/admin/settings — update settings (allowlist + atomik)
 router.put('/settings', authenticateToken, requireAdmin, (req: AuthRequest, res: Response) => {
   try {
-    const { settings, maintenance } = req.body as {
-      settings?: Record<string, string>
+    const { settings, maintenance } = (req.body || {}) as {
+      settings?: Record<string, unknown>
       maintenance?: { provider: string; is_maintenance: boolean; message: string }[]
     }
-
-    if (settings) {
+    const bersih: Array<[string, string]> = []
+    let diabaikan = 0
+    if (settings && typeof settings === 'object' && !Array.isArray(settings)) {
+      for (const [key, value] of Object.entries(settings)) {
+        const validasi = SETTINGS_ALLOWLIST[key]
+        if (!validasi) { diabaikan++; continue }
+        if (typeof value !== 'string' && typeof value !== 'number' && typeof value !== 'boolean') {
+          return res.status(400).json({ error: `Nilai ${key} tidak valid` })
+        }
+        const teks = String(value).trim()
+        if (!validasi(teks)) return res.status(400).json({ error: `Nilai ${key} tidak valid` })
+        bersih.push([key, teks])
+      }
+    }
+    const maintenanceBersih = Array.isArray(maintenance)
+      ? maintenance.filter((m) => m && typeof m.provider === 'string' && m.provider.length <= 60)
+      : []
+    db.transaction(() => {
       const upsert = db.prepare(
         `INSERT INTO app_settings (key, value, updated_at) VALUES (?, ?, CURRENT_TIMESTAMP)
-         ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = CURRENT_TIMESTAMP`
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = CURRENT_TIMESTAMP`,
       )
-      for (const [key, value] of Object.entries(settings)) {
-        // Hanya endpoint /<provider>/master-key yang boleh menulis kredensial
-        // induk, supaya nilainya tidak bisa diselipkan lewat formulir
-        // pengaturan umum.
-        if (key === MASTER_KEY_SETTING || key === MASTER_COOKIE_SETTING || key === ACCOUNTS_SETTING) continue
-        if (key === STUDIO_KEY_SETTING) continue
-        if (key === ELEVENLABS_KEY_SETTING) continue
-        if (PROVIDER_MASTER_SETTING_KEYS.includes(key)) continue
-        if (key === 'muse_api_key' || key === 'muse_api_base') continue
-        upsert.run(key, String(value))
+      for (const [key, value] of bersih) upsert.run(key, value)
+      for (const m of maintenanceBersih) {
+        db.prepare('UPDATE provider_maintenance SET is_maintenance = ?, message = ? WHERE provider = ?')
+          .run(m.is_maintenance ? 1 : 0, String(m.message || '').slice(0, 300), m.provider)
       }
-    }
-
-    if (maintenance && Array.isArray(maintenance)) {
-      for (const m of maintenance) {
-        db.prepare(
-          `UPDATE provider_maintenance SET is_maintenance = ?, message = ? WHERE provider = ?`
-        ).run(m.is_maintenance ? 1 : 0, m.message || '', m.provider)
-      }
-    }
-
-    res.json({ ok: true, message: 'Settings updated' })
+    })()
+    res.json({ ok: true, message: 'Settings updated', ignored: diabaikan })
   } catch (err: any) {
     console.error('[admin-settings-update] error:', err.message)
-    res.status(500).json({ error: err.message })
+    res.status(500).json({ error: 'Internal server error' })
   }
 })
 

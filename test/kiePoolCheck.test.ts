@@ -15,11 +15,9 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import type { AddressInfo } from 'node:net'
-import { fileURLToPath } from 'node:url'
 import express from 'express'
 import jwt from 'jsonwebtoken'
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const DB_PATH = path.join(os.tmpdir(), `arkxmotion-kie-pool-check-${process.pid}-${Date.now()}.db`)
 
 for (const suffix of ['', '-wal', '-shm']) fs.rmSync(DB_PATH + suffix, { force: true })
@@ -35,6 +33,13 @@ const {
   isTransientKieNetworkError,
   describeKieNetworkError,
   kiePoolAddBulk,
+  kiePoolCandidates,
+  kiePoolCheckAllRunning,
+  kiePoolDeleteAll,
+  kiePoolList,
+  kiePoolRecordCheck,
+  kiePoolRememberCheck,
+  kiePoolSummary,
   startKiePoolCheckAll,
   kiePoolCheckAllProgress,
 } = await import('../server/lib/kiePool.js')
@@ -57,9 +62,9 @@ before(async () => {
 })
 
 beforeEach(() => {
-  for (const t of ['kie_master_token', 'kie_task_token']) {
-    db.prepare(`DELETE FROM ${t}`).run()
-  }
+  delete process.env.KIE_MASTER_API_KEY
+  kiePoolDeleteAll() // sekalian membuang cache hasil cek antar-test
+  db.prepare('DELETE FROM kie_task_token').run()
 })
 
 after(async () => {
@@ -398,6 +403,148 @@ test('Cek Semua: 429 diantre ulang dengan pacing melambat, bukan gagal final', a
     assert.ok(progress.rateLimited >= 1, 'kejadian 429 dilaporkan')
     assert.equal(kenaCalls, 2)
     assert.ok(progress.pacingMs >= 250, `pacing melambat sesudah 429 (${progress.pacingMs}ms)`)
+  } finally {
+    restore()
+  }
+})
+
+// ── Token env kredit habis + kejujuran cache ────────────────────────────────
+
+test('env kredit <= 0: tidak siap pakai di summary/kandidat, masuk cooldown', () => {
+  process.env.KIE_MASTER_API_KEY = 'env-kredit-habis'
+  kiePoolRecordCheck(0, { ok: true, creditBalance: 0, message: 'Token valid · sisa 0 kredit Kie' })
+  const s = kiePoolSummary()
+  assert.equal(s.total, 1)
+  assert.equal(s.usable, 0, 'env kredit 0 tidak dihitung siap pakai')
+  assert.equal(s.cooldown, 1, 'env kredit 0 masuk cooldown')
+  assert.ok(!kiePoolCandidates().some((c) => c.id === 0), 'env kredit 0 tidak jadi kandidat relay')
+
+  kiePoolRecordCheck(0, { ok: true, creditBalance: 50, message: 'Token valid · sisa 50 kredit Kie' })
+  assert.equal(kiePoolSummary().usable, 1, 'env pulih sesudah kredit terisi')
+  assert.equal(kiePoolSummary().cooldown, 0)
+  assert.equal(kiePoolCandidates().find((c) => c.id === 0)?.credit, 50)
+  delete process.env.KIE_MASTER_API_KEY
+})
+
+test('cache seed rejected: tidak dihitung ok, pesan ditolak (bukan valid)', async () => {
+  kiePoolAddBulk('cache-ditolak-1', 'Cache ditolak')
+  const [row] = kiePoolList()
+  db.prepare("UPDATE kie_master_token SET status = 'rejected', credit_balance = 90, credit_checked_at = ? WHERE id = ?")
+    .run(Date.now(), row.id)
+  let calls = 0
+  const restore = mockKieFetch(() => {
+    calls++
+    return jsonResponse({ code: 200, msg: 'success', data: 90 })
+  })
+  try {
+    const progress = await startKiePoolCheckAll({ pacingMs: 0 }).done
+    assert.equal(calls, 0, 'hasil cache dipakai, tanpa probe ulang')
+    assert.equal(progress.cached, 1)
+    assert.equal(progress.ok, 0, 'rejected tidak dihitung ok valid')
+    assert.equal(progress.failed, 1)
+    assert.equal(progress.results[row.id].rejected, true)
+    assert.match(progress.results[row.id].message, /ditolak/i)
+    assert.doesNotMatch(progress.results[row.id].message, /Token valid/)
+  } finally {
+    restore()
+  }
+})
+
+test('cache seed cooldown: tidak dihitung ok valid', async () => {
+  kiePoolAddBulk('cache-cooldown-1', 'Cache cooldown')
+  const [row] = kiePoolList()
+  db.prepare("UPDATE kie_master_token SET status = 'cooldown', cooldown_until = ?, credit_balance = 90, credit_checked_at = ? WHERE id = ?")
+    .run(Date.now() + 5 * 60 * 1000, Date.now(), row.id)
+  let calls = 0
+  const restore = mockKieFetch(() => {
+    calls++
+    return jsonResponse({ code: 200, msg: 'success', data: 90 })
+  })
+  try {
+    const progress = await startKiePoolCheckAll({ pacingMs: 0 }).done
+    assert.equal(calls, 0)
+    assert.equal(progress.ok, 0, 'cooldown tidak dihitung ok valid')
+    assert.equal(progress.failed, 1)
+    assert.match(progress.results[row.id].message, /cooldown/i)
+  } finally {
+    restore()
+  }
+})
+
+test('cache in-memory valid lama tidak menutupi token yang kini rejected', async () => {
+  kiePoolAddBulk('cache-basi-1', 'Cache basi')
+  const [row] = kiePoolList()
+  kiePoolRememberCheck(row.id, {
+    ok: true, creditBalance: 90, rejected: false, message: 'Token valid · sisa 90 kredit Kie',
+  })
+  db.prepare("UPDATE kie_master_token SET status = 'rejected' WHERE id = ?").run(row.id)
+  let calls = 0
+  const restore = mockKieFetch(() => {
+    calls++
+    return jsonResponse({ code: 200, msg: 'success', data: 90 })
+  })
+  try {
+    const progress = await startKiePoolCheckAll({ pacingMs: 0 }).done
+    assert.equal(calls, 0)
+    assert.equal(progress.ok, 0)
+    assert.equal(progress.results[row.id].rejected, true)
+    assert.match(progress.results[row.id].message, /ditolak/i)
+  } finally {
+    restore()
+  }
+})
+
+test('cache env rejected: tidak ok, pesan ditolak', async () => {
+  process.env.KIE_MASTER_API_KEY = 'env-ditolak-1'
+  kiePoolRecordCheck(0, { ok: false, rejected: true, creditBalance: 90, message: 'Token ditolak Kie AI (401/403)' })
+  let calls = 0
+  const restore = mockKieFetch(() => {
+    calls++
+    return jsonResponse({ code: 200, msg: 'success', data: 90 })
+  })
+  try {
+    const progress = await startKiePoolCheckAll({ pacingMs: 0 }).done
+    assert.equal(progress.total, 1)
+    assert.equal(calls, 0)
+    assert.equal(progress.ok, 0, 'env rejected tidak dihitung ok valid')
+    assert.equal(progress.results[0].rejected, true)
+    assert.match(progress.results[0].message, /ditolak/i)
+    assert.equal(kiePoolSummary().usable, 0)
+    assert.equal(kiePoolSummary().rejected, 1)
+  } finally {
+    restore()
+    kiePoolRecordCheck(0, { ok: true, creditBalance: 100, message: 'Token valid' })
+    delete process.env.KIE_MASTER_API_KEY
+  }
+})
+
+test('probe ok kredit 0 di Cek Semua dihitung gagal habis, bukan ok', async () => {
+  kiePoolAddBulk('kredit-nol-1', 'Kredit nol')
+  const restore = mockKieFetch(() => jsonResponse({ code: 200, msg: 'success', data: 0 }))
+  try {
+    const progress = await startKiePoolCheckAll({ pacingMs: 0, cacheTtlMs: 0 }).done
+    assert.equal(progress.checked, 1)
+    assert.equal(progress.ok, 0)
+    assert.equal(progress.failed, 1)
+    assert.match(Object.values(progress.results)[0].message, /habis/i)
+    assert.equal(kiePoolSummary().usable, 0)
+  } finally {
+    restore()
+  }
+})
+
+test('kiePoolCheckAllRunning: true selama job jalan (guard clear-all)', async () => {
+  kiePoolAddBulk('running-1', 'Running uji')
+  const restore = mockKieFetch(async () => {
+    await new Promise((r) => setTimeout(r, 80))
+    return jsonResponse({ code: 200, msg: 'success', data: 70 })
+  })
+  try {
+    assert.equal(kiePoolCheckAllRunning(), false)
+    const { done } = startKiePoolCheckAll({ pacingMs: 0, cacheTtlMs: 0 })
+    assert.equal(kiePoolCheckAllRunning(), true)
+    await done
+    assert.equal(kiePoolCheckAllRunning(), false)
   } finally {
     restore()
   }

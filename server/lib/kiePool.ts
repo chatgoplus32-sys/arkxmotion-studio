@@ -92,6 +92,12 @@ function envToken(): string {
 // Kesehatan token env tidak punya baris DB — disimpan di proses.
 const envHealth = { cooldownUntil: 0, rejected: false, lastError: '', creditBalance: null as number | null, creditCheckedAt: null as number | null }
 
+// Cache hasil Cek/Cek Semua per id token (detail di bagian Cek Semua).
+// Dideklarasikan di sini supaya hapus token bisa membuang entrinya: id
+// SQLite bisa dipakai ulang token lain, dan hasil token lama tidak boleh
+// menempel ke token baru dengan id yang sama.
+const kieCheckCache = new Map<number, KieCheckAllResult>()
+
 /** Daftar untuk admin: tanpa nilai token. */
 export function kiePoolList(): KiePoolRow[] {
   const rows = db
@@ -117,13 +123,21 @@ export function kiePoolSummary() {
   const rows = kiePoolList()
   const now = Date.now()
   const usable = rows.filter((r) => r.status !== 'rejected' && r.cooldown_until <= now && (r.credit_balance == null || r.credit_balance > KIE_MIN_CREDIT)).length
+  const envAda = !!envToken()
+  // Token env yang kredit terakhirnya terbaca <= 0 TIDAK siap pakai, sama
+  // seperti token DB berkredit habis — jangan dihitung usable hanya karena
+  // cooldown-nya sudah lewat.
+  const envUsable = envAda && !envHealth.rejected && envHealth.cooldownUntil <= now
+    && (envHealth.creditBalance === null || envHealth.creditBalance > 0)
   return {
-    total: rows.length + (envToken() ? 1 : 0),
-    usable: usable + (envToken() && !envHealth.rejected && envHealth.cooldownUntil <= now ? 1 : 0),
+    total: rows.length + (envAda ? 1 : 0),
+    usable: usable + (envUsable ? 1 : 0),
     active: rows.filter((r) => r.status === 'active').length,
-    cooldown: rows.filter((r) => r.status === 'cooldown' && r.cooldown_until > now).length,
-    rejected: rows.filter((r) => r.status === 'rejected').length,
-    envConfigured: !!envToken(),
+    cooldown: rows.filter((r) => r.status === 'cooldown' && r.cooldown_until > now).length
+      + (envAda && !envHealth.rejected && envHealth.cooldownUntil > now ? 1 : 0),
+    rejected: rows.filter((r) => r.status === 'rejected').length
+      + (envAda && envHealth.rejected ? 1 : 0),
+    envConfigured: envAda,
     max: KIE_POOL_MAX,
   }
 }
@@ -171,6 +185,7 @@ export function kiePoolAddBulk(raw: unknown, label = ''): { added: number; skipp
 }
 
 export function kiePoolDelete(id: number): boolean {
+  kieCheckCache.delete(id)
   const tx = db.transaction(() => {
     const res = db.prepare('DELETE FROM kie_master_token WHERE id = ?').run(id)
     db.prepare('DELETE FROM kie_task_token WHERE token_id = ?').run(id)
@@ -181,6 +196,7 @@ export function kiePoolDelete(id: number): boolean {
 
 /** Hapus SEMUA token pool (bulk). Mengembalikan jumlah yang dihapus. */
 export function kiePoolDeleteAll(): number {
+  kieCheckCache.clear()
   const tx = db.transaction(() => {
     const res = db.prepare('DELETE FROM kie_master_token').run()
     db.prepare('DELETE FROM kie_task_token').run()
@@ -193,6 +209,7 @@ export function kiePoolDeleteAll(): number {
 export function kiePoolDeleteRejected(): number {
   const tx = db.transaction(() => {
     const ids = (db.prepare("SELECT id FROM kie_master_token WHERE status = 'rejected'").all() as { id: number }[]).map((r) => r.id)
+    for (const id of ids) kieCheckCache.delete(id)
     for (const id of ids) {
       db.prepare('DELETE FROM kie_master_token WHERE id = ?').run(id)
       db.prepare('DELETE FROM kie_task_token WHERE token_id = ?').run(id)
@@ -220,8 +237,9 @@ export function kiePoolCandidates(): KiePoolCandidate[] {
   const out: KiePoolCandidate[] = []
 
   const env = envToken()
-  if (env && !envHealth.rejected && envHealth.cooldownUntil <= now) {
-    out.push({ id: 0, token: env, kind: 'key', label: 'Token env', credit: null })
+  if (env && !envHealth.rejected && envHealth.cooldownUntil <= now
+    && (envHealth.creditBalance === null || envHealth.creditBalance > 0)) {
+    out.push({ id: 0, token: env, kind: 'key', label: 'Token env', credit: envHealth.creditBalance })
   }
 
   const rows = db
@@ -306,14 +324,23 @@ export function kiePoolMarkFailure(id: number, kind: KiePoolFailureKind, message
 export function kiePoolRecordCheck(id: number, hasil: { ok: boolean; creditBalance?: number | null; message?: string; rejected?: boolean }): void {
   const now = Date.now()
   if (id === 0) {
-    if (hasil.rejected) envHealth.rejected = true
-    else if (hasil.ok) { envHealth.rejected = false; envHealth.cooldownUntil = 0 }
+    if (hasil.rejected) { envHealth.rejected = true; envHealth.cooldownUntil = 0 }
     else if (typeof hasil.creditBalance === 'number' && hasil.creditBalance <= 0) {
+      // Kredit env habis (probe ok angka 0 maupun 402): masuk cooldown
+      // saldo seperti token DB, bukan dibersihkan jadi siap pakai.
+      envHealth.rejected = false
       envHealth.cooldownUntil = now + COOLDOWN_SALDO_MS
+    } else if (hasil.ok) { envHealth.rejected = false; envHealth.cooldownUntil = 0 }
+    envHealth.lastError = hasil.ok && !hasil.rejected
+      && !(typeof hasil.creditBalance === 'number' && hasil.creditBalance <= 0)
+      ? ''
+      : String(hasil.message || '').slice(0, 300)
+    if (typeof hasil.creditBalance === 'number') {
+      envHealth.creditBalance = hasil.creditBalance
+      // checkedAt hanya maju bila kredit benar terbaca; kegagalan
+      // transient tidak boleh memperpanjang umur cache snapshot lama.
+      envHealth.creditCheckedAt = now
     }
-    envHealth.lastError = String(hasil.message || '').slice(0, 300)
-    if (typeof hasil.creditBalance === 'number') envHealth.creditBalance = hasil.creditBalance
-    envHealth.creditCheckedAt = now
     return
   }
   if (hasil.rejected) {
@@ -701,7 +728,6 @@ export const KIE_CHECK_ALL_PACING_MS = envInt('KIE_CHECK_ALL_PACING_MS', 100, 0,
 // sesudahnya melewati token yang baru dicek, bukan mengulang 400 probe.
 export const KIE_CHECK_ALL_CACHE_TTL_MS = envInt('KIE_CHECK_ALL_CACHE_TTL_MS', 600_000, 0, 3_600_000)
 
-const kieCheckCache = new Map<number, KieCheckAllResult>()
 let kieCheckAllState: KieCheckAllProgress = {
   running: false, total: 0, checked: 0, ok: 0, failed: 0, transient: 0,
   cached: 0, networkFailures: 0, rateLimited: 0, probed: 0,
@@ -709,6 +735,11 @@ let kieCheckAllState: KieCheckAllProgress = {
   etaMs: null, estimatedFinishAt: null, startedAt: null, finishedAt: null, results: {},
 }
 let kieCheckAllPromise: Promise<KieCheckAllProgress> | null = null
+
+/** Apakah job Cek Semua Kie sedang berjalan (guard clear-all di route). */
+export function kiePoolCheckAllRunning(): boolean {
+  return kieCheckAllState.running
+}
 
 export function kiePoolCheckAllProgress(): KieCheckAllProgress {
   const st = kieCheckAllState
@@ -738,9 +769,14 @@ export function kiePoolRememberCheck(id: number, hasil: KieProbeResult): void {
   // Kegagalan transient (jaringan/429) tidak di-cache: admin yang menekan
   // Cek Semua lagi harus benar-benar mencoba ulang token itu.
   if (hasil.transient) { kieCheckCache.delete(id); return }
+  // Probe "ok" dengan kredit terbaca <= 0 adalah token habis (recordCheck
+  // men-cooldown-nya) — cache tidak boleh menghitungnya valid/siap pakai.
+  const kreditHabis = typeof hasil.creditBalance === 'number' && hasil.creditBalance <= 0
   kieCheckCache.set(id, {
-    ok: hasil.ok,
-    message: hasil.message,
+    ok: hasil.ok && !kreditHabis,
+    message: kreditHabis && hasil.ok
+      ? 'Kredit Kie AI habis (0) — top up akun Kie lalu Cek lagi'
+      : hasil.message,
     transient: !!hasil.transient,
     rejected: hasil.rejected,
     creditBalance: hasil.creditBalance,
@@ -752,16 +788,29 @@ export function kiePoolRememberCheck(id: number, hasil: KieProbeResult): void {
 function cachedCheck(id: number, ttlMs: number, snapshot: Map<number, KiePoolRow>): KieCheckAllResult | null {
   if (ttlMs <= 0) return null
   const now = Date.now()
+  const row = id === 0 ? undefined : snapshot.get(id)
+  // Status TERKINI token menentukan kejujuran cache: hasil "valid" lama
+  // tidak boleh menutupi token yang sejak itu ditolak / masuk cooldown /
+  // kreditnya habis, dan pesan token rejected tidak boleh berbunyi valid.
+  const rejectedNow = id === 0 ? envHealth.rejected : row?.status === 'rejected'
+  const cooldownUntil = id === 0 ? envHealth.cooldownUntil : (row?.cooldown_until ?? 0)
+  const cooldownNow = !rejectedNow && cooldownUntil > now
+  const creditNow = id === 0 ? envHealth.creditBalance : (row?.credit_balance ?? null)
+  const bermasalah = rejectedNow || cooldownNow || (creditNow !== null && creditNow <= 0)
+  // Valid: cache penuh. Bermasalah/ditolak/kredit habis: maks 5 menit,
+  // supaya token yang baru di-top-up/diganti cepat terdeteksi pulih.
+  const ttlEfektif = bermasalah ? Math.min(ttlMs, 300_000) : ttlMs
+
+  let base: KieCheckAllResult | null = null
   const hit = kieCheckCache.get(id)
-  // Valid: cache penuh. Ditolak/kredit habis: maks 5 menit, supaya token
-  // yang baru di-top-up/diganti cepat terdeteksi pulih.
-  const ttlHit = hit?.ok ? ttlMs : Math.min(ttlMs, 300_000)
-  if (hit && now - hit.checkedAt < ttlHit) return { ...hit, cached: true }
-  // Seed dari snapshot DB/env sesudah restart: hanya hasil definitif
-  // (kredit terbaca) yang boleh jadi cache, bukan kegagalan transient.
-  if (id === 0) {
-    if (envHealth.creditCheckedAt && now - envHealth.creditCheckedAt < ttlMs && envHealth.creditBalance !== null) {
-      return {
+  const ttlHit = hit?.ok && !bermasalah ? ttlMs : Math.min(ttlMs, 300_000)
+  if (hit && now - hit.checkedAt < ttlHit) {
+    base = { ...hit, cached: true }
+  } else if (id === 0) {
+    // Seed dari snapshot env sesudah restart: hanya hasil definitif
+    // (kredit terbaca) yang boleh jadi cache, bukan kegagalan transient.
+    if (envHealth.creditCheckedAt && now - envHealth.creditCheckedAt < ttlEfektif && envHealth.creditBalance !== null) {
+      base = {
         ok: envHealth.creditBalance > 0, transient: false, rejected: envHealth.rejected,
         creditBalance: envHealth.creditBalance, cached: true, checkedAt: envHealth.creditCheckedAt,
         message: envHealth.creditBalance > 0
@@ -769,13 +818,9 @@ function cachedCheck(id: number, ttlMs: number, snapshot: Map<number, KiePoolRow
           : 'Kredit Kie AI habis (0) — top up akun Kie lalu Cek lagi (cache)',
       }
     }
-    return null
-  }
-  const row = snapshot.get(id)
-  const ttlRow = row && row.credit_balance !== null && row.credit_balance > 0 && row.status !== 'rejected' ? ttlMs : Math.min(ttlMs, 300_000)
-  if (row?.credit_checked_at && now - row.credit_checked_at < ttlRow && row.credit_balance !== null) {
-    return {
-      ok: row.credit_balance > 0 && row.status !== 'rejected', transient: false,
+  } else if (row?.credit_checked_at && now - row.credit_checked_at < ttlEfektif && row.credit_balance !== null) {
+    base = {
+      ok: row.credit_balance > 0, transient: false,
       rejected: row.status === 'rejected', creditBalance: row.credit_balance,
       cached: true, checkedAt: row.credit_checked_at,
       message: row.credit_balance > 0
@@ -783,7 +828,45 @@ function cachedCheck(id: number, ttlMs: number, snapshot: Map<number, KiePoolRow
         : 'Kredit Kie AI habis (0) — top up akun Kie lalu Cek lagi (cache)',
     }
   }
-  return null
+  if (!base) return null
+
+  if (rejectedNow) {
+    return {
+      ...base, ok: false, rejected: true,
+      message: 'Token ditolak Kie AI (401/403) — ganti token baru (cache)',
+    }
+  }
+  if (creditNow !== null && creditNow <= 0) {
+    return {
+      ...base, ok: false, rejected: false, creditBalance: creditNow,
+      message: 'Kredit Kie AI habis (0) — top up akun Kie lalu Cek lagi (cache)',
+    }
+  }
+  if (cooldownNow) {
+    return {
+      ...base, ok: false, rejected: false,
+      message: 'Token sedang cooldown — belum siap pakai, Cek lagi sesudah cooldown lewat (cache)',
+    }
+  }
+  if (base.rejected) {
+    // Cache bilang ditolak tapi status terkini sudah bukan rejected
+    // (pulih lewat jalur lain): jangan percaya cache, probe ulang.
+    kieCheckCache.delete(id)
+    return null
+  }
+  if (base.ok && base.creditBalance !== null && base.creditBalance <= 0) {
+    return {
+      ...base, ok: false,
+      message: 'Kredit Kie AI habis (0) — top up akun Kie lalu Cek lagi (cache)',
+    }
+  }
+  if (!base.ok && base.creditBalance !== null && base.creditBalance <= 0
+    && creditNow !== null && creditNow > 0) {
+    // Snapshot terkini sudah terisi lagi; cache habisnya basi, probe ulang.
+    kieCheckCache.delete(id)
+    return null
+  }
+  return base
 }
 
 export function startKiePoolCheckAll(opts: KieCheckAllOptions = {}): { started: boolean; progress: KieCheckAllProgress; done: Promise<KieCheckAllProgress> } {
@@ -920,8 +1003,15 @@ export function startKiePoolCheckAll(opts: KieCheckAllOptions = {}): { started: 
         }
         kiePoolRememberCheck(id, hasil)
         kieCheckAllState.probed += 1
+        // Sama seperti cache: probe ok berkredit <= 0 = token habis yang
+        // baru saja di-cooldown recordCheck, bukan token valid siap pakai.
+        const kreditHabis = typeof hasil.creditBalance === 'number' && hasil.creditBalance <= 0
         catat(id, {
-          ok: hasil.ok, message: hasil.message, transient: !!hasil.transient,
+          ok: hasil.ok && !kreditHabis,
+          message: kreditHabis && hasil.ok
+            ? 'Kredit Kie AI habis (0) — top up akun Kie lalu Cek lagi'
+            : hasil.message,
+          transient: !!hasil.transient,
           rejected: hasil.rejected, creditBalance: hasil.creditBalance,
           cached: false, checkedAt: Date.now(),
         })

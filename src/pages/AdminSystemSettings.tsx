@@ -156,6 +156,33 @@ interface AppSettings {
   [key: string]: string
 }
 
+/** Banner gagal muat: status tidak boleh terlihat "Belum diatur" padahal request-nya yang gagal. */
+function LoadErrorBanner({ message, onRetry }: { message: string; onRetry: () => void }) {
+  return (
+    <div className="mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-[12px] text-red-300">
+      <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+      <span className="min-w-0 flex-1 break-words">{message}</span>
+      <button
+        type="button"
+        onClick={onRetry}
+        className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-red-500/40 px-2.5 py-1.5 text-[11px] font-medium text-red-200 transition hover:bg-red-500/10"
+      >
+        <RefreshCw className="h-3.5 w-3.5" />
+        Muat ulang
+      </button>
+    </div>
+  )
+}
+
+function formatEtaPool(etaMs: number | null | undefined): string | null {
+  if (etaMs === null || etaMs === undefined || !Number.isFinite(etaMs)) return null
+  const dtk = Math.max(1, Math.round(etaMs / 1000))
+  if (dtk < 60) return `±${dtk} dtk lagi`
+  const mnt = Math.floor(dtk / 60)
+  const sisa = dtk % 60
+  return sisa ? `±${mnt} mnt ${sisa} dtk lagi` : `±${mnt} mnt lagi`
+}
+
 interface MasterKeyStatus {
   configured: boolean
   source: 'database' | 'env' | 'none'
@@ -233,8 +260,10 @@ function ProviderServerKeySection({
   const [saving, setSaving] = useState(false)
   const [checking, setChecking] = useState(false)
   const [check, setCheck] = useState<ProviderKeyCheck | null>(null)
+  const [loadError, setLoadError] = useState<string | null>(null)
 
   const applyStatus = (data: any) => {
+    setLoadError(null)
     setStatus({
       configured: !!data.configured,
       source: data.source ?? 'none',
@@ -242,13 +271,14 @@ function ProviderServerKeySection({
   }
 
   const fetchStatus = useCallback(async () => {
-    if (!token) return
+    if (!token) { setLoadError(`Status kunci server ${label} gagal dimuat: sesi login tidak tersedia.`); return }
     try {
       const res = await fetch(`/api/admin/${provider}/master-key`, { headers: { Authorization: `Bearer ${token}` } })
-      if (!res.ok) return
+      if (!res.ok) { setLoadError(`Status kunci server ${label} gagal dimuat (HTTP ${res.status}).`); return }
       applyStatus(await res.json())
-    } catch { /* biarkan status lama kalau request gagal */ }
-  }, [token, provider])
+      setLoadError(null)
+    } catch { setLoadError(`Status kunci server ${label} gagal dimuat — periksa koneksi lalu muat ulang.`) }
+  }, [token, provider, label])
 
   useEffect(() => { fetchStatus() }, [fetchStatus])
 
@@ -331,17 +361,27 @@ function ProviderServerKeySection({
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-sm font-medium">Status:</span>
           {status?.configured ? (
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/10 border border-emerald-500/30 px-2.5 py-0.5 text-[11px] text-emerald-400">
-              <CheckCircle className="h-3 w-3" />
+            <span className="inline-flex max-w-full items-center gap-1.5 rounded-full bg-emerald-500/10 border border-emerald-500/30 px-2.5 py-0.5 text-[11px] text-emerald-400">
+              <CheckCircle className="h-3 w-3 shrink-0" />
               Aktif — {status.source === 'database' ? 'dari dashboard' : 'dari .env'}
             </span>
+          ) : loadError ? (
+            <span className="inline-flex max-w-full items-center gap-1.5 rounded-full bg-red-500/10 border border-red-500/30 px-2.5 py-0.5 text-[11px] text-red-400">
+              <AlertTriangle className="h-3 w-3 shrink-0" />
+              Gagal dimuat
+            </span>
+          ) : status === null ? (
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-card border border-border px-2.5 py-0.5 text-[11px] text-muted-foreground">
+              Memuat status…
+            </span>
           ) : (
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-500/10 border border-amber-500/30 px-2.5 py-0.5 text-[11px] text-amber-400">
-              <AlertTriangle className="h-3 w-3" />
+            <span className="inline-flex max-w-full items-center gap-1.5 rounded-full bg-amber-500/10 border border-amber-500/30 px-2.5 py-0.5 text-[11px] text-amber-400">
+              <AlertTriangle className="h-3 w-3 shrink-0" />
               Belum diatur — member tanpa API key sendiri tidak bisa generate
             </span>
           )}
         </div>
+        {loadError && <LoadErrorBanner message={loadError} onRetry={fetchStatus} />}
 
         <p className="mt-2 text-[12px] text-muted-foreground leading-relaxed">
           Member yang sudah top up {label} generate tanpa API key sendiri: relay yang memasang kunci ini, dan
@@ -403,7 +443,7 @@ function ProviderServerKeySection({
         )}
 
         <div className="mt-2 text-[11px] text-muted-foreground leading-relaxed">
-          Urutan yang dipakai server: kunci dashboard → <code>{`${provider.toUpperCase()}_MASTER_API_KEY`}</code> di .env
+          Urutan yang dipakai server: kunci dashboard → <code className="break-all">{`${provider.toUpperCase()}_MASTER_API_KEY`}</code> di .env
           → tidak tersedia. Admin tidak dipotong; member wajib punya saldo/token atau baru saja membayar.
         </div>
       </div>
@@ -417,13 +457,17 @@ function MuseCredentialsSection({ token, addToast }: { token: string | null; add
   const [apiKey, setApiKey] = useState('')
   const [base, setBase] = useState('')
   const [saving, setSaving] = useState(false)
+  const [checking, setChecking] = useState(false)
+  const [loadError, setLoadError] = useState<string | null>(null)
 
   const load = useCallback(async () => {
-    if (!token) return
+    if (!token) { setLoadError('Status kredensial MuseAI gagal dimuat: sesi login tidak tersedia.'); return }
     try {
       const res = await fetch('/api/admin/muse/credentials', { headers: { Authorization: `Bearer ${token}` } })
-      if (res.ok) setStatus(await res.json())
-    } catch { /* ignore */ }
+      if (!res.ok) { setLoadError(`Status kredensial MuseAI gagal dimuat (HTTP ${res.status}).`); return }
+      setStatus(await res.json())
+      setLoadError(null)
+    } catch { setLoadError('Status kredensial MuseAI gagal dimuat — periksa koneksi lalu muat ulang.') }
   }, [token])
   useEffect(() => { void load() }, [load])
 
@@ -437,19 +481,20 @@ function MuseCredentialsSection({ token, addToast }: { token: string | null; add
         body: JSON.stringify({ apiKey: apiKey.trim(), base: base.trim() }),
       })
       const d = await res.json()
-      if (res.ok) { addToast('Kredensial MuseAI disimpan', 'success'); setStatus(d); setApiKey(''); setBase('') }
+      if (res.ok) { addToast('Kredensial MuseAI disimpan', 'success'); setStatus(d); setLoadError(null); setApiKey(''); setBase('') }
       else addToast(d.error || 'Gagal menyimpan', 'error')
     } catch { addToast('Gagal menyimpan', 'error') } finally { setSaving(false) }
   }
 
   const check = async () => {
-    if (!token) return
+    if (!token || checking) return
+    setChecking(true)
     try {
       const res = await fetch('/api/admin/muse/credentials/check', { method: 'POST', headers: { Authorization: `Bearer ${token}` } })
       const d = await res.json()
       if (res.ok) addToast('MuseAI terhubung ✓', 'success')
       else addToast(d.error || 'Gagal mengecek', 'error')
-    } catch { addToast('Gagal mengecek', 'error') }
+    } catch { addToast('Gagal mengecek', 'error') } finally { setChecking(false) }
   }
 
   return (
@@ -458,19 +503,24 @@ function MuseCredentialsSection({ token, addToast }: { token: string | null; add
         <div className="flex flex-wrap items-center gap-2">
           <span className="text-sm font-medium">Status:</span>
           {status?.configured ? (
-            <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-[11px] text-emerald-400">Aktif — {status.source === 'database' ? 'dari dashboard' : 'dari .env'}</span>
+            <span className="max-w-full break-all rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-[11px] text-emerald-400">Aktif — {status.source === 'database' ? 'dari dashboard' : 'dari .env'}</span>
+          ) : loadError ? (
+            <span className="rounded-full border border-red-500/30 bg-red-500/10 px-2.5 py-0.5 text-[11px] text-red-400">Gagal dimuat</span>
+          ) : status === null ? (
+            <span className="rounded-full border border-border bg-card px-2.5 py-0.5 text-[11px] text-muted-foreground">Memuat status…</span>
           ) : (
             <span className="rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-0.5 text-[11px] text-amber-400">Belum diatur</span>
           )}
-          <span className="ml-auto text-[11px] text-muted-foreground">Base: {status?.base || '—'}</span>
+          <span className="ml-auto min-w-0 break-all text-[11px] text-muted-foreground">Base: {status?.base || '—'}</span>
         </div>
+        {loadError && <LoadErrorBanner message={loadError} onRetry={load} />}
         <div className="mt-3 grid gap-2 sm:grid-cols-2">
           <input type="password" value={apiKey} onChange={(e) => setApiKey(e.target.value)} placeholder="MUSE2API_KEY (m2a_…)" autoComplete="off" className="rounded-lg border border-border bg-card px-3 py-2 font-mono text-sm" />
           <input type="text" value={base} onChange={(e) => setBase(e.target.value)} placeholder="Base URL (default: http://127.0.0.1:18610/v1)" autoComplete="off" className="rounded-lg border border-border bg-card px-3 py-2 font-mono text-sm" />
         </div>
         <div className="mt-3 flex flex-wrap gap-2">
           <Button size="sm" onClick={save} disabled={saving || (!apiKey.trim() && !base.trim())}><KeyRound className="mr-2 h-4 w-4" />{saving ? 'Menyimpan…' : 'Simpan'}</Button>
-          <Button size="sm" variant="outline" onClick={check} disabled={!status?.configured}><Activity className="mr-2 h-4 w-4" />Cek Koneksi</Button>
+          <Button size="sm" variant="outline" onClick={check} disabled={checking || !status?.configured}><Activity className={`mr-2 h-4 w-4 ${checking ? 'animate-pulse' : ''}`} />{checking ? 'Memeriksa…' : 'Cek Koneksi'}</Button>
         </div>
         <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground">
           Server MusangAPI jalan di VPS (systemd <code>musangapi</code>, port 18610). Akun muse.ai diimpor lewat
@@ -569,19 +619,21 @@ function NexabotAccountPoolSection({
   const [premiumStatus, setPremiumStatus] = useState<PremiumAccessAccountView[] | null>(null)
   const [premiumStatusLoading, setPremiumStatusLoading] = useState(false)
   const [premiumStatusError, setPremiumStatusError] = useState<string | null>(null)
+  const [loadError, setLoadError] = useState<string | null>(null)
 
   const fetchAccounts = useCallback(async () => {
-    if (!token) return
+    if (!token) { setLoading(false); setLoadError('Daftar akun ARKX Nxbot gagal dimuat: sesi login tidak tersedia.'); return }
     setLoading(true)
     try {
       const res = await fetch('/api/admin/nexabot/master-accounts', {
         headers: { Authorization: `Bearer ${token}` },
       })
-      if (!res.ok) return
+      if (!res.ok) { setLoadError(`Daftar akun ARKX Nxbot gagal dimuat (HTTP ${res.status}).`); return }
       const data = await res.json()
       setAccounts(Array.isArray(data.accounts) ? data.accounts : [])
       setPremiumAccount(data.premium_account ?? null)
-    } catch { /* biarkan daftar lama kalau request gagal */ } finally {
+      setLoadError(null)
+    } catch { setLoadError('Daftar akun ARKX Nxbot gagal dimuat — periksa koneksi lalu muat ulang.') } finally {
       setLoading(false)
     }
   }, [token])
@@ -591,7 +643,7 @@ function NexabotAccountPoolSection({
   // Status Premium Credit per akun ber-cookie: dimuat terpisah supaya panel
   // tidak menunggu cek upstream; kegagalannya tidak menggagalkan daftar akun.
   const fetchPremiumStatus = useCallback(async (segar = false) => {
-    if (!token) return
+    if (!token) { setPremiumStatusLoading(false); setPremiumStatusError('Status Premium Credit gagal dimuat: sesi login tidak tersedia.'); return }
     setPremiumStatusLoading(true)
     try {
       const res = await fetch(
@@ -863,9 +915,10 @@ function NexabotAccountPoolSection({
           </div>
         </div>
 
+        {loadError && <LoadErrorBanner message={loadError} onRetry={fetchAccounts} />}
         {loading && accounts.length === 0 ? (
           <div className="mt-3 text-[12px] text-muted-foreground">Memuat daftar akun…</div>
-        ) : accounts.length === 0 ? (
+        ) : accounts.length === 0 && loadError ? null : accounts.length === 0 ? (
           <div className="mt-3 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[12px] text-amber-300">
             Belum ada akun server. Isi Kunci Server / Sesi Unlimited di atas, atau tambahkan akun di bawah.
           </div>
@@ -1029,6 +1082,21 @@ interface RhCheckView {
   detail?: string
 }
 
+interface RhCheckAllProgressView {
+  running: boolean
+  total: number
+  checked: number
+  ok: number
+  failed: number
+  transient?: number
+  cached?: number
+  rateLimited?: number
+  etaMs?: number | null
+  startedAt: number | null
+  finishedAt: number | null
+  results: Record<string, { ok: boolean; message: string; transient?: boolean; rejected?: boolean; cached?: boolean }>
+}
+
 function rhPoolCheckView(check: { ok: boolean; rejected: boolean; message: string }): RhCheckView {
   if (check.ok) return { ok: true, text: 'Token diterima', detail: check.message }
   if (check.rejected) return { ok: false, text: 'Token ditolak permanen', detail: check.message }
@@ -1049,7 +1117,12 @@ function RunningHubPoolSection({
   const [saving, setSaving] = useState(false)
   const [loading, setLoading] = useState(true)
   const [checkingId, setCheckingId] = useState<number | null>(null)
-  const [checkingAll, setCheckingAll] = useState(false)
+  const [checkProgress, setCheckProgress] = useState<RhCheckAllProgressView | null>(null)
+  const [checkAllStarting, setCheckAllStarting] = useState(false)
+  const checkingAll = checkAllStarting || !!checkProgress?.running
+  const checkAllToastRef = useRef<string | null>(null)
+  const [loadError, setLoadError] = useState<string | null>(null)
+  const [savingLabelId, setSavingLabelId] = useState<number | null>(null)
   const [claimingAll, setClaimingAll] = useState(false)
   const [claimProgress, setClaimProgress] = useState<RhClaimProgress | null>(null)
   const [deletingId, setDeletingId] = useState<number | null>(null)
@@ -1065,25 +1138,84 @@ function RunningHubPoolSection({
 
   const auth = useCallback(() => ({ Authorization: `Bearer ${token}` }), [token])
 
-  const apply = (data: any) => {
+  const applyProgress = useCallback((progress: RhCheckAllProgressView | null | undefined) => {
+    if (!progress) return
+    setCheckProgress(progress)
+    const results = progress.results || {}
+    if (Object.keys(results).length > 0) {
+      setChecks((prev) => {
+        const next = { ...prev }
+        for (const key of Object.keys(results)) {
+          const r = results[key]
+          next[Number(key)] = {
+            ok: r.ok,
+            transient: !!r.transient,
+            text: r.ok ? 'Token diterima' : r.rejected ? 'Token ditolak permanen' : r.transient ? 'Cek gagal sementara' : 'Cek gagal',
+            detail: r.message,
+          }
+        }
+        return next
+      })
+    }
+  }, [])
+
+  const apply = useCallback((data: any) => {
+    if (data.summary || Array.isArray(data.tokens)) setLoadError(null)
     if (data.summary) setSummary(data.summary as RhPoolSummaryView)
     if (Array.isArray(data.tokens)) setTokens(data.tokens as RhPoolTokenView[])
     if ('claimProgress' in data) setClaimProgress((data.claimProgress || null) as RhClaimProgress | null)
-  }
+    // API baru memakai `progress`; terima juga `checkProgress` (pola Kie).
+    const progress = (data.progress ?? data.checkProgress) as RhCheckAllProgressView | undefined
+    if (progress) applyProgress(progress)
+  }, [applyProgress])
 
-  const fetchPool = useCallback(async () => {
-    if (!token) return
-    setLoading(true)
+  const fetchPool = useCallback(async (diam = false) => {
+    if (!token) { setLoading(false); setLoadError('Pool token RunningHub gagal dimuat: sesi login tidak tersedia.'); return }
+    if (!diam) setLoading(true)
     try {
       const res = await fetch('/api/admin/runninghub/pool', { headers: auth() })
-      if (!res.ok) return
+      if (!res.ok) { setLoadError(`Pool token RunningHub gagal dimuat (HTTP ${res.status}).`); return }
       apply(await res.json())
-    } catch { /* biarkan daftar lama kalau request gagal */ } finally {
+      setLoadError(null)
+    } catch { setLoadError('Pool token RunningHub gagal dimuat — periksa koneksi lalu muat ulang.') } finally {
       setLoading(false)
     }
-  }, [token, auth])
+  }, [token, auth, apply])
 
   useEffect(() => { fetchPool() }, [fetchPool])
+
+  // Cek Semua = job latar server (POST 202): poll progres 1 detik, hasil
+  // parsial per token tampil begitu selesai, cleanup saat unmount/selesai.
+  useEffect(() => {
+    if (!token || !checkProgress?.running) return
+    let berhenti = false
+    const poll = async () => {
+      try {
+        const res = await fetch('/api/admin/runninghub/pool/check-all', { headers: auth() })
+        if (!res.ok || berhenti) return
+        const data = await res.json()
+        if (berhenti) return
+        apply(data)
+        const progress = (data.progress ?? data.checkProgress) as RhCheckAllProgressView | undefined
+        if (progress && !progress.running) {
+          const kunci = String(progress.startedAt ?? progress.finishedAt ?? '')
+          if (kunci && checkAllToastRef.current !== kunci) {
+            checkAllToastRef.current = kunci
+            addToast(
+              `${progress.checked}/${progress.total} token diperiksa · ${progress.ok} valid · ${progress.failed} gagal${progress.cached ? ` · ${progress.cached} dari cache` : ''}`,
+              progress.failed > 0 ? 'warning' : 'success',
+            )
+          }
+          // GET progres tidak membawa daftar token — segarkan status/poinnya.
+          void fetchPool(true)
+        }
+      } catch { /* job server tetap jalan; poll berikutnya mencoba lagi */ }
+    }
+    const timer = window.setInterval(poll, 1000)
+    void poll()
+    return () => { berhenti = true; window.clearInterval(timer) }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [token, checkProgress?.running, checkProgress?.startedAt])
 
   const PAGE_SIZE = 25
   const q = query.trim().toLowerCase()
@@ -1236,12 +1368,33 @@ function RunningHubPoolSection({
 
   const handleCheckAll = async () => {
     if (!token || checkingAll) return
-    setCheckingAll(true)
+    setCheckAllStarting(true)
     try {
       const res = await fetch('/api/admin/runninghub/pool/check-all', { method: 'POST', headers: auth() })
-      const data = await res.json()
-      if (res.ok) {
-        const results = (data.results || {}) as Record<string, { ok: boolean; message: string }>
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        addToast(data.error || 'Gagal memulai Cek Semua', 'error')
+        return
+      }
+      apply(data)
+      const progress = (data.progress ?? data.checkProgress) as RhCheckAllProgressView | undefined
+      if (progress && !progress.running) {
+        checkAllToastRef.current = String(progress.startedAt ?? progress.finishedAt ?? '')
+        addToast(
+          `${progress.checked}/${progress.total} token diperiksa · ${progress.ok} valid · ${progress.failed} gagal${progress.cached ? ` · ${progress.cached} dari cache` : ''}`,
+          progress.failed > 0 ? 'warning' : 'success',
+        )
+        void fetchPool(true)
+      } else if (progress) {
+        addToast(
+          data.alreadyRunning
+            ? 'Cek Semua sudah berjalan — menampilkan progresnya'
+            : `Cek Semua dimulai untuk ${progress.total} token${formatEtaPool(progress.etaMs) ? ` — estimasi selesai ${formatEtaPool(progress.etaMs)}` : ''}`,
+          'info',
+        )
+      } else if (data.results) {
+        // Respons lama (sinkron) selama server belum beralih ke job latar.
+        const results = data.results as Record<string, { ok: boolean; message: string }>
         setChecks((prev) => {
           const next = { ...prev }
           for (const key of Object.keys(results)) {
@@ -1250,15 +1403,12 @@ function RunningHubPoolSection({
           }
           return next
         })
-        apply(data)
-        addToast(`${data.checked ?? 0} token diperiksa`, 'success')
-      } else {
-        addToast(data.error || 'Gagal memeriksa semua token', 'error')
+        addToast(`${data.checked ?? Object.keys(results).length} token diperiksa`, 'success')
       }
     } catch {
-      addToast('Gagal memeriksa semua token', 'error')
+      addToast('Gagal memulai Cek Semua', 'error')
     } finally {
-      setCheckingAll(false)
+      setCheckAllStarting(false)
     }
   }
 
@@ -1301,7 +1451,8 @@ function RunningHubPoolSection({
   }
 
   const handleSaveLabel = async (id: number) => {
-    if (!token) return
+    if (!token || savingLabelId !== null) return
+    setSavingLabelId(id)
     try {
       const res = await fetch(`/api/admin/runninghub/pool/${id}`, {
         method: 'PATCH',
@@ -1318,6 +1469,8 @@ function RunningHubPoolSection({
       }
     } catch {
       addToast('Gagal menyimpan label', 'error')
+    } finally {
+      setSavingLabelId(null)
     }
   }
 
@@ -1393,9 +1546,33 @@ function RunningHubPoolSection({
           Nilai token tidak pernah ditampilkan lagi dan tidak pernah dikirim ke browser.
         </p>
 
+        {loadError && <LoadErrorBanner message={loadError} onRetry={() => fetchPool()} />}
+        {checkProgress && (checkProgress.running || checkProgress.checked > 0) && (
+          <div className="mt-3 rounded-lg border border-border bg-card/60 px-3 py-2">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
+              <span className="font-medium text-foreground">
+                {checkProgress.running ? 'Cek Semua berjalan' : 'Cek Semua selesai'}: {checkProgress.checked}/{checkProgress.total} token
+              </span>
+              <span className="text-emerald-400">{checkProgress.ok} valid</span>
+              <span className="text-red-400">{checkProgress.failed} gagal</span>
+              {(checkProgress.transient ?? 0) > 0 && <span className="text-amber-400">{checkProgress.transient} sementara (jaringan/rate limit)</span>}
+              {(checkProgress.cached ?? 0) > 0 && <span>{checkProgress.cached} dari cache (baru dicek, dilewati)</span>}
+              {(checkProgress.rateLimited ?? 0) > 0 && <span className="text-amber-400">{checkProgress.rateLimited} kena rate limit, diantre ulang</span>}
+              {checkProgress.running && formatEtaPool(checkProgress.etaMs) && (
+                <span>estimasi selesai {formatEtaPool(checkProgress.etaMs)}</span>
+              )}
+            </div>
+            <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-border/60">
+              <div
+                className="h-full rounded-full bg-emerald-500 transition-all"
+                style={{ width: `${checkProgress.total > 0 ? Math.round((checkProgress.checked / checkProgress.total) * 100) : 0}%` }}
+              />
+            </div>
+          </div>
+        )}
         {loading && tokens.length === 0 ? (
           <div className="mt-3 text-[12px] text-muted-foreground">Memuat pool token…</div>
-        ) : tokens.length === 0 && !summary?.envConfigured ? (
+        ) : tokens.length === 0 && loadError ? null : tokens.length === 0 && !summary?.envConfigured ? (
           <div className="mt-3 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[12px] text-amber-300">
             Belum ada token master. Tempel access token / API key RunningHub di bawah supaya member bisa generate memakai saldo.
           </div>
@@ -1440,7 +1617,7 @@ function RunningHubPoolSection({
               <li className="px-3 py-2.5">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="text-sm font-medium">Token .env</span>
-                  <span className="rounded-full border border-sky-500/30 bg-sky-500/10 px-2 py-0.5 text-[10px] text-sky-400">RUNNINGHUB_ACCESS_TOKEN</span>
+                  <span className="max-w-full break-all rounded-full border border-sky-500/30 bg-sky-500/10 px-2 py-0.5 text-[10px] text-sky-400">RUNNINGHUB_ACCESS_TOKEN</span>
                   <span className="ml-auto">
                     <Button size="sm" variant="outline" onClick={() => handleCheck(0)} disabled={busy}>
                       <Activity className={`h-3.5 w-3.5 mr-1.5 ${checkingId === 0 ? 'animate-pulse' : ''}`} />
@@ -1455,16 +1632,17 @@ function RunningHubPoolSection({
               <li key={t.id} className="px-2.5 py-1.5">
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                   {editingId === t.id ? (
-                    <span className="flex items-center gap-1.5">
+                    <span className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
                       <input
                         value={editLabel}
                         onChange={(e) => setEditLabel(e.target.value)}
                         maxLength={40}
                         autoFocus
-                        className="px-2 py-1 rounded-lg border border-border bg-card text-sm"
+                        disabled={savingLabelId === t.id}
+                        className="min-w-0 flex-1 px-2 py-1 rounded-lg border border-border bg-card text-sm"
                       />
-                      <Button size="sm" onClick={() => handleSaveLabel(t.id)}>Simpan</Button>
-                      <Button size="sm" variant="outline" onClick={() => setEditingId(null)}>Batal</Button>
+                      <Button size="sm" onClick={() => handleSaveLabel(t.id)} disabled={savingLabelId !== null}>{savingLabelId === t.id ? 'Menyimpan…' : 'Simpan'}</Button>
+                      <Button size="sm" variant="outline" onClick={() => setEditingId(null)} disabled={savingLabelId !== null}>Batal</Button>
                     </span>
                   ) : (
                     <span className="text-[12px] font-medium">{t.label}</span>
@@ -1473,7 +1651,7 @@ function RunningHubPoolSection({
                     {t.kind === 'jwt' ? <Zap className="h-3 w-3" /> : <KeyRound className="h-3 w-3" />}
                     {t.kind === 'jwt' ? 'JWT' : 'Key'}
                   </span>
-                  <span className="font-mono text-[10px] text-muted-foreground">{t.account}</span>
+                  <span className="min-w-0 break-all font-mono text-[10px] text-muted-foreground">{t.account}</span>
                   {statusBadge(t)}
                   <span className="ml-auto flex items-center gap-1">
                     <Button size="sm" variant="outline" className="!px-2 !py-1 !text-[10px]" onClick={() => handleCheck(t.id)} disabled={busy} title="Cek token">
@@ -1559,13 +1737,13 @@ function RunningHubPoolSection({
             </Button>
             <Button size="sm" variant="outline" onClick={handleCheckAll} disabled={busy || (tokens.length === 0 && !summary?.envConfigured)}>
               <Activity className={`h-4 w-4 mr-2 ${checkingAll ? 'animate-pulse' : ''}`} />
-              {checkingAll ? 'Memeriksa semua...' : 'Cek Semua'}
+              {checkAllStarting ? 'Memulai…' : checkingAll ? `Memeriksa ${checkProgress?.checked ?? 0}/${checkProgress?.total ?? 0}...` : 'Cek Semua'}
             </Button>
             <Button size="sm" variant="outline" onClick={handleClaimAll} disabled={busy || jwtCount === 0}>
               <Gift className={`h-4 w-4 mr-2 ${claimingAll ? 'animate-pulse' : ''}`} />
               {claimingAll ? 'Mengklaim poin...' : `Klaim Poin (${jwtCount})`}
             </Button>
-            <Button size="sm" variant="outline" onClick={fetchPool} disabled={loading}>
+            <Button size="sm" variant="outline" onClick={() => fetchPool()} disabled={loading}>
               <RefreshCw className={`h-4 w-4 mr-2 ${loading ? 'animate-pulse' : ''}`} />
               Muat Ulang
             </Button>
@@ -1700,8 +1878,11 @@ function KiePoolSection({
   const [loading, setLoading] = useState(true)
   const [checkingId, setCheckingId] = useState<number | null>(null)
   const [checkProgress, setCheckProgress] = useState<KieCheckAllProgressView | null>(null)
-  const checkingAll = !!checkProgress?.running
+  const [checkAllStarting, setCheckAllStarting] = useState(false)
+  const checkingAll = checkAllStarting || !!checkProgress?.running
   const checkAllToastRef = useRef<number | null>(null)
+  const [loadError, setLoadError] = useState<string | null>(null)
+  const [savingLabelId, setSavingLabelId] = useState<number | null>(null)
   const [deletingId, setDeletingId] = useState<number | null>(null)
   const [checks, setChecks] = useState<Record<number, KieCheckView>>({})
   const [editingId, setEditingId] = useState<number | null>(null)
@@ -1737,19 +1918,21 @@ function KiePoolSection({
   }, [])
 
   const apply = (data: any) => {
+    if (data.summary || Array.isArray(data.tokens)) setLoadError(null)
     if (data.summary) setSummary(data.summary as KiePoolSummaryView)
     if (Array.isArray(data.tokens)) setTokens(data.tokens as KiePoolTokenView[])
     if (data.checkProgress) applyProgress(data.checkProgress as KieCheckAllProgressView)
   }
 
   const fetchPool = useCallback(async () => {
-    if (!token) return
+    if (!token) { setLoading(false); setLoadError('Pool token Kie AI gagal dimuat: sesi login tidak tersedia.'); return }
     setLoading(true)
     try {
       const res = await fetch('/api/admin/kie/pool', { headers: auth() })
-      if (!res.ok) return
+      if (!res.ok) { setLoadError(`Pool token Kie AI gagal dimuat (HTTP ${res.status}).`); return }
       apply(await res.json())
-    } catch { /* biarkan daftar lama kalau request gagal */ } finally {
+      setLoadError(null)
+    } catch { setLoadError('Pool token Kie AI gagal dimuat — periksa koneksi lalu muat ulang.') } finally {
       setLoading(false)
     }
   }, [token, auth])
@@ -1935,6 +2118,7 @@ function KiePoolSection({
 
   const handleCheckAll = async () => {
     if (!token || checkingAll) return
+    setCheckAllStarting(true)
     try {
       const res = await fetch('/api/admin/kie/pool/check-all', { method: 'POST', headers: auth() })
       const data = await res.json()
@@ -1960,11 +2144,14 @@ function KiePoolSection({
       }
     } catch {
       addToast('Gagal memulai Cek Semua', 'error')
+    } finally {
+      setCheckAllStarting(false)
     }
   }
 
   const handleSaveLabel = async (id: number) => {
-    if (!token) return
+    if (!token || savingLabelId !== null) return
+    setSavingLabelId(id)
     try {
       const res = await fetch(`/api/admin/kie/pool/${id}`, {
         method: 'PATCH',
@@ -1981,6 +2168,8 @@ function KiePoolSection({
       }
     } catch {
       addToast('Gagal menyimpan label', 'error')
+    } finally {
+      setSavingLabelId(null)
     }
   }
 
@@ -2053,6 +2242,7 @@ function KiePoolSection({
           token invalid → ditolak permanen. Nilai token tidak pernah ditampilkan lagi dan tidak pernah dikirim ke browser.
         </p>
 
+        {loadError && <LoadErrorBanner message={loadError} onRetry={() => fetchPool()} />}
         {checkProgress && (checkProgress.running || checkProgress.checked > 0) && (
           <div className="mt-3 rounded-lg border border-border bg-card/60 px-3 py-2">
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
@@ -2079,7 +2269,7 @@ function KiePoolSection({
 
         {loading && tokens.length === 0 ? (
           <div className="mt-3 text-[12px] text-muted-foreground">Memuat pool token…</div>
-        ) : tokens.length === 0 && !summary?.envConfigured ? (
+        ) : tokens.length === 0 && loadError ? null : tokens.length === 0 && !summary?.envConfigured ? (
           <div className="mt-3 rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[12px] text-amber-300">
             Belum ada token master. Tempel API key Kie AI di bawah supaya member bisa generate memakai saldo.
           </div>
@@ -2124,7 +2314,7 @@ function KiePoolSection({
               <li className="px-3 py-2.5">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="text-sm font-medium">Token .env</span>
-                  <span className="rounded-full border border-sky-500/30 bg-sky-500/10 px-2 py-0.5 text-[10px] text-sky-400">KIE_MASTER_API_KEY</span>
+                  <span className="max-w-full break-all rounded-full border border-sky-500/30 bg-sky-500/10 px-2 py-0.5 text-[10px] text-sky-400">KIE_MASTER_API_KEY</span>
                   <span className="ml-auto">
                     <Button size="sm" variant="outline" onClick={() => handleCheck(0)} disabled={busy}>
                       <Activity className={`h-3.5 w-3.5 mr-1.5 ${checkingId === 0 ? 'animate-pulse' : ''}`} />
@@ -2139,25 +2329,26 @@ function KiePoolSection({
               <li key={t.id} className="px-2.5 py-1.5">
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                   {editingId === t.id ? (
-                    <span className="flex items-center gap-1.5">
+                    <span className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
                       <input
                         value={editLabel}
                         onChange={(e) => setEditLabel(e.target.value)}
                         maxLength={40}
                         autoFocus
-                        className="px-2 py-1 rounded-lg border border-border bg-card text-sm"
+                        disabled={savingLabelId === t.id}
+                        className="min-w-0 flex-1 px-2 py-1 rounded-lg border border-border bg-card text-sm"
                       />
-                      <Button size="sm" onClick={() => handleSaveLabel(t.id)}>Simpan</Button>
-                      <Button size="sm" variant="outline" onClick={() => setEditingId(null)}>Batal</Button>
+                      <Button size="sm" onClick={() => handleSaveLabel(t.id)} disabled={savingLabelId !== null}>{savingLabelId === t.id ? 'Menyimpan…' : 'Simpan'}</Button>
+                      <Button size="sm" variant="outline" onClick={() => setEditingId(null)} disabled={savingLabelId !== null}>Batal</Button>
                     </span>
                   ) : (
                     <span className="text-[12px] font-medium">{t.label}</span>
                   )}
                   <span className="inline-flex items-center gap-1 rounded-full border border-border bg-card px-1.5 py-0.5 text-[9px] text-muted-foreground">
                     <KeyRound className="h-3 w-3" />
-                    'Key'
+                    Key
                   </span>
-                  <span className="font-mono text-[10px] text-muted-foreground">{t.account}</span>
+                  <span className="min-w-0 break-all font-mono text-[10px] text-muted-foreground">{t.account}</span>
                   {statusBadge(t)}
                   <span className="ml-auto flex items-center gap-1">
                     <Button size="sm" variant="outline" className="!px-2 !py-1 !text-[10px]" onClick={() => handleCheck(t.id)} disabled={busy} title="Cek token">
@@ -2242,9 +2433,9 @@ function KiePoolSection({
             </Button>
             <Button size="sm" variant="outline" onClick={handleCheckAll} disabled={busy || (tokens.length === 0 && !summary?.envConfigured)}>
               <Activity className={`h-4 w-4 mr-2 ${checkingAll ? 'animate-pulse' : ''}`} />
-              {checkingAll ? `Memeriksa ${checkProgress?.checked ?? 0}/${checkProgress?.total ?? 0}...` : 'Cek Semua'}
+              {checkAllStarting ? 'Memulai…' : checkingAll ? `Memeriksa ${checkProgress?.checked ?? 0}/${checkProgress?.total ?? 0}...` : 'Cek Semua'}
             </Button>
-            <Button size="sm" variant="outline" onClick={fetchPool} disabled={loading}>
+            <Button size="sm" variant="outline" onClick={() => fetchPool()} disabled={loading}>
               <RefreshCw className={`h-4 w-4 mr-2 ${loading ? 'animate-pulse' : ''}`} />
               Muat Ulang
             </Button>
@@ -2275,6 +2466,11 @@ function KiePoolSection({
 export default function AdminSystemSettings() {
   const [settings, setSettings] = useState<AppSettings>({})
   const [loading, setLoading] = useState(true)
+  const [refreshing, setRefreshing] = useState(false)
+  const [settingsLoaded, setSettingsLoaded] = useState(false)
+  const [settingsLoadError, setSettingsLoadError] = useState<string | null>(null)
+  const settingsLoadedRef = useRef(false)
+  const settingsAttemptedRef = useRef(false)
   const [saving, setSaving] = useState(false)
   // Harga ARKX Nxbot punya jalur sendiri (`/api/admin/nexabot/config`) karena
   // nilainya dipakai langsung oleh perhitungan charge di server. Tiap varian
@@ -2294,12 +2490,15 @@ export default function AdminSystemSettings() {
   // Kalau muat harga gagal, simpan DIBEKUKAN: form mungkin memegang angka
   // lama/fallback, dan menyimpannya akan menimpa harga yang justru berjalan.
   const [nbLoadError, setNbLoadError] = useState<string | null>(null)
+  // Error SIMPAN terpisah dari error muat: gagal simpan tidak membekukan tombol.
+  const [nbSaveError, setNbSaveError] = useState<string | null>(null)
   // Harga semua provider (ARKX SV labs/ARKX PSbot/RunningHub/CreatePulse): disimpan di
   // app_settings, bisa diubah di sini tanpa deploy. Kejatuhan default = katalog
   // kode di shared/pricing.ts.
   const [ppData, setPpData] = useState<Record<PpProviderId, PpEffective> | null>(null)
   const [ppForms, setPpForms] = useState<Record<PpProviderId, PpFormState>>(ppFormAwal)
-  const [ppSaving, setPpSaving] = useState<PpProviderId | null>(null)
+  const [ppSaving, setPpSaving] = useState<PpProviderId[]>([])
+  const [ppResetting, setPpResetting] = useState<PpProviderId[]>([])
   const [ppLoadError, setPpLoadError] = useState<string | null>(null)
   // Antrean submit ARKX Nxbot (khusus admin): batas submit bersamaan per akun
   // pool, ditampilkan berdampingan dengan jumlah akun supaya admin tidak
@@ -2319,6 +2518,7 @@ export default function AdminSystemSettings() {
   const [mkSaving, setMkSaving] = useState(false)
   const [mkChecking, setMkChecking] = useState(false)
   const [mkCheck, setMkCheck] = useState<MasterKeyCheck | null>(null)
+  const [mkLoadError, setMkLoadError] = useState<string | null>(null)
   // Sesi Unlimited (cookie): disimpan di server dan hanya dipakai member dengan
   // Paket Unlimited aktif. Nilainya tidak pernah dikirim balik ke browser.
   const [mcStatus, setMcStatus] = useState<MasterCookieStatus | null>(null)
@@ -2326,6 +2526,7 @@ export default function AdminSystemSettings() {
   const [mcSaving, setMcSaving] = useState(false)
   const [mcChecking, setMcChecking] = useState(false)
   const [mcCheck, setMcCheck] = useState<MasterCookieCheck | null>(null)
+  const [mcLoadError, setMcLoadError] = useState<string | null>(null)
   // AI ARKX AUTO Studio: kunci Gemini milik server + batas harian per member.
   const [studioKeyStatus, setStudioKeyStatus] = useState<{
     configured: boolean
@@ -2336,31 +2537,52 @@ export default function AdminSystemSettings() {
   const [studioKeySaving, setStudioKeySaving] = useState(false)
   const [studioCapInput, setStudioCapInput] = useState('')
   const [studioCapSaving, setStudioCapSaving] = useState(false)
+  const [studioLoadError, setStudioLoadError] = useState<string | null>(null)
   const token = useAuthStore((state) => state.token)
   const addToast = useToastStore((state) => state.addToast)
 
+  // Muat awal saja yang menampilkan layar Loading. Refresh TIDAK meng-unmount
+  // halaman (isian form lain tidak hilang) — hanya spinner di tombolnya.
   const fetchData = useCallback(async () => {
-    if (!token) return
-    setLoading(true)
+    if (!token) {
+      settingsAttemptedRef.current = true
+      setLoading(false)
+      if (!settingsLoadedRef.current) setSettingsLoadError('Pengaturan gagal dimuat: sesi login tidak tersedia.')
+      return
+    }
+    // Hanya percobaan pertama yang layar Loading; retry/refresh tidak unmount.
+    const awal = !settingsAttemptedRef.current
+    settingsAttemptedRef.current = true
+    if (awal) setLoading(true); else setRefreshing(true)
     try {
       const res = await fetch('/api/admin/settings', {
         headers: { Authorization: `Bearer ${token}` },
       })
-      if (res.ok) {
-        const data = await res.json()
-        setSettings(data.settings || {})
+      if (!res.ok) {
+        const pesan = `Pengaturan gagal dimuat (HTTP ${res.status}).`
+        setSettingsLoadError(pesan)
+        addToast(pesan, 'error')
+        return
       }
+      const data = await res.json()
+      setSettings(data.settings || {})
+      settingsLoadedRef.current = true
+      setSettingsLoaded(true)
+      setSettingsLoadError(null)
     } catch {
-      addToast('Failed to fetch settings', 'error')
+      const pesan = 'Pengaturan gagal dimuat — periksa koneksi lalu muat ulang.'
+      setSettingsLoadError(pesan)
+      addToast(pesan, 'error')
     } finally {
       setLoading(false)
+      setRefreshing(false)
     }
   }, [token, addToast])
 
   useEffect(() => { fetchData() }, [fetchData])
 
   const fetchNexabotPricing = useCallback(async () => {
-    if (!token) return
+    if (!token) { setNbLoadError('Harga ARKX Nxbot gagal dimuat: sesi login tidak tersedia.'); return }
     try {
       const res = await fetch('/api/admin/nexabot/config', { headers: { Authorization: `Bearer ${token}` } })
       if (!res.ok) {
@@ -2423,7 +2645,7 @@ export default function AdminSystemSettings() {
   }
 
   const fetchProviderPricing = useCallback(async () => {
-    if (!token) return
+    if (!token) { setPpLoadError('sesi login tidak tersedia'); return }
     try {
       const res = await fetch('/api/admin/provider-pricing', { headers: { Authorization: `Bearer ${token}` } })
       if (!res.ok) throw new Error(`HTTP ${res.status}`)
@@ -2444,24 +2666,46 @@ export default function AdminSystemSettings() {
   useEffect(() => { fetchProviderPricing() }, [fetchProviderPricing])
 
   const handleSavePp = async (provider: PpProviderId) => {
-    setPpSaving(provider)
-    try {
-      const f = ppForms[provider]
-      const body: Record<string, unknown> = { provider }
-      if (f.flat !== '' && Number.isFinite(Number(f.flat))) body.flat = Number(f.flat)
-      if (f.default !== '' && Number.isFinite(Number(f.default))) body.default = Number(f.default)
+    if (ppSaving.includes(provider)) return
+    const eff = ppData?.[provider]
+    if (!token || !eff || ppLoadError) {
+      addToast('Harga belum berhasil dimuat — muat ulang dulu sebelum menyimpan.', 'error')
+      return
+    }
+    const f = ppForms[provider]
+    const { min, max } = eff.limits
+    const invalid: string[] = []
+    const cekField = (nama: string, v: string) => {
+      const n = Number(v)
+      if (v.trim() === '' || !Number.isFinite(n) || n < min || n > max) invalid.push(nama)
+      return n
+    }
+    const body: Record<string, unknown> = { provider }
+    if (eff.kind === 'flat') {
+      body.flat = cekField('tarif flat', f.flat)
+    } else {
+      body.default = cekField('harga default', f.default)
       const models: Record<string, number> = {}
       // Hanya kirim model yang harganya benar-benar diubah. Kalau semua harga
       // katalog ikut dikirim, semuanya jadi override dan perubahan katalog di
       // kode tidak akan pernah terpakai lagi.
-      const baseline = ppData?.[provider]?.catalog || {}
-      for (const [m, v] of Object.entries(f.models)) {
-        const n = Number(v)
-        if (v === '' || !Number.isFinite(n)) continue
-        if (baseline[m] === n) continue
-        models[m] = n
+      const baseline = eff.catalog || {}
+      for (const model of Object.keys(baseline)) {
+        const v = f.models[model] ?? ''
+        const n = cekField(model, v)
+        if (baseline[model] !== n) models[model] = n
       }
       body.models = models
+    }
+    if (invalid.length > 0) {
+      addToast(
+        `Harga ${provider} tidak disimpan: ${invalid.length} field kosong/invalid (harus ${min}–${max.toLocaleString('id-ID')}): ${invalid.slice(0, 3).join(', ')}${invalid.length > 3 ? ', …' : ''}`,
+        'error',
+      )
+      return
+    }
+    setPpSaving(prev => [...prev, provider])
+    try {
       const res = await fetch('/api/admin/provider-pricing', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
@@ -2469,17 +2713,28 @@ export default function AdminSystemSettings() {
       })
       const data = await res.json().catch(() => ({}))
       if (!res.ok) throw new Error((data as any)?.error || 'Gagal menyimpan harga')
-      setPpData(prev => (prev ? { ...prev, [provider]: (data as any).pricing } : prev))
+      const pricing = (data as any).pricing as PpEffective | undefined
+      if (pricing) {
+        setPpData(prev => (prev ? { ...prev, [provider]: pricing } : prev))
+        // Sinkronkan form dari respons (nilai ternormalisasi server).
+        setPpForms(prev => ({ ...prev, [provider]: ppFormDari(pricing) }))
+      }
       addToast(`Harga ${provider} tersimpan — langsung berlaku`, 'success')
     } catch (e: any) {
       addToast(String(e?.message || e).slice(0, 160), 'error')
     } finally {
-      setPpSaving(null)
+      setPpSaving(prev => prev.filter(x => x !== provider))
     }
   }
 
   const handleResetPp = async (provider: PpProviderId) => {
+    if (ppResetting.includes(provider) || ppSaving.includes(provider)) return
+    if (!token || !ppData?.[provider] || ppLoadError) {
+      addToast('Harga belum berhasil dimuat — muat ulang dulu sebelum reset.', 'error')
+      return
+    }
     if (!window.confirm(`Reset harga ${provider} ke bawaan kode? Override admin akan dibuang.`)) return
+    setPpResetting(prev => [...prev, provider])
     try {
       const res = await fetch('/api/admin/provider-pricing/reset', {
         method: 'POST',
@@ -2494,6 +2749,8 @@ export default function AdminSystemSettings() {
       addToast(`Harga ${provider} kembali ke bawaan`, 'success')
     } catch (e: any) {
       addToast(String(e?.message || e).slice(0, 160), 'error')
+    } finally {
+      setPpResetting(prev => prev.filter(x => x !== provider))
     }
   }
 
@@ -2518,26 +2775,28 @@ export default function AdminSystemSettings() {
       if (res.ok) {
         addToast(data.message || 'Harga ARKX Nxbot disimpan', 'success')
         setNbLoadError(null)
+        setNbSaveError(null)
         setNbActive(data.pricing)
         setNbForm({ price: String(data.pricing.price), packages: toPackageForm(data.pricing.packages) })
       } else {
         addToast(data.error || 'Gagal menyimpan harga ARKX Nxbot', 'error')
-        setNbLoadError(String(data.error || `Gagal menyimpan (HTTP ${res.status})`))
+        setNbSaveError(String(data.error || `Gagal menyimpan (HTTP ${res.status})`))
       }
     } catch {
       addToast('Gagal menyimpan harga ARKX Nxbot', 'error')
-      setNbLoadError('Gagal menyimpan harga ARKX Nxbot — periksa koneksi lalu coba lagi.')
+      setNbSaveError('Gagal menyimpan harga ARKX Nxbot — periksa koneksi lalu coba lagi.')
     } finally {
       setNbSaving(false)
     }
   }
 
   const fetchMasterKeyStatus = useCallback(async () => {
-    if (!token) return
+    if (!token) { setMkLoadError('Status kunci server ARKX Nxbot gagal dimuat: sesi login tidak tersedia.'); return }
     try {
       const res = await fetch('/api/admin/nexabot/master-key', { headers: { Authorization: `Bearer ${token}` } })
-      if (!res.ok) return
+      if (!res.ok) { setMkLoadError(`Status kunci server ARKX Nxbot gagal dimuat (HTTP ${res.status}).`); return }
       const data = await res.json()
+      setMkLoadError(null)
       setMkStatus({
         configured: !!data.configured,
         source: data.source ?? 'none',
@@ -2545,24 +2804,25 @@ export default function AdminSystemSettings() {
         daily_cap: Number(data.daily_cap) || 0,
         looks_like_cookie: !!data.looks_like_cookie,
       })
-    } catch { /* biarkan status lama kalau request gagal */ }
+    } catch { setMkLoadError('Status kunci server ARKX Nxbot gagal dimuat — periksa koneksi lalu muat ulang.') }
   }, [token])
 
   useEffect(() => { fetchMasterKeyStatus() }, [fetchMasterKeyStatus])
 
   const fetchStudioKeyStatus = useCallback(async () => {
-    if (!token) return
+    if (!token) { setStudioLoadError('Status kunci Gemini AI Studio gagal dimuat: sesi login tidak tersedia.'); return }
     try {
       const res = await fetch('/api/admin/studio-ai/key', { headers: { Authorization: `Bearer ${token}` } })
-      if (!res.ok) return
+      if (!res.ok) { setStudioLoadError(`Status kunci Gemini AI Studio gagal dimuat (HTTP ${res.status}).`); return }
       const data = await res.json()
+      setStudioLoadError(null)
       setStudioKeyStatus({
         configured: !!data.configured,
         source: data.source ?? 'none',
         dailyCap: Number(data.dailyCap) || 0,
       })
       setStudioCapInput(String(Number(data.dailyCap) || ''))
-    } catch { /* biarkan status lama kalau request gagal */ }
+    } catch { setStudioLoadError('Status kunci Gemini AI Studio gagal dimuat — periksa koneksi lalu muat ulang.') }
   }, [token])
 
   useEffect(() => { fetchStudioKeyStatus() }, [fetchStudioKeyStatus])
@@ -2679,6 +2939,7 @@ export default function AdminSystemSettings() {
           looks_like_cookie: !!data.looks_like_cookie,
         })
         setMkCheck(null)
+        setMkLoadError(null)
         setMkInput('')
         // Langsung buktikan kuncinya diterima upstream — kunci yang salah tidak
         // boleh terlihat "Aktif" tanpa peringatan.
@@ -2724,21 +2985,43 @@ export default function AdminSystemSettings() {
   }
 
   const fetchMasterCookieStatus = useCallback(async () => {
-    if (!token) return
+    if (!token) { setMcLoadError('Status sesi Unlimited gagal dimuat: sesi login tidak tersedia.'); return }
     try {
       const res = await fetch('/api/admin/nexabot/master-cookie', { headers: { Authorization: `Bearer ${token}` } })
-      if (!res.ok) return
+      if (!res.ok) { setMcLoadError(`Status sesi Unlimited gagal dimuat (HTTP ${res.status}).`); return }
       const data = await res.json()
+      setMcLoadError(null)
       setMcStatus({
         configured: !!data.configured,
         source: data.source ?? 'none',
         mode: data.mode ?? 'unlimited-or-balance',
         daily_cap: Number(data.daily_cap) || 0,
       })
-    } catch { /* biarkan status lama kalau request gagal */ }
+    } catch { setMcLoadError('Status sesi Unlimited gagal dimuat — periksa koneksi lalu muat ulang.') }
   }, [token])
 
   useEffect(() => { fetchMasterCookieStatus() }, [fetchMasterCookieStatus])
+
+  const handleCheckMasterCookie = async () => {
+    if (!token) return
+    setMcChecking(true)
+    try {
+      const res = await fetch('/api/admin/nexabot/master-cookie/check', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+      })
+      const data = await res.json()
+      if (res.ok && data.check) {
+        setMcCheck(data.check as MasterCookieCheck)
+      } else {
+        addToast(data.error || 'Gagal memeriksa sesi Unlimited', 'error')
+      }
+    } catch {
+      addToast('Gagal memeriksa sesi Unlimited', 'error')
+    } finally {
+      setMcChecking(false)
+    }
+  }
 
   const handleSaveMasterCookie = async () => {
     if (!token || !mcInput.trim()) return
@@ -2759,8 +3042,11 @@ export default function AdminSystemSettings() {
           daily_cap: Number(data.daily_cap) || 0,
         })
         setMcInput('')
-        // Hasil cek lama tidak berlaku untuk cookie baru.
+        setMcLoadError(null)
+        // Hasil cek lama tidak berlaku untuk cookie baru — langsung buktikan
+        // sesi barunya diterima upstream, seperti simpan master key.
         setMcCheck(null)
+        await handleCheckMasterCookie()
       } else {
         addToast(data.error || 'Gagal menyimpan sesi Unlimited', 'error')
       }
@@ -2800,29 +3086,12 @@ export default function AdminSystemSettings() {
     }
   }
 
-  const handleCheckMasterCookie = async () => {
-    if (!token) return
-    setMcChecking(true)
-    try {
-      const res = await fetch('/api/admin/nexabot/master-cookie/check', {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${token}` },
-      })
-      const data = await res.json()
-      if (res.ok && data.check) {
-        setMcCheck(data.check as MasterCookieCheck)
-      } else {
-        addToast(data.error || 'Gagal memeriksa sesi Unlimited', 'error')
-      }
-    } catch {
-      addToast('Gagal memeriksa sesi Unlimited', 'error')
-    } finally {
-      setMcChecking(false)
-    }
-  }
-
   const handleSave = async () => {
-    if (!token) return
+    if (!token || saving) return
+    if (!settingsLoaded) {
+      addToast('Pengaturan belum berhasil dimuat — muat ulang dulu, form kosong tidak dikirim.', 'error')
+      return
+    }
     setSaving(true)
     try {
       const res = await fetch('/api/admin/settings', {
@@ -2864,6 +3133,7 @@ export default function AdminSystemSettings() {
 
         {/* App Settings */}
         <Section title="Application Settings" sub="General settings for the application">
+          {settingsLoadError && <div className="mb-4"><LoadErrorBanner message={settingsLoadError} onRetry={fetchData} /></div>}
           <div className="space-y-4">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
@@ -2908,8 +3178,8 @@ export default function AdminSystemSettings() {
               </div>
             </div>
 
-            <div className="flex items-center gap-3">
-              <label className="flex items-center gap-2 cursor-pointer">
+            <div className="flex flex-wrap items-center gap-3">
+              <label className="flex min-w-0 items-center gap-2 cursor-pointer">
                 <input
                   type="checkbox"
                   checked={settings.maintenance_mode === 'true'}
@@ -2918,7 +3188,7 @@ export default function AdminSystemSettings() {
                 />
                 <span className="text-sm">Global Maintenance Mode</span>
               </label>
-              <label className="flex items-center gap-2 cursor-pointer">
+              <label className="flex min-w-0 items-center gap-2 cursor-pointer">
                 <input
                   type="checkbox"
                   checked={settings.registration_open === 'true'}
@@ -2984,7 +3254,7 @@ export default function AdminSystemSettings() {
                   <div key={p.slug} className="rounded-xl border border-border bg-card/40 p-4">
                     <div className="flex items-center justify-between mb-3">
                       <span className="font-semibold text-sm">Paket {p.label}</span>
-                      <span className="text-[11px] text-muted-foreground font-mono">{p.slug}</span>
+                      <span className="min-w-0 break-all text-right text-[11px] text-muted-foreground font-mono">{p.slug}</span>
                     </div>
                     {isBoosterPackage(p.slug) && (
                       <div className="mb-3 text-[11px] text-amber-500">
@@ -3064,6 +3334,11 @@ export default function AdminSystemSettings() {
                 {nbLoadError} Tombol simpan dibekukan sampai muat ulang berhasil.
               </p>
             )}
+            {nbSaveError && !nbLoadError && (
+              <p className="w-full text-[11px] font-medium text-red-400">
+                {nbSaveError} Perbaiki isian lalu simpan lagi.
+              </p>
+            )}
           </div>
         </Section>
 
@@ -3089,7 +3364,8 @@ export default function AdminSystemSettings() {
             {PP_PROVIDERS.map((meta) => {
               const eff = ppData?.[meta.id]
               const form = ppForms[meta.id]
-              const saving = ppSaving === meta.id
+              const saving = ppSaving.includes(meta.id)
+              const resetting = ppResetting.includes(meta.id)
               const catalog = Object.entries(eff?.catalog || {}).sort(([a], [b]) => {
                 if (meta.id === 'runninghub') {
                   const ia = RH_MODEL_ORDER.indexOf(a)
@@ -3123,10 +3399,11 @@ export default function AdminSystemSettings() {
                     <button
                       type="button"
                       onClick={() => handleResetPp(meta.id)}
-                      title="Kembali ke harga bawaan kode"
-                      className="shrink-0 rounded-lg border border-border px-2.5 py-1.5 text-[11px] font-medium text-muted-foreground transition hover:bg-accent hover:text-foreground"
+                      disabled={!eff || !!ppLoadError || saving || resetting}
+                      title={!eff || ppLoadError ? 'Harga belum berhasil dimuat' : 'Kembali ke harga bawaan kode'}
+                      className="shrink-0 rounded-lg border border-border px-2.5 py-1.5 text-[11px] font-medium text-muted-foreground transition hover:bg-accent hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50"
                     >
-                      Reset bawaan
+                      {resetting ? 'Mereset…' : 'Reset bawaan'}
                     </button>
                   </div>
 
@@ -3192,7 +3469,7 @@ export default function AdminSystemSettings() {
                   )}
 
                   <div className="mt-3 flex flex-wrap items-center gap-2">
-                    <Button size="sm" onClick={() => handleSavePp(meta.id)} disabled={saving || !eff}>
+                    <Button size="sm" onClick={() => handleSavePp(meta.id)} disabled={saving || resetting || !eff || !!ppLoadError}>
                       <Save className="h-3.5 w-3.5 mr-1.5" />
                       {saving ? 'Menyimpan...' : 'Simpan'}
                     </Button>
@@ -3210,8 +3487,9 @@ export default function AdminSystemSettings() {
             })}
           </div>
           <div className="text-[11px] text-muted-foreground mt-2">
-            Harga tersimpan di database (app_settings) dan dipakai jalur potong saldo/token. Kosongkan field yang tidak ingin diubah;
-            reset akan membuang semua override dan kembali ke bawaan kode.
+            Harga tersimpan di database (app_settings) dan dipakai jalur potong saldo/token. Semua field harga wajib
+            terisi angka valid — field kosong/invalid ditolak, tidak diam-diam dilewati. Reset membuang semua override
+            dan kembali ke bawaan kode.
           </div>
         </Section>
 
@@ -3289,9 +3567,16 @@ export default function AdminSystemSettings() {
                   <CheckCircle className="h-3 w-3" />
                   Aktif — {mkStatus.source === 'database' ? 'dari dashboard' : 'dari .env'}
                 </span>
+              ) : mkLoadError ? (
+                <span className="inline-flex max-w-full items-center gap-1.5 rounded-full bg-red-500/10 border border-red-500/30 px-2.5 py-0.5 text-[11px] text-red-400">
+                  <AlertTriangle className="h-3 w-3 shrink-0" />
+                  Gagal dimuat
+                </span>
+              ) : mkStatus === null ? (
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-card border border-border px-2.5 py-0.5 text-[11px] text-muted-foreground">Memuat status…</span>
               ) : (
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-500/10 border border-amber-500/30 px-2.5 py-0.5 text-[11px] text-amber-400">
-                  <AlertTriangle className="h-3 w-3" />
+                <span className="inline-flex max-w-full items-center gap-1.5 rounded-full bg-amber-500/10 border border-amber-500/30 px-2.5 py-0.5 text-[11px] text-amber-400">
+                  <AlertTriangle className="h-3 w-3 shrink-0" />
                   Belum diatur — member hanya bisa lewat sesi cookie server (bila ada)
                 </span>
               )}
@@ -3299,6 +3584,7 @@ export default function AdminSystemSettings() {
                 <span className="text-[11px] text-amber-400">Mode di .env: off (kunci tidak dipakai)</span>
               )}
             </div>
+            {mkLoadError && <LoadErrorBanner message={mkLoadError} onRetry={fetchMasterKeyStatus} />}
 
             <p className="mt-2 text-[12px] text-muted-foreground leading-relaxed">
               Member yang sudah top up saldo atau punya Paket Unlimited aktif generate lewat kredensial
@@ -3378,9 +3664,9 @@ export default function AdminSystemSettings() {
             )}
 
             <div className="mt-2 text-[11px] text-muted-foreground leading-relaxed">
-              Urutan yang dipakai server: kunci dashboard → <code>NEXABOT_MASTER_API_KEY</code> di .env →
+              Urutan yang dipakai server: kunci dashboard → <code className="break-all">NEXABOT_MASTER_API_KEY</code> di .env →
               tidak tersedia. Batas harian dan mode tetap diatur lewat env
-              (<code>NEXABOT_MASTER_KEY_MODE</code>, <code>NEXABOT_MASTER_DAILY_CAP</code>).
+              (<code className="break-all">NEXABOT_MASTER_KEY_MODE</code>, <code className="break-all">NEXABOT_MASTER_DAILY_CAP</code>).
             </div>
           </div>
         </Section>
@@ -3398,13 +3684,21 @@ export default function AdminSystemSettings() {
                   <CheckCircle className="h-3 w-3" />
                   Aktif — {studioKeyStatus.source === 'database' ? 'dari dashboard' : 'dari .env'}
                 </span>
+              ) : studioLoadError ? (
+                <span className="inline-flex max-w-full items-center gap-1.5 rounded-full bg-red-500/10 border border-red-500/30 px-2.5 py-0.5 text-[11px] text-red-400">
+                  <AlertTriangle className="h-3 w-3 shrink-0" />
+                  Gagal dimuat
+                </span>
+              ) : studioKeyStatus === null ? (
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-card border border-border px-2.5 py-0.5 text-[11px] text-muted-foreground">Memuat status…</span>
               ) : (
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-500/10 border border-amber-500/30 px-2.5 py-0.5 text-[11px] text-amber-400">
-                  <AlertTriangle className="h-3 w-3" />
+                <span className="inline-flex max-w-full items-center gap-1.5 rounded-full bg-amber-500/10 border border-amber-500/30 px-2.5 py-0.5 text-[11px] text-amber-400">
+                  <AlertTriangle className="h-3 w-3 shrink-0" />
                   Belum diatur — AI Studio hanya jalan dengan API key Gemini milik member
                 </span>
               )}
             </div>
+            {studioLoadError && <LoadErrorBanner message={studioLoadError} onRetry={fetchStudioKeyStatus} />}
 
             <p className="mt-2 text-[12px] text-muted-foreground leading-relaxed">
               Relay <code>/api/public/studio-ai</code> memakai kunci ini untuk member <b>Pro / Unlimited</b>
@@ -3472,9 +3766,16 @@ export default function AdminSystemSettings() {
                   <CheckCircle className="h-3 w-3" />
                   Aktif — cookie tersimpan di server
                 </span>
+              ) : mcLoadError ? (
+                <span className="inline-flex max-w-full items-center gap-1.5 rounded-full bg-red-500/10 border border-red-500/30 px-2.5 py-0.5 text-[11px] text-red-400">
+                  <AlertTriangle className="h-3 w-3 shrink-0" />
+                  Gagal dimuat
+                </span>
+              ) : mcStatus === null ? (
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-card border border-border px-2.5 py-0.5 text-[11px] text-muted-foreground">Memuat status…</span>
               ) : (
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-500/10 border border-amber-500/30 px-2.5 py-0.5 text-[11px] text-amber-400">
-                  <AlertTriangle className="h-3 w-3" />
+                <span className="inline-flex max-w-full items-center gap-1.5 rounded-full bg-amber-500/10 border border-amber-500/30 px-2.5 py-0.5 text-[11px] text-amber-400">
+                  <AlertTriangle className="h-3 w-3 shrink-0" />
                   Belum diatur — jalur sesi server tidak tersedia
                 </span>
               )}
@@ -3482,6 +3783,7 @@ export default function AdminSystemSettings() {
                 <span className="text-[11px] text-amber-400">Mode di .env: off (sesi tidak dipakai)</span>
               )}
             </div>
+            {mcLoadError && <LoadErrorBanner message={mcLoadError} onRetry={fetchMasterCookieStatus} />}
 
             <p className="mt-2 text-[12px] text-muted-foreground leading-relaxed">
               Paket Unlimited hanya dihormati lewat cookie login web (endpoint <code>/api/v1/generate</code>),
@@ -3628,14 +3930,18 @@ export default function AdminSystemSettings() {
         <KiePoolSection token={token} addToast={addToast} />
 
         {/* Save Button */}
-        <div className="flex items-center gap-3 mt-6">
-          <Button onClick={handleSave} disabled={saving}>
+        <div className="flex flex-wrap items-center gap-3 mt-6">
+          <Button onClick={handleSave} disabled={saving || !settingsLoaded} title={!settingsLoaded ? 'Pengaturan belum berhasil dimuat' : undefined}>
             <Save className={`h-4 w-4 mr-2 ${saving ? 'animate-spin' : ''}`} />
             {saving ? 'Saving...' : 'Save Settings'}
           </Button>
-          <Button variant="outline" onClick={fetchData} disabled={loading}>
-            <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
+          <Button variant="outline" onClick={fetchData} disabled={refreshing || loading} aria-label="Muat ulang pengaturan">
+            <RefreshCw className={`h-4 w-4 mr-2 ${refreshing ? 'animate-spin' : ''}`} />
+            {refreshing ? 'Memuat ulang…' : 'Muat ulang pengaturan'}
           </Button>
+          {!settingsLoaded && (
+            <span className="text-[11px] text-red-400">Save Settings aktif setelah pengaturan berhasil dimuat.</span>
+          )}
         </div>
       </PageContent>
     </div>
