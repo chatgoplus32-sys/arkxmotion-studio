@@ -133,10 +133,14 @@ pm2_nyalakan() {
 npm_ci() {
   STAGE="npm-ci"
   log "package-lock berubah — npm ci"
-  timeout -k 10 900 npm ci --no-audit --no-fund --prefer-offline && return 0
+  # NODE_ENV=development wajib: script ini di-spawn route deployWebhook di
+  # dalam aplikasi yang env-nya NODE_ENV=production — npm ci dengan
+  # NODE_ENV=production melewatkan SELURUH devDependencies (vite/tsc
+  # hilang, build gagal MODULE_NOT_FOUND; live 26 Des 2026 target 1e4fb5c9).
+  timeout -k 10 900 env NODE_ENV=development npm ci --no-audit --no-fund --prefer-offline && return 0
   log "npm ci gagal — ulangi tanpa prefer-offline"
   sleep "$RETRY_DELAY"
-  timeout -k 10 900 npm ci --no-audit --no-fund
+  timeout -k 10 900 env NODE_ENV=development npm ci --no-audit --no-fund
 }
 
 # Kembalikan disk ke commit live lama (build gagal: versi lama tetap jalan,
