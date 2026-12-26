@@ -433,6 +433,7 @@ test('pembersih watermark gagal: video asli tetap disimpan, varian tetap done', 
   assert.deepEqual(calls.simpanBuf, [[1, 2, 3]], 'buffer asli dari unduhan yang disimpan')
   assert.deepEqual(calls.refund, [], 'saldo tidak direfund — video tetap jadi')
   assert.ok(bacaBulkRunUntukKlien(akhir).log_lines.some((l) => l.includes('video asli disimpan')))
+  assert.match(varianDb(ids[0]).error, /Peringatan: watermark belum berhasil dibersihkan/, 'gagal remover ditandai di varian, bukan diam')
 })
 
 test('satu varian gagal tidak menghentikan antrean; saldo varian gagal direfund', async () => {

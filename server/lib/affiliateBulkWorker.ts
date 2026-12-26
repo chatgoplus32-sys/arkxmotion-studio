@@ -733,7 +733,7 @@ export function buatDepsDefault(): BulkDeps {
     submit: (payload) => submitNexabotOmniSession(payload),
     pollStatus: (taskId, accountId) => fetchNexabotOmniStatusSession(taskId, accountId),
     unduh: (taskId, accountId) => fetchNexabotOmniDownloadSession(taskId, accountId),
-    bersihkan: (buf) => cleanVideoWatermark(buf, { normalisasiAudio: true }),
+    bersihkan: (buf) => cleanVideoWatermark(buf, { normalisasiAudio: true, bergerak: true }), // mode bergerak seperti Shorts/Drama Cina: deteksi berkala+interpolasi+verifikasi akhir (statis terbukti watermark lolos 27 Des 2026)
     narasi: (buf, userId, script, cta, style, durasiDetik, audioMode) => jaminNarasiAffiliate(buf, { userId, script, cta, style, durationSeconds: durasiDetik, audioMode }),
     simpan: simpanHasilDefault,
     ambilMedia: (url, label) => ambilMediaReferensi(url, label),
@@ -851,12 +851,13 @@ function selesaikanVarian(
   userId: number,
   resultUrl: string,
   kepemilikan?: { runId: number; jobId: string },
+  peringatan = '',
 ): boolean {
   if (!resultUrlValid(resultUrl)) return false
   const info = db.prepare(
-    `UPDATE affiliate_auto_variant SET status = 'done', result_url = ?, error = '', updated_at = CURRENT_TIMESTAMP
+    `UPDATE affiliate_auto_variant SET status = 'done', result_url = ?, error = ?, updated_at = CURRENT_TIMESTAMP
      WHERE id = ? AND user_id = ? AND status = 'generating'`,
-  ).run(resultUrl, variantId, userId)
+  ).run(resultUrl, peringatan.slice(0, 500), variantId, userId)
   if (info.changes > 0) return true
   // Penyelamatan hasil yang sudah dibayar/dihasilkan: varian bisa terlanjur
   // ditandai 'failed' (mis. pulihkanVarianMacet saat unduh/bersihkan lama)
@@ -867,9 +868,9 @@ function selesaikanVarian(
   const job = ambilJobBulk(kepemilikan.runId, variantId)
   if (!job || job.status !== 'running' || job.upstream_job_id !== kepemilikan.jobId) return false
   const pulih = db.prepare(
-    `UPDATE affiliate_auto_variant SET status = 'done', result_url = ?, error = '', updated_at = CURRENT_TIMESTAMP
+    `UPDATE affiliate_auto_variant SET status = 'done', result_url = ?, error = ?, updated_at = CURRENT_TIMESTAMP
      WHERE id = ? AND user_id = ? AND status = 'failed'`,
-  ).run(resultUrl, variantId, userId)
+  ).run(resultUrl, peringatan.slice(0, 500), variantId, userId)
   return pulih.changes > 0
 }
 
@@ -1514,9 +1515,11 @@ async function prosesSatuVarianBulkDalam(
         // Bersihkan watermark SEBELUM disimpan sebagai hasil final — di
         // dalam semaphore unduhan yang sama. Gagal bersih BUKAN gagal
         // varian: video sudah dibayar, video asli tetap disimpan.
+        let peringatanWatermark = ''
         try {
           const bersih = await deps.bersihkan(buf)
           buf = bersih.buffer
+          if (!bersih.applied) peringatanWatermark = `Peringatan: watermark belum berhasil dibersihkan otomatis${bersih.reason ? ` (${String(bersih.reason).slice(0, 160)})` : ''} — periksa pojok kanan-bawah sebelum diunggah/diunduh.`
           tambahLogBulkRun(
             runId,
             bersih.applied
@@ -1524,6 +1527,7 @@ async function prosesSatuVarianBulkDalam(
               : `Watermark tidak dibersihkan (${bersih.reason || bersih.via}) — video asli disimpan: ${label}`,
           )
         } catch (e: any) {
+          peringatanWatermark = `Peringatan: watermark belum berhasil dibersihkan otomatis (${String(e?.message || e).slice(0, 160)}) — periksa pojok kanan-bawah sebelum diunggah/diunduh.`
           tambahLogBulkRun(runId, `Pembersih watermark gagal (${String(e?.message || e).slice(0, 120)}) — video asli disimpan: ${label}`)
         }
         cekBerhentiFinishing()
@@ -1540,7 +1544,7 @@ async function prosesSatuVarianBulkDalam(
           tambahLogBulkRun(runId, `Perlu generate ulang: ${label} — ${pesan}`)
           return 'gagal'
         }
-        if (!selesaikanVarian(variant.id, userId, url, { runId, jobId })) {
+        if (!selesaikanVarian(variant.id, userId, url, { runId, jobId }, peringatanWatermark)) {
           throw new Error(resultUrlValid(url)
             ? `Status varian berubah di tengah generate dan tidak bisa dipulihkan (job ${jobId}).`
             : `URL hasil tidak valid (${ringkasUrlHasil(url)}) (job ${jobId}).`)

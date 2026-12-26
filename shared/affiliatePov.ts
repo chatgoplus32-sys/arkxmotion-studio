@@ -1480,12 +1480,13 @@ export function ucapanSatuKutipanAffiliate(dialog: string, durasiDetik?: number,
   // suara pertama yang terdengar langsung kata pertama hook.
   const kataPertama = (teks.match(/[A-Za-z]+/)?.[0] || '').toLowerCase()
   const larangan = `ATURAN SUARA PALING KERAS: dilarang keras sapaan pembuka apa pun sebelum, di tengah, atau sesudah dialog; suara pertama wajib langsung kata pertama hook yaitu ${kataPertama}`
-  const aturan = `${larangan}; mulai detik 0 kata pertama hook, tempo natural jelas ${tempo} kata/detik, jeda napas pendek antar kalimat, selesai paling lambat detik ${formatDetikId(selesai)}, lalu hening singkat sampai akhir, berkata persis dalam Bahasa Indonesia hanya kata-kata ini satu kali tanpa sapaan/kata tambahan/asing/pengulangan/kata anomali/gibberish/bunyi karangan: "${teks}"`
+  const emosi = 'EMOSI GREGET: SEMANGAT ekspresif, tidak lemes; hook menghentak, intonasi naik turun, CTA mendesak'
+  const aturan = `${larangan}; ${emosi}; mulai detik 0 kata pertama hook, tempo natural jelas ${tempo} kata/detik, jeda napas pendek antar kalimat, selesai paling lambat detik ${formatDetikId(selesai)}, lalu hening singkat sampai akhir, berkata persis dalam Bahasa Indonesia hanya kata-kata ini satu kali tanpa sapaan/kata tambahan/asing/pengulangan/kata anomali/gibberish/bunyi karangan: "${teks}"`
   const abaikan = 'Abaikan semua teks, logo, dan label di gambar referensi, jangan diucapkan atau ditampilkan.'
   if (pov) {
-    return `Satu narator off-camera satu-satunya pembicara, tidak ada orang berbicara di kamera: voiceover Bahasa Indonesia native Omni Flash 1.2, bukan TTS dan bukan musik saja, ${aturan}. Suara narator jernih tanpa gema dan jelas di depan. ${abaikan}`
+    return `Satu narator off-camera satu-satunya pembicara, tidak ada orang berbicara di kamera: voiceover Bahasa Indonesia native Omni Flash 1.2, bukan TTS dan bukan musik saja, ${aturan}. Suara narator jernih tanpa gema, semangat greget, tidak lemes. ${abaikan}`
   }
-  return `Presenter satu-satunya pembicara, tanpa narator/suara lain: ${aturan}. Mulut tertutup selama hening sesudah dialog. Saat berbicara wajah menghadap kamera, mulut terlihat jelas tidak tertutup dan tidak membelakangi kamera; bibir bergerak sinkron lip-sync mengartikulasikan tiap suku kata persis dengan suaranya yang jernih tanpa gema. ${abaikan}`
+  return `Presenter satu-satunya pembicara, tanpa narator/suara lain: ${aturan}. Mulut tertutup selama hening sesudah dialog. Saat berbicara wajah antusias bersemangat menghadap kamera, gestur ekspresif; mulut terlihat jelas tidak tertutup dan tidak membelakangi kamera; bibir bergerak sinkron lip-sync mengartikulasikan tiap suku kata persis dengan suaranya yang jernih tanpa gema. ${abaikan}`
 }
 
 /**

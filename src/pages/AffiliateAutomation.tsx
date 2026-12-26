@@ -1023,6 +1023,9 @@ export default function AffiliateAutomationPage() {
             if (saved.narasi?.anomali) {
               anomaliFinal = `Audio masih anomali sesudah ${percobaan}x generate ulang (${saved.narasi.reason || 'cek suara videonya'}) — perlu generate ulang manual, hasil ini belum bersih.`
               toast(anomaliFinal, 'error')
+            } else if (saved.watermark && !saved.watermark.applied) {
+              anomaliFinal = 'Peringatan: watermark belum berhasil dibersihkan otomatis — periksa pojok kanan-bawah sebelum diunggah/diunduh.'
+              toast(anomaliFinal, 'error')
             } else if (saved.narasi && !saved.narasi.applied) {
               toast(`Video selesai, tapi narasi gagal ditangani (${saved.narasi.reason || 'tanpa keterangan'}) — cek suara videonya`, 'error')
             } else if (saved.narasi?.sumber === 'tts-fallback') {
@@ -1076,10 +1079,10 @@ export default function AffiliateAutomationPage() {
         } catch { /* url relatif: pakai apa adanya */ }
         return url
       })()
-      const selesai = await api(`/variants/${v.id}/complete`, { method: 'POST', body: JSON.stringify({ result_url: urlSimpan, ...(anomaliFinal ? { status: 'needs_retry', error: anomaliFinal } : {}) }) })
+      const selesai = await api(`/variants/${v.id}/complete`, { method: 'POST', body: JSON.stringify({ result_url: urlSimpan, ...(anomaliFinal ? (anomaliFinal.startsWith('Peringatan: watermark') ? { error: anomaliFinal } : { status: 'needs_retry', error: anomaliFinal }) : {}) }) })
       setVariants((rows) => rows.map((r) => (r.id === v.id ? selesai.variant : r)))
       hapusUnduhanSementara(v.id)
-      if (anomaliFinal) throw new Error(anomaliFinal)
+      if (anomaliFinal && !anomaliFinal.startsWith('Peringatan: watermark')) throw new Error(anomaliFinal)
       return url
     } catch (e: any) {
       if (anomaliFinal) throw e
@@ -1308,7 +1311,7 @@ export default function AffiliateAutomationPage() {
   // belum tersimpan ke server sesinya (unduhanSementara) supaya tidak
   // hilang. File diunduh berurutan (video besar) dengan progres di status.
   const downloadSemuaVideo = async () => {
-    const siap = variants.filter((v) => (v.status === 'done' && v.result_url) || unduhanSementara[v.id])
+    const siap = variants.filter((v) => (v.status === 'done' && v.result_url && !String(v.error || '').startsWith('Peringatan: watermark')) || unduhanSementara[v.id])
     if (!siap.length || busyRef.current) return
     const camp = campaigns.find((c) => c.id === campaignId)
     aturBusy('download-all')
@@ -1360,7 +1363,7 @@ export default function AffiliateAutomationPage() {
     aiStudio: summary?.aiStudio ?? null,
     adaKunciPribadi: kunciGeminiPribadi().length > 0,
   })
-  const jumlahVideoSiapUnduh = variants.filter((v) => (v.status === 'done' && v.result_url) || unduhanSementara[v.id]).length
+  const jumlahVideoSiapUnduh = variants.filter((v) => (v.status === 'done' && v.result_url && !String(v.error || '').startsWith('Peringatan: watermark')) || unduhanSementara[v.id]).length
   // Harga generate satuan dari wallet server; sebelum wallet termuat jangan
   // menampilkan angka tebakan — tulis sedang dimuat.
   const adminPage = user?.role === 'admin'
@@ -1894,7 +1897,7 @@ export default function AffiliateAutomationPage() {
                   <video src={v.result_url} controls className="max-h-80 rounded-lg" />
                   <a href={v.result_url} download target="_blank" rel="noreferrer"
                     className="inline-flex items-center gap-2 rounded-lg border border-border px-3 py-1.5 text-sm font-medium">
-                    <Download className="h-4 w-4" /> Download video
+                    <Download className="h-4 w-4" /> {String(v.error || '').startsWith('Peringatan: watermark') ? 'Download video (watermark belum bersih)' : 'Download video bersih tanpa watermark'}
                   </a>
                 </div>
               )}

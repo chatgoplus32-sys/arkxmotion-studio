@@ -1181,7 +1181,7 @@ test('audit final: rapikan narasi AI, outfit tak tabrakan varian, berjalan tanpa
   assert.match(halaman, /CTA \(ikut diucapkan di akhir narasi\)/)
   assert.match(halaman, /Gaya model berjalan paling bagus dengan minimal 2 varian/)
   const worker = fs.readFileSync(new URL('../server/lib/affiliateBulkWorker.ts', import.meta.url), 'utf8')
-  assert.match(worker, /cleanVideoWatermark\(buf, \{ normalisasiAudio: true \}\)/)
+  assert.match(worker, /cleanVideoWatermark\(buf, \{ normalisasiAudio: true, bergerak: true \}\)/)
   assert.match(worker, /!gayaPovAffiliate\(campaign\.style\)/)
   const cleaner = fs.readFileSync(new URL('../server/lib/watermarkCleaner.ts', import.meta.url), 'utf8')
   assert.match(cleaner, /loudnorm=I=-16:TP=-1\.5:LRA=11/)
@@ -1735,7 +1735,7 @@ test('dialog diabaikan Omni: satu kutipan utuh tanpa blok meta, negasi paling ti
     assert.ok(p.startsWith('Video vertikal'), `${style}: adegan natural membuka prompt`)
     assert.match(p, /Presenter satu-satunya pembicara, tanpa narator\/suara lain:/, `${style}: speaker lock satu pembicara`)
     assert.match(p, /berkata persis dalam Bahasa Indonesia hanya kata-kata ini satu kali tanpa sapaan\/kata tambahan\/asing\/pengulangan\/kata anomali\/gibberish\/bunyi karangan:/, style)
-    assert.match(p, /Saat berbicara wajah menghadap kamera, mulut terlihat jelas tidak tertutup dan tidak membelakangi kamera/, style)
+    assert.match(p, /wajah antusias bersemangat menghadap kamera.*mulut terlihat jelas tidak tertutup dan tidak membelakangi kamera/, style)
     assert.doesNotMatch(p, /DIALOGUE LOCK|SPOKEN LANGUAGE LOCK|FINAL DIALOGUE LOCK|NEGATIVE PROMPT/, `${style}: tanpa blok meta berlapis`)
     assert.doesNotMatch(p, /premium nyaman stylish|Rivilla/, `${style}: nama/deskripsi produk tidak masuk prompt ucapan`)
     const terkutip = [...p.matchAll(/"([^"]+)"/g)].map((m) => m[1])
@@ -1849,7 +1849,7 @@ test('semua gaya affiliate: hook tajam, anti-Halo, CTA persis, karakter konsiste
     } else {
       assert.ok(p.startsWith('Video vertikal'), style)
       assert.match(p, /Presenter satu-satunya pembicara, tanpa narator\/suara lain/, style)
-      assert.match(p, /Saat berbicara wajah menghadap kamera, mulut terlihat jelas tidak tertutup dan tidak membelakangi kamera/, style)
+      assert.match(p, /wajah antusias bersemangat menghadap kamera.*mulut terlihat jelas tidak tertutup dan tidak membelakangi kamera/, style)
       assert.match(p, /Mulut tertutup selama hening sesudah dialog/, style)
       if (style !== 'Pamer Varian Pegang Hanger') {
         assert.match(p, /dark sunglasses or eyeglasses if present in the photo, worn in every frame/, style)
@@ -1881,7 +1881,7 @@ test('dialog natural satu napas: katalog kaku dibangun ulang, prompt ringkas', a
   const berjalan = susunPromptBerorangAffiliate({ ...base, berjalan: true })
   const hanger = susunPromptBerorangAffiliate({ ...base, hanger: true })
   assert.ok(berjalan.length < 5900, `prompt berjalan ringkas: ${berjalan.length}`)
-  assert.ok(hanger.length < 2600, `prompt hanger ringkas: ${hanger.length}`)
+  assert.ok(hanger.length < 2850, `prompt hanger ringkas: ${hanger.length}`)
   assert.equal([...berjalan.matchAll(/"([^"]+)"/g)].length, 1, 'dialog tepat satu kutipan utuh, tidak dipecah per fase/diulang berlapis')
   assert.equal([...hanger.matchAll(/"([^"]+)"/g)].length, 1, 'hanger tepat satu kutipan dialog utuh')
   assert.match(berjalan, /shot samping profil/)
@@ -2133,7 +2133,7 @@ test('regresi 26 Des 2026 malam: satu kutipan semua gaya, 10 seed berjalan lokas
       assert.match(p, /lalu hening singkat sampai akhir/, style)
     } else {
       assert.match(p, /Presenter satu-satunya pembicara, tanpa narator\/suara lain/, style)
-      assert.match(p, /Saat berbicara wajah menghadap kamera, mulut terlihat jelas tidak tertutup dan tidak membelakangi kamera/, style)
+      assert.match(p, /wajah antusias bersemangat menghadap kamera.*mulut terlihat jelas tidak tertutup dan tidak membelakangi kamera/, style)
       assert.match(p, /bibir bergerak sinkron lip-sync mengartikulasikan tiap suku kata/, style)
       assert.match(p, /Mulut tertutup selama hening sesudah dialog/, style)
     }
@@ -2352,4 +2352,18 @@ test('regresi 27 Des 2026: script terstruktur hook menantang + detail produk + C
   assert.equal(`${contoh.script} ${contoh.cta}`,
     'Masih salah pilih Kaos denim buat harian? Bahannya semi katun, terasa adem dipakai. Terus nah Kaos abu abu. Klik keranjang sekarang jangan sampai habis.')
   assert.equal(hitungKataAffiliate(`${contoh.script} ${contoh.cta}`), 24)
+})
+
+test('emosi greget + watermark bergerak affiliate semua jalur (27 Des 2026)', () => {
+  const fsx = fs
+  const bulk = fsx.readFileSync(new URL('../server/lib/affiliateBulkWorker.ts', import.meta.url), 'utf8')
+  const nexabot = fsx.readFileSync(new URL('../server/routes/nexabot.ts', import.meta.url), 'utf8')
+  assert.match(bulk, /bergerak: true/, 'bulk mode bergerak seperti Shorts/Drama Cina')
+  assert.match(nexabot, /bergerak: hasilAffiliate/, 'satuan affiliate mode bergerak')
+  const pov = fsx.readFileSync(new URL('../shared/affiliatePov.ts', import.meta.url), 'utf8')
+  assert.match(pov, /EMOSI GREGET/)
+  assert.match(pov, /hook menghentak/)
+  assert.match(pov, /intonasi naik turun/)
+  assert.match(pov, /CTA mendesak/)
+  assert.match(pov, /wajah antusias bersemangat/)
 })

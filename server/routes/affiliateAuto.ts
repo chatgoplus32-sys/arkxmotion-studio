@@ -770,7 +770,7 @@ router.post('/variants/:id/complete', authenticateToken, (req: AuthRequest, res:
   const perluUlang = req.body?.status === 'needs_retry'
   const pesanUlang = perluUlang
     ? teks(req.body?.error, 500) || 'Audio masih anomali sesudah generate ulang — perlu generate ulang manual, hasil ini belum bersih.'
-    : ''
+    : teks(req.body?.error, 500) // done + peringatan (mis. watermark belum bersih) tetap ditandai
   const ubah = db.prepare(
     "UPDATE affiliate_auto_variant SET status = ?, result_url = ?, error = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND user_id = ? AND status = 'generating'",
   ).run(perluUlang ? 'needs_retry' : 'done', resultUrl, pesanUlang, id, req.user!.id)

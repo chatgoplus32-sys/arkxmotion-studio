@@ -2842,8 +2842,13 @@ async function simpanHasilJob(
         }
         // Hasil Affiliate Automation (nama file affiliate-auto-*) sekalian
         // dinormalisasi volumenya supaya narasi voiceover jelas terdengar.
+        const hasilAffiliate = String(req.body?.filename || '').startsWith('affiliate-auto-')
         bersih = await cleanVideoIfVideo(bufferHasil, sniffedHasil.mimeType, sniffedHasil.ext, {
-          normalisasiAudio: String(req.body?.filename || '').startsWith('affiliate-auto-'),
+          normalisasiAudio: hasilAffiliate,
+          // Affiliate semua gaya mode bergerak seperti Shorts/Drama Cina
+          // (deteksi berkala+interpolasi+verifikasi akhir); mode statis
+          // satu plan terbukti watermark masih muncul 27 Des 2026.
+          bergerak: hasilAffiliate,
         })
       }
       watermark = { applied: bersih.applied, via: bersih.via }
