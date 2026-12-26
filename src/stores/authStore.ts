@@ -43,6 +43,9 @@ const TOKEN_KEY = 'arkxmotion_token'
 const REFRESH_KEY = 'arkxmotion_refresh'
 const REQUEST_TIMEOUT_MS = 12000
 
+/** Satu permintaan /refresh pada satu waktu (lihat refresh() di bawah). */
+let refreshInFlight: Promise<boolean> | null = null
+
 /** Pesan server harus sampai ke form; jangan ditelan jadi "Network error". */
 async function readErrorMessage(response: Response, fallback: string): Promise<string> {
   let body: any = null
@@ -142,17 +145,35 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   },
 
   refresh: async () => {
-    const rt = get().refreshToken || localStorage.getItem(REFRESH_KEY)
+    // Refresh token dirotasi server tiap /refresh: token lama hanya hidup
+    // sebentar (masa grace). localStorage dipakai bersama antar-tab, jadi
+    // baca dari sana lebih dulu — state in-memory tab ini bisa basi kalau
+    // tab lain baru saja merotasi. Permintaan yang sedang jalan dipakai
+    // bersama supaya pemanggil serentak tidak saling merotasi.
+    if (refreshInFlight) return refreshInFlight
+    const stored = typeof localStorage === 'undefined' ? null : localStorage.getItem(REFRESH_KEY)
+    const rt = stored || get().refreshToken
     if (!rt) return false
-    try {
-      const res = await fetch('/api/auth/refresh', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ refreshToken: rt }), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) })
-      if (!res.ok) return false
-      const data = await res.json()
-      if (!data?.token) return false
-      localStorage.setItem(TOKEN_KEY, data.token)
-      set({ token: data.token, isAuthenticated: true })
-      return true
-    } catch { return false }
+    refreshInFlight = (async () => {
+      try {
+        const res = await fetch('/api/auth/refresh', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ refreshToken: rt }), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) })
+        if (!res.ok) return false
+        const data = await res.json()
+        if (!data?.token) return false
+        localStorage.setItem(TOKEN_KEY, data.token)
+        // Simpan token hasil rotasi. Respons grace (tab yang kalah balapan
+        // rotasi) sengaja tidak membawa refreshToken — token current yang
+        // sudah tersimpan tidak boleh ditimpa token lama.
+        if (data.refreshToken) localStorage.setItem(REFRESH_KEY, data.refreshToken)
+        set({
+          token: data.token,
+          refreshToken: data.refreshToken || (typeof localStorage === 'undefined' ? null : localStorage.getItem(REFRESH_KEY)) || rt,
+          isAuthenticated: true,
+        })
+        return true
+      } catch { return false } finally { refreshInFlight = null }
+    })()
+    return refreshInFlight
   },
 
   refreshIfExpiring: async () => {

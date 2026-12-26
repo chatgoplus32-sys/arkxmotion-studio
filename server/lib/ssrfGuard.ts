@@ -1,5 +1,6 @@
 import dns from 'node:dns/promises'
 import { BlockList, isIP } from 'node:net'
+import { Agent, fetch as undiciFetch } from 'undici'
 
 /**
  * Penjaga SSRF untuk relay publik — satu tempat untuk semua validasi URL/task.
@@ -150,23 +151,101 @@ export function isBlockedResolvedAddress(address: string): boolean {
   return true
 }
 
+export interface ResolvedAddress {
+  address: string
+  family: number
+}
+
 /**
  * Resolve hostname dan tolak bila ada satu pun alamat yang privat/internal.
  * Gagal resolve juga ditolak (fail-closed): jangan fetch host yang tidak
- * bisa dipastikan alamatnya.
+ * bisa dipastikan alamatnya. Mengembalikan alamat tervalidasi supaya
+ * pemanggil bisa mem-pin koneksi ke alamat itu (anti DNS-rebinding TOCTOU:
+ * validasi lalu `fetch` biasa me-resolve ULANG, dan jawaban DNS kedua —
+ * TTL 0, dikendalikan penyerang — bisa menunjuk IP internal).
  */
-async function assertResolvesPublic(hostname: string): Promise<void> {
-  let records: { address: string }[]
+export async function resolvePublicAddresses(
+  hostname: string,
+  lookup?: (hostname: string) => Promise<Array<{ address: string; family?: number }>>,
+  isBlocked: (address: string) => boolean = isBlockedResolvedAddress,
+): Promise<ResolvedAddress[]> {
+  let records: Array<{ address: string; family?: number }>
   try {
-    records = await dns.lookup(hostname, { all: true, verbatim: true })
+    records = lookup
+      ? await lookup(hostname)
+      : await dns.lookup(hostname, { all: true, verbatim: true })
   } catch {
     throw new Error('Domain tidak dapat di-resolve')
   }
   if (records.length === 0) throw new Error('Domain tidak dapat di-resolve')
+  const out: ResolvedAddress[] = []
   for (const record of records) {
-    if (isBlockedResolvedAddress(record.address)) {
+    if (isBlocked(record.address)) {
       throw new Error('Alamat hasil resolve tidak diizinkan')
     }
+    out.push({ address: record.address, family: record.family || isIP(record.address) || 4 })
+  }
+  return out
+}
+
+async function assertResolvesPublic(hostname: string): Promise<void> {
+  await resolvePublicAddresses(hostname)
+}
+
+/**
+ * Lookup DNS yang HANYA mengembalikan alamat tervalidasi, apa pun hostname
+ * yang ditanyakan stack jaringan. Inilah pin-nya: koneksi TCP/TLS pergi ke
+ * IP hasil validasi, sedangkan Host header + SNI + verifikasi sertifikat
+ * tetap memakai hostname asli dari URL (undici menurunkan ketiganya dari
+ * URL, bukan dari hasil lookup).
+ */
+export function pinnedLookup(addresses: ResolvedAddress[]) {
+  return (
+    _hostname: string,
+    options: { all?: boolean; family?: number } | ((err: Error | null, address?: unknown, family?: number) => void),
+    callback?: (err: Error | null, address?: unknown, family?: number) => void,
+  ): void => {
+    const cb = (typeof options === 'function' ? options : callback) as (
+      err: Error | null,
+      address?: unknown,
+      family?: number,
+    ) => void
+    const opts = typeof options === 'function' ? {} : options
+    const cocok = opts.family ? addresses.filter((a) => a.family === opts.family) : addresses
+    const pakai = cocok.length > 0 ? cocok : addresses
+    if (opts.all) {
+      cb(null, pakai.map((a) => ({ address: a.address, family: a.family })))
+    } else {
+      cb(null, pakai[0].address, pakai[0].family)
+    }
+  }
+}
+
+/**
+ * Fetch ke URL dengan koneksi di-pin ke `addresses` (hasil
+ * resolvePublicAddresses). Agent per-request ditutup begitu respons
+ * diterima: undici menunggu body selesai dikonsumsi sebelum menutup
+ * soket, jadi pemanggil tetap bisa men-stream body-nya.
+ * Alamat kosong (IP literal yang sudah divalidasi / origin sendiri)
+ * berarti fetch biasa tanpa pin.
+ */
+export async function fetchPinned(
+  url: URL | string,
+  init: RequestInit,
+  addresses: ResolvedAddress[],
+): Promise<Response> {
+  if (addresses.length === 0) return fetch(url, init)
+  const agent = new Agent({ connect: { lookup: pinnedLookup(addresses) as never } })
+  try {
+    const res = await undiciFetch(url.toString(), {
+      ...(init as Record<string, unknown>),
+      dispatcher: agent,
+    } as never)
+    void agent.close().catch(() => {})
+    return res as unknown as Response
+  } catch (err) {
+    void agent.close().catch(() => {})
+    throw err
   }
 }
 
@@ -218,6 +297,17 @@ export const MAX_CONCURRENT_CLEANS = 2
 
 /** URL publik http/https port 80/443, tanpa kredensial, resolve harus publik. */
 export async function assertSafePublicUrl(raw: unknown): Promise<URL> {
+  return (await validateSafePublicUrl(raw)).url
+}
+
+/**
+ * Sama seperti assertSafePublicUrl, tapi ikut mengembalikan alamat hasil
+ * resolve tervalidasi untuk di-pin ke koneksi (fetchPinned). IP literal
+ * publik tidak butuh pin — alamatnya sudah tertulis di URL.
+ */
+export async function validateSafePublicUrl(
+  raw: unknown,
+): Promise<{ url: URL; addresses: ResolvedAddress[] }> {
   if (typeof raw !== 'string' || !raw) throw new Error('URL tidak valid')
   let parsed: URL
   try { parsed = new URL(raw) } catch { throw new Error('URL tidak valid') }
@@ -225,19 +315,28 @@ export async function assertSafePublicUrl(raw: unknown): Promise<URL> {
   if (parsed.username || parsed.password) throw new Error('URL berkredensial tidak diizinkan')
   const port = parsed.port ? Number(parsed.port) : (parsed.protocol === 'https:' ? 443 : 80)
   if (port !== 80 && port !== 443) throw new Error('Port URL tidak diizinkan')
+  const host = parsed.hostname.replace(/^\[|\]$/g, '')
+  if (isIP(host)) {
+    if (isBlockedResolvedAddress(host)) throw new Error('Alamat internal tidak diizinkan')
+    return { url: parsed, addresses: [] }
+  }
   if (isPrivateHostname(parsed.hostname) || parsed.hostname.endsWith('.local') || parsed.hostname.endsWith('.internal')) {
     throw new Error('Alamat internal tidak diizinkan')
   }
-  await assertResolvesPublic(parsed.hostname)
-  return parsed
+  const addresses = await resolvePublicAddresses(parsed.hostname)
+  return { url: parsed, addresses }
 }
 
-/** Fetch dengan redirect manual: tiap hop divalidasi ulang anti-SSRF. */
+/**
+ * Fetch dengan redirect manual: tiap hop divalidasi ulang anti-SSRF dan
+ * koneksinya di-pin ke alamat hasil validasi hop itu (anti TOCTOU
+ * DNS-rebinding antara validasi dan connect).
+ */
 export async function fetchSafePublic(raw: string, init: RequestInit = {}, maxRedirects = 3): Promise<Response> {
   let current = raw
   for (let hop = 0; hop <= maxRedirects; hop++) {
-    const url = await assertSafePublicUrl(current)
-    const res = await fetch(url, { ...init, redirect: 'manual' })
+    const { url, addresses } = await validateSafePublicUrl(current)
+    const res = await fetchPinned(url, { ...init, redirect: 'manual' }, addresses)
     if (![301, 302, 303, 307, 308].includes(res.status)) return res
     const loc = res.headers.get('location')
     if (!loc) return res

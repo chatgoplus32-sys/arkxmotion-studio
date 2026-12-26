@@ -4,7 +4,7 @@ import {
   MAX_UPLOAD_BYTES,
   UploadError,
   fetchExternalMedia,
-  resolveMediaType,
+  resolveMediaTypeFromBytes,
   takeUploadSlot,
 } from '../lib/uploadGuards.js'
 import { diskPublicUrl, storeMedia } from '../lib/mediaStorage.js'
@@ -62,7 +62,8 @@ async function readPayload(req: Request): Promise<{ buffer: Buffer; mimeType: st
     const parsed = parseMultipartFile(Buffer.concat(chunks), contentTypeHeader)
     if (!parsed) throw new UploadError(400, 'Could not parse file from multipart body')
     if (parsed.fileBuffer.length === 0) throw new UploadError(400, 'File kosong')
-    const { mimeType, ext } = resolveMediaType(parsed.mimeType, parsed.fileName)
+    // Magic bytes menentukan tipe simpan; klaim multipart tidak dipercaya.
+    const { mimeType, ext } = resolveMediaTypeFromBytes(parsed.fileBuffer, parsed.mimeType, parsed.fileName)
     return { buffer: parsed.fileBuffer, mimeType, ext }
   }
 

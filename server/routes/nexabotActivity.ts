@@ -6,6 +6,8 @@ import { authenticateToken, type AuthRequest } from '../middleware/auth.js'
 import { cancelQueued, enqueue, getJob, listByUser, QueueLimitError } from '../lib/nexabotGlobalQueue.js'
 import { orchestratorEnabled } from '../lib/nexabotOrchestratorWorker.js'
 import { walletUserIdFor } from '../lib/effectiveWallet.js'
+import { nexabotExpectedModels, nexabotOrchestratorModelAllowed } from '../lib/nexabotChargeTicket.js'
+import { ticketModelMatches } from '../lib/providerChargeTicket.js'
 import db from '../db.js'
 
 const router = Router()
@@ -54,6 +56,11 @@ router.post('/', authenticateToken, (req: AuthRequest, res: Response) => {
     if (!model || payload === undefined || payload === null) {
       return res.status(400).json({ error: 'model dan payload wajib diisi' })
     }
+    // Whitelist model/mode orchestrator: payload tidak boleh menyelinapkan
+    // mode upstream lain di balik model job (binding tiket di dispatch).
+    if (!nexabotOrchestratorModelAllowed(model, payload)) {
+      return res.status(400).json({ error: 'Model/mode generate tidak valid untuk antrean server.' })
+    }
 
     const userId = req.user.id
     // Halaman member sudah memotong saldo dan memegang usage_id. Server hanya
@@ -61,9 +68,12 @@ router.post('/', authenticateToken, (req: AuthRequest, res: Response) => {
     // milik wallet user pemanggil.
     const chargeUsageId = Number(req.body?.chargeUsageId) || 0
     if (chargeUsageId) {
-      const owned = db.prepare("SELECT id FROM nexabot_usage WHERE id = ? AND user_id = ? AND status = 'used'")
-        .get(chargeUsageId, walletUserIdFor(userId))
+      const owned = db.prepare("SELECT id, model FROM nexabot_usage WHERE id = ? AND user_id = ? AND status = 'used'")
+        .get(chargeUsageId, walletUserIdFor(userId)) as { id: number; model: string | null } | undefined
       if (!owned) return res.status(400).json({ error: 'chargeUsageId tidak valid untuk akun ini' })
+      if (!ticketModelMatches('nexabot', owned.model, nexabotExpectedModels(model, payload))) {
+        return res.status(400).json({ error: 'Tiket pembayaran tidak sesuai model generate ini.' })
+      }
     }
     // Kunci idempoten diturunkan SERVER dari isi permintaan: klik ganda tidak
     // membuat dua job, dan klien tidak bisa memakai kunci milik orang lain.

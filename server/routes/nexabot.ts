@@ -2,7 +2,7 @@ import { Router, Request, Response, raw } from 'express'
 import fs from 'fs'
 import path from 'path'
 import { authenticateToken, AuthRequest } from '../middleware/auth.js'
-import { MAX_UPLOAD_BYTES, resolveMediaType, takeUploadSlot } from '../lib/uploadGuards.js'
+import { MAX_UPLOAD_BYTES, resolveMediaType, sniffMediaType, takeUploadSlot } from '../lib/uploadGuards.js'
 import { diskPublicUrl, storeMedia } from '../lib/mediaStorage.js'
 import { cleanVideoIfVideo } from '../lib/watermarkCleaner.js'
 import { jaminNarasiAffiliate } from '../lib/affiliateNarasi.js'
@@ -62,6 +62,7 @@ import { SHORTS_DEFAULT_VOICE_ID, SHORTS_DEFAULT_VOICES } from '../../shared/sho
 import { cropGambarKeRasio, cropGambarListKeRasio, normalisasiGambarKeJpeg, normalisasiHasilKeRasio } from '../lib/aspectCrop.js'
 import { recordUpstreamUsage, userIdFromRequest, type ResolvedCredential } from '../lib/nexabotUpstreamUsage.js'
 import { walletUserIdFor } from '../lib/effectiveWallet.js'
+import { canAccessProviderJob, providerJobOwnerId, recordProviderJobOwner } from '../lib/providerChargeTicket.js'
 import { getNexabotSubmitQueueConfig } from '../lib/nexabotQueueSettings.js'
 import { cookieSedangDitolak, tandaiCookieDitolak } from '../lib/nexabotCookieReject.js'
 
@@ -1030,7 +1031,7 @@ interface TiketHasil {
   reason?: string
 }
 
-function tiketServer(req: Request, auth: ResolvedUpstreamAuth, route: 'submit' | 'gpt-image' | 'image'): TiketHasil {
+function tiketServer(req: Request, auth: ResolvedUpstreamAuth, route: 'submit' | 'gpt-image' | 'image', expectedModel?: string | string[]): TiketHasil {
   const sumber = auth.credential?.source
   if (sumber !== 'master' && sumber !== 'client-master') return { ok: true, usageId: null }
 
@@ -1048,9 +1049,35 @@ function tiketServer(req: Request, auth: ResolvedUpstreamAuth, route: 'submit' |
   const mentah = Array.isArray(header) ? header[0] : header
   // /deduct menulis `nexabot_usage` pada wallet pemilik saldo (akun utama untuk
   // akun add-on mode 'parent'), jadi tiket harus diklaim di wallet yang sama.
-  const cek = reserveChargeTicket(walletUserIdFor(userId), mentah, route)
+  const cek = reserveChargeTicket(walletUserIdFor(userId), mentah, route, expectedModel)
   if (!cek.ok) return { ok: false, status: 402, reason: cek.reason || 'Pembayaran generate ini belum terverifikasi.' }
   return { ok: true, usageId: cek.usageId ?? null }
+}
+
+const NEXABOT_SUBMIT_MODES = new Set(['t2v', 'sfv', 'i2v', 'r2v', 'extend', 'img', 'music', 'tts'])
+
+/** Model tagih untuk /submit dari mode upstream (omni_lama tetap mode-nya). */
+function modelTagihSubmit(body: any): string | string[] {
+  const mode = String(body?.mode || '').trim().toLowerCase()
+  if (mode === 'img') return ['img', 'gpt-image']
+  return mode
+}
+
+/**
+ * Anti-IDOR job pool server: bila pemilik job tercatat dan identitas app
+ * yang meminta BUKAN pemiliknya (atau wallet induknya), tolak. Job lama /
+ * job kunci-sendiri yang pemiliknya tidak tercatat tetap bisa dipolling
+ * dengan UUID job (perilaku lama yang disengaja: polling bisa melewati
+ * umur token app) — sisa jujur yang dicatat di laporan. Kunci/cookie
+ * member sendiri tidak diikat: upstream menegakkan akun pemiliknya.
+ */
+function jobServerBolehDiakses(req: Request, auth: ResolvedUpstreamAuth, jobId: string): boolean {
+  const sumber = auth.credential?.source
+  if (sumber !== 'master' && sumber !== 'client-master') return true
+  const userId = userIdFromRequest(req) ?? (req as AuthRequest).user?.id ?? null
+  if (!userId || isAdminUser(userId)) return true
+  if (providerJobOwnerId('nexabot', jobId) == null) return true
+  return canAccessProviderJob('nexabot', jobId, userId)
 }
 
 /** Upstream menerima dan (setidaknya secara eksplisit) tidak menolak job. */
@@ -1128,6 +1155,18 @@ function selesaikanTiket(usageId: number, status: number, bodyText: string): voi
           : `${hasil.amount} unit`),
       )
     }
+  }
+}
+
+/** Selesaikan tiket + catat pemilik job server (termasuk admin tanpa tiket). */
+function selesaikanRelay(req: Request, tiket: TiketHasil, status: number, bodyText: string): void {
+  if (tiket.usageId) {
+    selesaikanTiket(tiket.usageId, status, bodyText)
+    return
+  }
+  const jobId = jobIdDari(bodyText)
+  if (jobId && upstreamMembuatJob(status, bodyText)) {
+    recordProviderJobOwner('nexabot', jobId, userIdFromRequest(req))
   }
 }
 
@@ -1456,7 +1495,7 @@ router.post('/elevenlabs', async (req: Request, res: Response) => {
   if (Object.keys(auth.headers).length === 0) {
     return res.status(400).json({ ok: false, error: auth.error || 'Missing X-Api-Key header' })
   }
-  const tiket = tiketServer(req, auth, 'submit')
+  const tiket = tiketServer(req, auth, 'submit', 'elevenlabs')
   if (!tiket.ok) {
     lepasReservasi(auth.accountId)
     return res.status(tiket.status ?? 402).json({ ok: false, error: tiket.reason })
@@ -1611,7 +1650,7 @@ router.post('/elevenlabs', async (req: Request, res: Response) => {
   })
   lepasReservasi(auth.accountId)
   if (hasil) {
-    if (tiket.usageId) selesaikanTiket(tiket.usageId, hasil.status, hasil.text)
+    selesaikanRelay(req, tiket, hasil.status, hasil.text)
     if (!hasil.antreanPenuh) recordUpstreamUsage({
       req,
       route: 'voice-clone',
@@ -1635,7 +1674,7 @@ router.post('/voice-clone', raw({ type: () => true, limit: '30mb' }), async (req
   if (Object.keys(auth.headers).length === 0) {
     return res.status(400).json({ ok: false, error: auth.error || 'Missing X-Api-Key header' })
   }
-  const tiket = tiketServer(req, auth, 'submit')
+  const tiket = tiketServer(req, auth, 'submit', ['tts', 'elevenlabs'])
   if (!tiket.ok) {
     lepasReservasi(auth.accountId)
     return res.status(tiket.status ?? 402).json({ ok: false, error: tiket.reason })
@@ -1707,7 +1746,7 @@ router.post('/voice-clone', raw({ type: () => true, limit: '30mb' }), async (req
   })
   lepasReservasi(auth.accountId)
   if (hasil) {
-    if (tiket.usageId) selesaikanTiket(tiket.usageId, hasil.status, hasil.text)
+    selesaikanRelay(req, tiket, hasil.status, hasil.text)
     if (!hasil.antreanPenuh) recordUpstreamUsage({
       req,
       route: 'voice-clone',
@@ -1788,7 +1827,11 @@ router.post('/submit', async (req: Request, res: Response) => {
     lepasReservasi(auth.accountId)
     return res.status(400).json({ ok: false, error: salahModel })
   }
-  const tiket = tiketServer(req, auth, 'submit')
+  if (!NEXABOT_SUBMIT_MODES.has(String(req.body?.mode || '').trim().toLowerCase())) {
+    lepasReservasi(auth.accountId)
+    return res.status(400).json({ ok: false, error: 'Mode generate tidak valid.' })
+  }
+  const tiket = tiketServer(req, auth, 'submit', modelTagihSubmit(req.body))
   if (!tiket.ok) {
     lepasReservasi(auth.accountId)
     return res.status(tiket.status ?? 402).json({ ok: false, error: tiket.reason })
@@ -1880,7 +1923,7 @@ router.post('/submit', async (req: Request, res: Response) => {
   lepasReservasi(auth.accountId)
   // Dicatat setelah respons upstream diterima: rute inilah yang memakai kuota.
   if (hasil) {
-    if (tiket.usageId) selesaikanTiket(tiket.usageId, hasil.status, hasil.text)
+    selesaikanRelay(req, tiket, hasil.status, hasil.text)
     // 429 dari antrean kita sendiri bukan pemakaian upstream: mencatatnya akan
     // membuat laporan operator tampak seperti ARKX Nxbot yang menolak.
     if (!hasil.antreanPenuh) recordUpstreamUsage({
@@ -1916,6 +1959,9 @@ router.post('/generate', async (req: Request, res: Response) => {
   // (lihat nexabotVideoModelError). Mode `img` memakai model image.
   const salahModel = nexabotVideoModelError(body?.model, { allowImage: body?.mode === 'img' })
   if (salahModel) return res.status(400).json({ ok: false, error: salahModel })
+  if (!NEXABOT_SUBMIT_MODES.has(String(body?.mode || '').trim().toLowerCase())) {
+    return res.status(400).json({ ok: false, error: 'Mode generate tidak valid.' })
+  }
   console.log(`[nexabot-local] POST /api/v1/generate (session, mode: ${body.mode})`)
 
   const upstreamBody: Record<string, any> = {
@@ -1990,7 +2036,7 @@ router.post('/gpt-image', async (req: Request, res: Response) => {
   if (Object.keys(auth.headers).length === 0) {
     return res.status(400).json({ ok: false, error: auth.error || 'Missing X-Api-Key header' })
   }
-  const tiket = tiketServer(req, auth, 'gpt-image')
+  const tiket = tiketServer(req, auth, 'gpt-image', ['gpt-image', 'img'])
   if (!tiket.ok) {
     lepasReservasi(auth.accountId)
     return res.status(tiket.status ?? 402).json({ ok: false, error: tiket.reason })
@@ -2028,7 +2074,7 @@ router.post('/gpt-image', async (req: Request, res: Response) => {
   lepasReservasi(auth.accountId)
   // Dicatat setelah respons upstream diterima: rute inilah yang memakai kuota.
   if (hasil) {
-    if (tiket.usageId) selesaikanTiket(tiket.usageId, hasil.status, hasil.text)
+    selesaikanRelay(req, tiket, hasil.status, hasil.text)
     if (!hasil.antreanPenuh) recordUpstreamUsage({
       req,
       route: 'gpt-image',
@@ -2069,7 +2115,7 @@ router.post('/generators-image', async (req: Request, res: Response) => {
     return res.status(400).json({ ok: false, error: auth.error || 'Missing X-Api-Key header' })
   }
   // Tiket 'image': biaya gambar yang sama seperti /image sinkron.
-  const tiket = tiketServer(req, auth, 'image')
+  const tiket = tiketServer(req, auth, 'image', ['gpt-image', 'img'])
   if (!tiket.ok) {
     lepasReservasi(auth.accountId)
     return res.status(tiket.status ?? 402).json({ ok: false, error: tiket.reason })
@@ -2134,7 +2180,7 @@ router.post('/generators-image', async (req: Request, res: Response) => {
   }, { kredensialServer: auth.credential?.source === 'master', credential: auth.credential, accountId: auth.accountId, cadangan: auth.cadangan, policy: auth.credential?.kind === 'cookie' ? { attempts: 2 } : undefined })
   lepasReservasi(auth.accountId)
   if (hasil) {
-    if (tiket.usageId) selesaikanTiket(tiket.usageId, hasil.status, hasil.text)
+    selesaikanRelay(req, tiket, hasil.status, hasil.text)
     if (!hasil.antreanPenuh) recordUpstreamUsage({
       req,
       route: 'generators-image',
@@ -2194,7 +2240,7 @@ router.post('/image', async (req: Request, res: Response) => {
   if (Object.keys(auth.headers).length === 0) {
     return res.status(400).json({ ok: false, error: auth.error || 'Missing X-Api-Key header' })
   }
-  const tiket = tiketServer(req, auth, 'image')
+  const tiket = tiketServer(req, auth, 'image', ['gpt-image', 'img'])
   if (!tiket.ok) {
     lepasReservasi(auth.accountId)
     return res.status(tiket.status ?? 402).json({ ok: false, error: tiket.reason })
@@ -2308,7 +2354,7 @@ router.post('/image', async (req: Request, res: Response) => {
   }, { kredensialServer: auth.credential?.source === 'master', credential: auth.credential, accountId: auth.accountId, cadangan: auth.cadangan })
   lepasReservasi(auth.accountId)
   if (hasil) {
-    if (tiket.usageId) selesaikanTiket(tiket.usageId, hasil.status, hasil.text)
+    selesaikanRelay(req, tiket, hasil.status, hasil.text)
     if (!hasil.antreanPenuh) recordUpstreamUsage({
       req,
       route: 'image',
@@ -2328,6 +2374,9 @@ router.post('/image', async (req: Request, res: Response) => {
 router.get('/gpt-image/:id', async (req: Request, res: Response) => {
   const jobId = String(req.params.id || '')
   const auth = resolveUpstreamAuth(req, { bacaSaja: true, jobId })
+  if (jobId && !jobServerBolehDiakses(req, auth, jobId)) {
+    return res.status(404).json({ ok: false, error: 'Job ARKX Nxbot tidak ditemukan untuk akun ini' })
+  }
   if (Object.keys(auth.headers).length === 0) {
     return res.status(400).json({ ok: false, error: auth.error || 'Missing X-Api-Key / X-Nexabot-Cookie header' })
   }
@@ -2356,6 +2405,9 @@ router.get('/gpt-image/:id', async (req: Request, res: Response) => {
 router.get('/gpt-image/:id/download', async (req: Request, res: Response) => {
   const jobId = String(req.params.id || '')
   const auth = resolveUpstreamAuth(req, { bacaSaja: true, jobId })
+  if (jobId && !jobServerBolehDiakses(req, auth, jobId)) {
+    return res.status(404).json({ ok: false, error: 'Job ARKX Nxbot tidak ditemukan untuk akun ini' })
+  }
   if (Object.keys(auth.headers).length === 0) {
     return res.status(400).json({ ok: false, error: auth.error || 'Missing X-Api-Key / X-Nexabot-Cookie header' })
   }
@@ -2440,6 +2492,9 @@ router.get('/gpt-image/:id/download', async (req: Request, res: Response) => {
 router.get('/job/:id', async (req: Request, res: Response) => {
   const jobId = String(req.params.id || '')
   const auth = resolveUpstreamAuth(req, { bacaSaja: true, jobId })
+  if (jobId && !jobServerBolehDiakses(req, auth, jobId)) {
+    return res.status(404).json({ ok: false, error: 'Job ARKX Nxbot tidak ditemukan untuk akun ini' })
+  }
   if (Object.keys(auth.headers).length === 0) {
     return res.status(400).json({ ok: false, error: auth.error || 'Missing X-Api-Key / X-Nexabot-Cookie header' })
   }
@@ -2607,6 +2662,9 @@ async function streamHasilJob(
 router.get('/download/:id', async (req: Request, res: Response) => {
   const jobId = String(req.params.id || '')
   const auth = resolveUpstreamAuth(req, { bacaSaja: true, jobId })
+  if (jobId && !jobServerBolehDiakses(req, auth, jobId)) {
+    return res.status(404).json({ ok: false, error: 'Job ARKX Nxbot tidak ditemukan untuk akun ini' })
+  }
   if (Object.keys(auth.headers).length === 0) {
     return res.status(400).json({ ok: false, error: auth.error || 'Missing X-Api-Key / X-Nexabot-Cookie header' })
   }
@@ -2636,6 +2694,9 @@ async function simpanHasilJob(
   opts: { kunciSaja?: boolean; cookieSaja?: boolean; pembersih?: 'standar' | 'python' } = {},
 ): Promise<Response | void> {
   const auth = resolveUpstreamAuth(req, { bacaSaja: true, jobId, kunciSaja: opts.kunciSaja, cookieSaja: opts.cookieSaja })
+  if (jobId && !jobServerBolehDiakses(req, auth, jobId)) {
+    return res.status(404).json({ ok: false, error: 'Job ARKX Nxbot tidak ditemukan untuk akun ini' })
+  }
   const userId = req.user?.id
   if (!userId) {
     return res.status(401).json({ ok: false, error: 'Login dulu untuk menyimpan hasil.' })
@@ -2682,7 +2743,8 @@ async function simpanHasilJob(
       return res.status(502).json({ ok: false, error: `ARKX Nxbot tidak mengirim file: ${ringkas}` })
     }
 
-    const { mimeType, ext } = resolveMediaType(contentType, String(req.body?.filename || ''))
+    // Gerbang klaim awal; tipe simpan final dari magic bytes di bawah.
+    resolveMediaType(contentType, String(req.body?.filename || ''))
     if (!upstreamRes.body) throw new Error('ARKX Nxbot tidak mengirim data')
 
     const reader = upstreamRes.body.getReader()
@@ -2700,22 +2762,31 @@ async function simpanHasilJob(
     }
     if (total === 0) return res.status(502).json({ ok: false, error: 'Hasil kosong' })
 
+    // Magic bytes: Content-Type upstream tidak dipercaya untuk penyimpanan
+    // permanen (halaman error HTML berlabel video/mp4 tidak boleh tersimpan
+    // sebagai .mp4). Tipe kanonis dari isi file.
+    const bufferUnduhan = Buffer.concat(chunks)
+    const sniffedHasil = sniffMediaType(bufferUnduhan)
+    if (!sniffedHasil) {
+      return res.status(502).json({ ok: false, error: 'Hasil upstream bukan media yang dikenal' })
+    }
+
     // Jalur server ARKX Animasi (sama seperti bulk Affiliate Automation):
     // hasil video Omni/Veo dibersihkan dari watermark SEBELUM disimpan
     // permanen — exact Gemini per frame, fallback blur region katalog.
     // Non-video (musik/gambar) dilewati apa adanya oleh cleanVideoIfVideo.
     // Pembersih gagal tidak menggagalkan simpan: video asli tetap disimpan
     // dan `watermark.applied=false` di respons + log yang mencatatnya.
-    let bufferHasil: Buffer = Buffer.concat(chunks)
-    let extHasil = ext
-    let mimeHasil = mimeType
+    let bufferHasil: Buffer = bufferUnduhan
+    let extHasil = sniffedHasil.ext
+    let mimeHasil = sniffedHasil.mimeType
     let watermark = { applied: false, via: 'none' as string }
     try {
       // NexaVids/HappyWAN/premium-web: pembersih pipeline Python yang sama
       // dengan jalur motion control RunningHub (lebih menyeluruh dari blur
       // region dan dari exact Gemini pada frame 480p). Bila pipeline tidak
       // bisa jalan, jatuh ke pembersih standar di bawah.
-      const video = String(mimeType || '').startsWith('video/')
+      const video = sniffedHasil.mimeType.startsWith('video/')
       let bersih = opts.pembersih === 'python' && video
         ? await cleanVideoWithPython(bufferHasil)
         : null
@@ -2727,7 +2798,7 @@ async function simpanHasilJob(
         }
         // Hasil Affiliate Automation (nama file affiliate-auto-*) sekalian
         // dinormalisasi volumenya supaya narasi voiceover jelas terdengar.
-        bersih = await cleanVideoIfVideo(bufferHasil, mimeType, ext, {
+        bersih = await cleanVideoIfVideo(bufferHasil, sniffedHasil.mimeType, sniffedHasil.ext, {
           normalisasiAudio: String(req.body?.filename || '').startsWith('affiliate-auto-'),
         })
       }
@@ -2870,7 +2941,7 @@ router.post('/veo', async (req: Request, res: Response) => {
   if (Object.keys(auth.headers).length === 0) {
     return res.status(400).json({ ok: false, error: auth.error || 'Veo 3.1 butuh API key ARKX Nxbot (sesi cookie tidak diterima).' })
   }
-  const tiket = tiketServer(req, auth, 'submit')
+  const tiket = tiketServer(req, auth, 'submit', `veo_${mode}`)
   if (!tiket.ok) {
     lepasReservasi(auth.accountId)
     return res.status(tiket.status ?? 402).json({ ok: false, error: tiket.reason })
@@ -2895,7 +2966,7 @@ router.post('/veo', async (req: Request, res: Response) => {
   })
   lepasReservasi(auth.accountId)
   if (hasil) {
-    if (tiket.usageId) selesaikanTiket(tiket.usageId, hasil.status, hasil.text)
+    selesaikanRelay(req, tiket, hasil.status, hasil.text)
     if (!hasil.antreanPenuh) recordUpstreamUsage({
       req,
       route: 'veo',
@@ -2911,6 +2982,9 @@ router.post('/veo', async (req: Request, res: Response) => {
 router.get('/veo/job/:id', async (req: Request, res: Response) => {
   const jobId = String(req.params.id || '')
   const auth = veoAuth(req, { bacaSaja: true, jobId })
+  if (jobId && !jobServerBolehDiakses(req, auth, jobId)) {
+    return res.status(404).json({ ok: false, error: 'Job ARKX Nxbot tidak ditemukan untuk akun ini' })
+  }
   if (Object.keys(auth.headers).length === 0) {
     return res.status(400).json({ ok: false, error: auth.error || 'Missing X-Api-Key header' })
   }
@@ -2937,6 +3011,9 @@ router.get('/veo/job/:id', async (req: Request, res: Response) => {
 router.get('/veo/download/:id', async (req: Request, res: Response) => {
   const jobId = String(req.params.id || '')
   const auth = veoAuth(req, { bacaSaja: true, jobId })
+  if (jobId && !jobServerBolehDiakses(req, auth, jobId)) {
+    return res.status(404).json({ ok: false, error: 'Job ARKX Nxbot tidak ditemukan untuk akun ini' })
+  }
   if (Object.keys(auth.headers).length === 0) {
     return res.status(400).json({ ok: false, error: auth.error || 'Missing X-Api-Key header' })
   }
@@ -3073,7 +3150,7 @@ router.post('/nexavids', async (req: Request, res: Response) => {
   if (Object.keys(auth.headers).length === 0) {
     return res.status(400).json({ ok: false, error: auth.error || 'NexaVids 2.0 butuh API key ARKX Nxbot dengan Premium Credit (x-api-key) — admin perlu mengatur API key server atau member memakai API key sendiri.' })
   }
-  const tiket = tiketServer(req, auth, 'submit')
+  const tiket = tiketServer(req, auth, 'submit', `nexavids_${mode}`)
   if (!tiket.ok) {
     lepasReservasi(auth.accountId)
     return res.status(tiket.status ?? 402).json({ ok: false, error: tiket.reason })
@@ -3136,7 +3213,7 @@ router.post('/nexavids', async (req: Request, res: Response) => {
         console.warn(`[nexabot-local] nexavids rasio diminta ${aspectRatio} tetapi upstream mengakui ${respons.aspect_ratio} (job ${respons.job_id || '-'}) — hasil dinormalisasi saat disimpan`)
       }
     } catch { /* respons bukan JSON: abaikan */ }
-    if (tiket.usageId) selesaikanTiket(tiket.usageId, hasil.status, hasil.text)
+    selesaikanRelay(req, tiket, hasil.status, hasil.text)
     if (!hasil.antreanPenuh) recordUpstreamUsage({
       req,
       route: 'nexavids',
@@ -3152,6 +3229,9 @@ router.post('/nexavids', async (req: Request, res: Response) => {
 router.get('/nexavids/job/:id', async (req: Request, res: Response) => {
   const jobId = String(req.params.id || '')
   const auth = nexavidsAuth(req, { bacaSaja: true, jobId })
+  if (jobId && !jobServerBolehDiakses(req, auth, jobId)) {
+    return res.status(404).json({ ok: false, error: 'Job ARKX Nxbot tidak ditemukan untuk akun ini' })
+  }
   if (Object.keys(auth.headers).length === 0) {
     return res.status(400).json({ ok: false, error: auth.error || 'Missing X-Api-Key header' })
   }
@@ -3179,6 +3259,9 @@ router.get('/nexavids/job/:id', async (req: Request, res: Response) => {
 router.get('/nexavids/download/:id', async (req: Request, res: Response) => {
   const jobId = String(req.params.id || '')
   const auth = nexavidsAuth(req, { bacaSaja: true, jobId })
+  if (jobId && !jobServerBolehDiakses(req, auth, jobId)) {
+    return res.status(404).json({ ok: false, error: 'Job ARKX Nxbot tidak ditemukan untuk akun ini' })
+  }
   if (Object.keys(auth.headers).length === 0) {
     return res.status(400).json({ ok: false, error: auth.error || 'Missing X-Api-Key header' })
   }
@@ -3292,7 +3375,7 @@ router.post('/happywan', async (req: Request, res: Response) => {
     return res.status(400).json({ ok: false, error: auth.error || 'HappyWAN butuh API key ARKX Nxbot (sesi cookie tidak diterima) — admin perlu mengatur API key server atau member memakai API key sendiri dengan Premium Credit.' })
   }
   const model = durationSec === 15 ? 'happywan_15s' : 'happywan'
-  const tiket = tiketServer(req, auth, 'submit')
+  const tiket = tiketServer(req, auth, 'submit', model)
   // v2v tidak ada di API Premium Generator (opsi resmi hanya t2v/i2v/r2v) —
   // video sumber dikirim sebagai media referensi r2v, bukan ditolak diam-diam.
   const modeUpstream = mode === 'v2v' ? 'r2v' : mode
@@ -3339,7 +3422,7 @@ router.post('/happywan', async (req: Request, res: Response) => {
   })
   lepasReservasi(auth.accountId)
   if (hasil) {
-    if (tiket.usageId) selesaikanTiket(tiket.usageId, hasil.status, hasil.text)
+    selesaikanRelay(req, tiket, hasil.status, hasil.text)
     if (!hasil.antreanPenuh) recordUpstreamUsage({
       req,
       route: 'happywan',
@@ -3355,6 +3438,9 @@ router.post('/happywan', async (req: Request, res: Response) => {
 router.get('/happywan/job/:id', async (req: Request, res: Response) => {
   const jobId = String(req.params.id || '')
   const auth = happywanAuth(req, { bacaSaja: true, jobId })
+  if (jobId && !jobServerBolehDiakses(req, auth, jobId)) {
+    return res.status(404).json({ ok: false, error: 'Job ARKX Nxbot tidak ditemukan untuk akun ini' })
+  }
   if (Object.keys(auth.headers).length === 0) {
     return res.status(400).json({ ok: false, error: auth.error || 'Missing X-Api-Key header' })
   }
@@ -3382,6 +3468,9 @@ router.get('/happywan/job/:id', async (req: Request, res: Response) => {
 router.get('/happywan/download/:id', async (req: Request, res: Response) => {
   const jobId = String(req.params.id || '')
   const auth = happywanAuth(req, { bacaSaja: true, jobId })
+  if (jobId && !jobServerBolehDiakses(req, auth, jobId)) {
+    return res.status(404).json({ ok: false, error: 'Job ARKX Nxbot tidak ditemukan untuk akun ini' })
+  }
   if (Object.keys(auth.headers).length === 0) {
     return res.status(400).json({ ok: false, error: auth.error || 'Missing X-Api-Key header' })
   }
@@ -3463,7 +3552,7 @@ router.post('/seedance25flash', async (req: Request, res: Response) => {
   if (Object.keys(auth.headers).length === 0) {
     return res.status(400).json({ ok: false, error: auth.error || 'Seedance 2.5 Flash butuh API key ARKX Nxbot (sesi cookie tidak diterima) — admin perlu mengatur API key server atau member memakai API key sendiri dengan Premium Credit.' })
   }
-  const tiket = tiketServer(req, auth, 'submit')
+  const tiket = tiketServer(req, auth, 'submit', `seedance25flash_${mode}`)
   if (!tiket.ok) {
     lepasReservasi(auth.accountId)
     return res.status(tiket.status ?? 402).json({ ok: false, error: tiket.reason })
@@ -3499,7 +3588,7 @@ router.post('/seedance25flash', async (req: Request, res: Response) => {
   })
   lepasReservasi(auth.accountId)
   if (hasil) {
-    if (tiket.usageId) selesaikanTiket(tiket.usageId, hasil.status, hasil.text)
+    selesaikanRelay(req, tiket, hasil.status, hasil.text)
     if (!hasil.antreanPenuh) recordUpstreamUsage({
       req,
       route: 'seedance25flash',
@@ -3515,6 +3604,9 @@ router.post('/seedance25flash', async (req: Request, res: Response) => {
 router.get('/seedance25flash/job/:id', async (req: Request, res: Response) => {
   const jobId = String(req.params.id || '')
   const auth = seedance25flashAuth(req, { bacaSaja: true, jobId })
+  if (jobId && !jobServerBolehDiakses(req, auth, jobId)) {
+    return res.status(404).json({ ok: false, error: 'Job ARKX Nxbot tidak ditemukan untuk akun ini' })
+  }
   if (Object.keys(auth.headers).length === 0) {
     return res.status(400).json({ ok: false, error: auth.error || 'Missing X-Api-Key header' })
   }
@@ -3542,6 +3634,9 @@ router.get('/seedance25flash/job/:id', async (req: Request, res: Response) => {
 router.get('/seedance25flash/download/:id', async (req: Request, res: Response) => {
   const jobId = String(req.params.id || '')
   const auth = seedance25flashAuth(req, { bacaSaja: true, jobId })
+  if (jobId && !jobServerBolehDiakses(req, auth, jobId)) {
+    return res.status(404).json({ ok: false, error: 'Job ARKX Nxbot tidak ditemukan untuk akun ini' })
+  }
   if (Object.keys(auth.headers).length === 0) {
     return res.status(400).json({ ok: false, error: auth.error || 'Missing X-Api-Key header' })
   }
@@ -3873,7 +3968,7 @@ router.post('/premium-web', async (req: Request, res: Response) => {
   if (Object.keys(auth.headers).length === 0) {
     return res.status(400).json({ ok: false, error: auth.error || 'Model premium jalur web butuh sesi cookie ARKX Nxbot (API key tidak diterima).' })
   }
-  const tiket = tiketServer(req, auth, 'submit')
+  const tiket = tiketServer(req, auth, 'submit', `${model}_${mode}`)
   if (!tiket.ok) {
     lepasReservasi(auth.accountId)
     return res.status(tiket.status ?? 402).json({ ok: false, error: tiket.reason })
@@ -3949,7 +4044,7 @@ router.post('/premium-web', async (req: Request, res: Response) => {
   })
   lepasReservasi(auth.accountId)
   if (hasil) {
-    if (tiket.usageId) selesaikanTiket(tiket.usageId, hasil.status, hasil.text)
+    selesaikanRelay(req, tiket, hasil.status, hasil.text)
     if (!hasil.antreanPenuh) recordUpstreamUsage({
       req,
       route: 'premium-web',
@@ -3965,6 +4060,9 @@ router.post('/premium-web', async (req: Request, res: Response) => {
 router.get('/premium-web/job/:id', async (req: Request, res: Response) => {
   const jobId = String(req.params.id || '')
   const auth = premiumWebAuth(req, { bacaSaja: true, jobId })
+  if (jobId && !jobServerBolehDiakses(req, auth, jobId)) {
+    return res.status(404).json({ ok: false, error: 'Job ARKX Nxbot tidak ditemukan untuk akun ini' })
+  }
   if (Object.keys(auth.headers).length === 0) {
     return res.status(400).json({ ok: false, error: auth.error || 'Model premium jalur web butuh sesi cookie ARKX Nxbot (API key tidak diterima).' })
   }
@@ -3992,6 +4090,9 @@ router.get('/premium-web/job/:id', async (req: Request, res: Response) => {
 router.get('/premium-web/download/:id', async (req: Request, res: Response) => {
   const jobId = String(req.params.id || '')
   const auth = premiumWebAuth(req, { bacaSaja: true, jobId })
+  if (jobId && !jobServerBolehDiakses(req, auth, jobId)) {
+    return res.status(404).json({ ok: false, error: 'Job ARKX Nxbot tidak ditemukan untuk akun ini' })
+  }
   if (Object.keys(auth.headers).length === 0) {
     return res.status(400).json({ ok: false, error: auth.error || 'Model premium jalur web butuh sesi cookie ARKX Nxbot (API key tidak diterima).' })
   }

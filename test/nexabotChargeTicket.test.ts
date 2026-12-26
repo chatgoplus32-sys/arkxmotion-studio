@@ -105,12 +105,13 @@ function bacaSql<T = any>(sql: string, ...args: unknown[]): T[] {
 }
 
 /** Baris usage seperti hasil /deduct (bukti bayar). */
-function potong(userId: number, opts: { cost?: number; umurMenit?: number; status?: string } = {}): number {
-  const { cost = 150, umurMenit = 0, status = 'used' } = opts
+function potong(userId: number, opts: { cost?: number; umurMenit?: number; status?: string; model?: string } = {}): number {
+  const { cost = 150, umurMenit = 0, status = 'used', model = 't2v' } = opts
   const info = jalankanSql(
     `INSERT INTO nexabot_usage (user_id, model, cost, status, created_at)
-     VALUES (?, 't2v', ?, ?, datetime('now', ?))`,
+     VALUES (?, ?, ?, ?, datetime('now', ?))`,
     userId,
+    model,
     cost,
     status,
     `-${umurMenit} minutes`,
@@ -297,7 +298,7 @@ test('jalur gpt-image juga menuntut tiket dan mencatatnya', async () => {
   const tanpaTiket = await gptImage({ Authorization: `Bearer ${memberToken()}` })
   assert.equal(tanpaTiket.status, 402, JSON.stringify(tanpaTiket.json))
 
-  const tiket = potong(MEMBER)
+  const tiket = potong(MEMBER, { model: 'gpt-image' })
   const hasil = await gptImage({ Authorization: `Bearer ${memberToken()}`, 'X-Nexabot-Charge': String(tiket) })
   assert.equal(hasil.status, 200, JSON.stringify(hasil.json))
 
@@ -365,7 +366,7 @@ async function nexavidsSubmit(headers: Record<string, string>, body: unknown) {
 
 test('nexavids: validasi body menolak sebelum upstream disentuh', async () => {
   const sebelum = diterima.length
-  const tiket = potong(MEMBER, { cost: 400 })
+  const tiket = potong(MEMBER, { cost: 400, model: 'nexavids_i2v' })
   const headers = { Authorization: `Bearer ${memberToken()}`, 'X-Nexabot-Charge': String(tiket) }
 
   const tanpaPrompt = await nexavidsSubmit(headers, { mode: 't2v', prompt: '' })
@@ -410,7 +411,7 @@ test('happywan: validasi body menolak sebelum upstream disentuh', async () => {
 test('happywan i2v: aspect_ratio perintah diteruskan ke upstream (bukan rasio frame sumber)', async () => {
   // Kasus nyata 20 Des 2026: job i2v 15 dtk dengan perintah 9:16 menghasilkan
   // 612x668 karena relay hanya mengirim aspect_ratio untuk t2v/r2v.
-  const tiket = potong(MEMBER, { cost: 1000 })
+  const tiket = potong(MEMBER, { cost: 1000, model: 'happywan_15s' })
   const hasil = await happywanSubmit(
     { Authorization: `Bearer ${memberToken()}`, 'X-Nexabot-Charge': String(tiket) },
     {
@@ -431,7 +432,7 @@ test('happywan i2v: aspect_ratio perintah diteruskan ke upstream (bukan rasio fr
 })
 
 test('nexavids: submit sah memakai API key induk ke /api/v1/premium, tiket hangus dengan job_id', async () => {
-  const tiket = potong(MEMBER, { cost: 400 })
+  const tiket = potong(MEMBER, { cost: 400, model: 'nexavids_i2v' })
   const hasil = await nexavidsSubmit(
     { Authorization: `Bearer ${memberToken()}`, 'X-Nexabot-Charge': String(tiket) },
     {
@@ -457,7 +458,7 @@ test('nexavids: job gagal terminal di upstream → tiket member direfund server-
   // Kasus nyata: render >15 menit lalu upstream menghentikan ("Generation took
   // too long", kredit premium dikembalikan). Refund tidak boleh bergantung tab
   // browser member yang masih terbuka.
-  const tiket = potong(MEMBER, { cost: 400 })
+  const tiket = potong(MEMBER, { cost: 400, model: 'nexavids_i2v' })
   const hasil = await nexavidsSubmit(
     { Authorization: `Bearer ${memberToken()}`, 'X-Nexabot-Charge': String(tiket) },
     { mode: 'i2v', prompt: 'uji refund gagal', aspect_ratio: '9:16', duration_sec: 10, images: ['data:image/png;base64,AAAA'] },
@@ -504,7 +505,7 @@ test('nexavids r2v/extend/img: payload multi-video, previous_video, dan img tanp
   const img = 'data:image/jpeg;base64,AAAA'
   const vid = 'data:video/mp4;base64,AAAA'
 
-  const tiketR2v = potong(MEMBER, { cost: 500 })
+  const tiketR2v = potong(MEMBER, { cost: 500, model: 'nexavids_r2v' })
   const r2v = await nexavidsSubmit(
     { Authorization: `Bearer ${memberToken()}`, 'X-Nexabot-Charge': String(tiketR2v) },
     {
@@ -522,7 +523,7 @@ test('nexavids r2v/extend/img: payload multi-video, previous_video, dan img tanp
   assert.equal(body.images.length, 2)
   assert.equal(body.previous_video, undefined)
 
-  const tiketExt = potong(MEMBER, { cost: 500 })
+  const tiketExt = potong(MEMBER, { cost: 500, model: 'nexavids_extend' })
   const ext = await nexavidsSubmit(
     { Authorization: `Bearer ${memberToken()}`, 'X-Nexabot-Charge': String(tiketExt) },
     { mode: 'extend', prompt: 'dia lalu berlari', aspect_ratio: '9:16', duration_sec: 4, images: [img], previous_video: vid },
@@ -534,7 +535,7 @@ test('nexavids r2v/extend/img: payload multi-video, previous_video, dan img tanp
   assert.equal(body.reference_videos, undefined)
   assert.equal(body.duration_sec, 4)
 
-  const tiketImg = potong(MEMBER, { cost: 500 })
+  const tiketImg = potong(MEMBER, { cost: 500, model: 'nexavids_img' })
   const hasilImg = await nexavidsSubmit(
     { Authorization: `Bearer ${memberToken()}`, 'X-Nexabot-Charge': String(tiketImg) },
     { mode: 'img', prompt: 'poster film', aspect_ratio: '2:3', images: [img] },
@@ -563,9 +564,9 @@ test('nexavids parallel: dua submit premium berurutan sama-sama jalan; model Unl
     })
     return { status: res.status, json: (await res.json().catch(() => null)) as any }
   }
-  const pertama = await mentah('/api/public/nexabot/nexavids', { mode: 't2v', prompt: 'parallel satu', duration_sec: 10 }, potong(MEMBER, { cost: 500 }))
+  const pertama = await mentah('/api/public/nexabot/nexavids', { mode: 't2v', prompt: 'parallel satu', duration_sec: 10 }, potong(MEMBER, { cost: 500, model: 'nexavids_t2v' }))
   assert.equal(pertama.status, 200, JSON.stringify(pertama.json))
-  const kedua = await mentah('/api/public/nexabot/nexavids', { mode: 't2v', prompt: 'parallel dua', duration_sec: 10 }, potong(MEMBER, { cost: 500 }))
+  const kedua = await mentah('/api/public/nexabot/nexavids', { mode: 't2v', prompt: 'parallel dua', duration_sec: 10 }, potong(MEMBER, { cost: 500, model: 'nexavids_t2v' }))
   assert.equal(kedua.status, 200, `submit premium kedua ditahan lane: ${JSON.stringify(kedua.json)}`)
   assert.notEqual(pertama.json?.job_id, kedua.json?.job_id)
 

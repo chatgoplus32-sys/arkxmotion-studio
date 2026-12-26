@@ -15,6 +15,10 @@ fs.mkdirSync(path.join(ROOT, '18'))
 fs.writeFileSync(path.join(ROOT, '18', 'index.html'), '<h1>halo</h1>')
 fs.writeFileSync(path.join(ROOT, '18', 'aset.css'), 'body{}')
 fs.symlinkSync('/etc/hostname', path.join(ROOT, '18', 'leak.txt'))
+fs.writeFileSync(path.join(ROOT, '18', 'staging.db'), 'rahasia-db')
+fs.writeFileSync(path.join(ROOT, '18', '.app-port'), '6000')
+fs.mkdirSync(path.join(ROOT, '19'))
+fs.writeFileSync(path.join(ROOT, '19', '<img src=x onerror=alert(1)>.txt'), '<h1>x</h1>')
 
 const SECRET = 'uji-secret-router-staging'
 const PORT = 18800 + Math.floor(Math.random() * 100)
@@ -75,4 +79,51 @@ test('token kedaluwarsa ditolak', async () => {
 test('symlink yang keluar dari folder grup tidak disajikan', async () => {
   const res = await fetch(`${BASE}/staging/18/leak.txt`, { headers: { cookie: `arkx_staging_18=${token(18)}` } })
   assert.equal(res.status, 404)
+})
+
+test('dokumen HTML disajikan sandbox origin buram (tanpa allow-same-origin)', async () => {
+  const res = await fetch(`${BASE}/staging/18/${token(18)}/`)
+  assert.equal(res.status, 200)
+  const csp = res.headers.get('content-security-policy') || ''
+  assert.match(csp, /sandbox allow-scripts/)
+  assert.ok(!csp.includes('allow-same-origin'), 'artefak tidak boleh se-origin dengan aplikasi utama')
+  assert.match(csp, /frame-ancestors/)
+})
+
+test('aset relatif lewat path ber-token terotorisasi tanpa cookie', async () => {
+  const res = await fetch(`${BASE}/staging/18/${token(18)}/aset.css`)
+  assert.equal(res.status, 200)
+  assert.match(res.headers.get('content-security-policy') || '', /default-src 'none'; sandbox/)
+})
+
+test('masuk lewat ?t= dialihkan ke path ber-token', async () => {
+  const t = token(18)
+  const res = await fetch(`${BASE}/staging/18/?t=${t}`, { redirect: 'manual' })
+  assert.equal(res.status, 302)
+  assert.equal(res.headers.get('location'), `/staging/18/${t}/`)
+  assert.match(res.headers.get('set-cookie') || '', /HttpOnly/)
+})
+
+test('dotfile dan database staging tidak pernah disajikan', async () => {
+  const t = token(18)
+  for (const p of ['.app-port', 'staging.db', '.staging-secret', '..%2f.staging-secret', '%2e%2e/18/index.html']) {
+    const res = await fetch(`${BASE}/staging/18/${t}/${p}`)
+    assert.ok([403, 404].includes(res.status), `${p}: ${res.status}`)
+    assert.ok(!(await res.text()).includes('rahasia-db'), p)
+  }
+})
+
+test('.app-port di luar rentang staging tidak diteruskan ke layanan internal', async () => {
+  // .app-port grup 18 berisi 6000 (port API utama): request api/ harus
+  // jatuh ke 404 statis, bukan ter-proxy ke API utama.
+  const res = await fetch(`${BASE}/staging/18/${token(18)}/api/health`)
+  assert.equal(res.status, 404)
+})
+
+test('daftar artefak meng-escape nama file (bukan XSS)', async () => {
+  const res = await fetch(`${BASE}/staging/19/${token(19)}/`)
+  assert.equal(res.status, 200)
+  const body = await res.text()
+  assert.ok(!body.includes('<img src=x onerror=alert(1)>'), 'nama file mentah tidak boleh masuk HTML')
+  assert.match(body, /&lt;img src=x onerror=alert\(1\)&gt;/)
 })

@@ -38,7 +38,7 @@ import { getProviderPricing } from '../lib/providerPricing.js'
 
 const router = Router()
 
-/** Bentuk respons yang sama dipakai versi Vercel (api/public/pricing.ts). */
+/** Bentuk respons endpoint publik (kontrak untuk landing & klien lama). */
 const rentang = (values: number[]) => ({ min: Math.min(...values), max: Math.max(...values) })
 
 export function buildPublicPricing() {

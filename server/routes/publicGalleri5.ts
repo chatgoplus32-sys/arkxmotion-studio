@@ -48,11 +48,15 @@ function parseAuthHeaders(raw: any): Record<string, string> {
   throw new Error('authHeaders: format tidak dikenal')
 }
 
+const G5_ID_RE = /^[A-Za-z0-9_.-]{1,128}$/
+const G5_MODEL_PATH_RE = /^[A-Za-z0-9][A-Za-z0-9_.-]*(\/[A-Za-z0-9][A-Za-z0-9_.-]*)+$/
+
 function buildHeaders(authHeaders: Record<string, string>, orgId?: string | null): Record<string, string> {
   const auth = authHeaders['Authorization'] || authHeaders['authorization'] || ''
   const h: Record<string, string> = { Accept: '*/*' }
-  if (auth) h['Authorization'] = auth
-  if (orgId) h['x-organization-id'] = orgId
+  // Hanya Bearer token member sendiri; header lain dari klien tidak diteruskan.
+  if (/^Bearer\s+\S+$/.test(String(auth).trim())) h['Authorization'] = String(auth).trim()
+  if (orgId && G5_ID_RE.test(String(orgId))) h['x-organization-id'] = String(orgId)
   return h
 }
 
@@ -95,7 +99,7 @@ router.post('/', authenticateToken, (req: AuthRequest, res: Response) => {
       if (action === 'status') {
         const authHeaders = parseAuthHeaders(body.authHeaders)
         const { taskId, orgId } = body
-        if (!taskId) return res.status(400).json({ ok: false, error: 'Missing taskId' })
+        if (!taskId || !G5_ID_RE.test(String(taskId))) return res.status(400).json({ ok: false, error: 'taskId tidak valid' })
         const data = await g5Fetch(`/api/v1/unit-sessions/${encodeURIComponent(taskId)}`, buildHeaders(authHeaders, orgId), { timeout: 15000 })
         return res.json({ ok: true, data: data?.latest_inference ?? data })
       }
@@ -113,7 +117,11 @@ router.post('/', authenticateToken, (req: AuthRequest, res: Response) => {
       if (action === 'session-link') {
         const authHeaders = parseAuthHeaders(body.authHeaders)
         const { uploadIds, sessionId, orgId } = body
-        if (!uploadIds || !sessionId) return res.status(400).json({ ok: false, error: 'Missing uploadIds or sessionId' })
+        if (!Array.isArray(uploadIds) || uploadIds.length === 0 || uploadIds.length > 20
+            || uploadIds.some((u: unknown) => !G5_ID_RE.test(String(u)))
+            || !sessionId || !G5_ID_RE.test(String(sessionId))) {
+          return res.status(400).json({ ok: false, error: 'uploadIds/sessionId tidak valid' })
+        }
         const headers = buildHeaders(authHeaders, orgId)
         headers['Content-Type'] = 'application/json'
         const data = await g5Fetch('/api/v1/uploads/link-session', headers, { method: 'PATCH', body: { upload_ids: uploadIds, session_id: sessionId }, timeout: 30000 })
@@ -123,7 +131,9 @@ router.post('/', authenticateToken, (req: AuthRequest, res: Response) => {
       if (action === 'estimate') {
         const authHeaders = parseAuthHeaders(body.authHeaders)
         const { modelPath, formFields, orgId } = body
-        if (!modelPath) return res.status(400).json({ ok: false, error: 'Missing modelPath' })
+        if (!modelPath || !G5_MODEL_PATH_RE.test(String(modelPath)) || String(modelPath).includes('..')) {
+          return res.status(400).json({ ok: false, error: 'modelPath tidak valid' })
+        }
         const headers = buildHeaders(authHeaders, orgId)
         headers['Content-Type'] = 'application/json'
         const data = await g5Fetch('/api/v1/model-garden/estimate-credits', headers, { method: 'POST', body: { model_path: modelPath, form_fields: formFields || {} }, timeout: 15000 })

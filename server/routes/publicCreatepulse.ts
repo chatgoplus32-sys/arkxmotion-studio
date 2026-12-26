@@ -7,6 +7,7 @@ import { isAdminUser, masterKey } from '../lib/providerMasterKey.js'
 import { isPrivateHostname } from '../lib/ssrfGuard.js'
 import { walletUserIdFor } from '../lib/effectiveWallet.js'
 import { autoRefundUsage } from '../lib/autoRefund.js'
+import { canAccessProviderJob, recordProviderJobOwner } from '../lib/providerChargeTicket.js'
 
 // ─── Proxy CreatePulse (jalur Express) ──────────────────────────────────────
 // Semua kebijakan dan pencatatan ada di shared/createpulseUpstream.ts, dipakai
@@ -86,7 +87,7 @@ function claimCreatepulseTicket(walletUserId: number, rawUsageId: unknown, expec
   if (usage.age_ms > CHARGE_TICKET_TTL_MS) {
     return { ok: false, reason: 'Tiket pembayaran kedaluwarsa — muat ulang aplikasi lalu coba lagi.' }
   }
-  if (expectedModel && usage.model && usage.model !== expectedModel) {
+  if (expectedModel && usage.model !== expectedModel) {
     return { ok: false, reason: 'Tiket pembayaran ini untuk model lain — potong saldo untuk model yang dipilih.' }
   }
 
@@ -149,9 +150,12 @@ function ditolakSebelumJob(status: number, body: any): boolean {
 }
 
 /** Setelah respons upstream generate: catat job kalau dibuat, lepas klaim kalau ditolak. */
-function settleCreatepulseTicket(usageId: number | null | undefined, status: number, body: any): void {
-  if (!usageId) return
+function settleCreatepulseTicket(usageId: number | null | undefined, status: number, body: any, userId?: number): void {
   const batchId = body && typeof body === 'object' && body.batchId != null ? String(body.batchId).slice(0, 200) : null
+  if (status >= 200 && status < 300 && batchId && userId) {
+    recordProviderJobOwner('createpulse', batchId, userId, usageId ?? null)
+  }
+  if (!usageId) return
   if (status >= 200 && status < 300 && batchId) {
     noteCreatepulseTicketJob(usageId, batchId)
   } else if (status === 429) {
@@ -223,6 +227,9 @@ router.all('/{*path}', (req: Request, res: Response, next: NextFunction) => {
           if (!apiKey) {
             return res.status(400).json({ error: 'Kunci CreatePulse milik server belum diatur admin. Tempel API key CreatePulse Anda sendiri, atau hubungi admin.' })
           }
+          if (!model) {
+            return res.status(400).json({ error: 'model wajib diisi untuk generate kunci server' })
+          }
           if (!isAdminUser(userId)) {
             const header = req.headers['x-provider-charge']
             const mentah = Array.isArray(header) ? header[0] : header
@@ -244,19 +251,27 @@ router.all('/{*path}', (req: Request, res: Response, next: NextFunction) => {
           },
           fetchWithTimeout,
         })
-        settleCreatepulseTicket(usageId, r.status, r.body)
+        settleCreatepulseTicket(usageId, r.status, r.body, keyMilikKlien ? undefined : userId)
         return res.status(r.status).json(r.body)
       }
 
       if (action === 'status') {
-        const batchId = req.query.batchId || req.body?.batchId
-        const apiKey = clientApiKey(req) || createpulseServerKey()
+        const batchId = String(req.query.batchId || req.body?.batchId || '')
+        if (!/^[A-Za-z0-9_.-]{1,200}$/.test(batchId)) {
+          return res.status(400).json({ error: 'batchId tidak valid' })
+        }
+        const kunciKlien = clientApiKey(req)
+        // Anti-IDOR: status batch kunci server hanya untuk pemiliknya.
+        if (!kunciKlien && !canAccessProviderJob('createpulse', batchId, userId, isAdminUser(userId))) {
+          return res.status(404).json({ error: 'Batch CreatePulse tidak ditemukan untuk akun ini' })
+        }
+        const apiKey = kunciKlien || createpulseServerKey()
         if (!apiKey) {
           return res.status(400).json({ error: 'Kunci CreatePulse milik server belum diatur admin. Tempel API key CreatePulse Anda sendiri, atau hubungi admin.' })
         }
         const r = await callCreatepulseUpstream({
           action: 'status',
-          url: `${CP_API}/status?batchId=${batchId}`,
+          url: `${CP_API}/status?batchId=${encodeURIComponent(batchId)}`,
           init: { headers: { 'X-API-Key': String(apiKey) } },
           fetchWithTimeout,
         })

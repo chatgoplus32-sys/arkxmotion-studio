@@ -214,7 +214,7 @@ deploy_sekali() {
       case "$f" in
         src/*|public/*|index.html|vite.config.*|vite-plugin*|tailwind.config.*|postcss.config.*)
           perlu_frontend=1 ;;
-        server/*|api/*)
+        server/*)
           perlu_restart=1; perlu_cek_backend=1 ;;
         shared/*|package.json|package-lock.json|tsconfig*.json)
           perlu_frontend=1; perlu_restart=1; perlu_cek_backend=1 ;;

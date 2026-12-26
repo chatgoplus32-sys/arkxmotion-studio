@@ -195,7 +195,7 @@ router.options('/{*path}', (_req, res) => { cors(res); return res.status(200).en
 router.get('/balance', async (req: Request, res: Response) => {
   cors(res)
   const keputusan = decideCredential('dirghi', req, false, false)
-  if (keputusan.kind === 'reject') return res.status(keputusan.status).json({ status: 'error', success: false, error: keputusan.error })
+  if (keputusan.kind === 'reject') return res.status(keputusan.status).json({ status: 'error', success: false, code: keputusan.code, error: keputusan.error })
   if (keputusan.kind !== 'server') return res.status(500).json({ status: 'error', success: false, error: 'Kredensial ARKX Drghi server tidak tersedia' })
   try {
     const { response, data } = await upstreamJson('/api/v1/user/balance', keputusan.secret, { method: 'GET' }, false)
@@ -223,8 +223,8 @@ router.post('/generate', async (req: Request, res: Response) => {
   cors(res)
   const valid = validateDirghiPayload(req.body)
   if (valid.ok === false) return res.status(400).json({ status: 'error', success: false, code: 'VALIDATION_ERROR', error: valid.error })
-  const keputusan = decideCredential('dirghi', req, false, true)
-  if (keputusan.kind === 'reject') return res.status(keputusan.status).json({ status: 'error', success: false, error: keputusan.error })
+  const keputusan = decideCredential('dirghi', req, false, true, String(valid.payload.model))
+  if (keputusan.kind === 'reject') return res.status(keputusan.status).json({ status: 'error', success: false, code: keputusan.code, error: keputusan.error })
   if (keputusan.kind !== 'server') return res.status(500).json({ status: 'error', success: false, error: 'Kredensial ARKX Drghi server tidak tersedia' })
   const userId = appUserId(req)
   // Tiket hanya sah untuk model yang benar-benar dibayar saat deduct.
@@ -316,7 +316,7 @@ router.get('/status/:taskId', async (req: Request, res: Response) => {
     return res.status(400).json({ status: 'error', success: false, code: 'VALIDATION_ERROR', error: 'task_id tidak valid' })
   }
   const keputusan = decideCredential('dirghi', req, false, false)
-  if (keputusan.kind === 'reject') return res.status(keputusan.status).json({ status: 'error', success: false, error: keputusan.error })
+  if (keputusan.kind === 'reject') return res.status(keputusan.status).json({ status: 'error', success: false, code: keputusan.code, error: keputusan.error })
   if (keputusan.kind !== 'server') return res.status(500).json({ status: 'error', success: false, error: 'Kredensial ARKX Drghi server tidak tersedia' })
   const userId = appUserId(req)
   const owner = db.prepare('SELECT user_id FROM dirghi_task_owner WHERE task_id = ?').get(taskId) as { user_id: number } | undefined

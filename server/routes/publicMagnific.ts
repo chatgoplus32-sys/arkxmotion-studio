@@ -16,8 +16,9 @@ router.post('/', (req: Request, res: Response) => {
 
       if (!apiKey) return res.status(400).json({ ok: false, error: 'Missing apiKey' })
 
+      const MODEL_KEYS = new Set(['mag:image-upscaler-precision-v2', 'mag:image-upscaler', 'mag:image-upscaler-creative'])
       if (action === 'submit') {
-        if (!modelKey || !payload) return res.status(400).json({ ok: false, error: 'Missing modelKey or payload' })
+        if (!modelKey || !MODEL_KEYS.has(String(modelKey)) || !payload) return res.status(400).json({ ok: false, error: 'modelKey/payload tidak valid' })
         const endpoint = modelKey === 'mag:image-upscaler-precision-v2' ? '/v1/ai/image-upscaler-precision-v2' : '/v1/ai/image-upscaler'
         console.log(`[magnific-proxy] submit → ${endpoint}`)
         const apiRes = await fetch(`${MAGNIFIC_API}${endpoint}`, {
@@ -32,8 +33,10 @@ router.post('/', (req: Request, res: Response) => {
       }
 
       if (action === 'status') {
-        if (!modelKey || !taskId) return res.status(400).json({ ok: false, error: 'Missing modelKey or taskId' })
-        const endpoint = modelKey === 'mag:image-upscaler-precision-v2' ? `/v1/ai/image-upscaler-precision-v2/${taskId}` : `/v1/ai/image-upscaler/${taskId}`
+        if (!modelKey || !MODEL_KEYS.has(String(modelKey)) || !taskId || !/^[A-Za-z0-9][A-Za-z0-9._~-]{0,199}$/.test(String(taskId))) {
+          return res.status(400).json({ ok: false, error: 'modelKey/taskId tidak valid' })
+        }
+        const endpoint = modelKey === 'mag:image-upscaler-precision-v2' ? `/v1/ai/image-upscaler-precision-v2/${encodeURIComponent(String(taskId))}` : `/v1/ai/image-upscaler/${encodeURIComponent(String(taskId))}`
         const apiRes = await fetch(`${MAGNIFIC_API}${endpoint}`, {
           method: 'GET',
           headers: { 'x-magnific-api-key': apiKey },

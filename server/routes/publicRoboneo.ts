@@ -27,7 +27,11 @@ router.all('/', (req: Request, res: Response) => {
 
   const token = req.headers['x-roboneo-token'] || ''
   const { path, parameter } = req.body || {}
-  if (!path) return res.status(400).json({ ok: false, error: 'Missing path' })
+  // Whitelist relay kunci-client: hanya aksi gateway yang dipakai klien.
+  const ALLOWED_PATHS = new Set(['createroom', 'nodeexecute', 'nodeexecutequery', 'historydetail/historydetail'])
+  if (!path || !ALLOWED_PATHS.has(String(path))) {
+    return res.status(400).json({ ok: false, error: 'Path Roboneo tidak diizinkan' })
+  }
 
   console.log(`[roboneo] path=${path} tokenLen=${String(token).length}`)
 

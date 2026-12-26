@@ -1,4 +1,5 @@
 import Database from 'better-sqlite3'
+import crypto from 'crypto'
 import path from 'path'
 import { fileURLToPath } from 'url'
 
@@ -1085,6 +1086,40 @@ if (!userCols.some(c => c.name === 'refresh_token')) {
 }
 if (!userCols.some(c => c.name === 'refresh_expires')) {
   db.exec('ALTER TABLE users ADD COLUMN refresh_expires DATETIME')
+}
+// Refresh token member tidak lagi disimpan plaintext: yang disimpan hash
+// SHA-256-nya (`refresh_token_hash`), plus hash token sebelumnya
+// (`refresh_prev_hash` s.d. `refresh_prev_expires`) sebagai masa grace
+// rotasi. Lihat server/lib/refreshToken.ts untuk desain lengkapnya.
+if (!userCols.some(c => c.name === 'refresh_token_hash')) {
+  db.exec('ALTER TABLE users ADD COLUMN refresh_token_hash TEXT')
+}
+if (!userCols.some(c => c.name === 'refresh_prev_hash')) {
+  db.exec('ALTER TABLE users ADD COLUMN refresh_prev_hash TEXT')
+}
+if (!userCols.some(c => c.name === 'refresh_prev_expires')) {
+  db.exec('ALTER TABLE users ADD COLUMN refresh_prev_expires DATETIME')
+}
+// Migrasi sekali jalan (idempoten, aman tiap boot): hash plaintext lama lalu
+// kosongkan plaintext-nya. Token di tangan member tidak berubah, jadi tidak
+// ada yang ter-logout massal. Baris yang hash-nya SUDAH terisi tapi
+// plaintext-nya masih ada (ditulis kode lama saat rollback) sengaja dibiarkan:
+// dual-read di matchRefreshToken menerima keduanya dan penulisan berikutnya
+// (login/rotasi/logout) membersihkan plaintext-nya.
+{
+  const legacyRows = db.prepare(
+    "SELECT id, refresh_token FROM users WHERE refresh_token IS NOT NULL AND refresh_token <> '' AND refresh_token_hash IS NULL",
+  ).all() as { id: number; refresh_token: string }[]
+  if (legacyRows.length > 0) {
+    const migrate = db.transaction((rows: { id: number; refresh_token: string }[]) => {
+      const upd = db.prepare('UPDATE users SET refresh_token_hash = ?, refresh_token = NULL WHERE id = ?')
+      for (const row of rows) {
+        upd.run(crypto.createHash('sha256').update(row.refresh_token, 'utf8').digest('hex'), row.id)
+      }
+    })
+    migrate(legacyRows)
+  }
+  db.exec("UPDATE users SET refresh_token = NULL WHERE refresh_token = ''")
 }
 // Paket Pro (upgrade sekali bayar) disimpan terpisah dari `role`: admin tetap
 // punya akses penuh, sedangkan user biasa naik dari free → pro lewat approval.

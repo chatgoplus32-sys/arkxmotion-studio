@@ -67,6 +67,21 @@ router.use((req: Request, res: Response) => {
 
   const type = CONTENT_TYPES[path.extname(abs).toLowerCase()]
   if (type) res.setHeader('Content-Type', type)
+  if (rel.endsWith('.html')) {
+    // Halaman mesin (bundel paket) punya <style> inline dan mengompilasi
+    // wasm ONNX: CSP-nya sendiri yang sempit, bukan CSP aplikasi utama
+    // (yang sekarang tanpa unsafe-inline dan akan mematahkan mesin ini).
+    // Tetap same-origin tanpa sandbox karena halaman induk memanipulasi
+    // DOM iframe ini; isinya bundel statis paket, bukan konten pengguna.
+    res.setHeader('Content-Security-Policy',
+      "default-src 'self'; script-src 'self' blob: 'wasm-unsafe-eval'; " +
+      "style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; " +
+      "media-src 'self' data: blob:; font-src 'self' data:; " +
+      "connect-src 'self' data: blob:; worker-src 'self' blob:; " +
+      "object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'")
+    res.setHeader('X-Content-Type-Options', 'nosniff')
+    res.setHeader('Referrer-Policy', 'no-referrer')
+  }
   // Model + wasm berukuran belasan MB dan hanya diminta saat pengguna benar-benar
   // memakai alatnya. Tanpa immutable: bila versi paket naik, browser wajib
   // merevalidasi (ETag dari sendFile membuat revalidasi hanya jadi 304 kecil).

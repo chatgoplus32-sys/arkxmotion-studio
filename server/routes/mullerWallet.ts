@@ -190,6 +190,9 @@ router.post('/deduct', authenticateToken, async (req: AuthRequest, res: Response
           // server; model flat cukup terikat modelnya.
           mediaUrl: detikTagih != null ? mediaUrlTagih : undefined,
           mediaSeconds: detikTagih,
+          mode: req.body?.mode ? String(req.body.mode) : undefined,
+          duration: Number(req.body?.duration) || undefined,
+          resolution: req.body?.resolution ? String(req.body.resolution) : undefined,
         })
       }
       if (scriptService && scriptId) {

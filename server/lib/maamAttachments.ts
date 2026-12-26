@@ -3,7 +3,7 @@ import path from 'node:path'
 import db from '../db.js'
 import { ensureMaamTables } from './maamDb.js'
 import { diskPublicUrl, UPLOAD_DIR, storeMedia } from './mediaStorage.js'
-import { resolveMediaType, UploadError } from './uploadGuards.js'
+import { resolveMediaType, sniffMediaType, UploadError } from './uploadGuards.js'
 
 ensureMaamTables()
 
@@ -55,6 +55,39 @@ export function resolveMaamAttachmentType(fileName: string): { mimeType: string;
   return { mimeType, ext }
 }
 
+/**
+ * Magic bytes lampiran non-media: ekstensi saja tidak cukup (executable
+ * bernama .pdf/.docx/.txt sebelumnya lolos lalu disajikan publik).
+ * PDF/ZIP/Office-OLE wajib tanda tangan formatnya; tipe teks wajib benar
+ * teks (tanpa byte NUL di awal — binary menyamar ditolak).
+ */
+export function validateMaamAttachmentBytes(ext: string, buffer: Buffer): void {
+  const kepala = buffer.subarray(0, Math.min(buffer.length, 8192))
+  const tolak = () => {
+    throw new UploadError(400, `Isi file tidak cocok dengan ekstensi .${ext}`)
+  }
+  switch (ext) {
+    case 'pdf':
+      if (kepala.subarray(0, 5).toString('latin1') !== '%PDF-') tolak()
+      return
+    case 'zip':
+    case 'docx':
+    case 'xlsx':
+    case 'pptx':
+      // ZIP lokal / arsip kosong / spanned.
+      if (!(kepala[0] === 0x50 && kepala[1] === 0x4b && [0x03, 0x05, 0x07].includes(kepala[2]))) tolak()
+      return
+    case 'doc':
+    case 'xls':
+    case 'ppt':
+      if (!kepala.subarray(0, 8).equals(Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]))) tolak()
+      return
+    default:
+      // txt/md/log/csv/json/js/mjs/ts/tsx/jsx/py: teks sungguhan.
+      if (kepala.includes(0)) tolak()
+  }
+}
+
 export async function saveMaamAttachment(
   userId: number,
   input: { name: string; mime: string; buffer: Buffer },
@@ -65,9 +98,15 @@ export async function saveMaamAttachment(
   const safeName = path.basename(input.name).slice(0, 160) || 'file'
   let resolved: { ext: string; mimeType: string }
   try {
-    resolved = resolveMediaType(input.mime, safeName)
-  } catch {
+    resolveMediaType(input.mime, safeName)
+    // Klaim media wajib dibuktikan magic bytes; tipe simpan dari sniff.
+    const sniffed = sniffMediaType(input.buffer)
+    if (!sniffed) throw new UploadError(400, 'Isi file bukan media yang dikenal (video/audio/gambar)')
+    resolved = sniffed
+  } catch (err) {
+    if (err instanceof UploadError && /Isi file/.test(err.message)) throw err
     resolved = resolveMaamAttachmentType(safeName)
+    validateMaamAttachmentBytes(resolved.ext, input.buffer)
   }
   const { ext, mimeType } = resolved
   const stored = await storeMedia(input.buffer, { ext, mimeType, prefix: 'maam-attachments' })

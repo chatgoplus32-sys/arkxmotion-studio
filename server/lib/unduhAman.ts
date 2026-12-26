@@ -14,13 +14,22 @@
 //     (isBlockedResolvedAddress dari ssrfGuard, daftar yang sama dengan
 //     relay publik yang sudah diaudit);
 //   - hostname di-resolve DNS dan SEMUA alamat hasil resolve harus publik
-//     (satu alamat privat saja = tolak, pola DNS rebinding campuran);
+//     (satu alamat privat saja = tolak, pola DNS rebinding campuran), lalu
+//     koneksi DI-PIN ke alamat tervalidasi itu (fetchPinned) — tanpa pin,
+//     fetch me-resolve ulang dan jawaban DNS kedua (TTL 0) bisa menunjuk
+//     IP internal: TOCTOU DNS-rebinding klasik;
+//   - hanya port 443 (URL media sah selalu di sana; port lain = pemindaian
+//     layanan publik dari IP VPS);
 //   - redirect diikuti manual maks 3 hop dan tiap hop divalidasi ulang;
 //   - body dibaca streaming dan berhenti begitu melewati batas byte,
 //     supaya respons raksasa tidak memenuhi memori sebelum dicek ukurannya.
-import { lookup as dnsLookup } from 'node:dns/promises'
 import { isIP } from 'node:net'
-import { isBlockedResolvedAddress } from './ssrfGuard.js'
+import {
+  fetchPinned,
+  isBlockedResolvedAddress,
+  resolvePublicAddresses,
+  type ResolvedAddress,
+} from './ssrfGuard.js'
 
 export interface UnduhAmanOptions {
   /** Origin aplikasi sendiri yang boleh diunduh apa adanya (final_url disk). */
@@ -50,6 +59,19 @@ function hostnameTerlarang(hostname: string): boolean {
  * Melempar UnduhAmanError (nonRetryable) bila tidak aman.
  */
 export async function validasiUrlEksternal(urlMentah: string, opsi: UnduhAmanOptions = {}): Promise<URL> {
+  return (await validasiUrlEksternalPin(urlMentah, opsi)).url
+}
+
+/**
+ * Sama seperti validasiUrlEksternal, tapi ikut mengembalikan alamat hasil
+ * resolve tervalidasi untuk di-pin ke koneksi. Alamat kosong berarti tidak
+ * perlu pin: IP literal publik (sudah tertulis di URL) atau same-origin
+ * aplikasi sendiri (memang menunjuk server ini).
+ */
+export async function validasiUrlEksternalPin(
+  urlMentah: string,
+  opsi: UnduhAmanOptions = {},
+): Promise<{ url: URL; addresses: ResolvedAddress[] }> {
   let url: URL
   try {
     url = new URL(String(urlMentah || ''))
@@ -60,7 +82,7 @@ export async function validasiUrlEksternal(urlMentah: string, opsi: UnduhAmanOpt
   // itu file yang server sendiri simpan, bukan alamat pilihan member.
   if (opsi.appUrl) {
     try {
-      if (url.origin === new URL(opsi.appUrl).origin) return url
+      if (url.origin === new URL(opsi.appUrl).origin) return { url, addresses: [] }
     } catch { /* appUrl rusak: lanjut validasi biasa */ }
   }
   if (url.protocol !== 'https:') {
@@ -68,6 +90,9 @@ export async function validasiUrlEksternal(urlMentah: string, opsi: UnduhAmanOpt
   }
   if (url.username || url.password) {
     throw new UnduhAmanError('URL media tidak boleh memuat kredensial')
+  }
+  if (url.port && Number(url.port) !== 443) {
+    throw new UnduhAmanError('URL media harus memakai port 443')
   }
   const hostname = url.hostname.replace(/^\[|\]$/g, '')
   if (!hostname || hostnameTerlarang(hostname)) {
@@ -77,20 +102,18 @@ export async function validasiUrlEksternal(urlMentah: string, opsi: UnduhAmanOpt
     if (isBlockedResolvedAddress(hostname)) {
       throw new UnduhAmanError('URL media menunjuk alamat internal yang tidak boleh diakses server')
     }
-    return url
+    return { url, addresses: [] }
   }
-  let alamat: Array<{ address: string }>
+  let addresses: ResolvedAddress[]
   try {
-    alamat = opsi.lookup
-      ? await opsi.lookup(hostname)
-      : await dnsLookup(hostname, { all: true, verbatim: true })
-  } catch {
+    addresses = await resolvePublicAddresses(hostname, opsi.lookup)
+  } catch (err) {
+    if (err instanceof Error && /tidak diizinkan/.test(err.message)) {
+      throw new UnduhAmanError('URL media menunjuk alamat internal yang tidak boleh diakses server')
+    }
     throw new UnduhAmanError(`Host media ${hostname} tidak bisa di-resolve`)
   }
-  if (!alamat.length || alamat.some((x) => isBlockedResolvedAddress(x.address))) {
-    throw new UnduhAmanError('URL media menunjuk alamat internal yang tidak boleh diakses server')
-  }
-  return url
+  return { url, addresses }
 }
 
 export interface FetchAmanHasil {
@@ -116,23 +139,29 @@ export interface FetchAmanOptions extends UnduhAmanOptions {
  * non-2xx / body melewati batas.
  */
 export async function fetchAman(urlMentah: string, opsi: FetchAmanOptions): Promise<FetchAmanHasil> {
-  const fetchImpl = opsi.fetchImpl || fetch
   const maksRedirect = opsi.maksRedirect ?? 3
-  let url = await validasiUrlEksternal(urlMentah, opsi)
+  let { url, addresses } = await validasiUrlEksternalPin(urlMentah, opsi)
 
   for (let hop = 0; ; hop++) {
-    const res = await fetchImpl(url.toString(), {
+    const init: RequestInit = {
       redirect: 'manual',
       headers: opsi.headers,
       signal: AbortSignal.timeout(opsi.timeoutMs ?? 30_000),
-    })
+    }
+    // fetchImpl hanya diinjeksi test (tidak ada koneksi sungguhan, jadi
+    // tidak ada yang perlu di-pin). Jalur produksi selalu fetchPinned:
+    // koneksi pergi ke IP hasil validasi hop ini, bukan hasil resolve
+    // kedua yang bisa di-rebind penyerang.
+    const res = opsi.fetchImpl
+      ? await opsi.fetchImpl(url.toString(), init)
+      : await fetchPinned(url, init, addresses)
 
     if ([301, 302, 303, 307, 308].includes(res.status)) {
       const lokasi = res.headers.get('location')
       await res.body?.cancel().catch(() => {})
       if (!lokasi) throw new UnduhAmanError(`Unduhan media gagal (HTTP ${res.status} tanpa tujuan redirect)`, res.status)
       if (hop >= maksRedirect) throw new UnduhAmanError(`Unduhan media melewati ${maksRedirect} redirect`, res.status)
-      url = await validasiUrlEksternal(new URL(lokasi, url).toString(), opsi)
+      ;({ url, addresses } = await validasiUrlEksternalPin(new URL(lokasi, url).toString(), opsi))
       continue
     }
 

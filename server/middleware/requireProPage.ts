@@ -14,6 +14,7 @@ import { Request, Response, NextFunction } from 'express'
 import jwt from 'jsonwebtoken'
 import db from '../db.js'
 import { getLicenseState } from '../lib/license.js'
+import { matchRefreshToken } from '../lib/refreshToken.js'
 
 const REFRESH_SECRET = process.env.JWT_REFRESH_SECRET || (process.env.JWT_SECRET || '') + '-refresh'
 
@@ -88,13 +89,15 @@ export function requireProPage(req: Request, res: Response, next: NextFunction) 
   const fail = () => res.redirect(302, '/login?next=' + encodeURIComponent(req.originalUrl || '/'))
   try {
     if (!raw) return fail()
-    const payload = jwt.verify(raw, REFRESH_SECRET) as any
+    const payload = jwt.verify(raw, REFRESH_SECRET, { algorithms: ['HS256'] }) as any
     if (payload.kind !== 'refresh' || !payload.id) return fail()
     const row = db.prepare(
-      'SELECT role, plan, approved, refresh_token FROM users WHERE id = ?'
+      'SELECT role, plan, approved, refresh_token, refresh_token_hash, refresh_prev_hash, refresh_prev_expires FROM users WHERE id = ?'
     ).get(payload.id) as any
-    // Refresh token dari DB harus cocok — jika sudah di-logout/rotasi, tolak.
-    if (!row || row.refresh_token !== raw) return fail()
+    // Cookie harus cocok dengan sesi di DB (hash current, plaintext legacy,
+    // atau token sebelumnya yang masih dalam grace rotasi) — sesi yang sudah
+    // di-logout/dicabut/rotasi lewat grace ditolak.
+    if (!row || matchRefreshToken(row, raw) === 'none') return fail()
     const isPro = row.role === 'admin' || row.plan === 'pro'
     if (!isPro) {
       res.status(403).set({ 'Content-Type': 'text/html; charset=utf-8', 'X-Robots-Tag': 'noindex, nofollow, noarchive', 'Cache-Control': 'no-store' }).send(UPGRADE_PAGE)

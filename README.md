@@ -4,8 +4,8 @@ Platform konten kreatif bertenaga AI: generate video motion, naratif, storyboard
 bulk fashion, dan image-to-video dalam satu dashboard.
 
 **Produksi:** VPS — <https://arkxmotion-studio.win> (health check `/api/health/live`).
-Konfigurasi Vercel lama (`vercel.json`, `api/*`) masih ada di repo tapi tidak
-dipakai lagi.
+Stack serverless Vercel lama (`vercel.json`, `api/*`) sudah dihapus dari
+repo — jangan dihidupkan lagi; semua endpoint hidup di `server/`.
 
 ## Stack
 
@@ -51,7 +51,6 @@ hasil video bertahan sementara. Detail semua variabel: komentar di
 ```
 src/        # React SPA — halaman, komponen UI, store Zustand
 server/     # Express backend — auth, admin, generate, relay provider
-api/        # Endpoint serverless lama (Vercel) — tidak dipakai produksi
 test/       # Test node:test (*.test.ts)
 scripts/    # Skrip bantu: check-undefined, smoke-test, verify-r2
 docs *.md   # Dokumentasi fitur & operasi (lihat di bawah)

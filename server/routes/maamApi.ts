@@ -80,7 +80,7 @@ import {
   testVpnProfile,
 } from '../lib/maamVpn.js'
 import { maamEnabled } from '../lib/maamConfig.js'
-import { stagingToken } from '../lib/maamStaging.js'
+import { stagingOrigin, stagingToken, stagingUrl } from '../lib/maamStaging.js'
 import { UploadError } from '../lib/uploadGuards.js'
 import db from '../db.js'
 
@@ -435,7 +435,13 @@ router.get('/groups/:id/staging', (req: AuthRequest, res: Response) => {
       path: `/staging/${groupId}/`,
       maxAge: 24 * 60 * 60 * 1000,
     })
-    res.redirect(302, `/staging/${groupId}/`)
+    // Origin staging terpisah: cookie di origin utama tidak berlaku di sana,
+    // jadi URL membawa token sekali pakai yang router tukar jadi cookie +
+    // path ber-token. Satu origin: cukup path, cookie di atas yang bekerja
+    // (router mengalihkan ke path ber-token untuk dokumen sandbox).
+    const url = stagingOrigin() ? stagingUrl(groupId) : `/staging/${groupId}/`
+    if (String(req.query.format || '') === 'json') return res.json({ url })
+    res.redirect(302, url)
   } catch (e) { fail(res, e) }
 })
 
@@ -762,8 +768,12 @@ router.get('/media-proxy', async (req: AuthRequest, res: Response) => {
       res.setHeader('Cache-Control', 'private, no-store')
       res.setHeader('X-Content-Type-Options', 'nosniff')
       if (mime === 'text/html') {
+        // HTML artefak Muse = kode tak tepercaya di origin aplikasi:
+        // sandbox tanpa allow-same-origin (origin buram) supaya skripnya
+        // tidak bisa membaca token login/localStorage origin utama.
         res.setHeader('Content-Security-Policy',
-          "default-src 'self' data: blob: https://*.metaaivm.com; script-src 'unsafe-inline' 'unsafe-eval' 'self'; style-src 'unsafe-inline' 'self'; img-src data: blob: https:; media-src https: data: blob:; font-src data: https:; connect-src 'self' data: blob: https://*.metaaivm.com")
+          "sandbox allow-scripts allow-forms allow-popups allow-modals; default-src 'self' data: blob: https://*.metaaivm.com; script-src 'unsafe-inline' 'unsafe-eval' 'self' blob: https:; style-src 'unsafe-inline' 'self' https:; img-src data: blob: https:; media-src https: data: blob:; font-src data: https:; connect-src 'self' data: blob: https://*.metaaivm.com https:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'self' https:; frame-ancestors 'self'")
+        res.setHeader('Referrer-Policy', 'no-referrer')
       }
       return res.send(bytes)
     } finally {

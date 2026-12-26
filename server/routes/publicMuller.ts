@@ -9,7 +9,7 @@ import crypto from 'node:crypto'
 import { mullerJobId } from '../lib/mullerJobId.js'
 import db from '../db.js'
 import { decideCredential } from '../lib/providerRelay.js'
-import { noteChargeTicketJob, releaseChargeTicket } from '../lib/providerChargeTicket.js'
+import { canAccessProviderJob, noteChargeTicketJob, recordProviderJobOwner, releaseChargeTicket } from '../lib/providerChargeTicket.js'
 import { autoRefundUsage } from '../lib/autoRefund.js'
 import { biayaAkhirTaskMuller, settleMullerUsage } from '../lib/mullerSettle.js'
 import { userIdFromToken } from '../lib/appToken.js'
@@ -108,6 +108,8 @@ function kunciKlien(req: Request): string {
 }
 
 interface TeruskanOpts {
+  /** Model tagih yang harus cocok dengan tiket (binding model). */
+  expectedModel?: string
   /** Batas waktu upstream khusus (menulis naskah bisa 1–3 menit). */
   timeoutMs?: number
   /** Hook sesudah jawaban upstream terbaca (sebelum diteruskan ke klien). */
@@ -122,8 +124,25 @@ async function teruskan(
   consuming = false,
   opts?: TeruskanOpts,
 ): Promise<void> {
-  const kunciMember = kunciKlien(req)
-  const keputusan = decideCredential('muller', req, !!kunciMember, consuming)
+  const kunciMemberMentah = kunciKlien(req)
+  const kunciMember = kunciMemberMentah === '__arkxmotion_server_key__' ? '' : kunciMemberMentah
+  const keputusan = decideCredential('muller', req, !!kunciMember, consuming, opts?.expectedModel ?? null)
+  // Anti-IDOR status task + jangan bocorkan akun operator.
+  if (keputusan.kind === 'server') {
+    const appId = appUserIdDariReq(req)
+    const admin = appId != null && isAdminUser(appId)
+    if (init.method === 'GET' && jalur.startsWith('/tasks/')) {
+      const jid = decodeURIComponent(jalur.slice('/tasks/'.length))
+      if (!canAccessProviderJob('muller', jid, appId, admin)) {
+        res.status(404).json({ ok: false, error: 'Task ARKX Muller tidak ditemukan untuk akun ini' })
+        return
+      }
+    }
+    if (jalur === '/ledger' && !admin) {
+      res.status(403).json({ ok: false, error: 'Riwayat kredit hanya untuk kunci Muller milik Anda sendiri.' })
+      return
+    }
+  }
   if (keputusan.kind === 'reject') {
     res.status(keputusan.status).json({ ok: false, error: keputusan.error })
     return
@@ -161,6 +180,7 @@ async function teruskan(
     } else {
       if (upstream.ok && data?.ok !== false && jobId) {
         if (usageId != null) noteChargeTicketJob('muller', usageId, jobId)
+        if (keputusan.kind === 'server') recordProviderJobOwner('muller', jobId, appUserIdDariReq(req), usageId)
         if (jalur === '/tasks') {
           catatTaskMuller({ jobId, userId: appUserIdDariReq(req), model: String((init.body as any)?.model || '') })
           // cost jawaban order = jumlah yang ditahan/ditagih upstream. Bila
@@ -216,6 +236,18 @@ async function teruskan(
       opts?.onUpstream?.({ status: upstream.status, ok: upstream.ok && data?.ok !== false, data, usageId })
     } catch (e) {
       console.warn('[muller] hook relay gagal:', (e as Error)?.message || e)
+    }
+    if (jalur === '/balance' && keputusan.kind === 'server') {
+      const appId = appUserIdDariReq(req)
+      if (appId == null || !isAdminUser(appId)) {
+        const saldo = [data?.balance, data?.data?.balance, data?.credit, data?.credits, data?.data?.credits]
+          .find((v) => typeof v === 'number')
+        res.status(upstream.status).json({
+          ok: upstream.ok && data?.ok !== false,
+          credits_available: typeof saldo === 'number' ? saldo > 0 : undefined,
+        })
+        return
+      }
     }
     res.status(upstream.status)
     res.setHeader('Content-Type', upstream.headers.get('content-type') || 'application/json')
@@ -276,7 +308,7 @@ router.post('/tasks', (req: Request, res: Response) => {
   // Idempotency-Key wajib di API Muller: pakai dari klien bila ada, kalau tidak
   // buat unik per request supaya kirim ulang tidak menagih dua kali.
   const idem = String((req.headers['idempotency-key'] as string | undefined) || req.headers['x-idempotency-key'] || crypto.randomUUID()).slice(0, 80)
-  void teruskan(req, res, '/tasks', { method: 'POST', body, idempotencyKey: idem }, true)
+  void teruskan(req, res, '/tasks', { method: 'POST', body, idempotencyKey: idem }, true, { expectedModel: String(mentah.model) })
 })
 
 router.get('/tasks/:id', (req: Request, res: Response) => {
@@ -304,12 +336,12 @@ for (const segmen of RISET_SEGMEN) {
   const berbayar = RISET_BERBAYAR.has(segmen)
   router.get(`/research/${segmen}`, (req: Request, res: Response) => {
     const qs = req.url.includes('?') ? req.url.slice(req.url.indexOf('?')) : ''
-    void teruskan(req, res, `/research/${segmen}${qs}`, { method: 'GET' }, berbayar)
+    void teruskan(req, res, `/research/${segmen}${qs}`, { method: 'GET' }, berbayar, { expectedModel: 'riset' })
   })
   router.post(`/research/${segmen}`, (req: Request, res: Response) => {
     const qs = req.url.includes('?') ? req.url.slice(req.url.indexOf('?')) : ''
     const body = req.body && typeof req.body === 'object' ? req.body : {}
-    void teruskan(req, res, `/research/${segmen}${qs}`, { method: 'POST', body }, berbayar)
+    void teruskan(req, res, `/research/${segmen}${qs}`, { method: 'POST', body }, berbayar, { expectedModel: 'riset' })
   })
 }
 
@@ -486,6 +518,7 @@ for (const service of ['faceless', 'motion'] as MullerScriptService[]) {
       // Sama seperti /tasks: hasil member tidak boleh terkirim ke Telegram
       // akun operator (bawaan upstream send_to_telegram=true).
       { method: 'POST', body: { send_to_telegram: false } }, true, {
+        expectedModel: `muller-${service}`,
         timeoutMs: 120_000,
         onUpstream: ({ status, ok, data, usageId }) => {
           if (ok) {

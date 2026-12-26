@@ -8,7 +8,7 @@ import { rhJwtExp, rhJwtExpired, rhJwtSub } from '../lib/rhJwt.js'
 import { userIdFromToken } from '../lib/appToken.js'
 import { isAdminUser, keyEligibility, masterKey } from '../lib/providerMasterKey.js'
 import { walletUserIdFor } from '../lib/effectiveWallet.js'
-import { claimChargeTicket, noteChargeTicketJob, releaseChargeTicket } from '../lib/providerChargeTicket.js'
+import { canAccessProviderJob, claimChargeTicket, noteChargeTicketJob, recordProviderJobOwner, releaseChargeTicket } from '../lib/providerChargeTicket.js'
 import { autoRefundUsage } from '../lib/autoRefund.js'
 import { rhBuildRunBody, rhRunOptions } from '../lib/runninghubOpenApi.js'
 import { assertAllowedCleanVideoUrl, isSafeTaskId } from '../lib/ssrfGuard.js'
@@ -755,6 +755,22 @@ function rhActionConsuming(action: string): boolean {
   return action.startsWith('submit-') || action.startsWith('motion-control') || !!MOTION_APPS[action]
 }
 
+// Whitelist action relay: persis yang dilayani dispatchRhAction + app motion.
+// Action lain ditolak SEBELUM tiket diklaim / pool disentuh, untuk jalur
+// kunci member maupun pool server (relay bukan proxy umum).
+const RH_KNOWN_ACTIONS = new Set([
+  'motion-control', 'motion-control-v2.6-std', 'motion-control-v2.6-pro',
+  'motion-control-v3', 'motion-control-ultra-hd', 'get-workflow-info',
+  'submit-tryon', 'submit-tryon-flux2', 'submit-song-cover',
+  'submit-yue2-reimaginer', 'submit-video-upscale', 'submit-photo-enhance',
+  'submit-travel-photo', 'submit-image-edit', 'submit-h3-i2v',
+  'submit-h3-music-avatar', 'submit-ugc-storyboard', 'submit-seedance2',
+  'submit-seedance2.6', 'query', 'check-balance', 'claim-daily-gift',
+])
+function rhActionAllowed(action: unknown): action is string {
+  return typeof action === 'string' && (RH_KNOWN_ACTIONS.has(action) || !!MOTION_APPS[action])
+}
+
 function rhAppUserId(req: Request): number | null {
   const h = req.headers['x-app-token']
   return userIdFromToken(Array.isArray(h) ? h[0] : h)
@@ -838,7 +854,7 @@ function scheduleRhPoolPointsRefresh(cand: { id: number; token: string; kind: 'j
  * sampai job berhasil dibuat. Untuk baca (query/check-balance): satu kandidat
  * (query mendahulukan token pembuat task — afinitas tersimpan di DB).
  */
-async function runRhWithPool(action: string, params: any, realRes: Response, usageId: number | null): Promise<any> {
+async function runRhWithPool(action: string, params: any, realRes: Response, usageId: number | null, ownerUserId: number | null = null): Promise<any> {
   const consuming = rhActionConsuming(action)
   let candidates = rhPoolCandidates()
 
@@ -887,6 +903,7 @@ async function runRhWithPool(action: string, params: any, realRes: Response, usa
       const taskId = rhTaskIdFromPayload(cap.payload)
       if (taskId) rhRememberTaskToken(taskId, cand.id)
       if (usageId) noteChargeTicketJob('runninghub', usageId, taskId)
+      if (taskId && consuming) recordProviderJobOwner('runninghub', taskId, ownerUserId, usageId)
       return cap.flush()
     }
     if (verdict === 'saldo' || verdict === 'invalid' || verdict === 'rate') {
@@ -940,6 +957,9 @@ router.all('/', async (req: Request, res: Response) => {
   }
 
   if (!action) return res.status(200).json({ ok: false, error: 'Missing action' })
+  if (!rhActionAllowed(action)) {
+    return res.status(200).json({ ok: false, error: `Unknown action: ${action}` })
+  }
 
   // ── Jalur 1: kredensial milik member → passthrough, tanpa potongan ──
   if (!RH_SERVER_PLACEHOLDERS.has(clientKey)) {
@@ -986,7 +1006,7 @@ router.all('/', async (req: Request, res: Response) => {
     // Admin pemilik pool tidak dipotong klien → tidak membawa tiket.
     if (!isAdminUser(userId)) {
       const h = req.headers['x-provider-charge']
-      const cek = claimChargeTicket('runninghub', walletUserId, Array.isArray(h) ? h[0] : h)
+      const cek = claimChargeTicket('runninghub', walletUserId, Array.isArray(h) ? h[0] : h, action)
       if (!cek.ok) {
         return res.status(200).json({ ok: false, error: cek.reason || 'Pembayaran generate ini belum terverifikasi server.' })
       }
@@ -994,9 +1014,25 @@ router.all('/', async (req: Request, res: Response) => {
     }
   }
 
+  // Anti-IDOR + jangan bocorkan akun pool: query hanya job milik sendiri;
+  // check-balance/get-workflow-info pool hanya admin (klien memakai kunci
+  // sendiri untuk dua aksi itu).
+  if (action === 'query') {
+    const taskId = typeof params?.taskId === 'string' ? params.taskId : ''
+    if (!taskId || !canAccessProviderJob('runninghub', taskId, userId, isAdminUser(userId))) {
+      return res.status(200).json({ ok: false, error: 'Task RunningHub tidak ditemukan untuk akun ini' })
+    }
+  }
+  if ((action === 'check-balance' || action === 'get-workflow-info') && !isAdminUser(userId)) {
+    return res.status(200).json({
+      ok: false,
+      error: 'Aksi ini hanya untuk access token/API key RunningHub milik Anda sendiri, bukan token server.',
+    })
+  }
+
   console.log(`[runninghub] action=${action} auth=server-pool user=${userId} consuming=${consuming} ticket=${usageId ?? '-'}`)
   try {
-    return await runRhWithPool(action, params, res, usageId)
+    return await runRhWithPool(action, params, res, usageId, userId)
   } catch (err: any) {
     console.error('[runninghub] pool error:', err.message)
     if (usageId) lepasKlaimDanKembalikanSaldo(usageId, 'exception sebelum task terbentuk')

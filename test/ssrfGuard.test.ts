@@ -98,3 +98,61 @@ test('varian sinkron isAllowed*Url tidak berubah (hanya cek hostname)', () => {
   assert.equal(isAllowedCleanVideoUrl('https://rh-hk-images.xiaoyaoyou.com/v.mp4'), true)
   assert.equal(isAllowedCleanVideoUrl('https://evil.example.com/v.mp4'), false)
 })
+
+// ─── Pinning anti TOCTOU DNS-rebinding ──────────────────────────────────────
+// Validasi resolve sekali, fetch biasa resolve lagi: jawaban kedua bisa
+// privat. fetchPinned harus menghubungi IP tervalidasi walau hostname-nya
+// tidak ada di DNS sama sekali, dengan Host header tetap hostname asli.
+import http from 'node:http'
+import { fetchPinned, pinnedLookup, resolvePublicAddresses } from '../server/lib/ssrfGuard.js'
+
+test('pinnedLookup hanya mengembalikan alamat tervalidasi, hostname apa pun', async () => {
+  const lookup = pinnedLookup([{ address: '93.184.216.34', family: 4 }])
+  const semua = await new Promise((resolve, reject) => {
+    lookup('rebind.evil.example', { all: true }, (err, addr) => (err ? reject(err) : resolve(addr)))
+  })
+  assert.deepEqual(semua, [{ address: '93.184.216.34', family: 4 }])
+  const satu = await new Promise((resolve, reject) => {
+    lookup('rebind.evil.example', {}, (err, addr, family) => (err ? reject(err) : resolve([addr, family])))
+  })
+  assert.deepEqual(satu, ['93.184.216.34', 4])
+})
+
+test('resolvePublicAddresses menolak campuran publik+privat dan fail-closed', async () => {
+  await assert.rejects(
+    () => resolvePublicAddresses('x.example', async () => [
+      { address: '93.184.216.34' },
+      { address: '127.0.0.1' },
+    ]),
+    /tidak diizinkan/,
+  )
+  await assert.rejects(
+    () => resolvePublicAddresses('x.example', async () => { throw new Error('NXDOMAIN') }),
+    /tidak dapat di-resolve/,
+  )
+  assert.deepEqual(
+    await resolvePublicAddresses('x.example', async () => [{ address: '93.184.216.34' }]),
+    [{ address: '93.184.216.34', family: 4 }],
+  )
+})
+
+test('fetchPinned menghubungi IP pin, bukan DNS hostname (rebinding tidak berpengaruh)', async () => {
+  const server = http.createServer((req, res) => {
+    res.writeHead(200, { 'content-type': 'text/plain' })
+    res.end(`host=${req.headers.host}`)
+  })
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  try {
+    const port = (server.address() as { port: number }).port
+    // Hostname .invalid tidak pernah resolve; tanpa pin fetch ini gagal DNS.
+    const res = await fetchPinned(
+      `http://tidak-ada.invalid:${port}/media.mp4`,
+      {},
+      [{ address: '127.0.0.1', family: 4 }],
+    )
+    assert.equal(res.status, 200)
+    assert.equal(await res.text(), `host=tidak-ada.invalid:${port}`)
+  } finally {
+    server.close()
+  }
+})

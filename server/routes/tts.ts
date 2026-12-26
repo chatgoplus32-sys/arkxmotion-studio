@@ -12,6 +12,7 @@ import jwt from 'jsonwebtoken'
 import db from '../db.js'
 import { recordStudioUsage, studioDailyCap, studioGeminiKey, studioUsageToday } from '../lib/studioAi.js'
 import { getLicenseState } from '../lib/license.js'
+import { matchRefreshToken } from '../lib/refreshToken.js'
 import { ALLOWED_VOICES, DELIVERY, MAX_TEXT_CHARS, TTS_MODEL, isWav, mintaGeminiTts, wavDariJawabanTts, wrapPcmAsWav } from '../lib/geminiTts.js'
 
 const router = Router()
@@ -53,17 +54,26 @@ function requireProApi(req: Request, res: Response): ProContext | null {
     return null
   }
   try {
-    const payload = jwt.verify(raw, REFRESH_SECRET) as { kind?: string; id?: number }
+    const payload = jwt.verify(raw, REFRESH_SECRET, { algorithms: ['HS256'] }) as { kind?: string; id?: number }
     if (payload.kind !== 'refresh' || !payload.id) {
       res.status(401).json({ error: 'unauthenticated' })
       return null
     }
     const row = db
-      .prepare('SELECT role, plan, approved, refresh_token FROM users WHERE id = ?')
+      .prepare('SELECT role, plan, approved, refresh_token, refresh_token_hash, refresh_prev_hash, refresh_prev_expires FROM users WHERE id = ?')
       .get(payload.id) as
-      | { role?: string; plan?: string; approved?: number; refresh_token?: string }
+      | {
+          role?: string
+          plan?: string
+          approved?: number
+          refresh_token?: string | null
+          refresh_token_hash?: string | null
+          refresh_prev_hash?: string | null
+          refresh_prev_expires?: string | null
+        }
       | undefined
-    if (!row || row.refresh_token !== raw) {
+    // Dual-read + grace rotasi, sama seperti requireProPage.
+    if (!row || matchRefreshToken(row, raw) === 'none') {
       res.status(401).json({ error: 'unauthenticated' })
       return null
     }

@@ -1,8 +1,17 @@
 import { fetchWithTimeout } from '../lib/fetchTimeout'
 import { Router, Request, Response } from 'express'
+import { matchRelayPath, relayUrlFromBase, RELAY_ID } from '../lib/providerRelay.js'
 
 const router = Router()
 const FRAMIA_UPSTREAM = 'https://api.framia.pro/video/api'
+
+// Whitelist relay kunci-client: hanya method+path yang dipakai klien.
+const ALLOWED = [
+  { method: 'GET', pattern: /^workflows\/skills$/ },
+  { method: 'GET', pattern: /^v1\/user\/me$/ },
+  { method: 'POST', pattern: /^workflows\/runs$/ },
+  { method: 'GET', pattern: new RegExp(`^workflows/runs/${RELAY_ID}/nodes$`) },
+]
 
 router.all('/', async (req: Request, res: Response) => {
   res.setHeader('Access-Control-Allow-Origin', '*')
@@ -11,8 +20,10 @@ router.all('/', async (req: Request, res: Response) => {
   if (req.method === 'OPTIONS') return res.status(200).end()
 
   const auth = req.headers.authorization || ''
-  const subpath = (req.query.path || '') as string
-  if (!subpath) return res.status(400).json({ ok: false, error: 'Missing path parameter' })
+  const subpath = matchRelayPath(req.method, req.query.path, ALLOWED)
+  if (!subpath) return res.status(400).json({ ok: false, error: 'Path Framia tidak diizinkan' })
+  const upstreamUrl = relayUrlFromBase(FRAMIA_UPSTREAM, subpath)
+  if (!upstreamUrl) return res.status(400).json({ ok: false, error: 'Path Framia tidak diizinkan' })
 
   try {
     const headers: Record<string, string> = { Authorization: auth }
@@ -20,7 +31,7 @@ router.all('/', async (req: Request, res: Response) => {
     const fetchOpts: RequestInit = { method: req.method, headers }
     if (req.method === 'POST' && req.body) fetchOpts.body = JSON.stringify(req.body)
 
-    const r = await fetchWithTimeout(`${FRAMIA_UPSTREAM}/${subpath}`, fetchOpts)
+    const r = await fetchWithTimeout(upstreamUrl, fetchOpts)
     const text = await r.text()
     let data: any
     try { data = JSON.parse(text) } catch { data = text }

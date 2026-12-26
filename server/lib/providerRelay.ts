@@ -188,10 +188,53 @@ export function kieRelayTarget(
   }
 }
 
+
+// ─── Whitelist relay kunci-client lain ──────────────────────────────────────
+// Relay yang meneruskan kunci MILIK member (Creatomate/Framia/Shotstack/
+// Genspark/Leonardo/Roboneo/Weavy/dll) tetap bukan proxy umum: tanpa
+// whitelist method+path, pemanggil bisa memakai VPS sebagai proxy ke
+// endpoint upstream mana pun (termasuk traversal keluar prefix API dan
+// endpoint akun yang tidak dipakai aplikasi). Rute wajib memvalidasi lewat
+// fungsi ini SEBELUM fetch upstream; host selalu dari base tetap di kode.
+export interface RelayPathRule { method: string; pattern: RegExp }
+
+/** Segmen id aman untuk pola whitelist (tanpa `/ % ? # \` spasi atau `..`). */
+export const RELAY_ID = RELAY_ID_SEGMENT
+
+export function matchRelayPath(
+  method: string, rawSubpath: unknown, allowed: ReadonlyArray<RelayPathRule>,
+): string | null {
+  if (typeof rawSubpath !== 'string') return null
+  const subpath = rawSubpath.replace(/^\/+/, '').replace(/\/+$/, '')
+  if (!subpath) return null
+  const upper = method.toUpperCase()
+  return allowed.some((e) => e.method === upper && e.pattern.test(subpath)) ? subpath : null
+}
+
+/** URL upstream dari base tetap + subpath yang sudah lolos whitelist. */
+export function relayUrlFromBase(base: string, subpath: string): string | null {
+  let url: URL
+  try { url = new URL(base) } catch { return null }
+  if ((url.protocol !== 'https:' && url.protocol !== 'http:') || url.username || url.password || url.search || url.hash) return null
+  const origin = url.origin
+  const basePath = url.pathname.replace(/\/+$/, '')
+  url.pathname = `${basePath}/${subpath}`
+  if (url.origin !== origin || !url.pathname.startsWith(`${basePath}/`)) return null
+  return url.toString()
+}
+
+/** Id job dari subpath status Posbot/Seavi yang sudah lolos whitelist. */
+export function statusJobIdFromSubpath(provider: WhitelistedRelayProvider, subpath: string): string | null {
+  const m = provider === 'seavi'
+    ? /^generate\/([^/]+)\/status$/.exec(subpath) || /^status\/([^/]+)$/.exec(subpath)
+    : /^status\/([^/]+)$/.exec(subpath)
+  return m ? m[1] : null
+}
+
 export type CredentialDecision =
   | { kind: 'client' }
   | { kind: 'server'; secret: string; usageId: number | null }
-  | { kind: 'reject'; status: number; error: string }
+  | { kind: 'reject'; status: number; error: string; code?: string }
 
 function appUserId(req: Request): number | null {
   const header = req.headers['x-app-token']
@@ -220,6 +263,10 @@ export function decideCredential(
   req: Request,
   hasClientKey: boolean,
   consuming: boolean,
+  // Nama model tagih yang diharapkan relay (combo durasi/resolusi dsb).
+  // undefined = turunkan dari body.model/type; null = relay mengecek sendiri
+  // (binding khusus), jangan tebak dari body.
+  expectedModel?: string | string[] | null,
 ): CredentialDecision {
   if (hasClientKey) return { kind: 'client' }
 
@@ -251,15 +298,15 @@ export function decideCredential(
 
   const header = req.headers['x-provider-charge']
   const mentah = Array.isArray(header) ? header[0] : header
-  const cek = claimChargeTicket(provider, walletUserId, mentah, (req.body as any)?.model ?? (req.body as any)?.type)
+  const cek = claimChargeTicket(provider, walletUserId, mentah, expectedModel === undefined ? ((req.body as any)?.model ?? (req.body as any)?.type) : expectedModel ?? undefined)
   if (!cek.ok) {
-    return { kind: 'reject', status: 402, error: cek.reason || 'Pembayaran generate ini belum terverifikasi.' }
+    return { kind: 'reject', status: 402, code: cek.code, error: cek.reason || 'Pembayaran generate ini belum terverifikasi.' }
   }
   return { kind: 'server', secret, usageId: cek.usageId ?? null }
 }
 
 /** Id job dari respons upstream (`id` ARKX SV labs, `job_code` ARKX PSbot). */
-function jobIdDari(bodyText: string): string | null {
+export function jobIdFromRelayBody(bodyText: string): string | null {
   try {
     const data = JSON.parse(bodyText)
     const id = data?.job_code ?? data?.job_id ?? data?.id ?? data?.request_id ?? data?.task_id ??
@@ -286,7 +333,7 @@ function menolakSebelumJob(status: number, bodyText: string): boolean {
     try {
       const data = JSON.parse(bodyText)
       const statusText = String(data?.status || data?.data?.status || '').toLowerCase()
-      return !jobIdDari(bodyText) && (data?.success === false || data?.data?.success === false ||
+      return !jobIdFromRelayBody(bodyText) && (data?.success === false || data?.data?.success === false ||
         ['error', 'failed', 'failure'].includes(statusText))
     } catch {
       return false
@@ -303,8 +350,8 @@ export function settleTicket(
   bodyText: string,
 ): void {
   if (!usageId) return
-  if (status >= 200 && status < 300 && jobIdDari(bodyText)) {
-    noteChargeTicketJob(provider, usageId, jobIdDari(bodyText))
+  if (status >= 200 && status < 300 && jobIdFromRelayBody(bodyText)) {
+    noteChargeTicketJob(provider, usageId, jobIdFromRelayBody(bodyText))
   } else if (status === 429) {
     // Rate-limit: klien mengulang dengan usage_id yang sama → lepas reservasi
     // saja, jangan refund (kalau refund, klaim ulang ditolak).

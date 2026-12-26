@@ -1,5 +1,10 @@
 import db from '../db.js'
 import { queueMaxWaitMs, updateJob } from './nexabotGlobalQueue.js'
+import { recordProviderJobOwner as recordNexabotJobOwnerRaw, ticketModelMatches } from './providerChargeTicket.js'
+
+function recordNexabotJobOwner(jobId: string, userId: number, usageId: number): void {
+  recordNexabotJobOwnerRaw('nexabot', jobId, userId, usageId)
+}
 
 /**
  * Tiket pembayaran untuk jalur kredensial server di relay ARKX Nxbot.
@@ -51,13 +56,60 @@ interface UsageRow {
   cost: number
   status: string
   age_ms: number
+  model: string | null
+}
+
+/**
+ * Model tagih yang sah untuk job orchestrator (model + payload klien).
+ * Payload menentukan endpoint/mode upstream sebenarnya, jadi payload tidak
+ * boleh menyelinapkan mode mahal di balik model job murah (mis. model
+ * `music` + payload mode `t2v`). Gambar ditagih rata `gpt-image`/`img`
+ * walau model upstream-nya nano/gpt/mai.
+ */
+export function nexabotExpectedModels(model: unknown, payload?: unknown): string[] {
+  const m = String(model || '').trim().toLowerCase()
+  const p = payload && typeof payload === 'object' ? (payload as Record<string, any>) : {}
+  const mode = typeof p.mode === 'string' ? p.mode.trim().toLowerCase() : ''
+  if (/^(nano_banana|gpt_image|mai_image)/.test(m)) return ['gpt-image', 'img', m]
+  if (m === 'veo_t2v' || m === 'veo_i2v') return [m]
+  if (m === 'omni_flash' || m === 'omni_lama') return [mode || 't2v', m]
+  if (mode === 'img') return ['img', 'gpt-image']
+  if (mode) return [mode]
+  if (m === 'img' || m === 'gpt-image') return ['img', 'gpt-image']
+  return m ? [m] : []
+}
+
+/** Model job orchestrator yang dikenal relay (whitelist enqueue). */
+export function nexabotOrchestratorModelAllowed(model: unknown, payload?: unknown): boolean {
+  const m = String(model || '').trim().toLowerCase()
+  const p = payload && typeof payload === 'object' ? (payload as Record<string, any>) : {}
+  const mode = typeof p.mode === 'string' ? p.mode.trim().toLowerCase() : ''
+  const payloadModel = typeof p.model === 'string' ? p.model.trim().toLowerCase() : ''
+  if (payloadModel && !['omni_flash', 'omni_lama'].includes(payloadModel)
+      && !/^(nano_banana|gpt_image|mai_image)/.test(payloadModel)) return false
+  if (/^(nano_banana|gpt_image|mai_image)/.test(m)) return !mode || mode === 'img'
+  if (m === 'veo_t2v') return !mode || mode === 't2v'
+  if (m === 'veo_i2v') return !mode || mode === 'i2v'
+  if (['t2v', 'i2v', 'sfv', 'r2v', 'extend', 'music', 'tts'].includes(m)) return !mode || mode === m
+  if (m === 'omni_flash' || m === 'omni_lama') {
+    return !mode || ['t2v', 'i2v', 'sfv', 'r2v', 'extend'].includes(mode)
+  }
+  if (m === 'img' || m === 'gpt-image') return !mode || mode === 'img'
+  return false
+}
+
+function modelTidakCocok(paidModel: string | null, expectedModel?: string | string[] | null): string | null {
+  if (expectedModel == null) return null
+  if (ticketModelMatches('nexabot', paidModel, expectedModel)) return null
+  const harap = (Array.isArray(expectedModel) ? expectedModel : [expectedModel]).join('/')
+  return `Tiket pembayaran untuk model ${paidModel || '(kosong)'} tidak bisa dipakai untuk generate ${harap}. Muat ulang aplikasi lalu coba lagi.`
 }
 
 /**
  * Validasi + reservasi tiket. Aman dipanggil sebelum request ke upstream:
  * reservasi ini yang mencegah dua request bersamaan memakai tiket yang sama.
  */
-export function reserveChargeTicket(userId: number, rawUsageId: unknown, route: string): TicketCheck {
+export function reserveChargeTicket(userId: number, rawUsageId: unknown, route: string, expectedModel?: string | string[] | null): TicketCheck {
   const usageId = typeof rawUsageId === 'string' ? Number(rawUsageId.trim()) : Number(rawUsageId)
   if (!Number.isInteger(usageId) || usageId <= 0) {
     return {
@@ -71,7 +123,7 @@ export function reserveChargeTicket(userId: number, rawUsageId: unknown, route: 
   // Umur dihitung di SQL supaya tidak tergantung timezone mesin (CURRENT_TIMESTAMP
   // SQLite = UTC).
   const usage = db.prepare(`
-    SELECT id, cost, status,
+    SELECT id, cost, status, model,
            CAST((julianday('now') - julianday(created_at)) * 86400000 AS INTEGER) AS age_ms
     FROM nexabot_usage
     WHERE id = ? AND user_id = ?
@@ -86,6 +138,10 @@ export function reserveChargeTicket(userId: number, rawUsageId: unknown, route: 
   if (usage.age_ms > CHARGE_TICKET_TTL_MS) {
     return { ok: false, reason: 'Tiket pembayaran kedaluwarsa — muat ulang aplikasi lalu coba lagi.' }
   }
+  // Binding model/durasi/resolusi: varian bertarif beda terkode di nama
+  // model tagih (happywan_15s, nexavids_*, premium *_mode, dst).
+  const salahModel = modelTidakCocok(usage.model, expectedModel)
+  if (salahModel) return { ok: false, reason: salahModel }
 
   const tiket = db
     .prepare('SELECT state, updated_at FROM nexabot_charge_ticket WHERE usage_id = ?')
@@ -124,6 +180,14 @@ export function reserveChargeTicket(userId: number, rawUsageId: unknown, route: 
 /** Upstream sudah menerima job: tiket hangus. */
 export function consumeChargeTicket(usageId: number, jobId: string | null): void {
   try {
+    if (jobId) {
+      const row = db.prepare('SELECT user_id FROM nexabot_charge_ticket WHERE usage_id = ?').get(usageId) as
+        | { user_id: number } | undefined
+      if (row?.user_id) {
+        // Impor dinamis dihindari: providerChargeTicket tidak mengimpor modul ini.
+        recordNexabotJobOwner(jobId, row.user_id, usageId)
+      }
+    }
     db.prepare(
       "UPDATE nexabot_charge_ticket SET state = 'consumed', job_id = ?, updated_at = ? WHERE usage_id = ? AND state = 'reserved'",
     ).run(jobId, Date.now(), usageId)
@@ -140,11 +204,11 @@ export function consumeChargeTicket(usageId: number, jobId: string | null): void
  * sama, bukan ditolak. Pengguna tidak perlu generate ulang (dan tidak ada
  * potongan baru) hanya karena satu job menunggu lebih lama dari TTL.
  */
-export function reserveChargeForJob(userId: number, usageId: number, jobId: number): { ok: boolean; error?: string } {
+export function reserveChargeForJob(userId: number, usageId: number, jobId: number, expectedModel?: string | string[] | null): { ok: boolean; error?: string } {
   const now = Date.now()
   const result = db.transaction((): { ok: boolean; error?: string; cost?: number } => {
     const usage = db.prepare(`
-      SELECT id, cost, status,
+      SELECT id, cost, status, model,
              CAST((julianday('now') - julianday(created_at)) * 86400000 AS INTEGER) AS age_ms
       FROM nexabot_usage WHERE id = ? AND user_id = ?
     `).get(usageId, userId) as UsageRow | undefined
@@ -155,6 +219,8 @@ export function reserveChargeForJob(userId: number, usageId: number, jobId: numb
     const waitMs = queueMaxWaitMs()
     const ttl = waitMs > CHARGE_TICKET_TTL_MS ? waitMs + 5 * 60_000 : CHARGE_TICKET_TTL_MS
     if (usage.age_ms > ttl) return { ok: false, error: 'Tiket pembayaran kedaluwarsa.' }
+    const salahModel = modelTidakCocok(usage.model, expectedModel)
+    if (salahModel) return { ok: false, error: salahModel }
 
     const tiket = db.prepare('SELECT state, updated_at FROM nexabot_charge_ticket WHERE usage_id = ?').get(usageId) as
       | { state: string; updated_at: number }

@@ -68,7 +68,7 @@ function jsonResponse(body: unknown, status = 200, headers: Record<string, strin
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json', ...headers } })
 }
 const enqueue = (body: unknown, status = 200, headers: Record<string, string> = {}) => queue.push(() => jsonResponse(body, status, headers))
-const enqueueRaw = (body: string, status = 200, headers: Record<string, string> = {}) => queue.push(() => new Response(body, { status, headers }))
+const enqueueRaw = (body: string | Uint8Array, status = 200, headers: Record<string, string> = {}) => queue.push(() => new Response(body as BodyInit, { status, headers }))
 
 async function post(path: string, token: string | null, body: any = {}, extraHeaders: Record<string, string> = {}) {
   const headers: Record<string, string> = { 'Content-Type': 'application/json', ...extraHeaders }
@@ -438,7 +438,7 @@ test('P0-5 upload URL internal → ditolak sebelum fetch (SSRF tertutup)', async
 test('P0-5 upload legit: URL publik → fetchExternalMedia → upload ke G5', async () => {
   // IP publik literal (lolos assertSafeSourceUrl tanpa DNS — DNS sandbox
   // mengembalikan 198.18.x untuk semua host); fetch-nya sendiri di-stub.
-  enqueueRaw('FAKEPNG', 200, { 'content-type': 'image/png', 'content-length': '7' })
+  enqueueRaw(new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]), 200, { 'content-type': 'image/png', 'content-length': '12' })
   enqueue({ file_url: 'https://g5.example/foto.jpg', upload_id: 'up-1' })
   const r = await post('/api/public/galleri5', userToken, {
     action: 'upload',

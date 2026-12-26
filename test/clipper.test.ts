@@ -335,16 +335,21 @@ test('POST /renders/batch: opsi render diteruskan ke upstream', async () => {
 })
 
 test('GET /plans dan GET /renders: riwayat diteruskan dari upstream', async () => {
-  enqueue({ object: 'list', data: [{ id: 'p_1', status: 'done', candidates: [{ id: 'c1' }] }] }, 200)
+  // Riwayat hanya item milik pemanggil (anti-IDOR): catat kepemilikan dulu.
+  db.prepare("INSERT OR IGNORE INTO provider_job_owner (provider, job_id, user_id, created_at) VALUES ('clipper-plan', 'p_1', ?, 0)").run(USER_ID)
+  db.prepare("INSERT OR IGNORE INTO provider_job_owner (provider, job_id, user_id, created_at) VALUES ('clipper', 'r_1', ?, 0)").run(USER_ID)
+  enqueue({ object: 'list', data: [{ id: 'p_1', status: 'done', candidates: [{ id: 'c1' }] }, { id: 'p_orang', status: 'done' }] }, 200)
   const plans = await api('GET', '/api/public/clipper/plans?limit=10', { token: userToken })
   assert.equal(plans.status, 200)
   assert.equal(plans.body.data[0].id, 'p_1')
+  assert.equal(plans.body.data.length, 1, 'plan member lain tidak boleh bocor di riwayat')
   assert.equal(calls[0].url, 'https://cuplik.online/api/v1/plans?limit=10')
 
-  enqueue({ object: 'list', data: [{ id: 'r_1', status: 'done', candidateId: 'c1' }] }, 200)
+  enqueue({ object: 'list', data: [{ id: 'r_1', status: 'done', candidateId: 'c1' }, { id: 'r_orang', status: 'done' }] }, 200)
   const renders = await api('GET', '/api/public/clipper/renders?limit=10', { token: userToken })
   assert.equal(renders.status, 200)
   assert.equal(renders.body.data[0].id, 'r_1')
+  assert.equal(renders.body.data.length, 1, 'render member lain tidak boleh bocor di riwayat')
   assert.equal(calls[1].url, 'https://cuplik.online/api/v1/renders?limit=10')
 })
 

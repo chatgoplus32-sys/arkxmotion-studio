@@ -5,6 +5,7 @@ import db from '../db.js'
 import { isAdminUser } from '../lib/providerMasterKey.js'
 import { walletUserIdFor } from '../lib/effectiveWallet.js'
 import { autoRefundUsage } from '../lib/autoRefund.js'
+import { canAccessProviderJob, recordProviderJobOwner } from '../lib/providerChargeTicket.js'
 
 const router = Router()
 
@@ -95,7 +96,7 @@ function claimMuseTicket(walletUserId: number, rawUsageId: unknown, expectedMode
   if (usage.age_ms > CHARGE_TICKET_TTL_MS) {
     return { ok: false, reason: 'Tiket pembayaran kedaluwarsa — muat ulang aplikasi lalu coba lagi.' }
   }
-  if (usage.model && usage.model !== expectedModel) {
+  if (usage.model !== expectedModel) {
     return { ok: false, reason: 'Tiket pembayaran ini untuk model lain — potong saldo untuk model yang dipilih.' }
   }
 
@@ -291,9 +292,10 @@ router.all('/', authenticateToken, async (req: AuthRequest, res: Response) => {
         settleMuseError(usageId, error)
         throw error
       }
-      if (usageId) {
+      {
         const jobId = data?.id ?? data?.task_id ?? data?.data?.id ?? null
-        noteMuseTicketJob(usageId, jobId == null ? null : String(jobId).slice(0, 200))
+        if (usageId) noteMuseTicketJob(usageId, jobId == null ? null : String(jobId).slice(0, 200))
+        if (jobId != null) recordProviderJobOwner('muse', String(jobId), userId, usageId)
       }
       return res.json({ ok: true, data })
     }
@@ -302,6 +304,10 @@ router.all('/', authenticateToken, async (req: AuthRequest, res: Response) => {
       // sudah terpakai — cukup login, tanpa tiket baru (pola providerRelay).
       const taskId = String(req.query.taskId || req.body?.taskId || '')
       if (!taskId || taskId.length > 200) return res.status(400).json({ ok: false, error: 'taskId wajib diisi' })
+      // Anti-IDOR: status video kunci server hanya untuk pemiliknya.
+      if (!canAccessProviderJob('muse', taskId, userId, isAdminUser(userId))) {
+        return res.status(404).json({ ok: false, error: 'Task video tidak ditemukan untuk akun ini' })
+      }
       const data = await museRequest(`/videos/${encodeURIComponent(taskId)}`, {}, { method: 'GET', timeoutMs: 60000 })
       // Video yang sudah dipoll dan ternyata GAGAL final: kembalikan saldo
       // sekarang, bukan menunggu sweeper. Idempoten dengan /refund.

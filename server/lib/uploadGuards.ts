@@ -1,5 +1,5 @@
-import dns from 'node:dns/promises'
 import { BlockList, isIP } from 'node:net'
+import { fetchPinned, resolvePublicAddresses, type ResolvedAddress } from './ssrfGuard.js'
 
 export const MAX_UPLOAD_BYTES = 200 * 1024 * 1024
 const FETCH_TIMEOUT_MS = 120_000
@@ -107,6 +107,18 @@ function isBlockedHostname(hostname: string): boolean {
 
 /** Tolak URL yang bisa dipakai menjangkau jaringan internal (SSRF). */
 export async function assertSafeSourceUrl(raw: string): Promise<URL> {
+  return (await assertSafeSourceUrlPin(raw)).url
+}
+
+/**
+ * Sama seperti assertSafeSourceUrl, tapi ikut mengembalikan alamat hasil
+ * resolve tervalidasi untuk di-pin ke koneksi (fetchPinned, anti TOCTOU
+ * DNS-rebinding). Pemanggil yang fetch sendiri SETELAH validasi ini tanpa
+ * pin masih punya celah resolve-kedua — pakai varian ini + fetchPinned.
+ */
+export async function assertSafeSourceUrlPin(
+  raw: string,
+): Promise<{ url: URL; addresses: ResolvedAddress[] }> {
   let url: URL
   try {
     url = new URL(raw)
@@ -119,25 +131,26 @@ export async function assertSafeSourceUrl(raw: string): Promise<URL> {
   if (url.username || url.password) {
     throw new UploadError(400, 'URL tidak boleh memuat kredensial')
   }
+  const port = url.port ? Number(url.port) : (url.protocol === 'https:' ? 443 : 80)
+  if (port !== 80 && port !== 443) throw new UploadError(400, 'Port URL tidak diizinkan')
   const host = url.hostname.replace(/^\[|\]$/g, '')
   if (!host) throw new UploadError(400, 'URL tanpa host tidak diizinkan')
   if (isIP(host)) {
     if (isBlockedAddress(host)) throw new UploadError(400, 'Alamat tujuan tidak diizinkan')
-    return url
+    return { url, addresses: [] }
   }
   if (isBlockedHostname(host)) throw new UploadError(400, 'Alamat tujuan tidak diizinkan')
 
-  let records: { address: string }[]
+  let addresses: ResolvedAddress[]
   try {
-    records = await dns.lookup(host, { all: true, verbatim: true })
-  } catch {
+    addresses = await resolvePublicAddresses(host, undefined, isBlockedAddress)
+  } catch (err) {
+    if (err instanceof Error && /tidak diizinkan/.test(err.message)) {
+      throw new UploadError(400, 'Alamat tujuan tidak diizinkan')
+    }
     throw new UploadError(400, 'Domain sumber tidak dapat di-resolve')
   }
-  if (records.length === 0) throw new UploadError(400, 'Domain sumber tidak dapat di-resolve')
-  for (const record of records) {
-    if (isBlockedAddress(record.address)) throw new UploadError(400, 'Alamat tujuan tidak diizinkan')
-  }
-  return url
+  return { url, addresses }
 }
 
 /** Tentukan MIME + ekstensi yang aman; hanya media yang dikenal. */
@@ -154,38 +167,128 @@ export function resolveMediaType(contentType: string, fileName = ''): { mimeType
   throw new UploadError(400, 'Tipe file tidak didukung (hanya video/audio/gambar)')
 }
 
-async function fetchOnce(url: URL): Promise<Response> {
+// ── Magic bytes: tipe file ditentukan isi, bukan klaim klien ───────────────
+// resolveMediaType percaya Content-Type/nama file dari pengirim: HTML/JS/
+// executable yang dinamai "video.mp4" + Content-Type video/mp4 lolos, lalu
+// disimpan dan disajikan dari origin aplikasi (stored XSS / hosting file
+// jahat). Sniff di bawah membaca tanda tangan format sungguhan; yang tidak
+// dikenali ditolak, yang dikenali memakai MIME/ekstensi kanonis hasil sniff
+// (klaim "png" berisi JPEG disimpan sebagai .jpg, bukan .png berisi JPEG).
+
+function ascii(buf: Buffer, start: number, len: number): string {
+  return buf.subarray(start, start + len).toString('latin1')
+}
+
+function startsWithBytes(buf: Buffer, bytes: number[]): boolean {
+  return buf.length >= bytes.length && bytes.every((b, i) => buf[i] === b)
+}
+
+/** Tipe media dari magic bytes, atau null bila tidak dikenali/bukan media. */
+export function sniffMediaType(buf: Buffer): { mimeType: string; ext: string } | null {
+  if (!buf || buf.length < 4) return null
+  // Gambar
+  if (startsWithBytes(buf, [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) {
+    return { mimeType: 'image/png', ext: 'png' }
+  }
+  if (startsWithBytes(buf, [0xff, 0xd8, 0xff])) return { mimeType: 'image/jpeg', ext: 'jpg' }
+  if (ascii(buf, 0, 6) === 'GIF87a' || ascii(buf, 0, 6) === 'GIF89a') {
+    return { mimeType: 'image/gif', ext: 'gif' }
+  }
+  if (ascii(buf, 0, 4) === 'RIFF' && ascii(buf, 8, 4) === 'WEBP') {
+    return { mimeType: 'image/webp', ext: 'webp' }
+  }
+  if (ascii(buf, 0, 4) === 'RIFF' && ascii(buf, 8, 4) === 'WAVE') {
+    return { mimeType: 'audio/wav', ext: 'wav' }
+  }
+  // Kontainer ISO-BMFF (mp4/mov/m4v/m4a): box ftyp di offset 4, brand di 8.
+  if (ascii(buf, 4, 4) === 'ftyp') {
+    const brand = ascii(buf, 8, 4)
+    if (brand === 'qt  ') return { mimeType: 'video/quicktime', ext: 'mov' }
+    if (brand.startsWith('M4V')) return { mimeType: 'video/x-m4v', ext: 'm4v' }
+    if (brand.startsWith('M4A') || brand.startsWith('M4B')) return { mimeType: 'audio/mp4', ext: 'm4a' }
+    if (/^(isom|iso2|iso3|iso4|iso5|iso6|avc1|mp41|mp42|mp4v|dash|iso8|iso9|av01|hev1|hvc1)/.test(brand)) {
+      return { mimeType: 'video/mp4', ext: 'mp4' }
+    }
+    return null
+  }
+  // EBML (webm/mkv): DocType membedakan keduanya.
+  if (startsWithBytes(buf, [0x1a, 0x45, 0xdf, 0xa3])) {
+    const kepala = ascii(buf, 0, Math.min(buf.length, 4096))
+    if (kepala.includes('matroska')) return { mimeType: 'video/x-matroska', ext: 'mkv' }
+    if (kepala.includes('webm')) return { mimeType: 'video/webm', ext: 'webm' }
+    return null
+  }
+  // Audio
+  if (ascii(buf, 0, 3) === 'ID3') return { mimeType: 'audio/mpeg', ext: 'mp3' }
+  if (ascii(buf, 0, 4) === 'OggS') return { mimeType: 'audio/ogg', ext: 'ogg' }
+  if (buf[0] === 0xff && (buf[1] & 0xe0) === 0xe0) {
+    const layer = (buf[1] >> 1) & 0x03
+    if (layer === 0) return { mimeType: 'audio/aac', ext: 'aac' } // ADTS
+    return { mimeType: 'audio/mpeg', ext: 'mp3' } // frame sync MPEG audio
+  }
+  return null
+}
+
+/**
+ * Tipe media final dari isi file. Klaim klien (Content-Type/nama) hanya
+ * dipakai sebagai gerbang awal allowlist; hasil sniff yang menentukan
+ * MIME/ekstensi penyimpanan. Isi yang bukan media dikenal → 400.
+ */
+export function resolveMediaTypeFromBytes(
+  buf: Buffer,
+  _contentType = '',
+  _fileName = '',
+): { mimeType: string; ext: string } {
+  // Klaim klien sengaja diabaikan sepenuhnya: label generik/salah pada media
+  // sah (octet-stream, .bin) tetap diterima sebagai tipe hasil sniff, dan
+  // label media pada isi bukan-media tetap ditolak.
+  const sniffed = sniffMediaType(buf)
+  if (!sniffed) {
+    throw new UploadError(400, 'Isi file bukan media yang dikenal (video/audio/gambar)')
+  }
+  return sniffed
+}
+
+async function fetchOnce(url: URL, addresses: ResolvedAddress[]): Promise<Response> {
   try {
-    return await fetch(url, {
+    return await fetchPinned(url, {
       redirect: 'manual',
       signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
       headers: {
         Accept: 'video/*,audio/*,image/*',
         'User-Agent': 'ARKXMotion-Studio/1.0',
       },
-    })
+    }, addresses)
   } catch {
     throw new UploadError(502, 'Gagal mengambil file dari sumber')
   }
 }
 
-/** Ambil media dari URL publik dengan validasi tiap hop redirect + batas ukuran. */
+/**
+ * Ambil media dari URL publik dengan validasi tiap hop redirect + batas
+ * ukuran. Koneksi tiap hop di-pin ke alamat tervalidasi hop itu (anti
+ * TOCTOU DNS-rebinding) dan tipe final ditentukan magic bytes isi —
+ * Content-Type upstream tidak dipercaya.
+ */
 export async function fetchExternalMedia(rawUrl: string): Promise<{ buffer: Buffer; mimeType: string; ext: string }> {
-  let current = await assertSafeSourceUrl(rawUrl)
+  let { url: current, addresses } = await assertSafeSourceUrlPin(rawUrl)
 
   for (let redirect = 0; redirect <= MAX_REDIRECTS; redirect++) {
-    const res = await fetchOnce(current)
+    const res = await fetchOnce(current, addresses)
 
     if (res.status === 301 || res.status === 302 || res.status === 303 || res.status === 307 || res.status === 308) {
       const location = res.headers.get('location')
+      try { await res.body?.cancel() } catch { /* abaikan */ }
       if (!location) throw new UploadError(502, 'Sumber mengembalikan redirect tanpa tujuan')
       if (redirect === MAX_REDIRECTS) throw new UploadError(400, 'Terlalu banyak redirect')
-      current = await assertSafeSourceUrl(new URL(location, current).toString())
+      ;({ url: current, addresses } = await assertSafeSourceUrlPin(new URL(location, current).toString()))
       continue
     }
     if (!res.ok) throw new UploadError(502, `Sumber menolak permintaan (${res.status})`)
 
-    const { mimeType, ext } = resolveMediaType(res.headers.get('content-type') || '')
+    const claimedContentType = res.headers.get('content-type') || ''
+    // Gerbang klaim awal: tolak cepat sebelum mengunduh body raksasa.
+    resolveMediaType(claimedContentType)
     const declared = Number(res.headers.get('content-length') || '0')
     if (Number.isFinite(declared) && declared > MAX_UPLOAD_BYTES) {
       throw new UploadError(413, 'File sumber terlalu besar (maks 200 MB)')
@@ -206,7 +309,9 @@ export async function fetchExternalMedia(rawUrl: string): Promise<{ buffer: Buff
       chunks.push(Buffer.from(value))
     }
     if (total === 0) throw new UploadError(400, 'File sumber kosong')
-    return { buffer: Buffer.concat(chunks), mimeType, ext }
+    const buffer = Buffer.concat(chunks)
+    const { mimeType, ext } = resolveMediaTypeFromBytes(buffer, claimedContentType)
+    return { buffer, mimeType, ext }
   }
   throw new UploadError(400, 'Terlalu banyak redirect')
 }

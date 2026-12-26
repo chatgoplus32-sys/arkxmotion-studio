@@ -53,3 +53,59 @@ test('ruang chat punya tab Obrolan/Web dan kartu preview staging', () => {
   assert.ok(!ui.includes('href={`/api/maam/groups/${groupId}/staging`}'), 'tidak ada link langsung ke endpoint API staging')
   assert.ok(ui.includes('kind: \'user\' | \'agent\' | \'error\' | \'system\''), 'pesan sistem didukung')
 })
+
+const { stagingOrigin, perintahAplikasiStaging, portAplikasiStaging } = await import('../server/lib/maamStaging.js')
+
+test('stagingOrigin: hanya origin https terpisah yang diterima', () => {
+  const lama = process.env.MAAM_STAGING_ORIGIN
+  try {
+    delete process.env.MAAM_STAGING_ORIGIN
+    assert.equal(stagingOrigin(), '')
+    assert.match(stagingUrl(18), /^https:\/\/arkxmotion-studio\.win\/staging\/18\//)
+    process.env.MAAM_STAGING_ORIGIN = 'https://staging.arkxmotion-studio.win'
+    assert.equal(stagingOrigin(), 'https://staging.arkxmotion-studio.win')
+    assert.match(stagingUrl(18), /^https:\/\/staging\.arkxmotion-studio\.win\/staging\/18\/\?t=/)
+    // Origin utama / http publik / ber-path bukan isolasi: diabaikan.
+    for (const buruk of [
+      'https://arkxmotion-studio.win',
+      'http://staging.arkxmotion-studio.win',
+      'https://staging.arkxmotion-studio.win/path',
+      'bukan-url',
+    ]) {
+      process.env.MAAM_STAGING_ORIGIN = buruk
+      assert.equal(stagingOrigin(), '', buruk)
+    }
+  } finally {
+    if (lama === undefined) delete process.env.MAAM_STAGING_ORIGIN
+    else process.env.MAAM_STAGING_ORIGIN = lama
+  }
+})
+
+test('perintah aplikasi staging: env allowlist, sandbox bwrap atau gagal tertutup', () => {
+  const lama = process.env.MAAM_STAGING_SANDBOX
+  try {
+    process.env.MAAM_STAGING_SANDBOX = 'off'
+    const legacy = perintahAplikasiStaging('/tmp/grup', 'app.py', 8901)
+    assert.equal(legacy?.sandboxed, false)
+    assert.deepEqual(
+      Object.keys(legacy!.env).sort(),
+      ['ABSENSI_DB', 'ABSENSI_SEED_PLACEHOLDERS', 'HOME', 'LANG', 'PATH', 'PORT', 'PYTHONDONTWRITEBYTECODE', 'TMPDIR'],
+      'tidak ada secret server di env proses artefak',
+    )
+    process.env.MAAM_STAGING_SANDBOX = 'require'
+    const wajib = perintahAplikasiStaging('/tmp/grup', 'app.py', 8901)
+    if (wajib !== null) {
+      // Mesin ini bisa bubblewrap: perintahnya wajib ter-sandbox penuh.
+      assert.equal(wajib.cmd, 'bwrap')
+      assert.equal(wajib.sandboxed, true)
+      assert.ok(wajib.args.includes('--unshare-all'))
+      assert.ok(wajib.args.includes('--clearenv'))
+      assert.ok(!wajib.args.some((a) => a.includes('.env')), 'folder aplikasi utama tidak di-bind')
+    }
+    // null juga sah: sandbox wajib tapi tidak bisa = aplikasi tidak jalan.
+  } finally {
+    if (lama === undefined) delete process.env.MAAM_STAGING_SANDBOX
+    else process.env.MAAM_STAGING_SANDBOX = lama
+  }
+  assert.equal(portAplikasiStaging(999999), null)
+})

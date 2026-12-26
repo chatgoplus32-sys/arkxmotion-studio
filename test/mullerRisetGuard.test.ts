@@ -36,7 +36,7 @@ function buatUsage(marker?: string | null): number {
       INSERT INTO provider_charge_ticket
         (provider, usage_id, user_id, max_jobs, used_jobs, last_job_id, created_at, updated_at)
       VALUES ('muller', ?, ?, 1, 1, ?, ?, ?)
-    `).run(usageId, uid, marker, Date.now(), Date.now())
+    `).run(usageId, uid, marker, Date.now() - 11 * 60 * 1000, Date.now() - 11 * 60 * 1000)
   }
   return usageId
 }

@@ -64,7 +64,7 @@ function tiketElevenlabs(req: Request, userId: number): TiketHasil {
   if (isAdminUser(userId)) return { ok: true, usageId: null }
   const header = req.headers['x-nexabot-charge']
   const mentah = Array.isArray(header) ? header[0] : header
-  const cek = reserveChargeTicket(walletUserIdFor(userId), mentah, 'submit')
+  const cek = reserveChargeTicket(walletUserIdFor(userId), mentah, 'submit', 'elevenlabs')
   if (!cek.ok) return { ok: false, status: 402, reason: cek.reason || 'Pembayaran generate ini belum terverifikasi.' }
   return { ok: true, usageId: cek.usageId ?? null }
 }

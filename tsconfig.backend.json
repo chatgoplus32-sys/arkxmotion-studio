@@ -22,7 +22,6 @@
     "forceConsistentCasingInFileNames": true
   },
   "include": [
-    "server",
-    "api"
+    "server"
   ]
 }

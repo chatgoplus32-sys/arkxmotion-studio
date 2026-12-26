@@ -17,6 +17,7 @@ import { describeFetchError, fetchWithProviderRetry } from '../lib/fetchTimeout.
 import { masterKey, isAdminUser } from '../lib/providerMasterKey.js'
 import { walletUserIdFor } from '../lib/effectiveWallet.js'
 import { ensureClipperTables } from '../lib/clipperDb.js'
+import { canAccessProviderJob, recordProviderJobOwner } from '../lib/providerChargeTicket.js'
 import {
   ClipperInsufficientFunds,
   reserveClipperRenders,
@@ -77,6 +78,35 @@ function pick(obj: any, keys: readonly string[]): Record<string, unknown> {
 function idParam(value: unknown): string | null {
   const id = String(value || '')
   return ID_RE.test(id) ? id : null
+}
+
+/** Wallet pemilik untuk kepemilikan plan/render (add-on → induk). */
+function walletPemilik(userId: number): number {
+  return isAdminUser(userId) ? userId : walletUserIdFor(userId)
+}
+
+function bolehAksesClipper(kind: 'clipper-plan' | 'clipper', id: string, userId: number): boolean {
+  return canAccessProviderJob(kind, id, userId, isAdminUser(userId))
+}
+
+function tidakDitemukan(res: Response, label: string): Response {
+  return res.status(404).json({ error: `${label} tidak ditemukan untuk akun ini`, code: 'not_found' })
+}
+
+/** Saring daftar upstream ke item milik pemanggil saja (anti-IDOR riwayat). */
+function saringDaftarMilik(data: any, kind: 'clipper-plan' | 'clipper', userId: number): any {
+  if (isAdminUser(userId)) return data
+  const milik = (item: any) => item && typeof item === 'object' && item.id != null
+    && bolehAksesClipper(kind, String(item.id), userId)
+  if (Array.isArray(data)) return data.filter(milik)
+  if (data && typeof data === 'object') {
+    const salinan = { ...data }
+    for (const k of ['data', 'items', 'plans', 'renders', 'results']) {
+      if (Array.isArray(salinan[k])) salinan[k] = salinan[k].filter(milik)
+    }
+    return salinan
+  }
+  return data
 }
 
 /** Salinan header rate-limit upstream supaya klien bisa mengatur laju. */
@@ -177,12 +207,15 @@ function insufficient(res: Response, err: ClipperInsufficientFunds): Response {
 router.post('/plans', authenticateToken, async (req: AuthRequest, res: Response) => {
   const kunci = masterKey('clipper')
   if (!kunci) return noKey(res)
+  const userId = req.user?.id
+  if (!userId) return res.status(401).json({ error: 'Unauthorized' })
   try {
     const body = pick(req.body, PLAN_FIELDS)
     if (typeof body.url !== 'string' || !body.url.trim()) {
       return res.status(400).json({ error: 'url video wajib diisi', code: 'invalid_request' })
     }
     const r = await callCuplik(kunci, '/plans', { method: 'POST', body, consuming: false })
+    if (r.ok && r.data?.id) recordProviderJobOwner('clipper-plan', String(r.data.id), walletPemilik(userId))
     copyRateHeaders(r.headers, res)
     return sendUpstream(res, r)
   } catch (err: any) {
@@ -197,7 +230,10 @@ router.get('/plans', authenticateToken, async (req: AuthRequest, res: Response) 
   try {
     const limit = Number(req.query.limit)
     const qs = Number.isInteger(limit) && limit > 0 ? `?limit=${Math.min(100, limit)}` : ''
+    const userId = req.user?.id
+    if (!userId) return res.status(401).json({ error: 'Unauthorized' })
     const r = await callCuplik(kunci, `/plans${qs}`, { method: 'GET', consuming: false })
+    if (r.ok) r.data = saringDaftarMilik(r.data, 'clipper-plan', userId)
     copyRateHeaders(r.headers, res)
     return sendUpstream(res, r)
   } catch (err: any) {
@@ -211,6 +247,9 @@ router.get('/plans/:id', authenticateToken, async (req: AuthRequest, res: Respon
   if (!kunci) return noKey(res)
   const id = idParam(req.params.id)
   if (!id) return res.status(400).json({ error: 'id plan tidak valid', code: 'invalid_request' })
+  const userId = req.user?.id
+  if (!userId) return res.status(401).json({ error: 'Unauthorized' })
+  if (!bolehAksesClipper('clipper-plan', id, userId)) return tidakDitemukan(res, 'Plan Clipper')
   try {
     const r = await callCuplik(kunci, `/plans/${id}`, { method: 'GET', consuming: false })
     copyRateHeaders(r.headers, res)
@@ -234,6 +273,7 @@ router.post('/renders', authenticateToken, async (req: AuthRequest, res: Respons
     return res.status(400).json({ error: 'planId dan candidateId wajib diisi', code: 'invalid_request' })
   }
 
+  if (!bolehAksesClipper('clipper-plan', planId, userId)) return tidakDitemukan(res, 'Plan Clipper')
   const adminBilled = isAdminUser(userId)
   const walletUserId = adminBilled ? userId : walletUserIdFor(userId)
   let reserved
@@ -261,6 +301,7 @@ router.post('/renders', authenticateToken, async (req: AuthRequest, res: Respons
   }
 
   attachClipperRenderId(walletUserId, usage.usageId, String(r.data.id))
+  recordProviderJobOwner('clipper', String(r.data.id), walletUserId, usage.usageId)
   return sendUpstream(res, r, { charged: usage.cost })
 })
 
@@ -280,6 +321,7 @@ router.post('/renders/batch', authenticateToken, async (req: AuthRequest, res: R
     return res.status(400).json({ error: 'Maksimal 15 klip per batch', code: 'invalid_request' })
   }
 
+  if (!bolehAksesClipper('clipper-plan', planId, userId)) return tidakDitemukan(res, 'Plan Clipper')
   const adminBilled = isAdminUser(userId)
   const walletUserId = adminBilled ? userId : walletUserIdFor(userId)
   let reserved
@@ -316,6 +358,7 @@ router.post('/renders/batch', authenticateToken, async (req: AuthRequest, res: R
     const u = usageByCandidate.get(cid)
     if (u && item?.id) {
       attachClipperRenderId(walletUserId, u.usageId, String(item.id))
+      recordProviderJobOwner('clipper', String(item.id), walletUserId, u.usageId)
       sukses.add(cid)
       item.charged = u.cost
     }
@@ -338,8 +381,12 @@ router.get('/renders', authenticateToken, async (req: AuthRequest, res: Response
     if (planId) params.set('planId', planId)
     const limit = Number(req.query.limit)
     if (Number.isInteger(limit) && limit > 0) params.set('limit', String(Math.min(100, limit)))
+    const userId = req.user?.id
+    if (!userId) return res.status(401).json({ error: 'Unauthorized' })
+    if (planId && !bolehAksesClipper('clipper-plan', planId, userId)) return tidakDitemukan(res, 'Plan Clipper')
     const qs = params.toString() ? `?${params}` : ''
     const r = await callCuplik(kunci, `/renders${qs}`, { method: 'GET', consuming: false })
+    if (r.ok) r.data = saringDaftarMilik(r.data, 'clipper', userId)
     copyRateHeaders(r.headers, res)
     return sendUpstream(res, r)
   } catch (err: any) {
@@ -356,6 +403,7 @@ router.get('/renders/:id', authenticateToken, async (req: AuthRequest, res: Resp
   const id = idParam(req.params.id)
   if (!id) return res.status(400).json({ error: 'id render tidak valid', code: 'invalid_request' })
 
+  if (!bolehAksesClipper('clipper', id, userId)) return tidakDitemukan(res, 'Render Clipper')
   // Admin memakai user_id sendiri (saldo server), member mengikuti wallet add-on.
   const walletUserId = isAdminUser(userId) ? userId : walletUserIdFor(userId)
   let r: UpstreamResult
@@ -394,6 +442,9 @@ router.get('/renders/:id/thumbnail', authenticateToken, async (req: AuthRequest,
   if (!kunci) return noKey(res)
   const id = idParam(req.params.id)
   if (!id) return res.status(400).json({ error: 'id render tidak valid', code: 'invalid_request' })
+  const userId = req.user?.id
+  if (!userId) return res.status(401).json({ error: 'Unauthorized' })
+  if (!bolehAksesClipper('clipper', id, userId)) return tidakDitemukan(res, 'Render Clipper')
 
   const params = new URLSearchParams()
   for (const key of ['style', 'aspect', 'seed', 'text', 'download', 'token']) {

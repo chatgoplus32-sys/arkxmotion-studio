@@ -94,7 +94,7 @@ function postUpload(
 }
 
 const AUTH = { Authorization: `Bearer ${MEMBER_JWT}` }
-const SMALL_MP4 = Buffer.from('fake-mp4-bytes')
+const SMALL_MP4 = Buffer.concat([Buffer.from([0, 0, 0, 0x18]), Buffer.from('ftypisom'), Buffer.alloc(16)])
 
 test('POST tanpa login → 401, upstream tidak dipanggil', async () => {
   const res = await postUpload(multipartBody('video.mp4', 'video/mp4', SMALL_MP4))
@@ -134,7 +134,7 @@ test('POST login + video mp4 → 200, URL dari upstream', async () => {
 
 test('POST login + gambar png + target=catbox → 200', async () => {
   const res = await postUpload(
-    multipartBody('foto.png', 'image/png', Buffer.from('fake-png')),
+    multipartBody('foto.png', 'image/png', Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0])),
     AUTH,
     '?target=catbox',
   )

@@ -266,7 +266,7 @@ test('hasil sinkron (gambar) langsung disimpan dan job COMPLETED', async () => {
   db.prepare('INSERT OR IGNORE INTO users (id, email, password, name, role, approved) VALUES (8, ?, ?, ?, ?, 1)').run('router8@test.local', 'x', 'Router 8', 'user')
   db.prepare('INSERT OR IGNORE INTO nexabot_balance (user_id, balance) VALUES (8, 10000)').run()
   respond = (url) => url.includes('cdn.example')
-    ? new Response(Buffer.from('png-bytes'), { status: 200, headers: { 'Content-Type': 'image/png' } })
+    ? new Response(Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from('png-bytes')]), { status: 200, headers: { 'Content-Type': 'image/png' } })
     : new Response('{"image":{"url":"https://cdn.example/img.png"}}', { status: 200 })
   calls.length = 0
   const { jobId } = queue.enqueue({ userId: 8, model: 'nano_banana_2', idempotencyKey: 'sync-img', payload: { prompt: 'x', refs: ['r'] } })

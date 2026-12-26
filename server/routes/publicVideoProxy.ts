@@ -3,6 +3,7 @@ import jwt from 'jsonwebtoken'
 import { contentDispositionFilename } from '../../shared/downloadName.js'
 import { assertSafeSourceUrl, UploadError } from '../lib/uploadGuards.js'
 import db from '../db.js'
+import { matchRefreshToken } from '../lib/refreshToken.js'
 
 const router = Router()
 
@@ -68,14 +69,24 @@ function authenticateVideoProxy(req: ProxyAuthRequest, res: Response, next: Next
   const raw = parseCookies(req)['arkx_session']
   if (!raw) return res.status(401).json({ ok: false, error: 'Access token required' })
   try {
-    const payload = jwt.verify(raw, REFRESH_SECRET) as { kind?: string; id?: number; email?: string }
+    const payload = jwt.verify(raw, REFRESH_SECRET, { algorithms: ['HS256'] }) as { kind?: string; id?: number; email?: string }
     if (payload.kind !== 'refresh' || !payload.id) {
       return res.status(401).json({ ok: false, error: 'Access token required' })
     }
     const row = db
-      .prepare('SELECT email, role, refresh_token FROM users WHERE id = ?')
-      .get(payload.id) as { email?: string; role?: string; refresh_token?: string } | undefined
-    if (!row || row.refresh_token !== raw) {
+      .prepare('SELECT email, role, refresh_token, refresh_token_hash, refresh_prev_hash, refresh_prev_expires FROM users WHERE id = ?')
+      .get(payload.id) as
+      | {
+          email?: string
+          role?: string
+          refresh_token?: string | null
+          refresh_token_hash?: string | null
+          refresh_prev_hash?: string | null
+          refresh_prev_expires?: string | null
+        }
+      | undefined
+    // Dual-read + grace rotasi, sama seperti requireProPage.
+    if (!row || matchRefreshToken(row, raw) === 'none') {
       return res.status(401).json({ ok: false, error: 'Access token required' })
     }
     req.user = { id: payload.id, email: row.email || payload.email || '', role: row.role || 'member' }

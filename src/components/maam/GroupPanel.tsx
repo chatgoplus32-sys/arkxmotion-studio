@@ -1247,10 +1247,15 @@ export function GroupPanel({ accounts }: { accounts: MaamStateAccount[] }) {
             {(webPreview || roomTab === 'web') && stagingUrl && !stagingError && (
               <iframe
                 key={`${groupId}-${webRefresh}`}
-                src={`${stagingUrl}?v=${webRefresh}`}
+                src={`${stagingUrl}${stagingUrl.includes('?') ? '&' : '?'}v=${webRefresh}`}
                 title="Pratinjau web proyek tim"
                 className={`${roomTab === 'web' ? 'h-[28rem]' : 'h-72'} w-full border-0 bg-background`}
-                sandbox="allow-same-origin allow-scripts allow-forms allow-popups"
+                // Tanpa allow-same-origin: artefak tim adalah kode tak
+                // tepercaya — allow-scripts + allow-same-origin di origin
+                // yang sama membatalkan sandbox (skrip bisa membaca token
+                // login di localStorage). Router juga mengirim CSP sandbox
+                // yang sama untuk pembukaan langsung di tab baru.
+                sandbox="allow-scripts allow-forms allow-popups allow-modals"
               />
             )}
           </div>

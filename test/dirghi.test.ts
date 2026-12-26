@@ -394,8 +394,8 @@ test('relay menolak tiket model murah untuk submit model mahal', async () => {
   assert.equal(body.code, 'CHARGE_MODEL_MISMATCH')
   const ticket = db.prepare(
     "SELECT used_jobs FROM provider_charge_ticket WHERE provider = 'dirghi' AND usage_id = ?",
-  ).get(Number(usage.lastInsertRowid)) as { used_jobs: number }
-  assert.equal(ticket.used_jobs, 0, 'klaim mismatch dilepas, bukan hangus')
+  ).get(Number(usage.lastInsertRowid)) as { used_jobs: number } | undefined
+  assert.equal(ticket?.used_jobs ?? 0, 0, 'mismatch ditolak sebelum klaim, tiket tidak hangus')
 })
 
 test('chip durasi halaman Drghi = durasi, tarif & resolusi spesifikasi model (satu sumber)', async () => {

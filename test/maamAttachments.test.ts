@@ -50,7 +50,7 @@ async function api(id: number, method: string, url: string, body?: unknown) {
 }
 
 test('attachment upload is per-user and group message carries it', async () => {
-  const data = Buffer.from('fake-jpeg-bytes').toString('base64')
+  const data = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46]).toString('base64')
   const up = await api(1, 'POST', '/api/maam/attachments', { name: 'foto.jpg', mime: 'image/jpeg', dataBase64: data })
   assert.equal(up.status, 201)
   assert.equal(up.body.name, 'foto.jpg')
@@ -103,4 +103,10 @@ test('media-proxy: path traversal & akun asing ditolak sebelum baca VM', async (
   assert.equal(missing.status, 400)
   const foreign = await api(2, 'GET', '/api/maam/media-proxy?accountId=999&path=workspace%2Fx.txt')
   assert.equal(foreign.status, 404)
+})
+
+test('lampiran media palsu (HTML bernama .jpg) ditolak magic bytes', async () => {
+  const data = Buffer.from('<!doctype html><script>alert(1)</script>').toString('base64')
+  const up = await api(1, 'POST', '/api/maam/attachments', { name: 'jahat.jpg', mime: 'image/jpeg', dataBase64: data })
+  assert.equal(up.status, 400)
 })

@@ -1,4 +1,5 @@
 import { Router, Request, Response } from 'express'
+import { matchRelayPath, relayUrlFromBase } from '../lib/providerRelay.js'
 
 const router = Router()
 
@@ -27,10 +28,26 @@ router.all('/{*path}', async (req: Request, res: Response) => {
     return res.status(400).json({ ok: false, error: 'Missing X-Markastools-Cookie header — paste cookie session MarkasTools di halaman Providers' })
   }
 
-  // Client memanggil /api/public/markastools/api/... — path dalam
-  // request adalah path upstream penuh di ai.markastools.id.
-  const subPath = req.path && req.path !== '/' ? req.path : '/'
-  const upstreamUrl = `${MARKASTOOLS_BASE}${subPath}`
+  // Whitelist relay cookie-client: hanya method+path yang dipakai klien.
+  const ALLOWED = [
+    { method: 'GET', pattern: /^api\/me$/ },
+    { method: 'GET', pattern: /^api\/stats$/ },
+    { method: 'GET', pattern: /^api\/accounts$/ },
+    { method: 'GET', pattern: /^api\/poll$/ },
+    { method: 'POST', pattern: /^api\/runninghub\/accounts\/bulk$/ },
+    { method: 'POST', pattern: /^api\/runninghub\/accounts$/ },
+    { method: 'POST', pattern: /^api\/order\/upload$/ },
+    { method: 'POST', pattern: /^api\/order\/upload-ticket$/ },
+    { method: 'POST', pattern: /^api\/order\/generate$/ },
+  ]
+  const subPath = matchRelayPath(req.method, req.path, ALLOWED)
+  if (!subPath) {
+    return res.status(400).json({ ok: false, error: 'Path MarkasTools tidak diizinkan' })
+  }
+  const upstreamUrl = relayUrlFromBase(MARKASTOOLS_BASE, subPath)
+  if (!upstreamUrl) {
+    return res.status(400).json({ ok: false, error: 'Path MarkasTools tidak diizinkan' })
+  }
   console.log(`[markastools-local] ${req.method} ${subPath}`)
 
   try {

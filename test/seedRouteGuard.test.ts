@@ -1,114 +1,41 @@
-// ─── Rute seed admin tidak lagi terbuka ─────────────────────────────────────
+// ─── Stack Vercel legacy sudah dihapus, rute seed HTTP ikut mati ───────────
 //
-// `api/auth.ts?path=seed` membuat atau mengatur ulang akun admin. Sebelum ini
-// rutenya tidak dijaga apa pun — dispatch-nya hanya mengurus CORS dan OPTIONS —
-// dan handler-nya bahkan tidak memeriksa metode HTTP, sementara password admin
-// yang dipasangnya tertanam di dalam berkas itu sendiri, yang berarti sudah ada
-// di repo publik.
-//
-// Tes ini ada karena penghapusan baris penjaga tidak akan terlihat oleh apa pun
-// selain tes: tak ada tipe yang berubah, dan berkas fungsi Vercel ini tidak
-// disentuh tes lain. Yang diuji perilakunya — metode selain POST ditolak, kunci
-// dari environment wajib ada dan harus cocok, dan konfigurasi yang kurang
-// mematikan rutenya (503) alih-alih membukanya.
-import test, { after, before } from 'node:test'
+// Dulu `api/auth.ts?path=seed` membuat/mengatur ulang akun admin lewat HTTP
+// (sempat tanpa penjaga apa pun, lalu dijaga SEED_KEY). Seluruh stack
+// serverless Vercel (`api/*`, `vercel.json`) sekarang dihapus dari repo:
+// produksi hanya Express di VPS, dan seed admin hanya lewat CLI
+// server/seed.ts. Test ini menjaga penghapusan itu tidak diam-diam
+// dibatalkan — menghidupkan lagi api/ berarti menghidupkan permukaan
+// serangan lama (CORS *, relay tanpa auth, seed via HTTP).
+import test from 'node:test'
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
 
-const ENV_KEYS = ['JWT_SECRET', 'SEED_KEY', 'ADMIN_EMAIL', 'ADMIN_PASSWORD']
-const saved: Record<string, string | undefined> = {}
-const KEY = 'kunci-uji-yang-benar'
+const ada = (rel: string) => fs.existsSync(new URL(`../${rel}`, import.meta.url))
 
-before(() => {
-  for (const key of ENV_KEYS) saved[key] = process.env[key]
-  // api/auth.ts menolak diimpor tanpa JWT_SECRET, dan tes ini tidak menguji JWT.
-  process.env.JWT_SECRET = saved.JWT_SECRET || 'kunci-uji-tes-seed'
+test('folder api/ dan vercel.json tidak ada lagi di repo', () => {
+  assert.equal(ada('api'), false, 'api/ (serverless Vercel) harus tetap terhapus')
+  assert.equal(ada('vercel.json'), false, 'vercel.json harus tetap terhapus')
 })
 
-after(() => {
-  for (const key of ENV_KEYS) {
-    if (saved[key] === undefined) delete process.env[key]
-    else process.env[key] = saved[key]
+test('dependensi khusus Vercel/Neon tidak kembali ke package.json', () => {
+  const pkg = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
+  const deps = { ...pkg.dependencies, ...pkg.devDependencies }
+  assert.ok(!('@vercel/postgres' in deps), '@vercel/postgres hanya dipakai api/ lama')
+  assert.ok(!('@neondatabase/serverless' in deps), '@neondatabase/serverless hanya dipakai api/ lama')
+})
+
+test('tidak ada kode server/src yang mengimpor dari api/ legacy', () => {
+  const pola = /from\s+['"][^'"]*(?:^|\/)api\/[^'"]*['"]/
+  const jelajah = (dir: string): string[] =>
+    fs.readdirSync(new URL(`../${dir}`, import.meta.url), { withFileTypes: true })
+      .flatMap((e) => {
+        const rel = `${dir}/${e.name}`
+        if (e.isDirectory()) return jelajah(rel)
+        return /\.tsx?$/.test(e.name) ? [rel] : []
+      })
+  for (const rel of [...jelajah('server'), ...jelajah('src')]) {
+    const isi = fs.readFileSync(new URL(`../${rel}`, import.meta.url), 'utf8')
+    assert.ok(!pola.test(isi), `${rel} mengimpor dari api/ legacy`)
   }
-})
-
-type Response = { status?: number; body?: unknown; headers: Record<string, string> }
-
-function makeRes() {
-  const out: Response = { headers: {} }
-  const res = {
-    setHeader: (name: string, value: string) => { out.headers[name] = value },
-    status(code: number) { out.status = code; return res },
-    json(payload: unknown) { out.body = payload; return res },
-    end() { return res },
-  }
-  return { res, out }
-}
-
-async function callSeed(request: {
-  method: string
-  headers?: Record<string, string>
-  query?: Record<string, string>
-}): Promise<Response> {
-  const handler = (await import('../api/auth.js')).default as (
-    req: unknown,
-    res: unknown,
-  ) => Promise<unknown>
-  const { res, out } = makeRes()
-  await handler(
-    {
-      method: request.method,
-      headers: request.headers || {},
-      query: { path: 'seed', ...(request.query || {}) },
-    },
-    res,
-  )
-  return out
-}
-
-test('PREFLIGHT masih dilayani (200) supaya CORS tidak ikut rusak', async () => {
-  delete process.env.SEED_KEY
-  const out = await callSeed({ method: 'OPTIONS' })
-  assert.equal(out.status, 200)
-})
-
-test('metode selain POST ditolak (405) — dulu handler ini tidak memeriksa metode', async () => {
-  delete process.env.SEED_KEY
-  for (const method of ['GET', 'PUT', 'DELETE']) {
-    const out = await callSeed({ method })
-    assert.equal(out.status, 405, `${method} seharusnya 405, dapat ${out.status}`)
-  }
-})
-
-test('tanpa SEED_KEY rutenya dimatikan (503), bukan dibiarkan terbuka', async () => {
-  delete process.env.SEED_KEY
-  const out = await callSeed({ method: 'POST' })
-  assert.equal(out.status, 503)
-  assert.match(String((out.body as { error?: string }).error), /SEED_KEY/)
-})
-
-test('kunci yang salah ditolak (401)', async () => {
-  process.env.SEED_KEY = KEY
-  const out = await callSeed({ method: 'POST', headers: { 'x-seed-key': 'kunci-yang-salah' } })
-  assert.equal(out.status, 401)
-})
-
-test('tanpa kunci sama sekali juga 401', async () => {
-  process.env.SEED_KEY = KEY
-  const out = await callSeed({ method: 'POST' })
-  assert.equal(out.status, 401)
-})
-
-test('kunci benar tapi ADMIN_EMAIL/PASSWORD kosong berhenti (500) tanpa menyentuh database', async () => {
-  process.env.SEED_KEY = KEY
-  delete process.env.ADMIN_EMAIL
-  delete process.env.ADMIN_PASSWORD
-  const out = await callSeed({ method: 'POST', headers: { 'x-seed-key': KEY } })
-  assert.equal(out.status, 500)
-  assert.ok(!('password' in (out.body as Record<string, unknown>)), 'respons tidak boleh memuat password')
-})
-
-test('respons tidak pernah memuat field password', async () => {
-  delete process.env.SEED_KEY
-  const out = await callSeed({ method: 'POST' })
-  assert.ok(!('password' in (out.body as Record<string, unknown>)))
 })

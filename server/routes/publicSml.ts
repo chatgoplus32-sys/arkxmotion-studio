@@ -8,7 +8,10 @@
 // ditulis ke log, dan host upstream tetap (tidak ada SSRF).
 import { Router, Request, Response } from 'express'
 import { decideCredential } from '../lib/providerRelay.js'
-import { noteChargeTicketJob, releaseChargeTicket } from '../lib/providerChargeTicket.js'
+import { canAccessProviderJob, noteChargeTicketJob, recordProviderJobOwner, releaseChargeTicket } from '../lib/providerChargeTicket.js'
+import { SML_MODEL_PRICES, isSmlModel } from '../../shared/pricing.js'
+import { userIdFromToken } from '../lib/appToken.js'
+import { isAdminUser } from '../lib/providerMasterKey.js'
 import { autoRefundUsage } from '../lib/autoRefund.js'
 
 const router = Router()
@@ -22,6 +25,21 @@ function kunciKlien(req: Request): string {
   const auth = String(req.headers.authorization || '')
   const m = /^Bearer\s+(.+)$/i.exec(auth)
   return m ? m[1].trim() : ''
+}
+
+// Spesifikasi sah per model (cermin halaman SmlStudio): durasi/resolusi di
+// luar daftar ditolak sebelum tiket diklaim — tarif member rata per
+// model/resolusi, jadi durasi liar tidak boleh ditanggung operator.
+const SML_SPECS: Record<string, { durations: number[]; resolutions: string[] }> = {
+  'wan-3.0': { durations: [5, 15, 25, 30], resolutions: ['720p', '1080p'] },
+  'seedance-2.5-vip': { durations: [30], resolutions: ['720p', '1080p'] },
+  'happy-wan': { durations: [5, 15, 25, 30, 35, 45], resolutions: ['480p', '720p', '1080p'] },
+  'happy-wan-prime': { durations: [5, 15, 25, 30, 35, 45], resolutions: ['480p', '720p', '1080p'] },
+}
+
+function appUserId(req: Request): number | null {
+  const h = req.headers['x-app-token']
+  return userIdFromToken(Array.isArray(h) ? h[0] : h)
 }
 
 function chargeIdOf(req: Request): unknown {
@@ -39,9 +57,20 @@ async function teruskan(
   jalur: string,
   init: { method: string; body?: unknown },
   consuming: boolean,
+  expectedModel?: string | null,
+  statusJobId?: string,
 ): Promise<void> {
-  const kunciMember = kunciKlien(req)
-  const keputusan = decideCredential('sml', req, !!kunciMember, consuming)
+  const kunciMemberMentah = kunciKlien(req)
+  const kunciMember = kunciMemberMentah === '__arkxmotion_server_key__' ? '' : kunciMemberMentah
+  const keputusan = decideCredential('sml', req, !!kunciMember, consuming, expectedModel)
+  // Anti-IDOR: status job kunci server hanya untuk pemiliknya.
+  if (keputusan.kind === 'server' && statusJobId) {
+    const uid = appUserId(req)
+    if (!canAccessProviderJob('sml', statusJobId, uid, !!uid && isAdminUser(uid))) {
+      res.status(404).json({ ok: false, error: 'Job ARKX SML tidak ditemukan untuk akun ini' })
+      return
+    }
+  }
   if (keputusan.kind === 'reject') {
     res.status(keputusan.status).json({ ok: false, error: keputusan.error })
     return
@@ -73,10 +102,23 @@ async function teruskan(
     const jobId = String(data?.job_id || '')
     if (upstream.ok && data?.ok !== false && jobId) {
       if (usageId != null) noteChargeTicketJob('sml', usageId, jobId)
+      if (keputusan.kind === 'server') recordProviderJobOwner('sml', jobId, appUserId(req), usageId)
     } else if (!upstream.ok || data?.ok === false) {
       // Penolakan pasti sebelum job dibuat (4xx/5xx dengan ok:false) → refund.
       // 5xx ambigu jangan direfund buta: job mungkin sudah terbentuk.
       if (!(upstream.status >= 500)) refundTiket()
+    }
+    // Saldo pool operator tidak dibocorkan ke member non-admin.
+    if (jalur === '/balance' && keputusan.kind === 'server') {
+      const uid = appUserId(req)
+      if (!uid || !isAdminUser(uid)) {
+        const saldo = [data?.balance, data?.data?.balance, data?.credit, data?.credits].find((v) => typeof v === 'number')
+        res.status(upstream.status).json({
+          ok: upstream.ok && data?.ok !== false,
+          credits_available: typeof saldo === 'number' ? saldo > 0 : undefined,
+        })
+        return
+      }
     }
     res.status(upstream.status)
     res.setHeader('Content-Type', upstream.headers.get('content-type') || 'application/json')
@@ -101,7 +143,24 @@ router.post('/render', (req: Request, res: Response) => {
     res.status(400).json({ ok: false, error: 'type dan prompt wajib diisi' })
     return
   }
-  void teruskan(req, res, '/render', { method: 'POST', body }, true)
+  if (!isSmlModel(String(body.type))) {
+    res.status(400).json({ ok: false, error: 'Model ARKX SML tidak valid' })
+    return
+  }
+  const spec = SML_SPECS[String(body.type)]
+  if (body.duration !== undefined && !spec.durations.includes(Number(body.duration))) {
+    res.status(400).json({ ok: false, error: 'Durasi tidak valid untuk model ini' })
+    return
+  }
+  if (body.resolution !== undefined && !spec.resolutions.includes(String(body.resolution))) {
+    res.status(400).json({ ok: false, error: 'Resolusi tidak valid untuk model ini' })
+    return
+  }
+  // Binding resolusi bertarif beda: combo model|resolusi bila bertarif
+  // khusus (wan-3.0|1080p), selain itu model dasar.
+  const combo = `${body.type}|${body.resolution}`
+  const expected = SML_MODEL_PRICES[combo] != null ? combo : String(body.type)
+  void teruskan(req, res, '/render', { method: 'POST', body }, true, expected)
 })
 
 router.get('/status/:id', (req: Request, res: Response) => {
@@ -110,7 +169,7 @@ router.get('/status/:id', (req: Request, res: Response) => {
     res.status(400).json({ ok: false, error: 'ID job tidak valid' })
     return
   }
-  void teruskan(req, res, `/status/${encodeURIComponent(id)}`, { method: 'GET' }, false)
+  void teruskan(req, res, `/status/${encodeURIComponent(id)}`, { method: 'GET' }, false, null, id)
 })
 
 for (const jalur of ['prices', 'balance', 'types'] as const) {

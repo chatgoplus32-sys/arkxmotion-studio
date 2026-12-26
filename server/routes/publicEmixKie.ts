@@ -2,7 +2,7 @@ import { Router, type Request, type Response } from 'express'
 import { userIdFromToken } from '../lib/appToken.js'
 import { walletUserIdFor } from '../lib/effectiveWallet.js'
 import { isAdminUser, keyEligibility } from '../lib/providerMasterKey.js'
-import { claimChargeTicket, noteChargeTicketJob, refundChargeTicketForJob, releaseChargeTicket } from '../lib/providerChargeTicket.js'
+import { canAccessProviderJob, claimChargeTicket, noteChargeTicketJob, recordProviderJobOwner, refundChargeTicketForJob, releaseChargeTicket } from '../lib/providerChargeTicket.js'
 import { autoRefundUsage } from '../lib/autoRefund.js'
 import {
   kieBodyCode,
@@ -188,7 +188,7 @@ router.post('/', async (req: Request, res: Response) => {
     // pembayaran, kecuali admin yang tidak dipotong. Baca/upload/status
     // cukup identitas + kelayakan di atas.
     if (action === 'submit' && !serverAdmin) {
-      const cek = claimChargeTicket('kie', serverWalletUserId, chargeIdOf(req))
+      const cek = claimChargeTicket('kie', serverWalletUserId, chargeIdOf(req), payload?.model)
       if (!cek.ok) {
         return res.status(402).json({ ok: false, error: cek.reason || 'Pembayaran generate ini belum terverifikasi.' })
       }
@@ -239,13 +239,16 @@ router.post('/', async (req: Request, res: Response) => {
       if (!buf.length) {
         return res.status(400).json({ ok: false, error: 'File kosong atau base64 tidak valid' })
       }
+      if (buf.length > 64 * 1024 * 1024) {
+        return res.status(400).json({ ok: false, error: 'File terlalu besar (maks 64 MB)' })
+      }
       const fd = new FormData()
       fd.append(
         'file',
         new Blob([new Uint8Array(buf)], { type: String(mimeType || 'application/octet-stream') }),
-        String(fileName || 'file.bin'),
+        String(fileName || 'file.bin').split(/[\\/]/).pop()!.slice(0, 120) || 'file.bin',
       )
-      fd.append('uploadPath', String(folder || 'arkxmotion'))
+      fd.append('uploadPath', /^[A-Za-z0-9][A-Za-z0-9/_-]{0,80}$/.test(String(folder || '')) && !String(folder).includes('..') ? String(folder) : 'arkxmotion')
       // Jangan pakai `headers` di sini: Content-Type multipart harus dibuat
       // oleh FormData agar boundary-nya benar.
       const upstream = await fetch(targetUrl('upload'), {
@@ -350,6 +353,7 @@ router.post('/', async (req: Request, res: Response) => {
           if (serverUsageId != null) {
             noteChargeTicketJob('kie', serverUsageId, task ? String(task) : null)
           }
+          if (task) recordProviderJobOwner('kie', String(task), serverUserId, serverUsageId)
           return res.json({ ok: true, data: data?.data || data })
         }
         lastError = errorOf(data, upstream.status)
@@ -411,12 +415,24 @@ router.post('/', async (req: Request, res: Response) => {
         return res.status(200).json({ ok: false, error: errorOf(data, upstream.status), data })
       }
       if (isServerKey && poolToken) kiePoolMarkSuccess(poolToken.id)
+      if (isServerKey && !serverAdmin) {
+        // Saldo pool operator tidak dibocorkan ke member; UI hanya perlu
+        // tahu kredit masih tersedia (pola Dirghi/UniverseAI).
+        const d = data?.data && typeof data.data === 'object' ? data.data : data
+        const saldo = [d?.balance, d?.credit, d?.credits, d?.remaining].find((v) => typeof v === 'number')
+        return res.json({ ok: true, data: { credits_available: typeof saldo === 'number' ? saldo > 0 : undefined }, code: data?.code ?? 200 })
+      }
       return res.json({ ok: true, data: data?.data ?? data, code: data?.code ?? 200 })
     }
 
     if (action === 'status') {
       if (!taskId || typeof taskId !== 'string') {
         return res.status(400).json({ ok: false, error: 'Task ID wajib diisi' })
+      }
+      // Anti-IDOR: status job pool server hanya untuk pemiliknya. Kunci
+      // member sendiri tidak diikat (upstream menegakkan akun pemilik).
+      if (isServerKey && !canAccessProviderJob('kie', taskId, serverUserId, serverAdmin)) {
+        return res.status(404).json({ ok: false, error: 'Task Kie AI tidak ditemukan untuk akun ini' })
       }
       const upstream = await fetch(kieRelayTarget('status', taskId)!.url, {
         method: 'GET',

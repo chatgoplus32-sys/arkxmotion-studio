@@ -73,3 +73,38 @@ test('rate limit upload per user', () => {
   assert.equal(takeUploadSlot(userId), false)
   assert.equal(takeUploadSlot(userId + 1), true)
 })
+
+// ─── Magic bytes: isi menentukan tipe, klaim klien tidak dipercaya ─────────
+import { resolveMediaTypeFromBytes, sniffMediaType } from '../server/lib/uploadGuards.js'
+
+const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0])
+const JPG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0x10, 0x4a, 0x46])
+const MP4 = Buffer.concat([Buffer.from([0, 0, 0, 0x18]), Buffer.from('ftypisom'), Buffer.alloc(8)])
+const MOV = Buffer.concat([Buffer.from([0, 0, 0, 0x14]), Buffer.from('ftypqt  '), Buffer.alloc(8)])
+const WEBM = Buffer.concat([Buffer.from([0x1a, 0x45, 0xdf, 0xa3]), Buffer.from('....webm....')])
+const MKV = Buffer.concat([Buffer.from([0x1a, 0x45, 0xdf, 0xa3]), Buffer.from('....matroska....')])
+const HTML = Buffer.from('<!doctype html><script>alert(1)</script>')
+
+test('sniffMediaType mengenali format media dari tanda tangannya', () => {
+  assert.deepEqual(sniffMediaType(PNG), { mimeType: 'image/png', ext: 'png' })
+  assert.deepEqual(sniffMediaType(JPG), { mimeType: 'image/jpeg', ext: 'jpg' })
+  assert.deepEqual(sniffMediaType(MP4), { mimeType: 'video/mp4', ext: 'mp4' })
+  assert.deepEqual(sniffMediaType(MOV), { mimeType: 'video/quicktime', ext: 'mov' })
+  assert.deepEqual(sniffMediaType(WEBM), { mimeType: 'video/webm', ext: 'webm' })
+  assert.deepEqual(sniffMediaType(MKV), { mimeType: 'video/x-matroska', ext: 'mkv' })
+  assert.equal(sniffMediaType(HTML), null)
+  assert.equal(sniffMediaType(Buffer.from('MZ\x90\x00 executable')), null)
+})
+
+test('resolveMediaTypeFromBytes: HTML menyamar mp4 ditolak, JPEG menyamar png dikanonisasi', () => {
+  assert.throws(() => resolveMediaTypeFromBytes(HTML, 'video/mp4', 'video.mp4'), UploadError)
+  assert.throws(() => resolveMediaTypeFromBytes(HTML, 'application/octet-stream', 'x.mp4'), UploadError)
+  assert.deepEqual(
+    resolveMediaTypeFromBytes(JPG, 'image/png', 'foto.png'),
+    { mimeType: 'image/jpeg', ext: 'jpg' },
+  )
+  assert.deepEqual(
+    resolveMediaTypeFromBytes(MP4, 'application/octet-stream', 'hasil.bin'),
+    { mimeType: 'video/mp4', ext: 'mp4' },
+  )
+})

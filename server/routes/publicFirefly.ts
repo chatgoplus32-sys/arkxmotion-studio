@@ -26,7 +26,10 @@ function header(req: Request, name: string): string {
 // Mode 1: balance / endpoint GET sederhana.
 router.get('/', async (req: Request, res: Response) => {
   const path = typeof req.query.path === 'string' ? req.query.path : ''
-  if (!path || !isSafeFireflyPath(path)) return res.status(400).json({ ok: false, error: 'Missing url or path' })
+  // Whitelist GET kunci-client: hanya cek saldo yang dipakai klien.
+  if (path !== 'credits/balance' || !isSafeFireflyPath(path)) {
+    return res.status(400).json({ ok: false, error: 'Path Firefly tidak diizinkan' })
+  }
 
   const authHeader = header(req, 'authorization')
   const apiKey = header(req, 'x-api-key')

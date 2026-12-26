@@ -1,4 +1,6 @@
 import { Router, Request, Response } from 'express'
+import { isPrivateHostname } from '../lib/ssrfGuard.js'
+import { sniffMediaType } from '../lib/uploadGuards.js'
 
 const router = Router()
 const LEONARDO_API = 'https://api.leonardo.ai'
@@ -18,12 +20,18 @@ router.all('/', (req: Request, res: Response) => {
       const { b64, ext, mime } = req.body || {}
       if (!b64) return res.status(400).json({ ok: false, error: 'Missing b64 data' })
 
-      const extension = ext || 'png'
-      const mimeType = mime || `image/${extension === 'jpg' ? 'jpeg' : extension}`
-
       const binaryStr = atob(b64)
       const bytes = new Uint8Array(binaryStr.length)
       for (let i = 0; i < binaryStr.length; i++) bytes[i] = binaryStr.charCodeAt(i)
+      // Magic bytes: ext/mime klaim klien tidak diteruskan ke Leonardo —
+      // hanya gambar sungguhan (png/jpg/webp/gif) yang boleh lewat relay ini.
+      const sniffed = sniffMediaType(Buffer.from(bytes))
+      if (!sniffed || !sniffed.mimeType.startsWith('image/')) {
+        return res.status(400).json({ ok: false, error: 'File bukan gambar yang dikenal (png/jpg/webp/gif)' })
+      }
+      const extension = sniffed.ext
+      const mimeType = sniffed.mimeType
+      void ext; void mime
       const blob = new Blob([bytes], { type: mimeType })
 
       const initRes = await fetch(`${LEONARDO_API}/api/rest/v1/init-image`, {
@@ -40,6 +48,15 @@ router.all('/', (req: Request, res: Response) => {
       }
 
       const presignedUrl: string = initImage.url
+      // URL presigned dari upstream: hanya HTTPS host publik.
+      try {
+        const u = new URL(presignedUrl)
+        if (u.protocol !== 'https:' || u.username || u.password || isPrivateHostname(u.hostname)) {
+          return res.status(502).json({ ok: false, error: 'Presigned URL tidak valid' })
+        }
+      } catch {
+        return res.status(502).json({ ok: false, error: 'Presigned URL tidak valid' })
+      }
       const fields = initImage.fields
       let uploadOk = false
 

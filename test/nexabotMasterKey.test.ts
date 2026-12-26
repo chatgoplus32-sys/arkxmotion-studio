@@ -215,7 +215,7 @@ test('member hanya bersaldo Premium Credit (Rupiah 0) tetap boleh memakai kunci 
   // Tiket premium (cost 0): bukti bayarnya kredit, bukan Rupiah — jalur
   // kelayakan yang diuji di sini murni saldo kredit aktifnya.
   const infoTiket = jalankanSql(
-    `INSERT INTO nexabot_usage (user_id, model, cost, status, premium_credit) VALUES (?, 'nexavids_i2v', 0, 'used', 2)`,
+    `INSERT INTO nexabot_usage (user_id, model, cost, status, premium_credit) VALUES (?, 't2v', 0, 'used', 2)`,
     PREMIUM_SAJA,
   )
   const tiket = String(infoTiket.lastInsertRowid)
@@ -244,7 +244,7 @@ test('usage Premium Credit terbaru (cost 0) juga bukti bayar untuk kunci induk',
   )
   jalankanSql(`INSERT INTO nexabot_balance (user_id, balance) VALUES (?, 0)`, PREMIUM_POTONG)
   const info = jalankanSql(
-    `INSERT INTO nexabot_usage (user_id, model, cost, status, premium_credit, premium_lot_id) VALUES (?, 'nexavids_i2v', 0, 'used', 2, 1)`,
+    `INSERT INTO nexabot_usage (user_id, model, cost, status, premium_credit, premium_lot_id) VALUES (?, 't2v', 0, 'used', 2, 1)`,
     PREMIUM_POTONG,
   )
 

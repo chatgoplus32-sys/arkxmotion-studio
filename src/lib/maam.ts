@@ -728,15 +728,17 @@ export async function exportGroupMarkdown(groupId: number): Promise<void> {
  * HttpOnly terpasang, iframe/tab cukup membuka /staging/:id/ langsung.
  */
 export async function authorizeMaamStaging(groupId: number): Promise<string> {
-  const res = await fetch(`${API}/groups/${groupId}/staging`, {
+  const res = await fetch(`${API}/groups/${groupId}/staging?format=json`, {
     headers: { Authorization: `Bearer ${useAuthStore.getState().token}` },
     credentials: 'include',
   })
+  const data = await res.json().catch(() => ({}))
   if (!res.ok) {
-    const data = await res.json().catch(() => ({}))
     throw maamErrorFromResponse(res.status, data)
   }
-  return `/staging/${groupId}/`
+  // Server menentukan URL-nya: path satu-origin (cookie terpasang) atau
+  // URL origin staging terpisah ber-token bila dikonfigurasi operator.
+  return typeof data?.url === 'string' && data.url ? data.url : `/staging/${groupId}/`
 }
 
 /** Mulai login OAuth Dot/ChatGPT untuk akun yang sudah dibuat. */

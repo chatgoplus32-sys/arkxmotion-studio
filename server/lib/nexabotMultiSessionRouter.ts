@@ -6,6 +6,7 @@ import db from '../db.js'
 import { getSession, listSessions, setHealth, type SessionView } from './nexabotSessionManager.js'
 import { recordSessionUsage } from './nexabotUpstreamUsage.js'
 import { DISK_FILE_BASE, storeMedia } from './mediaStorage.js'
+import { sniffMediaType } from './uploadGuards.js'
 import { claimNext, getJob, markState, type GlobalJob } from './nexabotGlobalQueue.js'
 import { walletUserIdFor } from './effectiveWallet.js'
 import { acquireSessionLock, activeLockCount, releaseSessionLock } from './nexabotSessionLock.js'
@@ -23,7 +24,8 @@ import {
   nexabotLaneBusy,
   nexabotSubmitLaneKey,
 } from '../../shared/nexabotProxy.js'
-import { consumeChargeTicket, reserveChargeForJob } from './nexabotChargeTicket.js'
+import { consumeChargeTicket, nexabotExpectedModels, reserveChargeForJob } from './nexabotChargeTicket.js'
+import { recordProviderJobOwner } from './providerChargeTicket.js'
 import { isAdminUser } from './nexabotChargeTicket.js'
 import { potongSaldoNexabotServer, refundChargeForJob } from '../routes/nexabotWallet.js'
 
@@ -210,15 +212,12 @@ async function persistSynchronousResult(resultUrl: string): Promise<string> {
   if (!response.ok) {
     throw new NexabotAdapterError(`Unduh hasil HTTP ${response.status}`, { status: response.status })
   }
-  const mimeType = (response.headers.get('content-type') || '').split(';')[0].trim().toLowerCase() || 'image/png'
-  const ext = mimeType.includes('jpeg') ? 'jpg'
-    : mimeType.includes('webp') ? 'webp'
-    : mimeType.includes('gif') ? 'gif'
-    : mimeType.includes('mp4') ? 'mp4'
-    : 'png'
   const buffer = Buffer.from(await response.arrayBuffer())
   if (!buffer.length) throw new NexabotAdapterError('Hasil sinkron kosong', { status: 502 })
-  const stored = await storeMedia(buffer, { ext, mimeType })
+  // Magic bytes menentukan tipe simpan; Content-Type upstream tidak dipercaya.
+  const sniffed = sniffMediaType(buffer)
+  if (!sniffed) throw new NexabotAdapterError('Hasil sinkron bukan media yang dikenal', { status: 502 })
+  const stored = await storeMedia(buffer, { ext: sniffed.ext, mimeType: sniffed.mimeType })
   const base = (process.env.APP_URL || 'http://localhost:6000').replace(/\/+$/, '')
   return stored.cdnUrl || `${base}${DISK_FILE_BASE}/${stored.key}`
 }
@@ -282,7 +281,7 @@ export async function routeNextJob(): Promise<boolean> {
           // reservasi tiket itu (TTL 2 menit diperpanjang saat dipakai).
           // usageId diisi dulu supaya kegagalan reservasi tetap me-refund.
           usageId = job.chargeUsageId
-          const reserved = reserveChargeForJob(walletUserIdFor(job.userId), job.chargeUsageId, job.id)
+          const reserved = reserveChargeForJob(walletUserIdFor(job.userId), job.chargeUsageId, job.id, nexabotExpectedModels(job.model, job.payload))
           if (!reserved.ok) throw new Error(reserved.error || 'reservasi saldo gagal')
           charged = getJob(job.id)?.creditsReserved ?? 0
         } else {
@@ -294,7 +293,7 @@ export async function routeNextJob(): Promise<boolean> {
           }
           usageId = potong.hasil.usageId
           charged = potong.hasil.deducted
-          const reserved = reserveChargeForJob(walletUserIdFor(job.userId), usageId, job.id)
+          const reserved = reserveChargeForJob(walletUserIdFor(job.userId), usageId, job.id, nexabotExpectedModels(job.model, job.payload))
           if (!reserved.ok) throw new Error(reserved.error || 'reservasi saldo gagal')
           markState(job.id, 'ASSIGNED', { chargeUsageId: usageId })
         }
@@ -324,6 +323,7 @@ export async function routeNextJob(): Promise<boolean> {
       // melihatnya dan tidak akan memakai akun yang sama.
       if (laneKey) markNexabotJobRunning(laneKey, providerJobId)
       if (usageId) consumeChargeTicket(usageId, providerJobId)
+      recordProviderJobOwner('nexabot', providerJobId, job.userId, usageId || null)
       // Laporan biaya upstream: session_id + sidik jari, bukan kredensial.
       const stored = getSession(session.id)
       if (stored) {

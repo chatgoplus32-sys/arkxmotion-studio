@@ -125,6 +125,7 @@ import { startVelianpayPoller } from './lib/velianpay.js'
 import { startPaygatemeLicensePoller } from './lib/paygateme.js'
 import affiliateRoutes from './routes/affiliate.js'
 import affiliateAutoRoutes from './routes/affiliateAuto.js'
+import { MAIN_CSP, STUDIO_CSP } from './lib/securityHeaders.js'
 
 // .env sudah dimuat server/env.ts (impor pertama), yaitu sebelum modul-modul di
 // atas dievaluasi. Tidak ada pemuatan kedua di sini supaya hanya ada satu sumber
@@ -134,12 +135,21 @@ const app = express()
 app.disable('x-powered-by')
 // Header keamanan lapis Express (nginx juga memasang; ini menutup akses
 // langsung :6000 dan lokasi nginx yang add_header-nya menimpa).
-app.use((_req, res, next) => {
+app.use((req, res, next) => {
   res.setHeader('X-Content-Type-Options', 'nosniff')
   res.setHeader('X-Frame-Options', 'SAMEORIGIN')
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin')
   res.setHeader('Permissions-Policy', 'camera=(self), microphone=(self), geolocation=(), payment=(), usb=()')
   if (isProd) res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains')
+  // CSP hanya untuk dokumen/aset yang disajikan Node. Respons /api/* tidak
+  // membutuhkannya, dan beberapa route API memasang CSP-nya sendiri
+  // (media-proxy sandbox, objek R2, mesin watermark) yang tidak boleh
+  // diiris CSP utama. Di belakang nginx, header ini dan add_header nginx
+  // bernilai sama persis (test/cspHeaders.test.ts menjaga).
+  if (!req.path.startsWith('/api/')) {
+    res.setHeader('Content-Security-Policy',
+      req.path === '/studio' || req.path.startsWith('/studio/') ? STUDIO_CSP : MAIN_CSP)
+  }
   next()
 })
 const PORT = Number(process.env.PORT) || 6000

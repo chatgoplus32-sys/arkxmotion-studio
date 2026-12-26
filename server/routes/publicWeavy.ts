@@ -4,6 +4,7 @@ import { ProxyAgent, type Dispatcher } from 'undici'
 import { describeFetchError, fetchWithTimeout } from '../lib/fetchTimeout.js'
 import { userIdFromToken } from '../lib/appToken.js'
 import { enqueueBridge } from '../lib/weavyBridge.js'
+import { matchRelayPath, RELAY_ID } from '../lib/providerRelay.js'
 
 /**
  * Relay server-side Weavy — pengganti jalur ekstensi Chrome.
@@ -281,6 +282,22 @@ router.all('/', async (req: Request, res: Response) => {
       ok: false,
       code: 'weavy_path_invalid',
       error: 'Path harus relatif dan berada di bawah api.weavy.ai.',
+    })
+  }
+
+  // 1b. Whitelist method+path yang dipakai klien — sebelum proxy/token/
+  // jembatan disentuh. Relay bukan proxy umum ke api.weavy.ai.
+  const WEAVY_ALLOWED = [
+    { method: 'GET', pattern: /^v1\/workspaces$/ },
+    { method: 'GET', pattern: /^v1\/credits$/ },
+    { method: 'POST', pattern: /^v1\/batches\/recipes\/execute$/ },
+    { method: 'GET', pattern: new RegExp(`^v1/batches/${RELAY_ID}/status$`) },
+  ]
+  if (!matchRelayPath(req.method, req.query.path, WEAVY_ALLOWED)) {
+    return res.status(400).json({
+      ok: false,
+      code: 'weavy_path_not_allowed',
+      error: 'Path Weavy tidak diizinkan.',
     })
   }
 

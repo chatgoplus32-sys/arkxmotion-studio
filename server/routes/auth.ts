@@ -11,6 +11,12 @@ import { validateInitData } from '../lib/telegramAuth.js'
 import { resolveArkxClientIp, checkArkxRateLimit } from '../lib/arkxApi.js'
 import { assignReferralCode, resolveReferralCode } from '../lib/affiliate.js'
 import { classifyNewUser, getLicenseState } from '../lib/license.js'
+import {
+  hashRefreshToken,
+  isLegacyRefreshPayload,
+  matchRefreshToken,
+  refreshGraceUntil,
+} from '../lib/refreshToken.js'
 const ADMIN_WHATSAPP = '6285156207924'
 const escapeHtml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 const adminWhatsappLink = (message: string) =>
@@ -33,8 +39,50 @@ function signAccessToken(user: { id: number; email: string; role: string }) {
   return jwt.sign({ id: user.id, email: user.email, role: user.role, kind: 'access' }, getJwtSecret(), { expiresIn: ACCESS_EXPIRES, algorithm: 'HS256' })
 }
 function signRefreshToken(user: { id: number; email: string; role: string }) {
-  return jwt.sign({ id: user.id, email: user.email, role: user.role, kind: 'refresh' }, REFRESH_SECRET, { expiresIn: REFRESH_EXPIRES })
+  // `jti` acak wajib ada: tanpa itu dua token untuk user yang sama di detik
+  // yang sama identik, sehingga "rotasi" tidak benar-benar mengganti token.
+  // Token legacy tanpa jti tetap diterima (dual-read + grace lebih panjang,
+  // lihat server/lib/refreshToken.ts).
+  return jwt.sign(
+    { id: user.id, email: user.email, role: user.role, kind: 'refresh' },
+    REFRESH_SECRET,
+    { expiresIn: REFRESH_EXPIRES, algorithm: 'HS256', jwtid: crypto.randomUUID() },
+  )
 }
+
+function refreshCookieOptions() {
+  return {
+    httpOnly: true,
+    sameSite: 'lax' as const,
+    secure: process.env.NODE_ENV === 'production',
+    path: '/',
+    maxAge: 7 * 24 * 60 * 60 * 1000,
+  }
+}
+
+/**
+ * Simpan sesi refresh baru: hanya hash-nya yang masuk DB, plaintext legacy
+ * selalu dikosongkan. `prev` diisi hanya saat rotasi (token lama masuk masa
+ * grace); login baru mengosongkannya supaya token sesi sebelumnya — termasuk
+ * yang masih dalam grace — benar-benar mati.
+ */
+function storeRefreshSession(
+  userId: number,
+  refreshToken: string,
+  prev: { hash: string; expiresIso: string } | null,
+  // Login menyentuh updated_at (perilaku lama); rotasi tiap ~15 menit tidak,
+  // supaya updated_at tidak berubah hanya karena sesi diperpanjang.
+  touchUpdatedAt = false,
+) {
+  const refreshExpires = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString()
+  db.prepare(
+    `UPDATE users SET refresh_token = NULL, refresh_token_hash = ?, refresh_expires = ?, refresh_prev_hash = ?, refresh_prev_expires = ?${touchUpdatedAt ? ', updated_at = CURRENT_TIMESTAMP' : ''} WHERE id = ?`,
+  ).run(hashRefreshToken(refreshToken), refreshExpires, prev?.hash ?? null, prev?.expiresIso ?? null, userId)
+}
+
+/** Cabut sesi refresh sepenuhnya (logout/ganti/reset password). */
+const REVOKE_REFRESH_SQL =
+  'refresh_token = NULL, refresh_token_hash = NULL, refresh_expires = NULL, refresh_prev_hash = NULL, refresh_prev_expires = NULL'
 
 interface UserRow {
   id: number
@@ -303,10 +351,9 @@ router.post('/login', async (req, res: Response) => {
 
     const token = signAccessToken(user as any)
     const refreshToken = signRefreshToken(user as any)
-    const refreshExpires = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString()
-    db.prepare('UPDATE users SET refresh_token = ?, refresh_expires = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?').run(refreshToken, refreshExpires, user.id)
+    storeRefreshSession(user.id, refreshToken, null, true)
     // Cookie httpOnly untuk gerbang halaman studio (browser tidak mengirim Bearer saat navigasi).
-    res.cookie('arkx_session', refreshToken, { httpOnly: true, sameSite: 'lax', secure: process.env.NODE_ENV === 'production', path: '/', maxAge: 7 * 24 * 60 * 60 * 1000 })
+    res.cookie('arkx_session', refreshToken, refreshCookieOptions())
 
     res.json({
       token,
@@ -350,9 +397,8 @@ router.post('/telegram', (req, res: Response) => {
 
     const token = signAccessToken(user as any)
     const refreshToken = signRefreshToken(user as any)
-    const refreshExpires = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString()
-    db.prepare('UPDATE users SET refresh_token = ?, refresh_expires = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?').run(refreshToken, refreshExpires, user.id)
-    res.cookie('arkx_session', refreshToken, { httpOnly: true, sameSite: 'lax', secure: process.env.NODE_ENV === 'production', path: '/', maxAge: 7 * 24 * 60 * 60 * 1000 })
+    storeRefreshSession(user.id, refreshToken, null, true)
+    res.cookie('arkx_session', refreshToken, refreshCookieOptions())
     res.json({
       token,
       refreshToken,
@@ -394,18 +440,50 @@ router.post('/telegram/link', authenticateToken, (req: AuthRequest, res: Respons
 router.post('/refresh', (req, res: Response) => {
   try {
     const { refreshToken } = req.body || {}
-    if (!refreshToken) return res.status(400).json({ error: 'Refresh token required' })
+    if (!refreshToken || typeof refreshToken !== 'string') return res.status(400).json({ error: 'Refresh token required' })
     let payload: any
     try { payload = jwt.verify(refreshToken, REFRESH_SECRET, { algorithms: ['HS256'] }) as any } catch { return res.status(401).json({ error: 'Refresh token invalid or expired' }) }
     if (payload.kind !== 'refresh') return res.status(401).json({ error: 'Invalid refresh token' })
-    const row = db.prepare('SELECT id, email, role, approved, refresh_token, refresh_expires FROM users WHERE id = ?').get(payload.id) as any
-    if (!row || row.refresh_token !== refreshToken) return res.status(401).json({ error: 'Refresh token mismatch' })
-    if (row.refresh_expires && new Date(row.refresh_expires).getTime() < Date.now()) return res.status(401).json({ error: 'Refresh token expired' })
+    const row = db.prepare(
+      'SELECT id, email, role, approved, refresh_token, refresh_token_hash, refresh_expires, refresh_prev_hash, refresh_prev_expires FROM users WHERE id = ?',
+    ).get(payload.id) as any
+    // Dual-read: hash current, plaintext legacy yang belum termigrasi, atau
+    // token sebelumnya yang masih dalam masa grace rotasi.
+    const match = matchRefreshToken(row, refreshToken)
+    if (!row || match === 'none') return res.status(401).json({ error: 'Refresh token mismatch' })
+    if (match === 'current' && row.refresh_expires && new Date(row.refresh_expires).getTime() < Date.now()) {
+      return res.status(401).json({ error: 'Refresh token expired' })
+    }
     if (row.role !== 'admin' && !row.approved) return res.status(403).json({ error: 'Your account is pending admin approval' })
     const token = signAccessToken({ id: row.id, email: row.email, role: row.role })
-    // Perpanjang umur cookie sesi (sama seperti refresh token, 7 hari).
-    res.cookie('arkx_session', refreshToken, { httpOnly: true, sameSite: 'lax', secure: process.env.NODE_ENV === 'production', path: '/', maxAge: 7 * 24 * 60 * 60 * 1000 })
-    res.json({ token })
+
+    // Token baru (punya jti) yang disajikan dari masa grace: ini tab/retry
+    // yang kalah balapan rotasi — token current yang sah sudah dipegang
+    // klien (localStorage bersama antar-tab). Jangan rotasi lagi (itu akan
+    // membatalkan token current yang baru disimpan tab lain) dan jangan
+    // kirim refreshToken: mengembalikan token lama ini akan menimpa token
+    // current di penyimpanan klien. Cukup beri access token baru.
+    if (match === 'prev' && !isLegacyRefreshPayload(payload)) {
+      return res.json({ token })
+    }
+
+    // Rotasi: terbitkan refresh token baru, token yang disajikan masuk masa
+    // grace sebagai prev. Untuk token legacy yang disajikan dari grace,
+    // batas grace TIDAK diperpanjang — prev tetap token legacy yang sama
+    // dengan batas semula, tapi klien (yang mungkin sudah versi baru dan
+    // belum pernah menerima token hasil rotasi pertama) menerima token
+    // current yang baru di respons ini.
+    const nextRefreshToken = signRefreshToken({ id: row.id, email: row.email, role: row.role })
+    const prevExpiresIso = match === 'prev'
+      ? row.refresh_prev_expires
+      : new Date(refreshGraceUntil(payload)).toISOString()
+    storeRefreshSession(row.id, nextRefreshToken, {
+      hash: hashRefreshToken(refreshToken),
+      expiresIso: prevExpiresIso,
+    })
+    // Cookie sesi ikut berganti ke token hasil rotasi (umur sama, 7 hari).
+    res.cookie('arkx_session', nextRefreshToken, refreshCookieOptions())
+    res.json({ token, refreshToken: nextRefreshToken })
   } catch (error) {
     console.error('Refresh error:', error)
     res.status(500).json({ error: 'Internal server error' })
@@ -419,14 +497,14 @@ router.post('/logout', (req, res: Response) => {
     if (tok) {
       try {
         const p = jwt.verify(tok, getJwtSecret()) as any
-        db.prepare('UPDATE users SET refresh_token = NULL, refresh_expires = NULL WHERE id = ?').run(p.id)
+        db.prepare(`UPDATE users SET ${REVOKE_REFRESH_SQL} WHERE id = ?`).run(p.id)
       } catch (e) { console.warn('[auth] Logout: invalid access token:', e.message) }
     }
     const { refreshToken } = (req.body as any) || {}
     if (refreshToken) {
       try {
-        const p2 = jwt.verify(refreshToken, REFRESH_SECRET) as any
-        db.prepare('UPDATE users SET refresh_token = NULL, refresh_expires = NULL WHERE id = ?').run(p2.id)
+        const p2 = jwt.verify(refreshToken, REFRESH_SECRET, { algorithms: ['HS256'] }) as any
+        db.prepare(`UPDATE users SET ${REVOKE_REFRESH_SQL} WHERE id = ?`).run(p2.id)
       } catch (e) { console.warn('[auth] Logout: invalid refresh token:', e.message) }
     }
   } catch (e) { console.warn('[auth] Logout error:', e) }
@@ -480,7 +558,7 @@ router.post('/change-password', authenticateToken, async (req: AuthRequest, res:
     }
 
     const hashedPassword = await bcrypt.hash(String(new_password), 10)
-    db.prepare('UPDATE users SET password = ?, refresh_token = NULL, refresh_expires = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = ?').run(hashedPassword, user.id)
+    db.prepare(`UPDATE users SET password = ?, ${REVOKE_REFRESH_SQL}, updated_at = CURRENT_TIMESTAMP WHERE id = ?`).run(hashedPassword, user.id)
     res.clearCookie('arkx_session', { httpOnly: true, sameSite: 'lax', secure: process.env.NODE_ENV === 'production', path: '/' })
 
     res.json({ message: 'Password berhasil diubah' })
@@ -629,8 +707,9 @@ router.post('/reset-password', async (req, res: Response) => {
 
     const hashedPassword = await bcrypt.hash(password, 10)
     db.prepare(
-      'UPDATE users SET password = ?, reset_token = NULL, reset_expires = NULL, refresh_token = NULL, refresh_expires = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = ?'
+      `UPDATE users SET password = ?, reset_token = NULL, reset_expires = NULL, ${REVOKE_REFRESH_SQL}, updated_at = CURRENT_TIMESTAMP WHERE id = ?`
     ).run(hashedPassword, user.id)
+    res.clearCookie('arkx_session', { httpOnly: true, sameSite: 'lax', secure: process.env.NODE_ENV === 'production', path: '/' })
 
     res.json({ ok: true, message: 'Password berhasil direset. Silakan login.' })
   } catch (error) {

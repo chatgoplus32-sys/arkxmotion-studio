@@ -1,6 +1,6 @@
 import { Router, Response } from 'express'
 import { authenticateToken, AuthRequest } from '../middleware/auth.js'
-import { MAX_UPLOAD_BYTES, resolveMediaType, takeUploadSlot, UploadError } from '../lib/uploadGuards.js'
+import { MAX_UPLOAD_BYTES, resolveMediaTypeFromBytes, takeUploadSlot, UploadError } from '../lib/uploadGuards.js'
 
 // Keamanan (P0-7 audit penuh 7 Des 2026): route ini dulu tanpa auth, tanpa
 // batas ukuran/tipe, dan membaca seluruh body ke RAM — siapa pun bisa
@@ -178,13 +178,16 @@ router.post('/', authenticateToken, (req: AuthRequest, res: Response) => {
       const parsed = parseMultipartField(rawBody, contentType)
       if (!parsed) return res.status(400).json({ ok: false, error: 'Could not parse file from multipart body' })
 
-      const { fileBuffer, fileName } = parsed
-      // Allowlist MIME seperti uploadGuards: hanya video/audio/gambar.
-      // resolveMediaType juga menebak dari ekstensi bila part mengirim
-      // application/octet-stream (kasus umum dari browser).
+      const { fileBuffer } = parsed
+      // Magic bytes menentukan tipe + ekstensi yang diteruskan ke host
+      // eksternal; klaim Content-Type/nama file klien tidak dipercaya
+      // (HTML bernama .mp4 ditolak, JPEG bernama .png diteruskan .jpg).
       let mimeType: string
+      let fileName: string
       try {
-        mimeType = resolveMediaType(parsed.mimeType, fileName).mimeType
+        const resolved = resolveMediaTypeFromBytes(fileBuffer, parsed.mimeType, parsed.fileName)
+        mimeType = resolved.mimeType
+        fileName = `${parsed.fileName.replace(/\.[a-z0-9]{1,8}$/i, '') || 'upload'}.${resolved.ext}`
       } catch (err) {
         if (err instanceof UploadError) return res.status(err.status).json({ ok: false, error: err.message })
         throw err
