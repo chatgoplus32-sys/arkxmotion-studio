@@ -1628,7 +1628,9 @@ export default function DracinPage() {
       scene: batch.input?.scenes?.[i]?.scene ?? i + 1,
       role: batch.input?.scenes?.[i]?.role ?? '',
       status: x.status === 'done' ? 'done' : x.status === 'error' || x.status === 'stopped' ? 'error' : x.status === 'generating' ? 'running' : 'idle',
-      url: x.final_url || x.video_url || undefined,
+      // Download hanya final_url bersih tanpa watermark; video_url mentah
+      // upstream berwatermark tidak pernah jadi fallback unduh.
+      url: x.final_url || undefined,
       error: x.error || undefined,
     }));
 
@@ -1911,7 +1913,7 @@ export default function DracinPage() {
           <div className="bg-surface border border-border rounded-xl px-4 py-3 mb-6 flex flex-wrap gap-x-5 gap-y-2 text-xs text-muted-foreground">
             <span><strong className="text-foreground">Model:</strong> <code>ARKX Nxbot · Omni Flash 1.2</code></span>
             <span><strong className="text-foreground">API:</strong> Relay ARKX Nxbot (t2v/i2v)</span>
-            <span><strong className="text-foreground">Output:</strong> MP4 {labelFinishingDracin} · kompres tajam · audio native tanpa subtitle</span>
+            <span><strong className="text-foreground">Output:</strong> MP4 {labelFinishingDracin} · kompres tajam · bersih tanpa watermark · audio native tanpa subtitle</span>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-5 mb-6">
@@ -2335,7 +2337,9 @@ export default function DracinPage() {
                 <div className="flex-1 min-w-0">
                   {b.status === 'error'
                     ? <p className="text-xs text-rose-600 break-words">{b.error}</p>
-                    : <p className="text-xs text-muted-foreground truncate">{b.status === 'done' ? `Job ${b.jobId || ''} · selesai` : b.status === 'running' ? (b.error || 'Sedang dibuat ARKX Nxbot…') : 'Menunggu giliran…'}</p>}
+                    : b.status === 'done' && b.error
+                      ? <p className="text-xs text-amber-700 break-words">{b.error}</p>
+                      : <p className="text-xs text-muted-foreground truncate">{b.status === 'done' ? `Job ${b.jobId || ''} · selesai · bersih tanpa watermark` : b.status === 'running' ? (b.error || 'Sedang dibuat ARKX Nxbot…') : 'Menunggu giliran…'}</p>}
                 </div>
                 {b.status === 'done' && b.url && <a href={b.url} download={`dracin-scene-${b.scene}.mp4`} className="text-xs font-bold text-indigo-600 hover:text-indigo-800 shrink-0">Unduh MP4</a>}
               </div>
@@ -2366,6 +2370,9 @@ export default function DracinPage() {
                 <a href={omniMerged.url} download={`dracin-anim-${omniMerged.scenes}-scene-${omniMerged.scenes * 15}detik.mp4`} className="inline-flex items-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold px-4 py-2.5 rounded-xl transition-colors"><Video className="w-4 h-4" /> Unduh MP4</a>
               </div>
               <div className="rounded-xl overflow-hidden bg-slate-900 border border-emerald-500/30 flex justify-center"><video src={omniMerged.url} controls playsInline preload="metadata" aria-label="Video gabungan semua scene" className="w-full max-h-[480px]" /></div>
+              {omniBatch.some((b) => b.status === 'done' && /watermark/i.test(b.error || '')) && (
+                <p className="text-xs font-bold text-amber-800 bg-amber-100 border border-amber-300 rounded-xl px-3 py-2 mt-2">Peringatan: ada scene yang watermark-nya belum berhasil dibersihkan otomatis (lihat catatan per scene di atas) — gabungan ini bisa masih memuat watermark di scene itu. Periksa pojok kanan-bawah sebelum diunggah.</p>
+              )}
               <p className="text-[11px] text-emerald-800/80 mt-2">{omniMerged.sumber === 'lokal'
                 ? 'Gabungan ini dibuat lokal di perangkat ini dan tidak tersimpan di server — unduh MP4-nya sekarang; menutup tab/reload menghilangkan gabungan lokal ini (video per scene tetap di server).'
                 : 'Hasil gabungan disimpan di server — tetap bisa diunduh setelah tab ditutup.'}</p>

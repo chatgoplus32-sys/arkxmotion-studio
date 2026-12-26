@@ -137,8 +137,12 @@ function publik(row: any) {
       idx: x.idx,
       status: x.status,
       error: x.error || '',
+      // Download utama HANYA final_url (hasil bersih tanpa watermark +
+      // finishing). video_url mentah upstream berwatermark sengaja tidak
+      // diserahkan ke klien — dulu UI memakainya sebagai fallback unduh
+      // sehingga scene yang final-nya belum jadi bisa diunduh berwatermark.
       final_url: x.final_url || '',
-      video_url: x.video_url || '',
+      video_url: '',
     })),
   }
 }

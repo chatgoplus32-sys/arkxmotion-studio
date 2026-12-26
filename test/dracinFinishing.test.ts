@@ -149,3 +149,36 @@ test('integrasi ffmpeg kecil: 2 scene 720×1280 (satu mono, satu tanpa audio) �
     fs.rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test('watermark dracin: mode bergerak seperti Shorts, gagal remover ditandai jujur', () => {
+  // Scene dracin dibersihkan mode bergerak (statis+bergerak), bukan plan tetap.
+  assert.match(workerSource, /input\.mode === 'dracin' \? \{ bergerak: true \} : undefined/)
+  // applied=false tidak diabaikan: jadi peringatan scene yang tampil ke member.
+  assert.match(workerSource, /if \(!bersih\.applied\) \{/)
+  assert.match(workerSource, /watermark scene ini belum berhasil dibersihkan otomatis/)
+  // Peringatan watermark + dialog digabung, tidak saling menimpa.
+  assert.match(workerSource, /\[peringatanWatermark, peringatanDialog\]\.filter\(Boolean\)\.join\(' '\)/)
+  // Merge hanya dari final_url bersih (bukan video_url mentah upstream).
+  assert.match(workerSource, /buffers\.push\(await ambilBuffer\(x\.final_url\)\)/)
+  assert.doesNotMatch(workerSource, /ambilBuffer\(x\.video_url\)/)
+})
+
+test('download dracin hanya final bersih: route tidak menyerahkan video_url mentah, UI tanpa fallback mentah', () => {
+  const route = fs.readFileSync(path.join(__dirname, '..', 'server', 'routes', 'dracin.ts'), 'utf8')
+  assert.match(route, /video_url: '',/)
+  assert.doesNotMatch(route, /video_url: x\.video_url/)
+  const page = fs.readFileSync(path.join(__dirname, '..', 'src', 'pages', 'DracinPage.tsx'), 'utf8')
+  assert.match(page, /url: x\.final_url \|\| undefined,/)
+  assert.doesNotMatch(page, /x\.final_url \|\| x\.video_url/)
+  // Peringatan scene done tampil (amber), termasuk peringatan gabungan.
+  assert.match(page, /b\.status === 'done' && b\.error/)
+  assert.match(page, /ada scene yang watermark-nya belum berhasil dibersihkan/)
+  assert.match(page, /bersih tanpa watermark · audio native tanpa subtitle/)
+})
+
+test('cleaner bergerak punya verifikasi akhir: sisa terdeteksi ditutup blur, dicatat seam-area', () => {
+  const cleaner = fs.readFileSync(path.join(__dirname, '..', 'server', 'lib', 'watermarkCleaner.ts'), 'utf8')
+  assert.match(cleaner, /sampelPlanBergerak\(sumber, info, 12\)/)
+  assert.match(cleaner, /sisa watermark terdeteksi di \$\{sisa\.length\} sampel verifikasi akhir/)
+  assert.match(cleaner, /verifikasi akhir bersih/)
+})

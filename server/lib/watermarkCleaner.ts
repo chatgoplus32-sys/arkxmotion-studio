@@ -479,9 +479,10 @@ export function planWatermarkPadaWaktu(
 async function sampelPlanBergerak(
   inFile: string,
   info: ProbeInfo,
+  maksSampel = 60,
 ): Promise<SampelPlanWatermark[]> {
   const durasi = Math.max(0, info.duration)
-  const jumlah = Math.max(3, Math.min(60, Math.ceil(durasi) + 1))
+  const jumlah = Math.max(3, Math.min(maksSampel, Math.ceil(durasi * 2) + 1))
   const waktu: number[] = []
   for (let i = 0; i < jumlah; i++) {
     const t = durasi > 0 ? (durasi * i) / Math.max(1, jumlah - 1) : 0
@@ -597,27 +598,49 @@ export async function cleanVideoWatermark(
     if (opts?.bergerak) {
       let sampel = await sampelPlanBergerak(inFile, info)
       if (sampel.length) {
-        // Maks 2 lintasan: deteksi jauh dari posisi katalog (watermark
+        // Maks 3 lintasan exact: deteksi jauh dari posisi katalog (watermark
         // ter-pan jauh) kadang meleset sebagian; sisa yang masih
         // terdeteksi pada hasil lintasan pertama dibersihkan lagi.
         // Frame bersih tidak menghasilkan plan, jadi lintasan kedua
         // hanya jalan bila watermark memang masih ada.
         let sumber = inFile
         let totalSampel = 0
-        for (let lintasan = 1; lintasan <= 2 && sampel.length; lintasan++) {
+        // Lintasan ulang hanya bila sisa persisten (>=2 sampel): satu
+        // sampel terisolasi adalah false-positive outline hasil exact,
+        // dan menerapkannya ke semua frame justru menggelapkan pojok.
+        for (let lintasan = 1; lintasan <= 3 && sampel.length && (lintasan === 1 || sampel.length >= 2); lintasan++) {
           totalSampel += sampel.length
-          const tujuan = lintasan === 1 ? outFile : path.join(dir, 'out2.mp4')
+          const tujuan = lintasan === 1 ? outFile : path.join(dir, `out${lintasan}.mp4`)
           await prosesExact(
             sumber, tujuan, info,
             (_i, detik) => planWatermarkPadaWaktu(sampel, detik),
             !!opts?.normalisasiAudio,
           )
           sumber = tujuan
-          if (lintasan === 1) sampel = await sampelPlanBergerak(sumber, info)
+          if (lintasan < 3) sampel = await sampelPlanBergerak(sumber, info)
+        }
+        // Verifikasi akhir (sampel renggang maks 12 titik): sisa watermark
+        // persisten (>=2 sampel; watermark asli ada sepanjang video, satu
+        // sampel terisolasi di tepi frame adalah false-positive detektor
+        // pada outline hasil exact) TIDAK boleh lolos sebagai "bersih" —
+        // pojok kanan-bawah ditutup blur lebar dari hasil exact terakhir,
+        // dan jalurnya dicatat jujur sebagai seam-area, bukan gemini-exact.
+        const sisa = await sampelPlanBergerak(sumber, info, 12)
+        if (sisa.length >= 2) {
+          const tujuanBlur = path.join(dir, 'out-blur.mp4')
+          await prosesBlurRegion(sumber, tujuanBlur, info, !!opts?.normalisasiAudio, true)
+          const bufferBlur = fs.readFileSync(tujuanBlur)
+          if (!bufferBlur.length) throw new Error('Hasil pembersihan blur verifikasi kosong')
+          return {
+            buffer: bufferBlur,
+            applied: true,
+            via: 'seam-area',
+            reason: `sisa watermark terdeteksi di ${sisa.length} sampel verifikasi akhir, pojok ditutup blur lebar`,
+          }
         }
         const buffer = fs.readFileSync(sumber)
         if (!buffer.length) throw new Error('Hasil pembersihan exact bergerak kosong')
-        return { buffer, applied: true, via: 'gemini-exact', reason: `${totalSampel} sampel plan` }
+        return { buffer, applied: true, via: 'gemini-exact', reason: `${totalSampel} sampel plan, verifikasi akhir bersih` }
       }
       await prosesBlurRegion(inFile, outFile, info, !!opts?.normalisasiAudio, true)
       const buffer = fs.readFileSync(outFile)

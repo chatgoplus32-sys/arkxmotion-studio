@@ -715,12 +715,33 @@ async function prosesScene(
 
     // ── Bersihkan watermark upstream (pola Affiliate Automation) ──
     // Hasil mentah dari ARKX Nxbot berwatermark — tanpa langkah ini tombol
-    // Unduh per scene menyerahkan video berwatermark. Gagal bersih BUKAN
-    // gagal scene: video sudah dibayar, simpan apa adanya.
+    // Unduh per scene menyerahkan video berwatermark. Drama Cina memakai
+    // mode bergerak seperti Shorts Studio (deteksi plan berkala +
+    // interpolasi + verifikasi akhir): watermark statis maupun yang
+    // bergeser/berubah ukuran antar-frame sama-sama dibersihkan, dan
+    // hasil bersih inilah yang disimpan sebagai final_url/download utama
+    // serta bahan merge gabungan. Gagal bersih BUKAN gagal scene: video
+    // sudah dibayar, simpan apa adanya — tetapi DITANDAI jujur sebagai
+    // peringatan scene (cleanVideoWatermark tidak throw, ia mengembalikan
+    // applied=false; dulu hasil itu diabaikan diam-diam).
+    let peringatanWatermark = ''
     try {
-      const bersih = await cleanVideoWatermark(videoBuf)
+      const bersih = await cleanVideoWatermark(
+        videoBuf,
+        input.mode === 'dracin' ? { bergerak: true } : undefined,
+      )
       videoBuf = bersih.buffer
-    } catch { /* simpan video asli */ }
+      console.log(
+        `[animasi-worker] scene ${scene.idx + 1} batch ${batch.id} watermark: ${bersih.via}` +
+        (bersih.applied ? '' : ' (TIDAK dibersihkan)') +
+        (bersih.reason ? ` — ${String(bersih.reason).slice(0, 160)}` : ''),
+      )
+      if (!bersih.applied) {
+        peringatanWatermark = `Peringatan: watermark scene ini belum berhasil dibersihkan otomatis${bersih.reason ? ` (${String(bersih.reason).slice(0, 160)})` : ''}. Video tetap disimpan apa adanya — periksa pojok kanan-bawah sebelum diunggah.`
+      }
+    } catch (e: any) {
+      peringatanWatermark = `Peringatan: watermark scene ini belum berhasil dibersihkan otomatis (${String(e?.message || e).slice(0, 160)}). Video tetap disimpan apa adanya — periksa pojok kanan-bawah sebelum diunggah.`
+    }
 
     // ── Verifikasi transkrip dialog native (Drama Cina) ──
     // Dialog terbukti hilang/menyimpang/anomali ekor: ulangi scene SEKALI
@@ -778,7 +799,10 @@ async function prosesScene(
     // boleh membuang video berbayar yang sudah terunduh. Bila tetap
     // gagal, catch menandai error rekonsiliasi (usage/job/video_url utuh).
     const finalUrl = await cobaUlang(3, () => simpanVideo(akhirBuf, 'animasi-batch'), (n) => 1_000 * 2 ** n)
-    simpanScene(scene.id, { status: 'done', video_url: hasilUrl || scene.video_url || '', final_url: finalUrl, error: peringatanDialog })
+    // Peringatan watermark + dialog sama-sama tampil di scene done
+    // (bukan saling menimpa): member tahu persis cacat yang tersisa.
+    const peringatan = [peringatanWatermark, peringatanDialog].filter(Boolean).join(' ')
+    simpanScene(scene.id, { status: 'done', video_url: hasilUrl || scene.video_url || '', final_url: finalUrl, error: peringatan })
   } catch (e: any) {
     const pesanMentah = String(e?.message || e || 'Gagal membuat video')
     // Refund hanya bila job belum pernah dibuat (kalau sudah, keputusan refund

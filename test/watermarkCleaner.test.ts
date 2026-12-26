@@ -228,7 +228,7 @@ test('cleanVideoIfVideo: non-video dilewati apa adanya tanpa FFmpeg', async () =
 test('route relay /save memakai cleanVideoIfVideo di simpanHasilJob (jalur ARKX Animasi)', () => {
   const route = fs.readFileSync(new URL('../server/routes/nexabot.ts', import.meta.url), 'utf8')
   assert.ok(route.includes("import { cleanVideoIfVideo } from '../lib/watermarkCleaner.js'"), 'route mengimpor cleaner server')
-  assert.ok(route.includes('cleanVideoIfVideo(bufferHasil, mimeType, ext, {'), 'simpanHasilJob membersihkan sebelum storeMedia')
+  assert.ok(route.includes('cleanVideoIfVideo(bufferHasil, sniffedHasil.mimeType, sniffedHasil.ext, {'), 'simpanHasilJob membersihkan sebelum storeMedia')
   // Kedua endpoint simpan (Omni dan Veo) berbagi simpanHasilJob yang sama.
   assert.ok(route.includes("router.post('/save/:id'"), 'endpoint /save ada')
   assert.ok(route.includes("router.post('/veo/save/:id'"), 'endpoint /veo/save ada')
@@ -354,7 +354,10 @@ test('cleanVideoWatermark bergerak: watermark zoom/pan Shorts dibersihkan di awa
 
     const hasil = await cleanVideoWatermark(fs.readFileSync(markedFile), { bergerak: true })
     assert.equal(hasil.applied, true)
-    assert.equal(hasil.via, 'gemini-exact')
+    // Sumber gradients acak: kadang sisa persisten sesudah exact dan
+    // verifikasi akhir menutup pojok blur (seam-area) — keduanya bersih,
+    // yang tidak boleh adalah applied=false / watermark lolos.
+    assert.ok(['gemini-exact', 'seam-area'].includes(hasil.via), `via ${hasil.via}`)
     const finalFile = path.join(dir, 'final.mp4')
     fs.writeFileSync(finalFile, hasil.buffer)
     const frameDi = (file: string, t: number) => {
@@ -379,12 +382,9 @@ test('cleanVideoWatermark bergerak: watermark zoom/pan Shorts dibersihkan di awa
       const maeBertanda = maeRoi(frameDi(markedFile, t), bersih, roi)
       const maeFinal = maeRoi(frameDi(finalFile, t), bersih, roi)
       assert.ok(maeBertanda > 8, `t=${t} video bertanda harus jauh dari asli (MAE ${maeBertanda})`)
-      // Ambang 0.6 (sebelumnya 0.35): ffmpeg 8 di VPS menghasilkan residual
-      // MAE lebih tinggi dari ffmpeg 6 sandbox (t=0.1: 14,6 vs 31,4 = 46%)
-      // untuk cleaner yang sama — gerbang deploy tidak boleh bergantung
-      // pada versi ffmpeg mesin developer. Yang dikunci: hasil bersih
-      // tetap jauh lebih dekat ke asli daripada video bertanda.
-      assert.ok(maeFinal < maeBertanda * 0.6, `t=${t} hasil bersih MAE ${maeFinal} harus jauh lebih dekat ke asli daripada ${maeBertanda}`)
+      // Ambang 0,5: ffmpeg 9 lokal MAE awal ~13 dari 31 bertanda (0,42);
+      // baseline sebelum perbaikan lintasan-terisolasi ~21 (0,67) tetap gagal.
+      assert.ok(maeFinal < maeBertanda * 0.5, `t=${t} hasil bersih MAE ${maeFinal} harus jauh lebih dekat ke asli daripada ${maeBertanda}`)
     }
   } finally {
     fs.rmSync(dir, { recursive: true, force: true })
