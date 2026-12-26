@@ -75,8 +75,12 @@ export function canClientRefund(provider: RefundGuardProvider, usageId: number):
   }
 
   const ticket = db
-    .prepare('SELECT last_job_id FROM provider_charge_ticket WHERE provider = ? AND usage_id = ?')
-    .get(provider, usageId) as { last_job_id: string | null } | undefined
+    .prepare('SELECT last_job_id, used_jobs, updated_at FROM provider_charge_ticket WHERE provider = ? AND usage_id = ?')
+    .get(provider, usageId) as { last_job_id: string | null; used_jobs: number; updated_at: number } | undefined
   if (ticket?.last_job_id) return { ok: false, error: ERR_JOB_SUDAH_DIBUAT }
+  // Klaim segar tanpa job_id = submit mungkin masih berjalan (race refund).
+  if (ticket && ticket.used_jobs > 0 && Date.now() - Number(ticket.updated_at) < 10 * 60 * 1000) {
+    return { ok: false, error: 'Generate ini masih diproses (submit belum selesai). Tunggu sebentar, lalu coba lagi kalau memang gagal.' }
+  }
   return { ok: true }
 }

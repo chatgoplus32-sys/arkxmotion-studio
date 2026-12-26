@@ -93,7 +93,7 @@ export function jalankanAplikasiStaging(groupId: number): boolean {
     const port = 8900 + (groupId % 100)
     const proc = spawn('python3', [path.join(folder, py)], {
       cwd: folder,
-      env: { ...process.env, PORT: String(port), ABSENSI_DB: path.join(folder, 'staging.db'), ABSENSI_SEED_PLACEHOLDERS: '1' },
+      env: { PATH: process.env.PATH || '/usr/bin:/bin', HOME: folder, LANG: 'C.UTF-8', PORT: String(port), ABSENSI_DB: path.join(folder, 'staging.db'), ABSENSI_SEED_PLACEHOLDERS: '1' },
       stdio: 'ignore',
       detached: true,
     })

@@ -1,4 +1,5 @@
 import { Router, Request, Response } from 'express'
+import { fetchSafePublic } from '../lib/ssrfGuard.js'
 
 const router = Router()
 
@@ -16,10 +17,9 @@ router.post('/', async (req: Request, res: Response) => {
   try {
     const controller = new AbortController()
     const timeout = setTimeout(() => controller.abort(), 15000)
-    const upstream = await fetch(url, {
+    const upstream = await fetchSafePublic(url, {
       method: 'HEAD',
       headers: { 'User-Agent': 'Mozilla/5.0' },
-      redirect: 'follow',
       signal: controller.signal,
     })
     clearTimeout(timeout)

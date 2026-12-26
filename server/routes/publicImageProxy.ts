@@ -1,4 +1,5 @@
 import { Router, Request, Response } from 'express'
+import { fetchSafePublic } from '../lib/ssrfGuard.js'
 
 /**
  * Proxy gambar remote untuk tampilan di app — dipakai saat gambar diblokir
@@ -20,13 +21,7 @@ router.get('/', async (req: Request, res: Response) => {
   const url = req.query.url as string
   if (!url || !url.startsWith('http')) return res.status(400).json({ ok: false, error: 'Missing or invalid url param' })
 
-  try {
-    const parsed = new URL(url)
-    const hostname = parsed.hostname.toLowerCase()
-    if (isPrivate(hostname)) {
-      return res.status(403).json({ ok: false, error: 'Requests to internal/private addresses are not allowed' })
-    }
-  } catch { return res.status(400).json({ ok: false, error: 'Invalid URL format' }) }
+  try { new URL(url) } catch { return res.status(400).json({ ok: false, error: 'Invalid URL format' }) }
 
   try {
     const upstreamHeaders: Record<string, string> = {
@@ -49,7 +44,7 @@ router.get('/', async (req: Request, res: Response) => {
 
     const controller = new AbortController()
     const timeout = setTimeout(() => controller.abort(), 45000)
-    const upstream = await fetch(targetUrl, { headers: upstreamHeaders, redirect: 'follow', signal: controller.signal })
+    const upstream = await fetchSafePublic(targetUrl, { headers: upstreamHeaders, signal: controller.signal })
     clearTimeout(timeout)
 
     if (!upstream.ok && upstream.status !== 206) {
@@ -58,12 +53,15 @@ router.get('/', async (req: Request, res: Response) => {
 
     const contentType = upstream.headers.get('content-type') || ''
     // Tolak konten non-gambar — proxy ini khusus untuk <img>, bukan unduh ARBITRARY.
-    if (contentType && !contentType.includes('image/')) {
+    // Raster saja: SVG = script same-origin bila dibuka top-level.
+    if (!/^image\/(png|jpe?g|webp|gif|avif)(;|$)/i.test(contentType)) {
       res.status(415).json({ ok: false, error: 'Not an image', contentType })
       return
     }
 
-    res.setHeader('Content-Type', contentType || 'image/jpeg')
+    res.setHeader('Content-Type', contentType)
+    res.setHeader('X-Content-Type-Options', 'nosniff')
+    res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox")
     res.setHeader('Accept-Ranges', 'bytes')
     const contentLength = upstream.headers.get('content-length')
     if (contentLength) res.setHeader('Content-Length', contentLength)
@@ -75,10 +73,13 @@ router.get('/', async (req: Request, res: Response) => {
     if (!body) return res.status(502).json({ ok: false, error: 'No body from upstream' })
     const sendStatus = upstream.status === 206 ? 206 : 200
     const reader = body.getReader()
+    let terkirim = 0
     try {
       while (true) {
         const { done, value } = await reader.read()
         if (done) break
+        terkirim += value.byteLength
+        if (terkirim > 25 * 1024 * 1024) { try { await reader.cancel() } catch { /* abaikan */ } break }
         if (!res.headersSent) res.statusCode = sendStatus
         const ok = res.write(value)
         if (!ok) await new Promise<void>((resolve) => res.once('drain', () => resolve()))

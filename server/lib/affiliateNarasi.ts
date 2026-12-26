@@ -349,7 +349,7 @@ export function modeNarasiAffiliate(style?: string | null): ModeNarasiAffiliate 
 }
 
 async function probeMedia(file: string): Promise<{ duration: number; hasAudio: boolean }> {
-  const { stdout } = await execFileAsync('ffprobe', [
+  const { stdout } = await execFileAsync('ffprobe', ['-protocol_whitelist', 'file,crypto,pipe', 
     '-v', 'error', '-show_streams', '-show_format', '-of', 'json', file,
   ], { timeout: 30000, maxBuffer: 4 * 1024 * 1024 })
   const j = JSON.parse(stdout)
@@ -363,7 +363,7 @@ async function probeMedia(file: string): Promise<{ duration: number; hasAudio: b
 async function deteksiSegmenSuara(file: string, durasiTotal: number): Promise<SegmenSuara[]> {
   try {
     const { stderr } = await execFileAsync('ffmpeg', [
-      '-v', 'info', '-i', file, '-af', 'silencedetect=noise=-38dB:d=0.18', '-f', 'null', '-',
+      '-v', 'info', '-protocol_whitelist', 'file,crypto,pipe', '-i', file, '-af', 'silencedetect=noise=-38dB:d=0.18', '-f', 'null', '-',
     ], { timeout: 30000, maxBuffer: 4 * 1024 * 1024 })
     const silence: SegmenSuara[] = []
     let mulai: number | null = null
@@ -408,7 +408,7 @@ export async function campurNarasiKeVideo(video: Buffer, wav: Buffer, wavCta?: B
       const infoCta = await probeMedia(ctaFile)
       const pacingDua = hitungPacingNarasi([infoVo.duration, infoCta.duration], infoVideo.duration)
       const argsDua = [
-        '-y', '-i', inFile, '-i', voFile, '-i', ctaFile,
+        '-y', '-protocol_whitelist', 'file,crypto,pipe', '-i', inFile, '-protocol_whitelist', 'file,crypto,pipe', '-i', voFile, '-protocol_whitelist', 'file,crypto,pipe', '-i', ctaFile,
         '-filter_complex', filterCampurNarasiDuaSuara({
           adaAudioAsli: infoVideo.hasAudio,
           tempo: pacingDua.tempo,
@@ -434,7 +434,7 @@ export async function campurNarasiKeVideo(video: Buffer, wav: Buffer, wavCta?: B
       infoVideo.duration,
     )
     const args = [
-      '-y', '-i', inFile, '-i', voFile,
+      '-y', '-protocol_whitelist', 'file,crypto,pipe', '-i', inFile, '-protocol_whitelist', 'file,crypto,pipe', '-i', voFile,
       '-filter_complex', filterCampurNarasi({
         adaAudioAsli: infoVideo.hasAudio,
         tempo: pacing.tempo,
@@ -562,7 +562,7 @@ export async function probeAudioAsliAffiliate(video: Buffer): Promise<InfoAudioA
     let stderr = ''
     try {
       const hasil = await execFileAsync('ffmpeg', [
-        '-v', 'info', '-i', inFile,
+        '-v', 'info', '-protocol_whitelist', 'file,crypto,pipe', '-i', inFile,
         '-af', 'silencedetect=noise=-38dB:d=0.35,volumedetect',
         '-f', 'null', '-',
       ], { timeout: 60000, maxBuffer: 8 * 1024 * 1024 })
@@ -624,7 +624,7 @@ export async function transkripAudioAsliAffiliate(video: Buffer, userId: number)
   const wavFile = path.join(dir, 'audio.wav')
   try {
     fs.writeFileSync(inFile, video)
-    await execFileAsync('ffmpeg', ['-v', 'error', '-y', '-i', inFile, '-vn', '-ac', '1', '-ar', '16000', wavFile],
+    await execFileAsync('ffmpeg', ['-v', 'error', '-y', '-protocol_whitelist', 'file,crypto,pipe', '-i', inFile, '-vn', '-ac', '1', '-ar', '16000', wavFile],
       { timeout: 60000, maxBuffer: 4 * 1024 * 1024 })
     const wav = fs.readFileSync(wavFile)
     if (!wav.length) throw new Error('ekstrak audio kosong')
@@ -690,7 +690,7 @@ export async function potongAwalHangerAffiliate(video: Buffer): Promise<Buffer> 
       ? `[0:v]trim=start=${s},setpts=PTS-STARTPTS[v];[0:a]atrim=start=${s},asetpts=PTS-STARTPTS[a]`
       : `[0:v]trim=start=${s},setpts=PTS-STARTPTS[v]`
     await execFileAsync('ffmpeg', [
-      '-v', 'error', '-y', '-i', inFile,
+      '-v', 'error', '-y', '-protocol_whitelist', 'file,crypto,pipe', '-i', inFile,
       '-filter_complex', filter,
       '-map', '[v]', ...(info.hasAudio ? ['-map', '[a]', '-c:a', 'aac', '-b:a', '160k'] : []),
       '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', '-pix_fmt', 'yuv420p',

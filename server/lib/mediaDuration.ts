@@ -77,7 +77,7 @@ async function probeDurasiBuffer(buffer: Buffer, maksDetik: number): Promise<num
     await fsp.writeFile(file, buffer)
     let stdout: string
     try {
-      const hasil = await execFileAsync('ffprobe', [
+      const hasil = await execFileAsync('ffprobe', ['-protocol_whitelist', 'file,crypto,pipe', 
         '-v', 'error',
         '-show_entries', 'format=duration:stream=codec_type,duration',
         '-of', 'json',

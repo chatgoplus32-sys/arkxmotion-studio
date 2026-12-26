@@ -32,6 +32,7 @@ interface UsageRow {
   id: number
   units: number
   status: string
+  model?: string
   age_ms: number
 }
 
@@ -43,6 +44,7 @@ export function claimChargeTicket(
   provider: ServerKeyProvider,
   userId: number,
   rawUsageId: unknown,
+  expectedModel?: unknown,
 ): TicketCheck {
   const usageId = typeof rawUsageId === 'string' ? Number(rawUsageId.trim()) : Number(rawUsageId)
   if (!Number.isInteger(usageId) || usageId <= 0) {
@@ -58,7 +60,7 @@ export function claimChargeTicket(
   // SQLite = UTC).
   const tabel = PROVIDER_SPECS[provider].usageTable
   const usage = db.prepare(`
-    SELECT id, units, status,
+    SELECT id, units, status, model,
            CAST((julianday('now') - julianday(created_at)) * 86400000 AS INTEGER) AS age_ms
     FROM ${tabel}
     WHERE id = ? AND user_id = ?
@@ -69,6 +71,13 @@ export function claimChargeTicket(
   }
   if (usage.status !== 'used') {
     return { ok: false, reason: 'Tiket pembayaran sudah tidak berlaku (generate dibatalkan/direfund).' }
+  }
+  // Tiket terikat model yang dibayar: deduct model murah tidak bisa
+  // dipakai submit model mahal (bila relay tahu model request-nya).
+  const modelDiminta = typeof expectedModel === 'string' ? expectedModel.trim().toLowerCase() : ''
+  const modelDibayar = String(usage.model || '').trim().toLowerCase()
+  if (modelDiminta && modelDibayar && modelDiminta !== modelDibayar) {
+    return { ok: false, reason: 'Tiket pembayaran ini untuk model lain. Generate ulang dari aplikasi agar pembayaran sesuai model.' }
   }
   if (usage.age_ms > CHARGE_TICKET_TTL_MS) {
     return { ok: false, reason: 'Tiket pembayaran kedaluwarsa — muat ulang aplikasi lalu coba lagi.' }

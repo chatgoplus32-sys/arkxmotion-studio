@@ -131,6 +131,17 @@ import affiliateAutoRoutes from './routes/affiliateAuto.js'
 // kebenaran: kalau impornya berpindah, test/envLoadOrder.test.ts yang gagal.
 
 const app = express()
+app.disable('x-powered-by')
+// Header keamanan lapis Express (nginx juga memasang; ini menutup akses
+// langsung :6000 dan lokasi nginx yang add_header-nya menimpa).
+app.use((_req, res, next) => {
+  res.setHeader('X-Content-Type-Options', 'nosniff')
+  res.setHeader('X-Frame-Options', 'SAMEORIGIN')
+  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin')
+  res.setHeader('Permissions-Policy', 'camera=(self), microphone=(self), geolocation=(), payment=(), usb=()')
+  if (isProd) res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains')
+  next()
+})
 const PORT = Number(process.env.PORT) || 6000
 const isProd = process.env.NODE_ENV === 'production'
 const FRONTEND_DIR = path.resolve(__dirname, '..', 'dist')
@@ -141,11 +152,9 @@ const extraOrigins = (process.env.CORS_ALLOWED_ORIGINS ?? '')
   .filter(Boolean)
 
 const allowedOrigins = [
-  'http://localhost:5173',
-  'http://localhost:5174',
-  'http://localhost:3000',
-  'http://localhost:6000',
+  ...(isProd ? [] : ['http://localhost:5173', 'http://localhost:5174', 'http://localhost:3000', 'http://localhost:6000']),
   'https://arkxmotion-studio.win',
+  'https://www.arkxmotion-studio.win',
   ...extraOrigins,
 ]
 
@@ -205,7 +214,8 @@ app.use(cors({
     if (!origin || allowedOrigins.includes(origin)) {
       callback(null, true)
     } else {
-      callback(new Error('Not allowed by CORS'))
+      // Tolak bersih tanpa 500/log noise: tanpa header CORS browser memblokir.
+      callback(null, false)
     }
   },
   credentials: true
@@ -324,7 +334,10 @@ app.use('/api/public/r2-upload', publicR2UploadRoutes)
 // Storage fallback disk (dipakai bila kredensial R2 belum di-set di VPS):
 // file hasil generator dilayani dari folder upload di disk via /api path
 // (nginx hanya me-proxy /api/* ke express; path lain menjawab file frontend).
-app.use(DISK_FILE_BASE, express.static(UPLOAD_DIR, { maxAge: '30d', immutable: true }))
+app.use(DISK_FILE_BASE, express.static(UPLOAD_DIR, { maxAge: '30d', immutable: true, setHeaders(res) {
+  res.setHeader('X-Content-Type-Options', 'nosniff')
+  res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox")
+} }))
 // Penyaji objek R2 lewat server sendiri (dipakai bila bucket tanpa URL publik):
 // hasil generate tetap di cloud, dibaca dengan kredensial S3 di server.
 app.use(R2_OBJECT_BASE, publicR2ObjectRoutes)
@@ -369,7 +382,7 @@ const DEPLOY_SHA = (() => {
   }
 })()
 
-app.get("/api/health/deploy", (_req, res) => {
+app.get("/api/health/deploy", authenticateToken, requireAdmin, (_req, res) => {
   const uptime = process.uptime()
   res.json({
     status: "ok",
@@ -406,7 +419,7 @@ app.get("/api/health", async (_req, res) => {
   }
 })
 
-app.get("/api/metrics", (_req, res) => {
+app.get("/api/metrics", authenticateToken, requireAdmin, (_req, res) => {
   res.json(getMetrics())
 })
 
@@ -656,8 +669,8 @@ startVelianpayPoller()
 // tidak lagi menunggu user membuka halaman status lisensi.
 startPaygatemeLicensePoller()
 
-app.listen(PORT, '0.0.0.0', () => {
-  console.log(`[${isProd ? 'PROD' : 'DEV'}] Server running on http://0.0.0.0:${PORT}`)
+app.listen(PORT, process.env.HOST || (isProd ? '127.0.0.1' : '0.0.0.0'), () => {
+  console.log(`[${isProd ? 'PROD' : 'DEV'}] Server running on port ${PORT}`)
   // Kesiapan kunci enkripsi MAAM — tanpa kunci ini simpan cookie MAAM gagal
   // (fail-closed). Dicatat sekali saat boot supaya terlihat di log deploy.
   console.log(`[maam] MAAM_ENCRYPTION_KEY ${isMaamEncryptionConfigured() ? 'terkonfigurasi' : 'BELUM dikonfigurasi — simpan cookie MAAM akan gagal'}`)

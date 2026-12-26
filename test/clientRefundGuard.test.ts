@@ -127,11 +127,11 @@ function getUsageStatus(name: ProviderName, id: number): string {
 }
 
 /** Tiket provider: job sudah diterima upstream (last_job_id terisi). */
-function seedProviderTicket(name: ProviderName, usageId: number, lastJobId: string | null): void {
+function seedProviderTicket(name: ProviderName, usageId: number, lastJobId: string | null, updatedAt = Date.now()): void {
   db.prepare(
     `INSERT INTO provider_charge_ticket (provider, usage_id, user_id, max_jobs, used_jobs, last_job_id, created_at, updated_at)
      VALUES (?, ?, ?, 1, 1, ?, ?, ?)`,
-  ).run(name, usageId, USER_ID, lastJobId, Date.now(), Date.now())
+  ).run(name, usageId, USER_ID, lastJobId, Date.now(), updatedAt)
 }
 
 /** Tiket NexaBot: state 'consumed' = job diterima upstream. */
@@ -156,7 +156,10 @@ test('gate: provider menolak bila last_job_id terisi, mengizinkan bila hanya kla
 
     const klaimSaja = seedUsage(name).id
     seedProviderTicket(name, klaimSaja, null)
-    assert.equal(canClientRefund(name, klaimSaja).ok, true, `${name}: klaim tanpa job harus diizinkan`)
+    assert.equal(canClientRefund(name, klaimSaja).ok, false, `${name}: klaim segar (submit berjalan) harus ditolak`)
+    const klaimBasi = seedUsage(name).id
+    seedProviderTicket(name, klaimBasi, null, Date.now() - 11 * 60 * 1000)
+    assert.equal(canClientRefund(name, klaimBasi).ok, true, `${name}: klaim basi tanpa job harus diizinkan`)
 
     const tanpaTiket = seedUsage(name).id
     assert.equal(canClientRefund(name, tanpaTiket).ok, true, `${name}: tanpa tiket harus diizinkan`)
@@ -209,10 +212,10 @@ test('HTTP seavi: refund tanpa job (gagal sebelum submit) → 200 + saldo kembal
   assert.equal(countLog('seavi_usage', usage.id, 'client_refund'), 1, 'refund legit harus tercatat di payment_verify_log')
 })
 
-test('HTTP seavi: klaim tiket tanpa job (upstream menolak jelas) → refund tetap 200', async () => {
+test('HTTP seavi: klaim tiket basi tanpa job (upstream menolak jelas) → refund tetap 200', async () => {
   const usage = seedUsage('seavi', 150)
   setBalance('seavi', 1000)
-  seedProviderTicket('seavi', usage.id, null)
+  seedProviderTicket('seavi', usage.id, null, Date.now() - 11 * 60 * 1000)
   const { status } = await api('POST', '/api/seavi/refund', { token: userToken, body: refundBody('seavi', usage) })
   assert.equal(status, 200)
   assert.equal(getBalance('seavi'), 1150)

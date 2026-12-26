@@ -74,7 +74,7 @@ interface UkuranGambar { width: number; height: number }
 
 async function probeGambar(file: string): Promise<UkuranGambar | null> {
   try {
-    const { stdout } = await execFileAsync('ffprobe', [
+    const { stdout } = await execFileAsync('ffprobe', ['-protocol_whitelist', 'file,crypto,pipe', 
       '-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', file,
     ], { timeout: 20_000, maxBuffer: 1024 * 1024 })
     const [w, h] = String(stdout).trim().split(',').map(Number)
@@ -109,7 +109,7 @@ export async function cropGambarKeRasio(
     const area = areaCropTengah(ukuran.width, ukuran.height, target)
     if (!area) return dataUri
     await jalankanProses('ffmpeg', [
-      '-v', 'error', '-y', '-i', masuk,
+      '-v', 'error', '-y', '-protocol_whitelist', 'file,crypto,pipe', '-i', masuk,
       '-vf', `crop=${area.w}:${area.h}:${area.x}:${area.y}`,
       '-frames:v', '1', '-q:v', '3', keluar,
     ])
@@ -184,10 +184,10 @@ export async function normalisasiHasilKeRasio(
     const dimensi = dimensiHasilRasio(ukuran.width, ukuran.height, target)
     const filter = `crop=${area.w}:${area.h}:${area.x}:${area.y},scale=${dimensi.w}:${dimensi.h}:flags=lanczos,setsar=1`
     const args = jenis === 'video'
-      ? ['-v', 'error', '-y', '-i', masuk, '-vf', filter,
+      ? ['-v', 'error', '-y', '-protocol_whitelist', 'file,crypto,pipe', '-i', masuk, '-vf', filter,
          '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', '-pix_fmt', 'yuv420p',
          '-c:a', 'copy', '-movflags', '+faststart', keluar]
-      : ['-v', 'error', '-y', '-i', masuk, '-vf', filter, '-frames:v', '1', '-q:v', '3', keluar]
+      : ['-v', 'error', '-y', '-protocol_whitelist', 'file,crypto,pipe', '-i', masuk, '-vf', filter, '-frames:v', '1', '-q:v', '3', keluar]
     await jalankanProses('ffmpeg', args)
     const hasil = fs.readFileSync(keluar)
     if (!hasil.length) return { buffer: buf, applied: false }
@@ -239,7 +239,7 @@ export async function normalisasiGambarKeJpeg(
     for (const ekstra of percobaan) {
       try {
         fs.rmSync(keluar, { force: true })
-        await jalankanProses('ffmpeg', ['-v', 'error', '-y', '-i', masuk, ...ekstra, '-frames:v', '1', '-q:v', '3', keluar])
+        await jalankanProses('ffmpeg', ['-v', 'error', '-y', '-protocol_whitelist', 'file,crypto,pipe', '-i', masuk, ...ekstra, '-frames:v', '1', '-q:v', '3', keluar])
         if (fs.existsSync(keluar) && fs.statSync(keluar).size > 0) return fs.readFileSync(keluar)
         galatTerakhir = 'ffmpeg keluar tanpa output'
       } catch (err) {
@@ -283,7 +283,7 @@ export async function gabungFotoJadiGrid(dataUris: string[]): Promise<string | n
     const rantai = berkas.map((_, i) => `[${i}:v]scale=512:640:force_original_aspect_ratio=increase,crop=512:640,format=yuvj420p[v${i}]`).join(';')
     const tumpuk = berkas.map((_, i) => `[v${i}]`).join('') + `hstack=inputs=${berkas.length}[out]`
     const args = ['-v', 'error', '-y']
-    for (const f of berkas) args.push('-i', f)
+    for (const f of berkas) args.push('-protocol_whitelist', 'file,crypto,pipe', '-i', f)
     args.push('-filter_complex', `${rantai};${tumpuk}`, '-map', '[out]', '-frames:v', '1', '-q:v', '3', keluar)
     await jalankanProses('ffmpeg', args)
     if (!fs.existsSync(keluar) || fs.statSync(keluar).size === 0) return null

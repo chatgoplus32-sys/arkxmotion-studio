@@ -112,7 +112,7 @@ export default function RegisterPage() {
         const res = await fetch('/api/auth/status', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ email }),
+          body: JSON.stringify({ email, token: paymentToken }),
         })
         const data = await res.json().catch(() => ({}))
         if (!stop && data?.plan === 'pro') setProActive(true)

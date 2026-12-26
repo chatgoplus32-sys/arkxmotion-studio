@@ -16,7 +16,7 @@ export type TelegramAuthResult =
   | { ok: true; user: TelegramUser; authDate: number }
   | { ok: false; error: string }
 
-const DEFAULT_MAX_AGE_SECONDS = 24 * 60 * 60
+const DEFAULT_MAX_AGE_SECONDS = 15 * 60
 
 export function validateInitData(
   initData: string,
@@ -46,7 +46,7 @@ export function validateInitData(
   const authDate = Number(params.get('auth_date') || 0)
   const now = opts.now ?? Date.now()
   const maxAge = opts.maxAgeSeconds ?? DEFAULT_MAX_AGE_SECONDS
-  if (!authDate || now / 1000 - authDate > maxAge) return { ok: false, error: 'initData kedaluwarsa' }
+  if (!authDate || now / 1000 - authDate > maxAge || authDate - now / 1000 > 60) return { ok: false, error: 'initData kedaluwarsa' }
 
   let raw: any
   try { raw = JSON.parse(params.get('user') || '') } catch { return { ok: false, error: 'user tidak ada' } }

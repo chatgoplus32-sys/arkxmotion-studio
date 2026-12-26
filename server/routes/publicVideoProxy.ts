@@ -189,12 +189,13 @@ router.get('/', authenticateVideoProxy, rateLimitVideoProxy, async (req: ProxyAu
     const contentType = upstream.headers.get('content-type') || ''
     const contentLength = upstream.headers.get('content-length')
     const contentRange = upstream.headers.get('content-range')
-    const resolvedType = contentType.includes('video/') || contentType.includes('image/')
-      ? contentType
+    const resolvedType = /^video\//i.test(contentType) || /^image\/(png|jpe?g|webp|gif|avif)/i.test(contentType)
+      ? contentType.split(';')[0]
       : 'video/mp4'
 
     res.setHeader('Content-Type', resolvedType)
     res.setHeader('X-Content-Type-Options', 'nosniff')
+    res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox")
     if (contentLength) res.setHeader('Content-Length', contentLength)
     if (contentRange) res.setHeader('Content-Range', contentRange)
     if (upstream.status === 206) res.setHeader('Content-Range', contentRange || `bytes 0-/${contentLength || '?'}`)

@@ -20,20 +20,29 @@ router.all('/{*path}', (req: Request, res: Response) => {
       if (!path) return res.status(400).json({ ok: false, error: 'Missing path' })
 
       const baseUrl = base === 'cloud' ? 'https://cloud.leonardo.ai' : LEONARDO_API
-      const url = `${baseUrl}${path}`
+      // Path dari klien tidak boleh mengubah host (@host = userinfo trick).
+      if (typeof path !== 'string' || !path.startsWith('/') || path.startsWith('//') || path.includes('\\')) {
+        return res.status(400).json({ ok: false, error: 'Path tidak valid' })
+      }
+      const target = new URL(path, baseUrl)
+      if (target.origin !== baseUrl) return res.status(400).json({ ok: false, error: 'Path tidak valid' })
+      const url = target.toString()
+      const methodAman = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'].includes(String(method || 'GET').toUpperCase())
+        ? String(method || 'GET').toUpperCase() : null
+      if (!methodAman) return res.status(400).json({ ok: false, error: 'Method tidak valid' })
 
       const headers: Record<string, string> = {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${token}`,
       }
 
-      const fetchOpts: RequestInit = { method: method || 'GET', headers }
-      if (body && method !== 'GET') fetchOpts.body = JSON.stringify(body)
+      const fetchOpts: RequestInit = { method: methodAman, headers }
+      if (body && methodAman !== 'GET') fetchOpts.body = JSON.stringify(body)
 
       const apiRes = await fetchWithTimeout(url, fetchOpts)
       const data: any = await apiRes.json().catch(() => null)
 
-      console.log(`[leonardo-proxy] ${method || 'GET'} ${path} → ${apiRes.status}`)
+      console.log(`[leonardo-proxy] ${methodAman} ${path} → ${apiRes.status}`)
 
       if (!apiRes.ok) {
         return res.status(200).json({

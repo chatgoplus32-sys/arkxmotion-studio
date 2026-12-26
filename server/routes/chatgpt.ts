@@ -1,7 +1,9 @@
 import { Router, Request, Response } from 'express'
 import https from 'https'
 import { URL } from 'url'
-import { authenticateToken } from '../middleware/auth.js'
+import { authenticateToken, requireAdmin } from '../middleware/auth.js'
+import { requirePro } from '../middleware/requirePro.js'
+import { checkArkxRateLimit } from '../lib/arkxApi.js'
 
 const router = Router()
 
@@ -75,7 +77,9 @@ async function proxyRequest(
 }
 
 // ─── POST /api/chatgpt/chat ─── Send a message and stream response
-router.post('/chat', authenticateToken, async (req: AuthRequest, res: Response) => {
+router.post('/chat', authenticateToken, requirePro('ChatGPT'), async (req: AuthRequest, res: Response) => {
+    const rl = checkArkxRateLimit(`chatgpt:${req.user?.id}`, 20)
+    if (!rl.ok) return res.status(429).json({ error: 'Terlalu banyak permintaan, coba lagi sebentar lagi.' })
   try {
     const { message, conversationId, parentId } = req.body
     if (!message) return res.status(400).json({ error: 'message is required' })
@@ -190,18 +194,18 @@ router.post('/chat', authenticateToken, async (req: AuthRequest, res: Response) 
 
   } catch (err: any) {
     console.error('[CHATGPT]', err.message)
-    res.status(500).json({ error: err.message })
+    res.status(500).json({ error: 'Layanan ChatGPT sedang gangguan' })
   }
 })
 
 // ─── GET /api/chatgpt/conversations ─── List recent conversations
-router.get('/conversations', authenticateToken, async (req: AuthRequest, res: Response) => {
+router.get('/conversations', authenticateToken, requireAdmin, async (req: AuthRequest, res: Response) => {
   try {
     const accessToken = await getAccessToken()
     const result = await proxyRequest('GET', '/backend-api/conversations?offset=0&limit=20', undefined, accessToken)
     res.status(result.status).json(result.body)
   } catch (err: any) {
-    res.status(500).json({ error: err.message })
+    res.status(500).json({ error: 'Layanan ChatGPT sedang gangguan' })
   }
 })
 
@@ -209,7 +213,7 @@ router.get('/conversations', authenticateToken, async (req: AuthRequest, res: Re
 router.get('/status', authenticateToken, async (req: AuthRequest, res: Response) => {
   try {
     const accessToken = await getAccessToken()
-    res.json({ ok: true, hasToken: !!accessToken, tokenPreview: accessToken.slice(0, 20) + '...' })
+    res.json({ ok: true, hasToken: !!accessToken })
   } catch (err: any) {
     res.json({ ok: false, error: err.message })
   }

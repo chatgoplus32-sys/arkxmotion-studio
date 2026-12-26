@@ -92,7 +92,7 @@ test('member baru: fee join lama ditutup, lisensi jadi satu-satunya jalan join',
   assert.ok(pay.json.payment.amountTotal > 75000)
 
   // Status pendaftaran memuat info lisensi untuk halaman cek status.
-  const st = await call('/api/auth/status', { email: 'baru1@test.dev' })
+  const st = await call('/api/auth/status', { email: 'baru1@test.dev', token: paymentToken })
   assert.equal(st.json.licenseKind, 'MONTHLY_LICENSE')
   assert.equal(st.json.licensePayment?.status, 'pending')
   assert.equal(st.json.licensePayment?.amountTotal, pay.json.payment.amountTotal)

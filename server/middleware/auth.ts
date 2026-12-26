@@ -40,7 +40,8 @@ export const authenticateToken = (req: AuthRequest, res: Response, next: NextFun
   }
 
   try {
-    const decoded = jwt.verify(token, getJwtSecret()) as { id: number; email: string; role: string }
+    const decoded = jwt.verify(token, getJwtSecret(), { algorithms: ['HS256'] }) as { id: number; email: string; role: string; kind?: string }
+    if (decoded.kind && decoded.kind !== 'access') return res.status(401).json({ error: 'Invalid or expired token' })
     req.user = decoded
     next()
   } catch {

@@ -17,6 +17,11 @@ export function validR2ObjectKey(raw: unknown): string | null {
   const key = String(raw || '').replace(/^\/+/, '')
   if (!key || key.length > 512) return null
   if (key.includes('..') || key.includes('\\') || key.startsWith('_verify/')) return null
+  // Bucket yang sama menampung backup DB + lampiran privat: jangan pernah
+  // sajikan lewat route publik, walau namanya bisa ditebak (timestamp).
+  const lower = key.toLowerCase()
+  if (/^(backups?|maam-attachments|affiliate-proof|private|_private)\//.test(lower)) return null
+  if (/\.(db|sqlite|sqlite3|env|pem|key|sql|bak|zip|tar|gz)$/.test(lower)) return null
   return /^[A-Za-z0-9][A-Za-z0-9/_.-]*$/.test(key) ? key : null
 }
 
@@ -45,7 +50,12 @@ router.get('/{*key}', async (req: Request, res: Response) => {
       Key: key,
       ...(range ? { Range: range } : {}),
     }))
-    res.setHeader('Content-Type', obj.ContentType || extMime(key))
+    // Content-Type dari metadata upload tidak dipercaya (SVG/HTML samaran):
+    // turunkan dari ekstensi allowlist saja + sandbox/nosniff.
+    res.setHeader('Content-Type', extMime(key))
+    res.setHeader('X-Content-Type-Options', 'nosniff')
+    res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox")
+    res.setHeader('Content-Disposition', 'inline')
     res.setHeader('Cache-Control', 'public, max-age=31536000, immutable')
     res.setHeader('Accept-Ranges', 'bytes')
     res.setHeader('Access-Control-Allow-Origin', '*')

@@ -275,7 +275,7 @@ interface ProbeInfo {
 }
 
 async function probeVideo(file: string): Promise<ProbeInfo> {
-  const { stdout } = await execFileAsync('ffprobe', [
+  const { stdout } = await execFileAsync('ffprobe', ['-protocol_whitelist', 'file,crypto,pipe', 
     '-v', 'error', '-show_streams', '-show_format', '-of', 'json', file,
   ], { timeout: 30000, maxBuffer: 4 * 1024 * 1024 })
   const j = JSON.parse(stdout)
@@ -297,7 +297,7 @@ async function probeVideo(file: string): Promise<ProbeInfo> {
 async function ambilFrameRgba(file: string, t: number, info: ProbeInfo): Promise<Uint8Array | null> {
   try {
     const { stdout } = await execFileAsync('ffmpeg', [
-      '-v', 'error', '-ss', String(Math.max(0, t)), '-i', file,
+      '-v', 'error', '-ss', String(Math.max(0, t)), '-protocol_whitelist', 'file,crypto,pipe', '-i', file,
       '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'rgba', 'pipe:1',
     ], { timeout: 30000, encoding: 'buffer', maxBuffer: info.width * info.height * 4 + 1024 * 1024 })
     const buf = Buffer.from(stdout)
@@ -350,12 +350,12 @@ async function prosesExact(
 ): Promise<void> {
   const frameBytes = info.width * info.height * 4
   const decode = spawn('ffmpeg', [
-    '-v', 'error', '-i', inFile, '-an', '-f', 'rawvideo', '-pix_fmt', 'rgba', 'pipe:1',
+    '-v', 'error', '-protocol_whitelist', 'file,crypto,pipe', '-i', inFile, '-an', '-f', 'rawvideo', '-pix_fmt', 'rgba', 'pipe:1',
   ], { stdio: ['ignore', 'pipe', 'pipe'] })
   const encodeArgs = [
     '-y', '-f', 'rawvideo', '-pix_fmt', 'rgba',
-    '-s', `${info.width}x${info.height}`, '-r', String(info.fps), '-i', 'pipe:0',
-    '-i', inFile,
+    '-s', `${info.width}x${info.height}`, '-r', String(info.fps), '-protocol_whitelist', 'file,crypto,pipe', '-i', 'pipe:0',
+    '-protocol_whitelist', 'file,crypto,pipe', '-i', inFile,
     '-map', '0:v:0',
   ]
   if (info.hasAudio) encodeArgs.push('-map', '1:a?')
@@ -534,7 +534,7 @@ async function prosesBlurRegion(
   const chromaRadius = Math.max(1, Math.min(12, radius, Math.floor(sisiTerkecil / 4) - 1))
   const filter = `[0:v]split=2[base][src];[src]crop=${pos.width}:${pos.height}:${pos.x}:${pos.y},boxblur=${radius}:1:${chromaRadius}:1[bl];[base][bl]overlay=${pos.x}:${pos.y}[v]`
   const args = [
-    '-y', '-i', inFile,
+    '-y', '-protocol_whitelist', 'file,crypto,pipe', '-i', inFile,
     '-filter_complex', filter,
     '-map', '[v]',
     ...(info.hasAudio ? ['-map', '0:a?'] : []),

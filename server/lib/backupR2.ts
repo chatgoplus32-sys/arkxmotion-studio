@@ -17,6 +17,7 @@
  */
 
 import fs from 'fs'
+import crypto from 'crypto'
 import path from 'path'
 import { fileURLToPath } from 'url'
 import db from '../db.js'
@@ -117,7 +118,7 @@ export async function runBackup(): Promise<BackupRunResult> {
       return { ok: true, skipped: 'database-empty' }
     }
 
-    const filename = `arkxmotion-${timestamp()}.db`
+    const filename = `arkxmotion-${timestamp()}-${crypto.randomBytes(16).toString('hex')}.db`
     const localPath = path.join(BACKUP_DIR, filename)
     await db.backup(localPath)
 

@@ -215,3 +215,34 @@ export const MAX_CLEAN_DOWNLOAD_BYTES = 500 * 1024 * 1024
 
 /** Batas clean bersamaan lewat HTTP (anti-DoS ffmpeg). */
 export const MAX_CONCURRENT_CLEANS = 2
+
+/** URL publik http/https port 80/443, tanpa kredensial, resolve harus publik. */
+export async function assertSafePublicUrl(raw: unknown): Promise<URL> {
+  if (typeof raw !== 'string' || !raw) throw new Error('URL tidak valid')
+  let parsed: URL
+  try { parsed = new URL(raw) } catch { throw new Error('URL tidak valid') }
+  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') throw new Error('Skema URL tidak diizinkan')
+  if (parsed.username || parsed.password) throw new Error('URL berkredensial tidak diizinkan')
+  const port = parsed.port ? Number(parsed.port) : (parsed.protocol === 'https:' ? 443 : 80)
+  if (port !== 80 && port !== 443) throw new Error('Port URL tidak diizinkan')
+  if (isPrivateHostname(parsed.hostname) || parsed.hostname.endsWith('.local') || parsed.hostname.endsWith('.internal')) {
+    throw new Error('Alamat internal tidak diizinkan')
+  }
+  await assertResolvesPublic(parsed.hostname)
+  return parsed
+}
+
+/** Fetch dengan redirect manual: tiap hop divalidasi ulang anti-SSRF. */
+export async function fetchSafePublic(raw: string, init: RequestInit = {}, maxRedirects = 3): Promise<Response> {
+  let current = raw
+  for (let hop = 0; hop <= maxRedirects; hop++) {
+    const url = await assertSafePublicUrl(current)
+    const res = await fetch(url, { ...init, redirect: 'manual' })
+    if (![301, 302, 303, 307, 308].includes(res.status)) return res
+    const loc = res.headers.get('location')
+    if (!loc) return res
+    try { await res.body?.cancel() } catch { /* abaikan */ }
+    current = new URL(loc, url).toString()
+  }
+  throw new Error('Terlalu banyak redirect')
+}

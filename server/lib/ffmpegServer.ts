@@ -24,7 +24,7 @@ async function ffmpeg(args: string[], timeoutMs = 15 * 60_000): Promise<void> {
 
 async function durasiVideoFile(file: string): Promise<number> {
   try {
-    const { stdout } = await execFileAsync('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', file], { timeout: 30_000 })
+    const { stdout } = await execFileAsync('ffprobe', ['-protocol_whitelist', 'file,crypto,pipe', '-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', file], { timeout: 30_000 })
     const d = Number(String(stdout).trim())
     return Number.isFinite(d) && d > 0 ? d : 15
   } catch {
@@ -58,12 +58,12 @@ export async function tempelSuaraVideo(video: Buffer, voiceWav: Buffer, opts: Te
     await fsp.writeFile(videoPath, video)
     await fsp.writeFile(voicePath, voiceWav)
 
-    const args: string[] = ['-i', videoPath, '-i', voicePath]
+    const args: string[] = ['-protocol_whitelist', 'file,crypto,pipe', '-i', videoPath, '-protocol_whitelist', 'file,crypto,pipe', '-i', voicePath]
     let musicPath = ''
     if (opts.music) {
       musicPath = path.join(dir, 'music')
       await fsp.writeFile(musicPath, opts.music)
-      args.push('-stream_loop', '-1', '-i', musicPath)
+      args.push('-stream_loop', '-1', '-protocol_whitelist', 'file,crypto,pipe', '-i', musicPath)
     }
 
     const filter: string[] = []
@@ -117,12 +117,12 @@ export async function gabungVideo(buffers: Buffer[]): Promise<Buffer> {
     await fsp.writeFile(listPath, listLines.join('\n') + '\n')
     const outPath = path.join(dir, 'merged.mp4')
     try {
-      await ffmpeg(['-f', 'concat', '-safe', '0', '-i', listPath, '-c', 'copy', '-movflags', '+faststart', outPath])
+      await ffmpeg(['-f', 'concat', '-safe', '0', '-protocol_whitelist', 'file,crypto,pipe', '-i', listPath, '-c', 'copy', '-movflags', '+faststart', outPath])
     } catch {
       // Scene yang belum di-mux bisa beda parameter encoder — gabung ulang
       // dengan decode/encode supaya tetap jadi satu video utuh.
       await ffmpeg([
-        '-f', 'concat', '-safe', '0', '-i', listPath,
+        '-f', 'concat', '-safe', '0', '-protocol_whitelist', 'file,crypto,pipe', '-i', listPath,
         '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-pix_fmt', 'yuv420p',
         '-c:a', 'aac', '-b:a', '128k', '-movflags', '+faststart', outPath,
       ])

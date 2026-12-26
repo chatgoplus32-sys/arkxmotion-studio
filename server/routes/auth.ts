@@ -8,10 +8,11 @@ import { authenticateToken, AuthRequest } from '../middleware/auth.js'
 import { sendEmail, appUrl, allowDevMailLink } from '../mailer.js'
 import { findAddonProvisioning } from '../lib/effectiveWallet.js'
 import { validateInitData } from '../lib/telegramAuth.js'
-import { resolveArkxClientIp } from '../lib/arkxApi.js'
+import { resolveArkxClientIp, checkArkxRateLimit } from '../lib/arkxApi.js'
 import { assignReferralCode, resolveReferralCode } from '../lib/affiliate.js'
 import { classifyNewUser, getLicenseState } from '../lib/license.js'
 const ADMIN_WHATSAPP = '6285156207924'
+const escapeHtml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 const adminWhatsappLink = (message: string) =>
   `https://wa.me/${ADMIN_WHATSAPP}?text=${encodeURIComponent(message)}`
 
@@ -29,7 +30,7 @@ const ACCESS_EXPIRES = '15m'
 const REFRESH_EXPIRES = '7d'
 
 function signAccessToken(user: { id: number; email: string; role: string }) {
-  return jwt.sign({ id: user.id, email: user.email, role: user.role }, getJwtSecret(), { expiresIn: ACCESS_EXPIRES })
+  return jwt.sign({ id: user.id, email: user.email, role: user.role, kind: 'access' }, getJwtSecret(), { expiresIn: ACCESS_EXPIRES, algorithm: 'HS256' })
 }
 function signRefreshToken(user: { id: number; email: string; role: string }) {
   return jwt.sign({ id: user.id, email: user.email, role: user.role, kind: 'refresh' }, REFRESH_SECRET, { expiresIn: REFRESH_EXPIRES })
@@ -103,7 +104,7 @@ export async function sendVerificationEmail(user: { id: number; email: string; n
     to: user.email,
     subject: 'Verifikasi Email — ARKXMotion Studio',
     text: `Halo ${user.name},\n\nKlik link berikut untuk memverifikasi email kamu:\n${link}\n\nLink berlaku 24 jam.\n— ARKXMotion Studio`,
-    html: `<p>Halo <b>${user.name}</b>,</p><p>Klik tombol di bawah untuk memverifikasi email kamu:</p><p><a href="${link}" style="background:#E5A93B;color:#000;padding:10px 18px;border-radius:8px;text-decoration:none;font-weight:600">Verifikasi Email</a></p><p>Atau buka link ini: <a href="${link}">${link}</a></p><p>Link berlaku 24 jam.</p>`,
+    html: `<p>Halo <b>${escapeHtml(user.name)}</b>,</p><p>Klik tombol di bawah untuk memverifikasi email kamu:</p><p><a href="${link}" style="background:#E5A93B;color:#000;padding:10px 18px;border-radius:8px;text-decoration:none;font-weight:600">Verifikasi Email</a></p><p>Atau buka link ini: <a href="${link}">${link}</a></p><p>Link berlaku 24 jam.</p>`,
   })
   return sent ? null : link
 }
@@ -121,7 +122,7 @@ async function sendResetEmail(user: UserRow): Promise<{ sent: boolean; devLink: 
     to: user.email,
     subject: 'Reset Password — ARKXMotion Studio',
     text: `Halo ${user.name},\n\nKlik link berikut untuk mereset password kamu:\n${link}\n\nLink berlaku 15 menit.\n— ARKXMotion Studio`,
-    html: `<p>Halo <b>${user.name}</b>,</p><p>Klik tombol di bawah untuk mereset password kamu:</p><p><a href="${link}" style="background:#E5A93B;color:#000;padding:10px 18px;border-radius:8px;text-decoration:none;font-weight:600">Reset Password</a></p><p>Atau buka link ini: <a href="${link}">${link}</a></p><p>Link berlaku 15 menit.</p>`,
+    html: `<p>Halo <b>${escapeHtml(user.name)}</b>,</p><p>Klik tombol di bawah untuk mereset password kamu:</p><p><a href="${link}" style="background:#E5A93B;color:#000;padding:10px 18px;border-radius:8px;text-decoration:none;font-weight:600">Reset Password</a></p><p>Atau buka link ini: <a href="${link}">${link}</a></p><p>Link berlaku 15 menit.</p>`,
   })
   return { sent, devLink: sent ? null : link }
 }
@@ -268,12 +269,20 @@ router.post('/login', async (req, res: Response) => {
     const failRow = db.prepare(
       "SELECT COUNT(*) AS c FROM login_attempts WHERE ip = ? AND email = ? AND created_at >= datetime('now', '-15 minutes')"
     ).get(ip, emailNorm) as { c: number }
-    if (failRow.c >= LOGIN_LIMIT) {
+    const ipFail = db.prepare(
+      "SELECT COUNT(*) AS c FROM login_attempts WHERE ip = ? AND created_at >= datetime('now', '-15 minutes')"
+    ).get(ip) as { c: number }
+    const emailFail = db.prepare(
+      "SELECT COUNT(*) AS c FROM login_attempts WHERE email = ? AND created_at >= datetime('now', '-15 minutes')"
+    ).get(emailNorm) as { c: number }
+    if (failRow.c >= LOGIN_LIMIT || ipFail.c >= 30 || emailFail.c >= 20) {
       return res.status(429).json({ error: `Terlalu banyak percobaan login (${LOGIN_LIMIT}/${LOGIN_WINDOW_MIN} menit). Coba lagi nanti.` })
     }
 
     const user = findUserByEmail(emailNorm)
     if (!user) {
+      // Dummy bcrypt: timing sama dengan password salah (anti enumerasi).
+      await bcrypt.compare(password, '$2b$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy')
       db.prepare('INSERT INTO login_attempts (ip, email) VALUES (?, ?)').run(ip, emailNorm)
       return res.status(401).json({ error: 'Invalid email or password' })
     }
@@ -387,11 +396,12 @@ router.post('/refresh', (req, res: Response) => {
     const { refreshToken } = req.body || {}
     if (!refreshToken) return res.status(400).json({ error: 'Refresh token required' })
     let payload: any
-    try { payload = jwt.verify(refreshToken, REFRESH_SECRET) as any } catch { return res.status(401).json({ error: 'Refresh token invalid or expired' }) }
+    try { payload = jwt.verify(refreshToken, REFRESH_SECRET, { algorithms: ['HS256'] }) as any } catch { return res.status(401).json({ error: 'Refresh token invalid or expired' }) }
     if (payload.kind !== 'refresh') return res.status(401).json({ error: 'Invalid refresh token' })
-    const row = db.prepare('SELECT id, email, role, refresh_token, refresh_expires FROM users WHERE id = ?').get(payload.id) as any
+    const row = db.prepare('SELECT id, email, role, approved, refresh_token, refresh_expires FROM users WHERE id = ?').get(payload.id) as any
     if (!row || row.refresh_token !== refreshToken) return res.status(401).json({ error: 'Refresh token mismatch' })
     if (row.refresh_expires && new Date(row.refresh_expires).getTime() < Date.now()) return res.status(401).json({ error: 'Refresh token expired' })
+    if (row.role !== 'admin' && !row.approved) return res.status(403).json({ error: 'Your account is pending admin approval' })
     const token = signAccessToken({ id: row.id, email: row.email, role: row.role })
     // Perpanjang umur cookie sesi (sama seperti refresh token, 7 hari).
     res.cookie('arkx_session', refreshToken, { httpOnly: true, sameSite: 'lax', secure: process.env.NODE_ENV === 'production', path: '/', maxAge: 7 * 24 * 60 * 60 * 1000 })
@@ -455,8 +465,8 @@ router.post('/change-password', authenticateToken, async (req: AuthRequest, res:
     if (!old_password || !new_password) {
       return res.status(400).json({ error: 'Password lama dan baru harus diisi' })
     }
-    if (String(new_password).length < 8) {
-      return res.status(400).json({ error: 'Password baru minimal 8 karakter' })
+    if (String(new_password).length < 8 || String(new_password).length > 128 || String(old_password).length > 128) {
+      return res.status(400).json({ error: 'Password baru minimal 8 dan maksimal 128 karakter' })
     }
 
     const user = db.prepare('SELECT * FROM users WHERE id = ?').get(req.user!.id) as UserRow | undefined
@@ -470,7 +480,8 @@ router.post('/change-password', authenticateToken, async (req: AuthRequest, res:
     }
 
     const hashedPassword = await bcrypt.hash(String(new_password), 10)
-    db.prepare('UPDATE users SET password = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?').run(hashedPassword, user.id)
+    db.prepare('UPDATE users SET password = ?, refresh_token = NULL, refresh_expires = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = ?').run(hashedPassword, user.id)
+    res.clearCookie('arkx_session', { httpOnly: true, sameSite: 'lax', secure: process.env.NODE_ENV === 'production', path: '/' })
 
     res.json({ message: 'Password berhasil diubah' })
   } catch (error) {
@@ -480,14 +491,23 @@ router.post('/change-password', authenticateToken, async (req: AuthRequest, res:
 })
 
 // ─── Status pendaftaran (tanpa login) ───────────────────────────────────
-router.post('/status', (req, res: Response) => {
+router.post('/status', async (req, res: Response) => {
   try {
-    const { email } = req.body
+    const { email, token: paymentToken } = req.body || {}
     if (!email) return res.status(400).json({ error: 'Email is required' })
+    // Rate limit cek status per IP (anti enumerasi massal).
+    const ipStatus = clientIp(req)
+    if (!checkArkxRateLimit(`auth-status:${ipStatus}`, 30).ok) {
+      return res.status(429).json({ error: 'Terlalu banyak permintaan, coba lagi sebentar lagi.' })
+    }
 
     const user = findUserByEmail(email) as
-      | { id: number; approved: number; email_verified?: number; role: string; plan?: string }
+      | { id: number; approved: number; email_verified?: number; role: string; plan?: string; payment_token?: string }
       | undefined
+    // Detail pembayaran/QRIS hanya untuk pemegang paymentToken (diterbitkan
+    // saat register); tanpa token hanya status kasar.
+    const bolehDetail = !!user && typeof paymentToken === 'string' && paymentToken.length >= 32 &&
+      !!user.payment_token && paymentToken === user.payment_token
 
     if (!user) return res.json({ found: false })
 
@@ -517,9 +537,9 @@ router.post('/status', (req, res: Response) => {
       found: true,
       approved: !!user.approved,
       emailVerified: !!user.email_verified,
-      isAdmin: user.role === 'admin',
+      isAdmin: bolehDetail ? user.role === 'admin' : false,
       plan: user.role === 'admin' || user.plan === 'pro' ? 'pro' : 'free',
-      payment: payment
+      payment: bolehDetail && payment
         ? {
             amount: payment.amount,
             uniqueCode: payment.unique_code,
@@ -533,7 +553,7 @@ router.post('/status', (req, res: Response) => {
       licenseKind: licState.kind,
       licenseStatus: licState.status,
       licensePeriodEnd: licState.periodEnd,
-      licensePayment: licPayment
+      licensePayment: bolehDetail && licPayment
         ? {
             id: licPayment.id,
             channel: licPayment.channel || 'VELIANPAY',
@@ -557,13 +577,16 @@ router.post('/status', (req, res: Response) => {
 // ─── Lupa password ──────────────────────────────────────────────────────
 router.post('/forgot-password', async (req, res: Response) => {
   try {
-    const { email } = req.body
+    const { email } = req.body || {}
     if (!email) return res.status(400).json({ error: 'Email is required' })
-
+    const emailNorm = normalizeEmail(email)
+    if (!checkArkxRateLimit(`forgot:${clientIp(req)}:${emailNorm}`, 3).ok ||
+        !checkArkxRateLimit(`forgot-email:${emailNorm}`, 3).ok) {
+      return res.json({ ok: true })
+    }
     const user = findUserByEmail(email)
-
     // Respons selalu sama agar email tidak bisa "ditebak" ada/tidak
-    if (!user) return res.json({ ok: true })
+    if (!user) return res.json({ ok: true, sent: true, supportLink: null })
 
     let sent = false
     let devLink: string | null = null
@@ -578,12 +601,8 @@ router.post('/forgot-password', async (req, res: Response) => {
     const exposedDevLink = devLinkOrNull(devLink)
     // Kalau email gagal terkirim, berikan jalur bantuan nyata ke admin.
     // Link reset TIDAK pernah dikembalikan di produksi (lihat allowDevMailLink).
-    const supportLink = sent
-      ? null
-      : adminWhatsappLink(
-          `Halo admin, saya belum menerima email reset password untuk ${String(email).toLowerCase()}. Mohon bantu reset akun saya.`,
-        )
-    res.json({ ok: true, sent, ...(exposedDevLink ? { devResetLink: exposedDevLink } : {}), ...(supportLink ? { supportLink } : {}) })
+    const supportLink = adminWhatsappLink('Halo admin, saya belum menerima email reset password. Mohon bantu reset akun saya.')
+    res.json({ ok: true, sent: true, supportLink, ...(exposedDevLink ? { devResetLink: exposedDevLink } : {}) })
   } catch (error) {
     console.error('Forgot password error:', error)
     res.status(500).json({ error: 'Internal server error' })
@@ -596,8 +615,8 @@ router.post('/reset-password', async (req, res: Response) => {
     if (!token || !password) {
       return res.status(400).json({ error: 'Token and password are required' })
     }
-    if (password.length < 8) {
-      return res.status(400).json({ error: 'Password minimal 8 karakter' })
+    if (typeof password !== 'string' || password.length < 8 || password.length > 128) {
+      return res.status(400).json({ error: 'Password minimal 8 dan maksimal 128 karakter' })
     }
 
     const user = db.prepare('SELECT * FROM users WHERE reset_token = ?').get(token) as UserRow | undefined
@@ -610,7 +629,7 @@ router.post('/reset-password', async (req, res: Response) => {
 
     const hashedPassword = await bcrypt.hash(password, 10)
     db.prepare(
-      'UPDATE users SET password = ?, reset_token = NULL, reset_expires = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = ?'
+      'UPDATE users SET password = ?, reset_token = NULL, reset_expires = NULL, refresh_token = NULL, refresh_expires = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = ?'
     ).run(hashedPassword, user.id)
 
     res.json({ ok: true, message: 'Password berhasil direset. Silakan login.' })

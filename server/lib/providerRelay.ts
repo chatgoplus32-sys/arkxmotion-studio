@@ -251,7 +251,7 @@ export function decideCredential(
 
   const header = req.headers['x-provider-charge']
   const mentah = Array.isArray(header) ? header[0] : header
-  const cek = claimChargeTicket(provider, walletUserId, mentah)
+  const cek = claimChargeTicket(provider, walletUserId, mentah, (req.body as any)?.model ?? (req.body as any)?.type)
   if (!cek.ok) {
     return { kind: 'reject', status: 402, error: cek.reason || 'Pembayaran generate ini belum terverifikasi.' }
   }
