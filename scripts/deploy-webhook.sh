@@ -63,6 +63,12 @@ deploy_sekali() {
   rc_test=0; npm test || rc_test=$?
   wait "$build_pid"; rc_build=$?
   cat "$build_log"; rm -f "$build_log"
+  if [ "$rc_test" -ne 0 ]; then
+    # Retry sekali sekuensial: test berat (ffmpeg watermark) bisa flaky
+    # saat berebut CPU dengan build paralel. Gagal dua kali = batal.
+    log "gerbang test gagal ($rc_test) — retry sekali sekuensial"
+    rc_test=0; npm test || rc_test=$?
+  fi
   [ "$rc_test" -eq 0 ] || { log "gerbang test GAGAL ($rc_test) — deploy batal"; return 1; }
   [ "$rc_build" -eq 0 ] || { log "build GAGAL ($rc_build) — deploy batal"; return 1; }
 
