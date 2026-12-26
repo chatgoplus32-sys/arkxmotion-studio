@@ -56,6 +56,7 @@ import {
   isAdminUser,
   releaseChargeTicket,
   reserveChargeTicket,
+  terbitkanTiketRetryAffiliate,
 } from '../lib/nexabotChargeTicket.js'
 import { refundNexabotUsageId } from '../lib/nexabotPremium.js'
 import { siapkanPayloadOmniR2v } from '../lib/nexabotOmniR2vTrim.js'
@@ -2864,12 +2865,23 @@ async function simpanHasilJob(
     // dipertahankan apa adanya (tanpa TTS overlay/ducking, lip-sync
     // sinkron; tanpa TTS sama sekali). POV: voiceover native Omni. Hanya hasil affiliate (affiliate-auto-*) + teks wajar;
     // gagal narasi tidak menggagalkan simpan, status dilaporkan ke klien.
-    let narasi: { applied: boolean; sumber?: string; reason?: string } | undefined
+    let narasi: { applied: boolean; sumber?: string; reason?: string; anomali?: boolean; tiketRetry?: number } | undefined
     const teksNarasi = typeof req.body?.narasi === 'string' ? req.body.narasi.trim().slice(0, 600) : ''
     const gayaNarasi = typeof req.body?.narasiStyle === 'string' ? req.body.narasiStyle.trim().slice(0, 80) : ''
     if (teksNarasi && String(req.body?.filename || '').startsWith('affiliate-auto-') && String(mimeHasil).startsWith('video/')) {
       const hasilNarasi = await jaminNarasiAffiliate(bufferHasil, { userId, script: teksNarasi, style: gayaNarasi, audioMode: typeof req.body?.narasiAudioMode === 'string' ? req.body.narasiAudioMode : undefined })
-      narasi = { applied: hasilNarasi.applied, sumber: hasilNarasi.sumber, ...(hasilNarasi.reason ? { reason: hasilNarasi.reason } : {}) }
+      narasi = {
+        applied: hasilNarasi.applied, sumber: hasilNarasi.sumber,
+        ...(hasilNarasi.reason ? { reason: hasilNarasi.reason } : {}),
+        ...(hasilNarasi.anomali ? { anomali: true } : {}),
+      }
+      // Anomali terbukti: terbitkan tiket generate ulang gratis sekali
+      // (idempoten per job) supaya klien bisa submit pengganti tanpa
+      // potong saldo lagi dan tanpa TTS.
+      if (hasilNarasi.anomali && String(req.body?.narasiAudioMode || '') !== 'sinematik') {
+        const tiketRetry = terbitkanTiketRetryAffiliate(userId, jobId, typeof req.body?.narasiModel === 'string' ? req.body.narasiModel : undefined)
+        if (tiketRetry) narasi.tiketRetry = tiketRetry
+      }
       if (hasilNarasi.applied) { // buffer finishing dipakai apa pun sumbernya (potong frame hanger)
         bufferHasil = hasilNarasi.buffer
         extHasil = 'mp4'

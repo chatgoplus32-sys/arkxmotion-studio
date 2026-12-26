@@ -1436,7 +1436,7 @@ test('audit ketat 3: hook jualan tajam stop dulu/salah pilih/bukan paling dicari
   const varian = ['Kaos Hitam', 'Kaos Putih', 'Kemeja Biru']
   const hooks = [0, 1, 2].map((seed) => hookPenasaranAffiliate({ varian, durasiDetik: 15, seed }))
   assert.match(hooks[0], /^Stop dulu, Kaos Hitam bukan yang terakhir!$/, 'struktur stop dulu tajam')
-  assert.match(hooks[1], /^Salah pilih Kaos Hitam, nyeselnya belakangan!$/, 'struktur salah pilih taruhan')
+  assert.match(hooks[1], /^Salah pilih Kaos Hitam, nyesel belakangan!$/, 'struktur salah pilih taruhan')
   assert.match(hooks[2], /^Bukan Kaos Hitam yang paling dicari!$/, 'struktur bukan paling dicari')
   for (const h of hooks) {
     const kata = h.split(/\s+/).length
@@ -1690,7 +1690,7 @@ test('bukti live Rivilla 25 Des 2026: script 15 kata diisi tempo terukur, hook t
   assert.equal(new Set(hooks.map((h) => h.split(/\s+/)[0])).size, 10, '10 kata pembuka berbeda')
   assert.ok(hooks.every((h) => h.includes('Kemeja Navy')), 'hook spesifik varian pertama')
   assert.match(hooks[0], /Stop dulu/)
-  assert.match(hooks[1], /nyeselnya belakangan/)
+  assert.match(hooks[1], /nyesel belakangan/)
   assert.match(hooks[2], /^Bukan Kemeja Navy yang paling dicari/)
   // Hanger: jadwal sama lama 0-4/4-8/8-12, mint tunggal fase penuh
   // sebelum dua hanger penutup 12-15.
@@ -1860,14 +1860,14 @@ test('dialog natural satu napas: katalog kaku dibangun ulang, prompt ringkas', a
   const varian = ['Kemeja Navy', 'Kemeja Maroon', 'Kemeja Mint']
   const kaku = 'Kelihatan biasa, Kemeja Navy simpan kejutan terakhir! Setelah itu ada Kemeja Maroon. Simpel dipakai untuk aktivitas harian. Terakhir Kemeja Mint.'
   const natural = naturalisasiDialogAffiliate(kaku, varian, { seed: 5 })
-  assert.match(natural, /^Kelihatan biasa, Kemeja Navy simpan kejutan terakhir! terus Kemeja Maroon ini .+, nah Kemeja Mint (?:terakhirnya, tinggal pilih|penutupnya.*|pamungkasnya)\.$/)
+  assert.match(natural, /^Kelihatan biasa, Kemeja Navy simpan kejutan terakhir! terus Kemeja Maroon ini .+, nah Kemeja Mint (?:terakhir, tinggal pilih|terakhir.*)\.$/)
   assert.doesNotMatch(natural, /Setelah itu ada|Simpel dipakai|Terakhir Kemeja Mint\./)
   const rapi = rapikanNarasiAffiliate(kaku, 'Klik keranjang bawah sekarang juga.', 15, varian, { seed: 5 })
   assert.equal(rapi.script, natural)
   assert.ok(rapi.script.split(/\s+/).length + rapi.cta.split(/\s+/).length <= 25)
   for (let seed = 0; seed < 12; seed++) {
     const d = dialogVarianAffiliate(varian, { durasiDetik: 15, seed })
-    assert.match(d, /(?:!|\.\.\.|\?) terus Kemeja Maroon(?: ini .+)?, nah Kemeja Mint (?:terakhirnya.*|penutupnya.*|pamungkasnya)\.$/, d)
+    assert.match(d, /(?:!|\.\.\.|\?) terus Kemeja Maroon(?: ini .+)?, nah Kemeja Mint (?:terakhir.*)\.$/, d)
     assert.doesNotMatch(d, /Lalu |Setelah itu|Ada Kemeja Navy,/)
   }
   const base = {
@@ -2068,4 +2068,29 @@ test('regresi screenshot 26 Des 22:03: 10 script lama kaos abu abu dinormalisasi
   assert.match(worker, /normalisasiTemplateDialogAffiliate/)
   const rute = fs.readFileSync(new URL('../server/routes/affiliateAuto.ts', import.meta.url), 'utf8')
   assert.match(rute, /normalisasiTemplateDialogAffiliate/)
+})
+
+test('audit ketat anti anomali: simulasi 18 ribu script template semua gaya lolos validator', async () => {
+  const { templateDialogAffiliate, validasiTemplateDialogAffiliate } = await import('../shared/affiliatePov.ts')
+  const gaya = ['UGC Product', 'Demo Produk', 'Review Produk', 'Unboxing', 'Unboxing POV', 'Review POV', 'Pamer Varian Model Berjalan', 'Pamer Varian Pegang Hanger', 'Listicle', 'Comparison', 'Problem Solution', 'Storytelling']
+  const sets: string[][] = [[], ['Kaos Hitam'], ['Kaos Hitam', 'Kaos Putih'], ['Kemeja Navy', 'Kemeja Maroon', 'Kemeja Mint'], ['Kaos Hitam', 'Kaos Putih', 'Kaos Biru', 'Kaos Abu'], ['Kaos Oversize 3D', 'Kaos Premium Putih']]
+  let n = 0
+  for (const g of gaya) for (const v of sets) for (const d of [5, 10, 15]) for (let seed = 0; seed < 24; seed++) {
+    const t = templateDialogAffiliate({ gaya: g, varian: v, durasiDetik: d, seed, harga: 'Rp75.000', namaProduk: 'Kaos Polos' })
+    assert.deepEqual(validasiTemplateDialogAffiliate({ ...t, gaya: g, varian: v, durasiDetik: d, harga: 'Rp75.000', namaProduk: 'Kaos Polos' }), [], `${g} ${v} ${d} seed${seed}: ${t.script} ${t.cta}`)
+    assert.doesNotMatch(`${t.script} ${t.cta}`, /\b(pembukanya|penutupnya|terakhirnya|nyeselnya|kagetnya|lawannya|pemanasan|checkout)\b/i)
+    n++
+  }
+  assert.equal(n, 12 * 6 * 3 * 24)
+  // Kata sulit/asing/berbelit/pengulangan dari script AI ditolak validator.
+  const varian = ['Kaos Hitam', 'Kaos Putih']
+  for (const jahat of [
+    'Stop dulu, Kaos Hitam bukan yang terakhir! terus nah Kaos Putih penutupnya checkout sekarang.',
+    'Stop dulu, Kaos Hitam bukan yang terakhir! terus nah Kaos Putih merupakan pilihan terbaik.',
+    'Stop dulu, Kaos Hitam bukan yang terakhir! terus nah Kaos Putih terakhir terakhir.',
+    'Stop dulu, Kaos Hitam bukan yang terakhir! terus nah Kaos Putih terakhir, ehm anu ya.',
+  ]) {
+    const salah = validasiTemplateDialogAffiliate({ script: jahat, cta: 'Klik keranjang sekarang juga.', varian, durasiDetik: 15 })
+    assert.ok(salah.some((x) => /anomali|mengulang/.test(x)), `${jahat} -> ${salah}`)
+  }
 })

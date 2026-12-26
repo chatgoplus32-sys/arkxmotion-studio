@@ -541,3 +541,49 @@ test('transkrip verifikasi: cocok dipertahankan, musik kosong/anomali ekor TANPA
   assert.equal(gagal.sumber, 'omni')
   assert.match(gagal.reason || '', /transkripsi verifikasi gagal/)
 })
+
+test('transkrip KETAT affiliate: anomali tengah/ekor/pengulangan/sapaan ditolak, cocok lolos', async () => {
+  const script = 'Stop dulu, Kaos Hitam bukan yang terakhir! terus nah Kaos Putih terakhir, jangan salah pilih.'
+  const cta = 'Klik keranjang, tujuh puluh lima ribu saja!'
+  const utuh = `${script} ${cta}`
+  const ketat = { ketat: true }
+  assert.equal(alasanTranskripAffiliate(utuh, utuh, ketat), null)
+  // Ekor 2 kata: longgar lolos, ketat menolak.
+  assert.equal(alasanTranskripAffiliate(`${utuh} bahasa planet`, utuh), null)
+  assert.match(alasanTranskripAffiliate(`${utuh} bahasa planet`, utuh, ketat)!, /anomali ekor/)
+  // Kata asing di tengah + pengulangan frasa + sapaan karangan.
+  assert.match(alasanTranskripAffiliate(utuh.replace('jangan salah pilih', 'checkout sekarang juga'), utuh, ketat)!, /tidak cocok|asing|CTA/)
+  assert.match(alasanTranskripAffiliate(`${utuh.replace(cta, '')} klik keranjang klik keranjang tujuh puluh lima ribu saja`, utuh, ketat)!, /pengulangan|panjang/)
+  assert.match(alasanTranskripAffiliate(`Halo semuanya ${utuh}`, utuh, ketat)!, /sapaan karangan/)
+  // CTA hilang.
+  assert.match(alasanTranskripAffiliate(script, utuh, ketat)!, /tidak cocok|CTA/)
+  // Flag anomali untuk generate ulang otomatis, tanpa TTS.
+  const probe = async () => ({ adaAudio: true, durasiDetik: 15, meanDb: -18, maxDb: -1, heningDetik: 1 })
+  const anomali = await jaminNarasiAffiliate(Buffer.from([7]), { userId: 1, script, cta, style: 'Pamer Varian Model Berjalan' }, {
+    probeAudioAsli: probe,
+    transkripAudioAsli: async () => `${utuh} bahasa planet aneh`,
+  })
+  assert.equal(anomali.anomali, true)
+  assert.match(anomali.reason || '', /generate ulang otomatis/)
+  const gagalInfra = await jaminNarasiAffiliate(Buffer.from([7]), { userId: 1, script, cta, style: 'Review POV' }, {
+    probeAudioAsli: probe,
+    transkripAudioAsli: async () => { throw new Error('HTTP 503') },
+  })
+  assert.equal(gagalInfra.anomali, undefined, 'gagal transkripsi infrastruktur bukan bukti anomali')
+})
+
+test('tiket retry affiliate: gratis sekali per job anomali, idempoten', async () => {
+  const db = (await import('../server/db.ts')).default
+  const { terbitkanTiketRetryAffiliate, reserveChargeTicket, consumeChargeTicket } = await import('../server/lib/nexabotChargeTicket.ts')
+  const userId = Number(db.prepare("INSERT INTO users (email, password, name, plan) VALUES (?, 'x', 'U', 'pro')")
+    .run(`retry-anomali-${Date.now()}@test.local`).lastInsertRowid)
+  const tiket = terbitkanTiketRetryAffiliate(userId, 'job-anomali-1', 'i2v')
+  assert.ok(tiket)
+  assert.equal(terbitkanTiketRetryAffiliate(userId, 'job-anomali-1', 'i2v'), tiket, 'simpan ulang job sama = tiket sama')
+  const baris = db.prepare('SELECT cost, model FROM nexabot_usage WHERE id = ?').get(tiket) as any
+  assert.equal(baris.cost, 0)
+  assert.equal(baris.model, 'i2v')
+  assert.equal(reserveChargeTicket(userId, tiket, 'test', 'i2v').ok, true)
+  consumeChargeTicket(tiket!)
+  assert.equal(reserveChargeTicket(userId, tiket, 'test', 'i2v').ok, false, 'tiket retry sekali pakai')
+})

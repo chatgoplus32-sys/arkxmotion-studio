@@ -1144,3 +1144,41 @@ test('audit HTTP: guard generating, /start cek panjang, /fail refund idempoten s
     await new Promise<void>((resolve) => server.close(() => resolve()))
   }
 })
+
+test('anomali audio terbukti: generate ulang otomatis sekali, saldo tidak dipotong lagi', async () => {
+  const { userId, campaignId, ids } = seedCampaign(1)
+  const run = buatBulkRun(userId, campaignId, 1)
+  let narasiKe = 0
+  const { deps, calls } = depsStub({
+    narasi: async (buf: Buffer) => {
+      narasiKe++
+      return narasiKe === 1
+        ? { buffer: buf, applied: true, sumber: 'omni' as const, anomali: true, reason: 'kata anomali ekor' }
+        : { buffer: buf, applied: true, sumber: 'omni' as const, reason: 'transkrip cocok' }
+    },
+  })
+  await prosesBulkRun(run.id, deps)
+  const akhir = ambilBulkRun(run.id) as BulkRunRow
+  assert.equal(akhir.status, 'done')
+  assert.equal(akhir.berhasil, 1)
+  assert.equal(calls.deduct, 1, 'saldo hanya dipotong sekali')
+  assert.equal(calls.submit, 2, 'submit awal + generate ulang anomali')
+  assert.equal(calls.simpan, 1, 'hanya hasil pengganti yang disimpan')
+  assert.deepEqual(calls.refund, [])
+  assert.equal(varianDb(ids[0]).status, 'done')
+  const tampil = bacaBulkRunUntukKlien(akhir)
+  assert.ok(tampil.log_lines.some((l) => l.includes('generate ulang otomatis sekali')), tampil.log_lines.join('\n'))
+})
+
+test('anomali dua kali: hasil kedua disimpan apa adanya, tidak loop generate', async () => {
+  const { userId, campaignId, ids } = seedCampaign(1)
+  const run = buatBulkRun(userId, campaignId, 1)
+  const { deps, calls } = depsStub({
+    narasi: async (buf: Buffer) => ({ buffer: buf, applied: true, sumber: 'omni' as const, anomali: true, reason: 'anomali ekor' }),
+  })
+  await prosesBulkRun(run.id, deps)
+  assert.equal(calls.submit, 2, 'maks satu generate ulang')
+  assert.equal(calls.deduct, 1)
+  assert.equal(calls.simpan, 1)
+  assert.equal(varianDb(ids[0]).status, 'done')
+})

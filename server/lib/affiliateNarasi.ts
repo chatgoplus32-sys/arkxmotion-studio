@@ -338,6 +338,10 @@ export interface HasilNarasiAffiliate {
   applied: boolean
   sumber?: SumberNarasiAffiliate
   reason?: string
+  /** Audio Omni terbukti bermasalah (bisu/transkrip anomali): pemanggil
+   *  wajib generate ulang otomatis sekali, BUKAN menimpa TTS. Gagal
+   *  transkripsi infrastruktur tidak mengisi ini (fail-open). */
+  anomali?: boolean
 }
 
 /** Mode narasi dari gaya campaign: POV = voiceover native Omni 1.2
@@ -584,29 +588,112 @@ export function kataNormalAffiliate(teks: string): string[] {
     .replace(/[^a-z0-9\s-]/g, ' ').split(/\s+/).filter(Boolean)
 }
 
+/** Samakan varian lisan wajar sebelum banding transkrip ketat. */
+function kataBandingKetat(teks: string): string[] {
+  const peta: Record<string, string> = {
+    nggak: 'tidak', enggak: 'tidak', gak: 'tidak', ga: 'tidak',
+    keranjangnya: 'keranjang', kuningnya: 'kuning', favoritmu: 'favorit',
+    banget: 'banget', bgt: 'banget', udah: 'sudah', aja: 'saja',
+  }
+  return kataNormalAffiliate(teks).flatMap((k) => (peta[k] || k).split('-')).filter(Boolean)
+}
+
 /**
  * Nilai transkrip audio asli vs script+CTA. Null = cocok (suara asli
- * dipertahankan, lip sync utuh). String = alasan fallback: transkrip
- * kosong (musik keras tanpa ucapan), cakupan kata script rendah, atau
- * kata anomali ekor sesudah CTA. Toleran salah dengar wajar: cakupan
- * >=60% kata script+CTA muncul berurutan longgar dan ekor <=3 kata.
+ * dipertahankan, lip sync utuh). String = alasan penolakan.
+ *
+ * Mode longgar (bawaan, dipakai Drama Cina): cakupan set >=60%, ekor
+ * <=3 kata. Mode KETAT (Affiliate, audit Alexander 26 Des 2026 malam —
+ * lip sync masih ada kata anomali yang lolos ambang longgar):
+ * cakupan urutan (LCS) >=80%, hook kata pertama muncul di awal tanpa
+ * sapaan karangan, CTA keranjang utuh di bagian akhir, ekor <=1 kata,
+ * panjang <=1,25x+2, tanpa kata asing/karangan di tengah, tanpa
+ * pengulangan kata/frasa melebihi script. Yang gagal di-generate
+ * ulang otomatis sekali oleh pemanggil; hasil kedua diterima dengan
+ * peringatan jujur (bukan TTS).
  */
-export function alasanTranskripAffiliate(transkrip: string, scriptCta: string): string | null {
+export function alasanTranskripAffiliate(
+  transkrip: string,
+  scriptCta: string,
+  opts?: { ketat?: boolean },
+): string | null {
   const kataT = kataNormalAffiliate(transkrip)
   const kataS = kataNormalAffiliate(scriptCta)
   if (!kataS.length) return null
   if (kataT.length < 2) return 'transkrip audio asli kosong (musik/suara tanpa ucapan)'
-  const setT = new Set(kataT)
-  const cocok = kataS.filter((k) => setT.has(k)).length
-  const cakupan = cocok / kataS.length
-  if (cakupan < 0.6) return `transkrip tidak cocok script (cakupan ${Math.round(cakupan * 100)}%)`
-  // Kata anomali ekor: kata sesudah kemunculan terakhir kata CTA/script.
-  const kataTerakhir = kataS[kataS.length - 1]
-  const idxTerakhir = kataT.lastIndexOf(kataTerakhir)
-  if (idxTerakhir >= 0 && kataT.length - idxTerakhir - 1 > 3) {
-    return `kata anomali ekor sesudah CTA (${kataT.slice(idxTerakhir + 1).join(' ').slice(0, 60)})`
+  if (!opts?.ketat) {
+    const setT = new Set(kataT)
+    const cocok = kataS.filter((k) => setT.has(k)).length
+    const cakupan = cocok / kataS.length
+    if (cakupan < 0.6) return `transkrip tidak cocok script (cakupan ${Math.round(cakupan * 100)}%)`
+    const kataTerakhir = kataS[kataS.length - 1]
+    const idxTerakhir = kataT.lastIndexOf(kataTerakhir)
+    if (idxTerakhir >= 0 && kataT.length - idxTerakhir - 1 > 3) {
+      return `kata anomali ekor sesudah CTA (${kataT.slice(idxTerakhir + 1).join(' ').slice(0, 60)})`
+    }
+    if (kataT.length > kataS.length * 1.6 + 4) return 'transkrip jauh lebih panjang dari script (improvisasi/anomali)'
+    return null
   }
-  if (kataT.length > kataS.length * 1.6 + 4) return 'transkrip jauh lebih panjang dari script (improvisasi/anomali)'
+  const t = kataBandingKetat(transkrip)
+  const s = kataBandingKetat(scriptCta)
+  if (/^(halo|hai|hei|selamat|kenalkan|perkenalkan)$/.test(t[0] || '') && t[0] !== s[0]) {
+    return `sapaan karangan di awal transkrip (${t.slice(0, 4).join(' ')})`
+  }
+  if (!t.slice(0, 3).includes(s[0])) {
+    return `hook tidak terucap di awal transkrip (mulai: ${t.slice(0, 4).join(' ')})`
+  }
+  // Cakupan urutan LCS: kata script yang muncul berurutan di transkrip.
+  const dp = new Array(t.length + 1).fill(0)
+  for (const ks of s) {
+    let prev = 0
+    for (let j = 0; j < t.length; j++) {
+      const tmp = dp[j + 1]
+      dp[j + 1] = ks === t[j] ? prev + 1 : Math.max(dp[j + 1], dp[j])
+      prev = tmp
+    }
+  }
+  const cakupan = dp[t.length] / s.length
+  if (cakupan < 0.8) return `transkrip tidak cocok script (cakupan urutan ${Math.round(cakupan * 100)}%)`
+  if (t.length > s.length * 1.25 + 2) return 'transkrip jauh lebih panjang dari script (improvisasi/anomali)'
+  const idxTerakhir = t.lastIndexOf(s[s.length - 1])
+  if (idxTerakhir >= 0 && t.length - idxTerakhir - 1 > 1) {
+    return `kata anomali ekor sesudah CTA (${t.slice(idxTerakhir + 1).join(' ').slice(0, 60)})`
+  }
+  if (s.includes('keranjang')) {
+    const idxKeranjang = t.lastIndexOf('keranjang')
+    const adaAjakan = idxKeranjang > 0 && t.slice(Math.max(0, idxKeranjang - 3), idxKeranjang)
+      .some((k) => ['klik', 'cek', 'amankan'].includes(k))
+    if (idxKeranjang < t.length * 0.5 || !adaAjakan) return 'CTA klik keranjang tidak terucap utuh di akhir transkrip'
+  }
+  const setS = new Set(s)
+  const terlarang = t.find((k) => !setS.has(k)
+    && /^(checkout|outfit|styling|oversize|premium|review|live|link|bio|worth|limited|exclusive|trending|viral|flash|sale|scrolling|swipe|ehm|emm|anu)$/.test(k))
+  if (terlarang) return `kata asing/anomali di transkrip (${terlarang})`
+  const asing = t.filter((k) => k.length >= 4 && !setS.has(k))
+  if (asing.length > Math.max(2, Math.floor(s.length * 0.2))) {
+    return `kata asing/anomali di tengah transkrip (${asing.slice(0, 5).join(' ')})`
+  }
+  if (t.some((k) => !setS.has(k) && k.length >= 3
+    && (!/[aiueo]/.test(k) || /[^aiueo]{4,}/.test(k.replace(/ng|ny|kh|sy/g, 'x'))))) {
+    return 'bunyi karangan di transkrip (kata tanpa pola bahasa Indonesia)'
+  }
+  const hitung = (arr: string[]) => {
+    const m = new Map<string, number>()
+    for (const k of arr) m.set(k, (m.get(k) || 0) + 1)
+    return m
+  }
+  const hitungT = hitung(t)
+  const hitungS = hitung(s)
+  for (const [k, n] of hitungT) {
+    if (k.length >= 4 && n > (hitungS.get(k) || 0) + 1) {
+      return `pengulangan kata anomali di transkrip (${k} ${n}x)`
+    }
+  }
+  const bigramS = hitung(s.slice(0, -1).map((k, i) => `${k} ${s[i + 1]}`))
+  const bigramT = hitung(t.slice(0, -1).map((k, i) => `${k} ${t[i + 1]}`))
+  for (const [b, n] of bigramT) {
+    if (n > (bigramS.get(b) || 0)) return `pengulangan frasa anomali di transkrip (${b})`
+  }
   return null
 }
 
@@ -768,8 +855,8 @@ export async function jaminNarasiAffiliate(
       const alasan = alasanFallbackTtsAffiliate(info)
       if (alasan) {
         return {
-          buffer: video, applied: true, sumber: 'omni',
-          reason: [catatanPangkas, `audio Omni 1.2 bermasalah (${alasan}) — TANPA TTS overlay sesuai setting, generate ulang disarankan`].filter(Boolean).join('; '),
+          buffer: video, applied: true, sumber: 'omni', anomali: true,
+          reason: [catatanPangkas, `audio Omni 1.2 bermasalah (${alasan}) — TANPA TTS overlay, generate ulang otomatis`].filter(Boolean).join('; '),
         }
       }
       // Volume lolos belum membuktikan isi: transkripsikan dan bandingkan
@@ -779,13 +866,13 @@ export async function jaminNarasiAffiliate(
       // lama (suara asli) + reason, bukan ditimpa tanpa bukti.
       try {
         const transkrip = await (deps.transkripAudioAsli || transkripAudioAsliAffiliate)(video, opts.userId)
-        const alasanTranskrip = alasanTranskripAffiliate(transkrip, teksNarasiAffiliate(rapi.script, rapi.cta))
+        const alasanTranskrip = alasanTranskripAffiliate(transkrip, teksNarasiAffiliate(rapi.script, rapi.cta), { ketat: true })
         if (!alasanTranskrip) {
-          return { buffer: video, applied: true, sumber: 'omni', reason: [catatanPangkas, 'transkrip audio asli cocok script+CTA'].filter(Boolean).join('; ') }
+          return { buffer: video, applied: true, sumber: 'omni', reason: [catatanPangkas, 'transkrip audio asli cocok script+CTA (verifikasi ketat)'].filter(Boolean).join('; ') }
         }
         return {
-          buffer: video, applied: true, sumber: 'omni',
-          reason: [catatanPangkas, `audio Omni 1.2 bermasalah (${alasanTranskrip}) — TANPA TTS overlay sesuai setting, generate ulang disarankan`].filter(Boolean).join('; '),
+          buffer: video, applied: true, sumber: 'omni', anomali: true,
+          reason: [catatanPangkas, `audio Omni 1.2 bermasalah (${alasanTranskrip}) — TANPA TTS overlay, generate ulang otomatis`].filter(Boolean).join('; '),
         }
       } catch (e: any) {
         return {

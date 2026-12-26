@@ -330,6 +330,13 @@ export class BulkRunAktifError extends Error {}
 /** Run diminta berhenti — loop menyelesaikan administrasi lalu berhenti. */
 export class BulkBerhentiError extends Error {}
 
+/** Sinyal internal: audio Omni terbukti anomali, job pengganti sudah
+ *  ter-submit (saldo yang sama, tanpa potong ulang) — poll lanjut ke
+ *  job baru, bukan gagal/refund. */
+class BulkAnomaliUlangError extends Error {
+  constructor(public jobIdBaru: string, public accountIdBaru: string) { super('generate ulang anomali') }
+}
+
 export function bacaBulkRunUntukKlien(run: BulkRunRow): BulkRunTampil {
   let logLines: string[] = []
   try {
@@ -1133,6 +1140,37 @@ async function prosesSatuVarianBulkDalam(
     statistikHari = null
   }
 
+  // Payload generate dibangun closure supaya submit awal DAN generate
+  // ulang anomali (termasuk jalur resume) memakai prompt/media persis
+  // sama — script terbaca saat dipanggil (sesudah normalisasi).
+  const buatPayloadGenerate = () => validateOmniFlashPayload({
+    mode: media.media.length ? 'i2v' : 't2v',
+    prompt: promptKonsistensiAffiliateServer({
+      videoPrompt: variant.video_prompt,
+      script: variant.script,
+      cta: variant.cta,
+      durationSeconds: durasiVarian,
+      outfit: variant.outfit,
+      namaProduk: product.name || 'produk',
+      deskripsiProduk: product.description,
+      catatanKarakter: campaign.character_note,
+      adaKarakter: !!media.karakter,
+      adaProduk: media.produkList.length > 0,
+      jumlahFotoProduk: media.jumlahFotoProduk,
+      fotoProdukDigabung: media.digabungFotoProduk,
+      fotoStoryboard: media.storyboard,
+      latarSeed: variant.id,
+      style: campaign.style,
+      productVariants: campaign.product_variants,
+      audioMode: campaign.audio_mode,
+    }),
+    aspect_ratio: '9:16',
+    resolution: 720,
+    duration: durasiVideoAffiliate(campaign.video_duration),
+    ...(media.media.length ? { media: media.media } : {}),
+  })
+  let sudahUlangAnomali = false
+
   if (!diResume) {
     // Varian `generating` yang bukan milik run ini: segar -> dilewati
     // (generate satuan di tab lain); kedaluwarsa -> reset ke failed dulu
@@ -1276,33 +1314,7 @@ async function prosesSatuVarianBulkDalam(
     }
 
     // ── Submit lewat session cookie akun ARKX Nxbot (pool server, cookie-only).
-    const prompt = promptKonsistensiAffiliateServer({
-      videoPrompt: variant.video_prompt,
-      script: variant.script,
-      cta: variant.cta,
-      durationSeconds: durasiVarian,
-      outfit: variant.outfit,
-      namaProduk: product.name || 'produk',
-      deskripsiProduk: product.description,
-      catatanKarakter: campaign.character_note,
-      adaKarakter: !!media.karakter,
-      adaProduk: media.produkList.length > 0,
-      jumlahFotoProduk: media.jumlahFotoProduk,
-      fotoProdukDigabung: media.digabungFotoProduk,
-      fotoStoryboard: media.storyboard,
-      latarSeed: variant.id,
-      style: campaign.style,
-      productVariants: campaign.product_variants,
-      audioMode: campaign.audio_mode,
-    })
-    const validasi = validateOmniFlashPayload({
-      mode: media.media.length ? 'i2v' : 't2v',
-      prompt,
-      aspect_ratio: '9:16',
-      resolution: 720,
-      duration: durasiVideoAffiliate(campaign.video_duration),
-      ...(media.media.length ? { media: media.media } : {}),
-    })
+    const validasi = buatPayloadGenerate()
     if (validasi.ok === false) {
       pulihkanStatistik()
       deps.refund(usageId)
@@ -1347,24 +1359,14 @@ async function prosesSatuVarianBulkDalam(
     simpanCurrent(runId, { current_upstream_job_id: jobId, current_upstream_account_id: accountId })
     catatJobBulk(runId, variant.id, { upstream_job_id: jobId, upstream_account_id: accountId })
 
-    // Submit yang langsung selesai (hasil sinkron) — tanpa poll.
-    if (submit.completed && submit.resultUrl) {
-      const ok = selesaikanVarian(variant.id, userId, submit.resultUrl, { runId, jobId })
-      if (ok) notifGenerateSelesai(userId, variant.id, usageId)
-      if (ok) {
-        tambahLogBulkRun(runId, `Selesai: ${label}`)
-        return 'selesai'
-      }
-      deps.refund(usageId)
-      gagalkanVarian(variant.id, userId, resultUrlValid(submit.resultUrl)
-        ? 'Varian berubah di tengah generate — hasil tersimpan tapi status tidak bisa ditulis.'
-        : `URL hasil tidak valid (${ringkasUrlHasil(submit.resultUrl)}) — status varian tidak bisa ditulis.`)
-      return 'gagal'
-    }
+    // Submit yang langsung selesai (hasil sinkron) TIDAK diterima
+    // begitu saja: tetap lewat poll/unduh/finishing di bawah supaya
+    // verifikasi transkrip anomali + pembersihan watermark berlaku
+    // sama seperti job biasa (celah audit 26 Des 2026).
   }
 
   // ── Poll sampai selesai/gagal/timeout (juga dipakai jalur resume).
-  const mulaiPoll = Date.now()
+  let mulaiPoll = Date.now()
   while (true) {
     if (runHarusBerhenti(runId)) {
       deps.refund(usageId)
@@ -1405,8 +1407,9 @@ async function prosesSatuVarianBulkDalam(
         // ambang probe, sehingga probe audio Omni tidak membaca buffer hasil loudnorm.
         // POV tangan voiceover native Omni; gagal narasi bukan gagal varian.
         let buf = bufMentah
+        let hasilNarasi: HasilNarasiAffiliate | null = null
         try {
-          const hasilNarasi = await (deps.narasi
+          hasilNarasi = await (deps.narasi
             || ((b: Buffer, u: number, sc: string, c: string, st?: string, d?: number, am?: string) => jaminNarasiAffiliate(b, { userId: u, script: sc, cta: c, style: st, durationSeconds: d, audioMode: am })))(
             buf, userId, variant.script, variant.cta, campaign.style, durasiVarian, campaign.audio_mode,
           )
@@ -1423,6 +1426,34 @@ async function prosesSatuVarianBulkDalam(
           )
         } catch (e: any) {
           tambahLogBulkRun(runId, `Penanganan narasi gagal (${String(e?.message || e).slice(0, 120)}) — video disimpan apa adanya: ${label}`)
+        }
+        // Anomali audio terbukti (transkrip ketat/bisu): generate ulang
+        // otomatis SEKALI dengan saldo yang sama (tanpa potong ulang,
+        // tanpa TTS). Submit pengganti gagal = video asli tetap
+        // disimpan dengan peringatan, bukan gagal total. Hasil kedua
+        // yang masih anomali diterima + tercatat di log (tidak loop).
+        if (hasilNarasi?.anomali && !sudahUlangAnomali && campaign.audio_mode !== 'sinematik') {
+          cekBerhentiFinishing()
+          const validasiUlang = buatPayloadGenerate()
+          if (validasiUlang.ok === false) {
+            tambahLogBulkRun(runId, `Generate ulang anomali batal (${validasiUlang.error}) — video asli disimpan: ${label}`)
+          } else {
+            let submitUlang = await deps.submit(validasiUlang.payload)
+            while (submitUlang.ok === false && submitUlang.code === 'MODEL_BUSY') {
+              const tunggu = await tungguLaneBebas(deps, runId, tenggatLane)
+              if (tunggu !== 'bebas') break
+              submitUlang = await deps.submit(validasiUlang.payload)
+            }
+            if (submitUlang.ok === false) {
+              tambahLogBulkRun(runId, `Generate ulang anomali gagal submit (${submitUlang.error}) — video asli disimpan: ${label}`)
+            } else {
+              sudahUlangAnomali = true
+              tambahLogBulkRun(runId, `Audio anomali terbukti — generate ulang otomatis sekali tanpa potong saldo lagi: ${label}`)
+              throw new BulkAnomaliUlangError(submitUlang.upstreamTaskId, submitUlang.accountId)
+            }
+          }
+        } else if (hasilNarasi?.anomali && sudahUlangAnomali) {
+          tambahLogBulkRun(runId, `Audio hasil generate ulang masih anomali — video disimpan apa adanya tanpa TTS, cek manual: ${label}`)
         }
         cekBerhentiFinishing()
         // Bersihkan watermark SEBELUM disimpan sebagai hasil final — di
@@ -1452,6 +1483,14 @@ async function prosesSatuVarianBulkDalam(
         tambahLogBulkRun(runId, `Selesai: ${label}`)
         return 'selesai'
       } catch (e: any) {
+        if (e instanceof BulkAnomaliUlangError) {
+          jobId = e.jobIdBaru
+          accountId = e.accountIdBaru
+          simpanCurrent(runId, { current_upstream_job_id: jobId, current_upstream_account_id: accountId })
+          catatJobBulk(runId, variant.id, { upstream_job_id: jobId, upstream_account_id: accountId })
+          mulaiPoll = Date.now()
+          continue
+        }
         deps.refund(usageId)
         if (e instanceof BulkBerhentiError) {
           gagalkanVarian(variant.id, userId, 'Antrean dihentikan — generate varian ini dibatalkan dan saldo direfund.')

@@ -251,3 +251,27 @@ export function releaseChargeTicket(usageId: number): void {
     console.error('[nexabot-ticket] gagal melepas tiket:', error)
   }
 }
+
+/**
+ * Tiket generate ulang GRATIS sekali untuk hasil Affiliate yang audio
+ * Omni-nya terbukti anomali oleh verifikasi transkrip ketat server
+ * (audit Alexander 26 Des 2026). Member sudah membayar job pertama;
+ * anomali bukan kesalahannya, jadi job pengganti tidak dipotong lagi
+ * dan tidak diganti TTS. Idempoten per job anomali (batch_id penanda):
+ * simpan ulang job yang sama mengembalikan tiket yang sama, dan tiket
+ * itu sendiri sekali pakai seperti tiket charge biasa — tidak bisa
+ * jadi jalur generate gratis berulang.
+ */
+export function terbitkanTiketRetryAffiliate(userId: number, jobId: string, model?: string): number | null {
+  const job = String(jobId || '').trim()
+  if (!userId || !job) return null
+  const batchId = `affiliate-retry:${job}`
+  const ada = db.prepare('SELECT id FROM nexabot_usage WHERE user_id = ? AND batch_id = ?')
+    .get(userId, batchId) as { id: number } | undefined
+  if (ada) return ada.id
+  const m = model === 'i2v' ? 'i2v' : 't2v'
+  const hasil = db.prepare(
+    "INSERT INTO nexabot_usage (user_id, model, cost, batch_id, status) VALUES (?, ?, 0, ?, 'used')",
+  ).run(userId, m, batchId)
+  return Number(hasil.lastInsertRowid) || null
+}

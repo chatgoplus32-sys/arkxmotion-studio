@@ -971,37 +971,56 @@ export default function AffiliateAutomationPage() {
       })
       const url = await runNexabotJobWithSessionFallback<string>(
         async (auth, via) => {
-          setStatus(`Mengirim video ke ARKX Nxbot (${via})…`)
-          const submit = await runWithNexabotThrottleRetry(
+          // Generate ulang otomatis SEKALI bila verifikasi transkrip
+          // ketat server membuktikan audio Omni anomali: submit
+          // pengganti memakai tiket retry gratis dari server (saldo
+          // tidak dipotong lagi, tanpa TTS). Hasil kedua diterima apa
+          // adanya dengan peringatan jujur bila masih anomali.
+          let authSubmit = auth
+          let submit: Awaited<ReturnType<typeof submitNexabot>> | null = null
+          for (let percobaan = 0; percobaan < 2; percobaan++) {
+          setStatus(percobaan ? 'Audio anomali terbukti — generate ulang otomatis sekali…' : `Mengirim video ke ARKX Nxbot (${via})…`)
+          submit = await runWithNexabotThrottleRetry(
             () => submitNexabot(
               { mode: model, prompt: promptVideo, ratio: 2, resolution: 720, duration: durasiVideoAffiliate(camp?.video_duration), ...(ref.media.length ? { media: ref.media } : {}) },
-              auth,
+              authSubmit,
               { onRetry: ({ message, delayMs }) => setStatus(`${message} — submit diulang dalam ${Math.ceil(delayMs / 1000)}s…`) },
             ),
             { onThrottle: (detik) => setStatus(`Server ARKX Nxbot dibatasi upstream — menunggu ${detik}s…`) },
           )
           if (!submit.ok || !submit.jobId) throw new Error(submit.error || 'ARKX Nxbot gagal membuat job video.')
-          await pollNexabotJob(submit.jobId, auth, (msg) => setStatus(msg), {
+          await pollNexabotJob(submit.jobId, authSubmit, (msg) => setStatus(msg), {
             onRetry: ({ message, delayMs }) => setStatus(`${message} — coba lagi dalam ${Math.ceil(delayMs / 1000)}s…`),
           })
           throwIfGenerationStopped(taskId)
           setStatus('Menyimpan video ke server…')
           // Narasi script+CTA + gaya dikirim ke relay simpan: berorang =
           // dialog asli Omni 1.2 dipertahankan (lip-sync sinkron, tanpa
-          // TTS overlay); POV = server mencampur voiceover TTS.
-          const saved = await saveNexabotResult(submit.jobId, auth, `affiliate-auto-${submit.jobId}.mp4`, undefined, {
+          // TTS overlay); POV = voiceover native Omni dipertahankan.
+          const saved = await saveNexabotResult(submit.jobId, authSubmit, `affiliate-auto-${submit.jobId}.mp4`, undefined, {
             narasi: [v.script.trim(), (v.cta || '').trim()].filter(Boolean).join(' '),
             narasiStyle: camp?.style,
             narasiAudioMode: camp?.audio_mode,
+            narasiModel: model,
           })
           if (saved.ok && saved.url) {
-            if (saved.narasi && !saved.narasi.applied) {
+            if (saved.narasi?.anomali && percobaan === 0 && camp?.audio_mode !== 'sinematik' && (admin || saved.narasi.tiketRetry)) {
+              authSubmit = { ...auth, ticket: saved.narasi.tiketRetry ?? auth.ticket }
+              toast('Audio Omni anomali terbukti — generate ulang otomatis sekali tanpa potong saldo lagi', 'error')
+              continue
+            }
+            if (saved.narasi?.anomali) {
+              toast(`Video selesai, tapi audio masih anomali sesudah generate ulang (${saved.narasi.reason || 'cek suara videonya'})`, 'error')
+            } else if (saved.narasi && !saved.narasi.applied) {
               toast(`Video selesai, tapi narasi gagal ditangani (${saved.narasi.reason || 'tanpa keterangan'}) — cek suara videonya`, 'error')
             } else if (saved.narasi?.sumber === 'tts-fallback') {
               toast(`Video selesai — audio asli model nyaris bisu, narasi memakai voiceover cadangan (${saved.narasi.reason || 'fallback TTS'})`, 'error')
             }
             return saved.url
           }
+          break
+          }
+          if (!submit?.jobId) throw new Error('ARKX Nxbot gagal membuat job video.')
           const unduh = await downloadNexabotResult(submit.jobId, auth)
           if (!unduh.ok || !unduh.url) throw new Error(unduh.error || 'Hasil video tidak bisa diunduh.')
           const urlUnduh = unduh.url
