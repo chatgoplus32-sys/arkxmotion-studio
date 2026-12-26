@@ -156,3 +156,73 @@ test('fetchPinned menghubungi IP pin, bukan DNS hostname (rebinding tidak berpen
     server.close()
   }
 })
+
+// ─── Jalur allowlist lain: pin + revalidasi redirect ───────────────────────
+import {
+  fetchAllowlistedPinned,
+  validateAllowedCleanVideoUrlPin,
+  validateAllowedFireflyUrlPin,
+} from '../server/lib/ssrfGuard.js'
+
+test('validateAllowed*UrlPin mengembalikan alamat tervalidasi untuk di-pin', async () => {
+  const firefly = await validateAllowedFireflyUrlPin('https://firefly-3p.ff.adobe.io/v2/x')
+  assert.deepEqual(firefly.addresses, [{ address: '93.184.216.34', family: 4 }])
+  const clean = await validateAllowedCleanVideoUrlPin('https://rh-hk-images.xiaoyaoyou.com/a.mp4')
+  assert.deepEqual(clean.addresses, [{ address: '93.184.216.34', family: 4 }])
+  // Port non-443 di host allowlist ditolak (pemindaian layanan lain).
+  await assert.rejects(() => validateAllowedFireflyUrlPin('https://firefly-3p.ff.adobe.io:8443/v2/x'))
+  await assert.rejects(() => validateAllowedCleanVideoUrlPin('https://rh-hk-images.xiaoyaoyou.com:8080/a.mp4'))
+})
+
+test('fetchAllowlistedPinned: koneksi ter-pin (dispatcher), redirect keluar allowlist ditolak sebelum di-fetch', async () => {
+  const originalFetch = globalThis.fetch
+  const calls: Array<{ url: string; init: any }> = []
+  globalThis.fetch = (async (input: any, init?: any) => {
+    calls.push({ url: String(input), init: init || {} })
+    return new Response(null, { status: 302, headers: { Location: 'https://169.254.169.254/latest/meta-data/' } })
+  }) as typeof fetch
+  try {
+    await assert.rejects(
+      () => fetchAllowlistedPinned(
+        'https://firefly-3p.ff.adobe.io/v2/x',
+        { method: 'POST', headers: { Authorization: 'Bearer x' }, body: '{}' },
+        validateAllowedFireflyUrlPin,
+      ),
+      /tidak diizinkan/,
+    )
+    assert.equal(calls.length, 1, 'hop redirect di luar allowlist tidak pernah di-fetch')
+    assert.ok(calls[0].init.dispatcher, 'fetch hop pertama memakai dispatcher pin-IP')
+    assert.equal(calls[0].init.redirect, 'manual')
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
+test('fetchAllowlistedPinned: redirect 302 POST→GET tanpa body, Authorization dibuang lintas origin', async () => {
+  const originalFetch = globalThis.fetch
+  const calls: Array<{ url: string; init: any }> = []
+  globalThis.fetch = (async (input: any, init?: any) => {
+    calls.push({ url: String(input), init: init || {} })
+    if (calls.length === 1) {
+      return new Response(null, { status: 302, headers: { Location: 'https://rh-hk-images.xiaoyaoyou.com/b.mp4' } })
+    }
+    return new Response('ok', { status: 200 })
+  }) as typeof fetch
+  try {
+    // Validator campuran hanya untuk uji semantik redirect helper.
+    const validator = async (raw: string) =>
+      raw.includes('adobe.io') ? validateAllowedFireflyUrlPin(raw) : validateAllowedCleanVideoUrlPin(raw)
+    const res = await fetchAllowlistedPinned(
+      'https://firefly-3p.ff.adobe.io/v2/x',
+      { method: 'POST', headers: { Authorization: 'Bearer x', 'Content-Type': 'application/json' }, body: '{}' },
+      validator,
+    )
+    assert.equal(res.status, 200)
+    assert.equal(calls[1].init.method, 'GET')
+    assert.equal(calls[1].init.body, undefined)
+    assert.equal(calls[1].init.headers.authorization, undefined)
+    assert.ok(calls[1].init.dispatcher, 'hop kedua juga ter-pin')
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})

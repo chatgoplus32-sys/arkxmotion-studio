@@ -1,5 +1,4 @@
 import { Router, Request, Response } from 'express'
-import { spawn } from 'child_process'
 import { join, resolve, sep } from 'path'
 import { existsSync, mkdirSync, statSync } from 'fs'
 import { authenticateToken } from '../middleware/auth.js'
@@ -9,11 +8,9 @@ import {
   isSafeTaskId,
   MAX_CONCURRENT_CLEANS,
 } from '../lib/ssrfGuard.js'
+import { cleanRunninghubWatermarkToFile } from '../lib/runninghubWatermarkClean.js'
 
 const router = Router()
-
-// ── Konfigurasi ──────────────────────────────────────────────────────
-const PYTHON_SCRIPT = join(process.cwd(), 'python', 'watermark_cleaner', 'cli.py')
 
 if (!existsSync(WATERMARK_OUTPUT_DIR)) {
   mkdirSync(WATERMARK_OUTPUT_DIR, { recursive: true })
@@ -73,44 +70,10 @@ router.post('/clean', authenticateToken, async (req: Request, res: Response) => 
     log(`Memulai pembersihan: taskId=${task_id}, url=${videoUrl}`)
     activeCleans += 1
     try {
-      // Jalankan pipeline Python
-      const python = process.env.PYTHON_EXECUTABLE || 'python3'
-      const child = spawn(python, [
-        PYTHON_SCRIPT,
-        '--url', videoUrl,
-        '--id', task_id,
-        '--output', WATERMARK_OUTPUT_DIR,
-        '--crf', '18'
-      ], {
-        cwd: join(process.cwd(), 'python', 'watermark_cleaner'),
-        stdio: ['pipe', 'pipe', 'pipe'],
-        env: { ...process.env, PYTHONUNBUFFERED: '1' }
-      })
-
-      let stdout = ''
-      let stderr = ''
-
-      child.stdout.on('data', (data) => { stdout += data.toString() })
-      child.stderr.on('data', (data) => { stderr += data.toString() })
-
-      await new Promise<void>((resolvePromise, reject) => {
-        child.on('close', (code) => {
-          if (code === 0) resolvePromise()
-          else reject(new Error(`Python pipeline exit code ${code}: ${stderr.slice(-500)}`))
-        })
-        child.on('error', (err) => reject(err))
-      })
-
-      log(`Python stdout: ${stdout.slice(0, 300)}`)
-
-      const cleanPath = cleanPathFor(task_id)
-
-      if (!existsSync(cleanPath)) {
-        console.error(`[watermark-clean] File tidak ditemukan: ${cleanPath}`)
-        console.error(`[watermark-clean] stdout: ${stdout}`)
-        console.error(`[watermark-clean] stderr: ${stderr.slice(-500)}`)
-        return res.status(500).json({ ok: false, error: 'Cleaned video not found' })
-      }
+      // Unduh ter-pin di Node lalu Python menerima file lokal saja:
+      // URL mentah ke requests.get Python = resolve ulang + redirect
+      // bebas (TOCTOU DNS-rebinding), validasi di atas tidak mengikatnya.
+      const cleanPath = await cleanRunninghubWatermarkToFile(videoUrl, task_id, WATERMARK_OUTPUT_DIR, 18)
 
       const stat = statSync(cleanPath)
       const fileSize = (stat.size / (1024 * 1024)).toFixed(2)

@@ -17,7 +17,7 @@ import { describeFetchError, fetchWithProviderRetry } from '../lib/fetchTimeout.
 import { masterKey, isAdminUser } from '../lib/providerMasterKey.js'
 import { walletUserIdFor } from '../lib/effectiveWallet.js'
 import { ensureClipperTables } from '../lib/clipperDb.js'
-import { canAccessProviderJob, recordProviderJobOwner } from '../lib/providerChargeTicket.js'
+import { canAccessProviderJob, pesanJobTidakDitemukan, recordProviderJobOwner } from '../lib/providerChargeTicket.js'
 import {
   ClipperInsufficientFunds,
   reserveClipperRenders,
@@ -90,7 +90,7 @@ function bolehAksesClipper(kind: 'clipper-plan' | 'clipper', id: string, userId:
 }
 
 function tidakDitemukan(res: Response, label: string): Response {
-  return res.status(404).json({ error: `${label} tidak ditemukan untuk akun ini`, code: 'not_found' })
+  return res.status(404).json({ error: pesanJobTidakDitemukan(label), code: 'not_found' })
 }
 
 /** Saring daftar upstream ke item milik pemanggil saja (anti-IDOR riwayat). */
@@ -211,6 +211,22 @@ router.post('/plans', authenticateToken, async (req: AuthRequest, res: Response)
   if (!userId) return res.status(401).json({ error: 'Unauthorized' })
   try {
     const body = pick(req.body, PLAN_FIELDS)
+    // Analisis gratis berkunci server: jumlah klip dibatasi katalog UI
+    // (maks 15, sama dengan batch render) supaya satu plan tidak meminta
+    // analisis tanpa batas atas biaya operator.
+    if (body.targetClips !== undefined
+      && (!Number.isInteger(Number(body.targetClips)) || Number(body.targetClips) < 1 || Number(body.targetClips) > 15)) {
+      return res.status(400).json({ error: 'targetClips harus 1–15', code: 'invalid_request' })
+    }
+    for (const key of ['minSeconds', 'maxSeconds'] as const) {
+      if (body[key] !== undefined && !(Number(body[key]) > 0)) {
+        return res.status(400).json({ error: `${key} harus lebih dari 0`, code: 'invalid_request' })
+      }
+    }
+    if (body.minSeconds !== undefined && body.maxSeconds !== undefined
+      && Number(body.minSeconds) > Number(body.maxSeconds)) {
+      return res.status(400).json({ error: 'minSeconds tidak boleh lebih besar dari maxSeconds', code: 'invalid_request' })
+    }
     if (typeof body.url !== 'string' || !body.url.trim()) {
       return res.status(400).json({ error: 'url video wajib diisi', code: 'invalid_request' })
     }

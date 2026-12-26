@@ -92,6 +92,17 @@ test('perintah aplikasi staging: env allowlist, sandbox bwrap atau gagal tertutu
       ['ABSENSI_DB', 'ABSENSI_SEED_PLACEHOLDERS', 'HOME', 'LANG', 'PATH', 'PORT', 'PYTHONDONTWRITEBYTECODE', 'TMPDIR'],
       'tidak ada secret server di env proses artefak',
     )
+    // Default (env tidak diset) dan 'auto' kini FAIL-CLOSED sama seperti
+    // 'require': tidak pernah perintah tanpa sandbox.
+    for (const mode of [undefined, 'auto', 'require', 'nilai-aneh'] as const) {
+      if (mode === undefined) delete process.env.MAAM_STAGING_SANDBOX
+      else process.env.MAAM_STAGING_SANDBOX = mode
+      const hasil = perintahAplikasiStaging('/tmp/grup', 'app.py', 8901)
+      assert.ok(
+        hasil === null || hasil.sandboxed === true,
+        `mode=${String(mode)} tidak boleh fallback tanpa sandbox`,
+      )
+    }
     process.env.MAAM_STAGING_SANDBOX = 'require'
     const wajib = perintahAplikasiStaging('/tmp/grup', 'app.py', 8901)
     if (wajib !== null) {

@@ -8,7 +8,7 @@
 // ditulis ke log, dan host upstream tetap (tidak ada SSRF).
 import { Router, Request, Response } from 'express'
 import { decideCredential } from '../lib/providerRelay.js'
-import { canAccessProviderJob, noteChargeTicketJob, recordProviderJobOwner, releaseChargeTicket } from '../lib/providerChargeTicket.js'
+import { canAccessProviderJob, noteChargeTicketJob, pesanJobTidakDitemukan, recordProviderJobOwner, releaseChargeTicket } from '../lib/providerChargeTicket.js'
 import { SML_MODEL_PRICES, isSmlModel } from '../../shared/pricing.js'
 import { userIdFromToken } from '../lib/appToken.js'
 import { isAdminUser } from '../lib/providerMasterKey.js'
@@ -67,7 +67,7 @@ async function teruskan(
   if (keputusan.kind === 'server' && statusJobId) {
     const uid = appUserId(req)
     if (!canAccessProviderJob('sml', statusJobId, uid, !!uid && isAdminUser(uid))) {
-      res.status(404).json({ ok: false, error: 'Job ARKX SML tidak ditemukan untuk akun ini' })
+      res.status(404).json({ ok: false, error: pesanJobTidakDitemukan('Job ARKX SML') })
       return
     }
   }

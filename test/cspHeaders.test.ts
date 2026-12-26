@@ -66,6 +66,37 @@ test('CSP nginx sama persis dengan konstanta server (main + studio)', () => {
   }
 })
 
+test('style/connect diketatkan: style-src-elem eksplisit, tanpa ws/wss', () => {
+  const direktif = (csp: string, nama: string) =>
+    csp.split(';').map((d) => d.trim()).find((d) => d.startsWith(`${nama} `))
+  // Elemen <style>/<link> diatur style-src-elem di browser modern: nilainya
+  // harus sama persis dengan style-src (hash yang sama, tanpa unsafe-inline)
+  // supaya tidak ada jalur elemen yang lebih longgar dari yang diaudit.
+  assert.equal(direktif(MAIN_CSP, 'style-src-elem'), direktif(MAIN_CSP, 'style-src')?.replace('style-src', 'style-src-elem'))
+  assert.ok(!/style-src-elem [^;]*'unsafe-inline'/.test(MAIN_CSP))
+  assert.ok(!/\bwss?:/.test(MAIN_CSP), 'CSP utama tanpa ws:/wss: (tidak ada WebSocket)')
+  assert.equal(direktif(MAIN_CSP, 'connect-src'), "connect-src 'self' https: blob: data:")
+  // Studio: bundelnya tidak memakai WebSocket/iframe eksternal.
+  assert.ok(!/\bwss?:/.test(STUDIO_CSP), 'CSP studio tanpa ws:/wss:')
+  assert.equal(direktif(STUDIO_CSP, 'frame-src'), "frame-src 'self'")
+  assert.equal(direktif(STUDIO_CSP, 'connect-src'), "connect-src 'self' https:")
+  assert.ok(direktif(STUDIO_CSP, 'style-src-elem'), 'studio style-src-elem eksplisit')
+})
+
+test('vhost staging terpisah siap terapkan + script verifikasi ada', () => {
+  const staging = baca('nginx/staging.arkxmotion-studio.win.conf')
+  assert.match(staging, /server_name staging\.arkxmotion-studio\.win;/)
+  assert.match(staging, /location \^~ \/staging\/ \{[^}]*proxy_pass http:\/\/127\.0\.0\.1:8890;/s)
+  assert.ok(!staging.includes('add_header Content-Security-Policy'),
+    'vhost staging tidak boleh memasang CSP nginx (router memasang sandbox)')
+  assert.match(staging, /location \/ \{\s*return 404;/, 'selain /staging/ harus 404')
+  assert.match(staging, /ssl_certificate \/etc\/letsencrypt\/live\/staging\.arkxmotion-studio\.win\//)
+  const skrip = baca('scripts/verify-nginx-csp.sh')
+  assert.match(skrip, /--live/)
+  assert.match(skrip, /--staging/)
+  assert.match(baca('docs/staging-origin.md'), /MAAM_STAGING_ORIGIN=https:\/\/staging\.arkxmotion-studio\.win/)
+})
+
 test('nginx: staging/media-proxy/watermark tidak diiris CSP utama', () => {
   const conf = baca('nginx/arkxmotion-studio.conf')
   for (const lokasi of ['location ^~ /staging/ {', 'location = /api/maam/media-proxy {',

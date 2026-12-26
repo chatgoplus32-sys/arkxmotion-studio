@@ -2,7 +2,7 @@ import { Router, Request, Response } from 'express'
 import db from '../db.js'
 import { describeFetchError, fetchWithProviderRetry } from '../lib/fetchTimeout.js'
 import { decideCredential, settleTicket } from '../lib/providerRelay.js'
-import { releaseChargeTicket } from '../lib/providerChargeTicket.js'
+import { canAccessProviderJob, pesanJobTidakDitemukan, releaseChargeTicket } from '../lib/providerChargeTicket.js'
 import { walletUserIdFor } from '../lib/effectiveWallet.js'
 import { isAdminUser } from '../lib/providerMasterKey.js'
 import { userIdFromToken } from '../lib/appToken.js'
@@ -319,12 +319,11 @@ router.get('/status/:taskId', async (req: Request, res: Response) => {
   if (keputusan.kind === 'reject') return res.status(keputusan.status).json({ status: 'error', success: false, code: keputusan.code, error: keputusan.error })
   if (keputusan.kind !== 'server') return res.status(500).json({ status: 'error', success: false, error: 'Kredensial ARKX Drghi server tidak tersedia' })
   const userId = appUserId(req)
-  const owner = db.prepare('SELECT user_id FROM dirghi_task_owner WHERE task_id = ?').get(taskId) as { user_id: number } | undefined
-  if (!owner && !(userId && isAdminUser(userId))) {
-    return res.status(404).json({ status: 'error', success: false, code: 'TASK_NOT_FOUND', error: 'Task ARKX Drghi tidak ditemukan untuk akun ini' })
-  }
-  if (owner && userId && owner.user_id !== userId && !isAdminUser(userId)) {
-    return res.status(404).json({ status: 'error', success: false, code: 'TASK_NOT_FOUND', error: 'Task ARKX Drghi tidak ditemukan untuk akun ini' })
+  // Kepemilikan dari semua bukti server (owner Dirghi, tiket charge, notif)
+  // + wallet induk akun add-on; job lama tanpa bukti ditolak jelas dan
+  // hanya bisa diklaim manual oleh admin, bukan diklaim sendiri.
+  if (!canAccessProviderJob('dirghi', taskId, userId, !!userId && isAdminUser(userId))) {
+    return res.status(404).json({ status: 'error', success: false, code: 'TASK_NOT_FOUND', error: pesanJobTidakDitemukan('Task ARKX Drghi') })
   }
   try {
     const { response, data } = await upstreamJson(`/api/v1/video/status/${encodeURIComponent(taskId)}`, keputusan.secret, { method: 'GET' }, false)

@@ -7,9 +7,11 @@
  *
  * Artefak adalah kode tak tepercaya (hasil AI): halaman HTML-nya disajikan
  * router dengan CSP sandbox origin buram, dan aplikasi Python-nya
- * dijalankan di sandbox bubblewrap bila tersedia (filesystem hanya folder
- * grup + runtime read-only, env allowlist, batas sumber daya) — bukan
- * sebagai user server yang bisa membaca .env/DB aplikasi utama.
+ * dijalankan di sandbox bubblewrap (filesystem hanya folder grup +
+ * runtime read-only, env allowlist, batas sumber daya) — bukan sebagai
+ * user server yang bisa membaca .env/DB aplikasi utama. Bila sandbox
+ * tidak bisa dipakai, aplikasi TIDAK dijalankan (fail-closed), kecuali
+ * operator secara eksplisit mengizinkan tanpa sandbox lewat env.
  */
 import fs from 'node:fs'
 import path from 'node:path'
@@ -127,9 +129,13 @@ export function siapkanStaging(groupId: number): { folder: string; file: number 
 }
 
 // ─── Sandbox aplikasi staging (bubblewrap) ─────────────────────────────────
-// MAAM_STAGING_SANDBOX: 'auto' (default: pakai bwrap bila probe berhasil,
-// selain itu jalan tanpa sandbox + log peringatan), 'require' (gagal
-// tertutup: aplikasi tidak dijalankan tanpa sandbox), 'off' (legacy).
+// MAAM_STAGING_SANDBOX: default (tidak diset / 'auto' / 'require' / nilai
+// tak dikenal) = FAIL-CLOSED: aplikasi artefak hanya jalan di dalam
+// bubblewrap; bila probe gagal, aplikasi tidak dijalankan sama sekali.
+// Jalan tanpa sandbox hanya bila operator EKSPLISIT menyetel 'off' atau
+// 'allow-unsandboxed' (mis. mesin dev tanpa user-namespace) — fallback
+// diam-diam ke proses tak ter-sandbox adalah celah, bukan kenyamanan:
+// artefak adalah kode tak tepercaya hasil AI.
 // Probe dijalankan sekali: bwrap harus benar-benar bisa menjalankan
 // python3 di dalam sandbox di mesin ini (user-namespace bisa dimatikan
 // kernel/container, dan itu tidak terlihat dari sekadar binary ada).
@@ -200,9 +206,10 @@ function sandboxBisa(folder: string, port: number): boolean {
 
 /** Perintah menjalankan aplikasi staging, atau null bila sandbox wajib tapi tidak bisa. */
 export function perintahAplikasiStaging(folder: string, py: string, port: number): PerintahStaging | null {
-  const mode = (process.env.MAAM_STAGING_SANDBOX || 'auto').trim().toLowerCase()
+  const mode = (process.env.MAAM_STAGING_SANDBOX || '').trim().toLowerCase()
+  const izinkanTanpaSandbox = mode === 'off' || mode === 'allow-unsandboxed'
   const env = envAplikasi(folder, port)
-  if (mode !== 'off' && sandboxBisa(folder, port)) {
+  if (!izinkanTanpaSandbox && sandboxBisa(folder, port)) {
     // Batas sumber daya di dalam sandbox bila prlimit ada: CPU, memori
     // virtual, ukuran file, jumlah fd/proses — aplikasi artefak yang
     // berputar liar tidak boleh menghabiskan VPS.
@@ -212,10 +219,12 @@ export function perintahAplikasiStaging(folder: string, py: string, port: number
       : ['python3', py]
     return { cmd: 'bwrap', args: argsBwrap(folder, port, perintah), env, sandboxed: true }
   }
-  if (mode === 'require') return null
-  if (mode !== 'off') {
-    console.warn('[maam-staging] bubblewrap tidak bisa dipakai di mesin ini; aplikasi staging jalan TANPA sandbox filesystem (set MAAM_STAGING_SANDBOX=require untuk gagal tertutup)')
+  if (!izinkanTanpaSandbox) {
+    // Fail-closed: tanpa bubblewrap, kode artefak tidak dijalankan.
+    console.warn('[maam-staging] bubblewrap tidak bisa dipakai di mesin ini; aplikasi staging TIDAK dijalankan (fail-closed). Set MAAM_STAGING_SANDBOX=allow-unsandboxed hanya bila operator sadar risikonya.')
+    return null
   }
+  console.warn('[maam-staging] MAAM_STAGING_SANDBOX eksplisit mengizinkan tanpa sandbox; aplikasi staging jalan TANPA sandbox filesystem')
   return { cmd: 'python3', args: [path.join(folder, py)], env, sandboxed: false }
 }
 
@@ -243,7 +252,7 @@ export function jalankanAplikasiStaging(groupId: number): boolean {
   const port = 8900 + (groupId % 100)
   const perintah = perintahAplikasiStaging(folder, py, port)
   if (!perintah) {
-    console.warn(`[maam-staging] aplikasi grup ${groupId} tidak dijalankan: sandbox wajib tapi bubblewrap tidak bisa dipakai`)
+    console.warn(`[maam-staging] aplikasi grup ${groupId} tidak dijalankan: bubblewrap tidak bisa dipakai dan tidak ada izin eksplisit tanpa sandbox (fail-closed)`)
     return false
   }
   const proc = spawn(perintah.cmd, perintah.args, {

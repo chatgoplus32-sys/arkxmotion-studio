@@ -47,7 +47,7 @@ before(async () => {
   // — stub ke alamat publik, pola yang sama dengan test/ssrfGuard.test.ts.
   // Guard produksi tetap fail-closed untuk host yang benar-benar tidak resolve.
   ;(dns as any).lookup = async (host: string, opts?: any) => {
-    if (host === 'bks-epo1234.adobe.io') return [{ address: '93.184.216.34', family: 4 }]
+    if (host.endsWith('.adobe.io')) return [{ address: '93.184.216.34', family: 4 }]
     return (originalLookup as any)(host, opts)
   }
   server = app.listen(0)
@@ -62,6 +62,9 @@ beforeEach(() => {
     // ini ikut mencegat request test sendiri dan semua test "lolos" palsu.
     if (String(input).startsWith(base)) return originalFetch(input, init)
     upstreamCalls.push({ url: String(input), init: init || {} })
+    if (String(input).includes('/redirect-evil')) {
+      return new Response(null, { status: 302, headers: { Location: 'https://169.254.169.254/latest/meta-data/' } })
+    }
     return jsonResponse({ ok: true, data: { status: 'COMPLETED' } }, 200, {
       'x-task-status': 'COMPLETED',
     })
@@ -134,7 +137,10 @@ test('POST login + URL submit Adobe → 200, header upstream dari x-firefly-toke
   assert.equal(upstreamCalls.length, 1)
   assert.equal(upstreamCalls[0].url, 'https://firefly-3p.ff.adobe.io/v2/3p-videos/generate-async')
   // Header kustom dari body TIDAK boleh menimpa Authorization server.
-  assert.equal(upstreamCalls[0].init.headers.Authorization, 'Bearer adobe-token-123')
+  assert.equal(upstreamCalls[0].init.headers.authorization, 'Bearer adobe-token-123')
+  // Koneksi di-pin ke IP hasil validasi (dispatcher), bukan resolve ulang.
+  assert.ok(upstreamCalls[0].init.dispatcher, 'upstream fetch memakai dispatcher pin-IP')
+  assert.equal(upstreamCalls[0].init.redirect, 'manual')
   assert.equal(upstreamCalls[0].init.headers['x-api-key'], 'clio-playground-web')
 })
 
@@ -167,4 +173,14 @@ test('GET path traversal / URL absolut → 400', async () => {
     assert.equal(res.status, 400, `path=${bad}`)
   }
   assert.equal(upstreamCalls.length, 0)
+})
+
+test('POST login + upstream redirect ke metadata cloud → 502, hop jahat tidak di-fetch', async () => {
+  const res = await postFirefly(
+    { url: 'https://firefly-3p.ff.adobe.io/redirect-evil', method: 'GET', pollMode: true },
+    { ...AUTH, 'X-Firefly-Token': 'adobe-token-123' },
+  )
+  assert.equal(res.status, 502)
+  assert.equal(upstreamCalls.length, 1)
+  assert.equal(upstreamCalls.some((c) => c.url.includes('169.254')), false)
 })

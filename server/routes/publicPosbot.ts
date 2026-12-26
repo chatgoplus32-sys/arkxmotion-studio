@@ -1,7 +1,8 @@
 import { Router, Request, Response } from 'express'
 import { describeFetchError, fetchWithProviderRetry } from '../lib/fetchTimeout.js'
 import { decideCredential, isConsumingRequest, jobIdFromRelayBody, relayUpstreamUrl, settleTicket, statusJobIdFromSubpath } from '../lib/providerRelay.js'
-import { canAccessProviderJob, recordProviderJobOwner } from '../lib/providerChargeTicket.js'
+import { canAccessProviderJob, pesanJobTidakDitemukan, recordProviderJobOwner } from '../lib/providerChargeTicket.js'
+import { validatePosbotSubmitParams } from '../../shared/relayParamBinding.js'
 import { userIdFromToken } from '../lib/appToken.js'
 import { isAdminUser, providerLabel } from '../lib/providerMasterKey.js'
 
@@ -38,6 +39,16 @@ router.all('/', async (req: Request, res: Response) => {
   const subpath = String(req.query.path).replace(/\/$/, '')
 
   const consuming = isConsumingRequest('posbot', req.method, subpath)
+  // Binding durasi/resolusi/mode tarif rata: submit berkunci server harus
+  // persis spek katalog model yang dibayar, divalidasi SEBELUM tiket
+  // diklaim supaya penolakan tidak mengonsumsi jatah. Kunci member sendiri
+  // dan admin tidak dibatasi (bukan uang operator / pemilik kunci).
+  const appHeaderAwal = req.headers['x-app-token']
+  const appUserIdAwal = userIdFromToken(Array.isArray(appHeaderAwal) ? appHeaderAwal[0] : appHeaderAwal)
+  if (consuming && !clientKey && !(appUserIdAwal && isAdminUser(appUserIdAwal))) {
+    const salahParam = validatePosbotSubmitParams(req.body)
+    if (salahParam) return res.status(400).json({ success: false, error: salahParam })
+  }
   const keputusan = decideCredential('posbot', req, !!clientKey, consuming)
   // Anti-IDOR: status job berkredensial server hanya untuk pemiliknya.
   // Kunci member sendiri tidak diikat (upstream menegakkan kepemilikan akun).
@@ -46,7 +57,7 @@ router.all('/', async (req: Request, res: Response) => {
   if (keputusan.kind === 'server') {
     const jobId = statusJobIdFromSubpath('posbot', subpath)
     if (jobId && !canAccessProviderJob('posbot', jobId, appUserId, !!appUserId && isAdminUser(appUserId))) {
-      return res.status(404).json({ success: false, error: 'Job ARKX PSbot tidak ditemukan untuk akun ini' })
+      return res.status(404).json({ success: false, error: pesanJobTidakDitemukan('Job ARKX PSbot') })
     }
   }
   if (keputusan.kind === 'reject') {

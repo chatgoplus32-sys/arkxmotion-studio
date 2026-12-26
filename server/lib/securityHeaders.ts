@@ -11,13 +11,25 @@
  * - script-src-attr 'none': handler inline (onclick= dsb.) tidak dipakai.
  * - style-src TANPA 'unsafe-inline': tiga <style> statis yang memang ada
  *   (index.html, LandingPage, HealthAnimPage) diizinkan lewat hash.
+ *   style-src-elem dinyatakan eksplisit dengan nilai yang sama persis,
+ *   supaya elemen <style>/<link> tidak pernah ikut longgar bila style-src
+ *   suatu hari diubah untuk kebutuhan lain (browser modern memakai
+ *   style-src-elem untuk elemen, style-src tinggal fallback lama).
  *   style-src-attr tetap 'unsafe-inline' karena React style={{...}}
- *   dipakai di mana-mana — itu sisa yang disadari.
- * - connect-src tanpa wss: blanket (tidak ada WebSocket di frontend utama)
- *   tapi tetap https: — frontend memanggil banyak API provider langsung
- *   dan mengunduh media hasil dari CDN provider yang host-nya beragam;
- *   allowlist host akan mematahkan generate. blob:/data: untuk fetch
- *   object-URL lokal.
+ *   dipakai di mana-mana — itu sisa yang disadari; mencabutnya butuh
+ *   migrasi semua inline style ke class/CSS variable, bukan sekadar CSP.
+ * - connect-src tanpa ws:/wss: blanket (tidak ada WebSocket/EventSource
+ *   di frontend utama — terverifikasi grep src/) tapi tetap https: —
+ *   frontend memanggil API provider langsung (generativelanguage,
+ *   securetoken, riverside.com, supabase oneover, kieai.redpandaai,
+ *   backend galleri5, unpkg/jsdelivr untuk core ffmpeg/onnx,
+ *   huggingface untuk model) DAN mengunduh media hasil dari CDN provider
+ *   yang host-nya dinamis per job (download-zip, backgroundTasks,
+ *   ffmpeg-compress fetchAsVideoFile, presigned upload markastools/
+ *   riverside). Allowlist host hari ini akan mematahkan unduhan hasil
+ *   itu. Syarat mencabut https:: semua unduhan/upload dinamis itu lewat
+ *   proxy same-origin dulu, baru connect-src bisa jadi allowlist host
+ *   tetap di atas. blob:/data: untuk fetch object-URL/data-URL lokal.
  * - frame-src hanya 'self' + origin staging terpisah yang direncanakan:
  *   iframe yang ada hanya pratinjau staging & mesin watermark same-origin.
  *
@@ -34,6 +46,10 @@ export const MAIN_CSP =
   "'sha256-3WVvoUr7/Sj+Q9581ZGgEUnU5/sJgIZgunsTgPLOkAI=' 'sha256-aYaVPxVhL2ezGxir7jOgiWgpbMj5ASRGiK0QT/XjnV8=' " +
   "'sha256-8sYHDDJdEOzNKGJRxNCmS9Z4Zgw8Ezqf5YWIl+xnE9g=' " +
   "'sha256-D44mgKe1Cua7OO4/lnT6Q0d0GY/H1eSfB/87VWWC3WE='; " +
+  "style-src-elem 'self' https://fonts.googleapis.com " +
+  "'sha256-3WVvoUr7/Sj+Q9581ZGgEUnU5/sJgIZgunsTgPLOkAI=' 'sha256-aYaVPxVhL2ezGxir7jOgiWgpbMj5ASRGiK0QT/XjnV8=' " +
+  "'sha256-8sYHDDJdEOzNKGJRxNCmS9Z4Zgw8Ezqf5YWIl+xnE9g=' " +
+  "'sha256-D44mgKe1Cua7OO4/lnT6Q0d0GY/H1eSfB/87VWWC3WE='; " +
   "style-src-attr 'unsafe-inline'; " +
   "img-src 'self' data: blob: https:; font-src 'self' data: https://fonts.gstatic.com; " +
   "connect-src 'self' https: blob: data:; worker-src 'self' blob:; " +
@@ -43,13 +59,19 @@ export const MAIN_CSP =
 /**
  * CSP ARKX AUTO Studio (/studio/): aplikasi statis terpisah dengan banyak
  * skrip/style inline bawaan bundelnya dan gerbang Pro di server. Selama
- * bundel itu belum dipecah jadi file eksternal, 'unsafe-inline' di sini
- * belum bisa dicabut tanpa mematahkan studio — dicatat sebagai sisa.
+ * bundel itu belum dipecah jadi file eksternal, 'unsafe-inline' untuk
+ * script/style element di sini belum bisa dicabut tanpa mematahkan studio
+ * (bundel membuat <style> dinamis) — dicatat sebagai sisa. Yang sudah
+ * diketatkan: connect-src tanpa wss: (bundel studio tidak memakai
+ * WebSocket) dan frame-src hanya 'self' (tidak ada iframe eksternal di
+ * bundel studio); style-src-elem/-attr dinyatakan eksplisit.
  */
 export const STUDIO_CSP =
   "default-src 'self'; base-uri 'self'; object-src 'none'; frame-ancestors 'self'; form-action 'self'; " +
   "script-src 'self' 'unsafe-inline' blob: https://telegram.org; " +
   "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; " +
+  "style-src-elem 'self' 'unsafe-inline' https://fonts.googleapis.com; " +
+  "style-src-attr 'unsafe-inline'; " +
   "img-src 'self' data: blob: https:; font-src 'self' data: https://fonts.gstatic.com; " +
-  "connect-src 'self' wss: https:; worker-src 'self' blob:; " +
-  "media-src 'self' blob: data: https:; frame-src 'self' https:;"
+  "connect-src 'self' https:; worker-src 'self' blob:; " +
+  "media-src 'self' blob: data: https:; frame-src 'self'; manifest-src 'self'"

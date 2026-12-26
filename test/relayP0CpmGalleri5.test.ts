@@ -186,11 +186,15 @@ test('P0-3 generate dengan tiket user lain → 402', async () => {
   assert.equal(calls.length, 0)
 })
 
-test('P0-3 generate dengan tiket model lain → 402 (anti-arbitrase)', async () => {
+test('P0-3 generate dengan tiket model lain → ditolak sebelum klaim (anti-arbitrase)', async () => {
   const usageId = buatUsageCP(USER_ID, 'dreamina-seedance-2.0', 700)
   const r = await post('/api/public/createpulse?action=generate', userToken,
     { model: 'model-mahal-lain', prompt: 'x' }, { 'X-Provider-Charge': String(usageId) })
-  assert.equal(r.status, 402)
+  // Model di luar katalog kunci server ditolak 400 oleh binding parameter
+  // sebelum tiket diklaim (sebelumnya 402 mismatch tiket) — tiket tetap
+  // utuh dan upstream tidak disentuh.
+  assert.equal(r.status, 400)
+  assert.match(String(r.data.error), /katalog/)
   assert.equal(calls.length, 0)
 })
 

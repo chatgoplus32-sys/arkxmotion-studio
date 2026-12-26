@@ -1,7 +1,8 @@
 import { describeFetchError, fetchWithProviderRetry } from '../lib/fetchTimeout.js'
 import { Router, Request, Response } from 'express'
 import { decideCredential, isConsumingRequest, jobIdFromRelayBody, relayUpstreamUrl, settleTicket, statusJobIdFromSubpath } from '../lib/providerRelay.js'
-import { canAccessProviderJob, recordProviderJobOwner } from '../lib/providerChargeTicket.js'
+import { canAccessProviderJob, pesanJobTidakDitemukan, recordProviderJobOwner } from '../lib/providerChargeTicket.js'
+import { validateSeaviSubmitParams } from '../../shared/relayParamBinding.js'
 import { userIdFromToken } from '../lib/appToken.js'
 import { isAdminUser, providerLabel } from '../lib/providerMasterKey.js'
 
@@ -32,6 +33,14 @@ router.all('/', async (req: Request, res: Response) => {
   const subpath = String(req.query.path).replace(/\/$/, '')
 
   const consuming = isConsumingRequest('seavi', req.method, subpath)
+  // Binding durasi/aspek tarif rata per model (lihat publicPosbot):
+  // validasi spek katalog sebelum klaim tiket, jalur kunci server saja.
+  const appHeaderAwal = req.headers['x-app-token']
+  const appUserIdAwal = userIdFromToken(Array.isArray(appHeaderAwal) ? appHeaderAwal[0] : appHeaderAwal)
+  if (consuming && !clientKey && !(appUserIdAwal && isAdminUser(appUserIdAwal))) {
+    const salahParam = validateSeaviSubmitParams(req.body)
+    if (salahParam) return res.status(400).json({ ok: false, error: salahParam })
+  }
   const keputusan = decideCredential('seavi', req, !!clientKey, consuming)
   // Anti-IDOR: status job berkredensial server hanya untuk pemiliknya.
   // Kunci member sendiri tidak diikat (upstream menegakkan kepemilikan akun).
@@ -40,7 +49,7 @@ router.all('/', async (req: Request, res: Response) => {
   if (keputusan.kind === 'server') {
     const jobId = statusJobIdFromSubpath('seavi', subpath)
     if (jobId && !canAccessProviderJob('seavi', jobId, appUserId, !!appUserId && isAdminUser(appUserId))) {
-      return res.status(404).json({ ok: false, error: 'Job ARKX SV labs tidak ditemukan untuk akun ini' })
+      return res.status(404).json({ ok: false, error: pesanJobTidakDitemukan('Job ARKX SV labs') })
     }
   }
   if (keputusan.kind === 'reject') {

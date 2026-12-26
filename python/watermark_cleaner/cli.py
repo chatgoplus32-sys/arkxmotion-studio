@@ -3,8 +3,8 @@
 CLI TOOL - PEMBERSIH WATERMARK RUNNINGHUB
 =============================================================================
 Contoh Perintah Penggunaan:
-1. Dari URL RunningHub:
-   python cli.py --url "https://rh-hk-images.xiaoyaoyou.com/.../output.mp4" --id "task_123"
+1. Dari URL RunningHub: TIDAK didukung lagi (fail-closed anti
+   DNS-rebinding) — server mengunduh ter-pin lalu memanggil mode --input.
 
 2. Dari File Video Lokal:
    python cli.py --input "my_video.mp4" --output "clean_video.mp4"
@@ -23,7 +23,7 @@ from pipeline import RunningHubPostProcessPipeline
 def main():
     parser = argparse.ArgumentParser(description="Pembersih Watermark RunningHub AI via FFmpeg")
     group = parser.add_mutually_exclusive_group(required=True)
-    group.add_argument("--url", type=str, help="URL video hasil render dari RunningHub")
+    group.add_argument("--url", type=str, help="Dimatikan (fail-closed): unduh lewat server, pakai --input file lokal")
     group.add_argument("--input", "-i", type=str, help="Path file video lokal yang ada watermarknya")
     group.add_argument("--batch", "-b", type=str, help="Folder berisi file .mp4 untuk dibersihkan sekaligus")
 

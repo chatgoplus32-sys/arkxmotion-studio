@@ -100,7 +100,13 @@ function ownerFrom(sql: string, params: unknown[]): number | null {
 /**
  * Pemilik job menurut catatan server, termasuk bukti lama sebelum tabel
  * owner ada (tiket charge, notif generate, owner Dirghi/UniverseAI,
- * tiket Nexabot, usage Clipper, draft Muller). Null = tidak dikenal.
+ * tiket Nexabot, job orchestrator Nexabot, usage Clipper, draft Muller).
+ * Null = tidak dikenal.
+ *
+ * `generation_job` SENGAJA tidak dipakai sebagai bukti: barisnya dicatat
+ * klien sendiri (POST /api/generation-jobs menerima jobId apa pun), jadi
+ * memakainya berarti siapa pun bisa mengklaim job orang lain hanya dengan
+ * mendaftarkan id-nya — IDOR lewat klaim.
  */
 export function providerJobOwnerId(provider: string, jobId: unknown): number | null {
   const id = String(jobId ?? '').trim()
@@ -111,8 +117,54 @@ export function providerJobOwnerId(provider: string, jobId: unknown): number | n
     ?? (provider === 'dirghi' ? ownerFrom('SELECT user_id FROM dirghi_task_owner WHERE task_id = ?', [id]) : null)
     ?? (provider === 'universeai' ? ownerFrom('SELECT user_id FROM universeai_task_owner WHERE task_id = ?', [id]) : null)
     ?? (provider === 'nexabot' ? ownerFrom('SELECT user_id FROM nexabot_charge_ticket WHERE job_id = ? ORDER BY updated_at DESC LIMIT 1', [id]) : null)
+    ?? (provider === 'nexabot' ? ownerFrom("SELECT user_id FROM nexabot_global_job WHERE provider_job_id = ? AND provider_job_id != '' ORDER BY id DESC LIMIT 1", [id]) : null)
     ?? (provider === 'clipper' ? ownerFrom("SELECT user_id FROM clipper_usage WHERE ref_id = ? AND kind = 'render' ORDER BY id DESC LIMIT 1", [id]) : null)
     ?? (provider === 'muller' ? ownerFrom('SELECT user_id FROM muller_script_owner WHERE script_id = ?', [id]) : null)
+}
+
+/**
+ * Pesan penolakan status/unduh job berkredensial server. Sama untuk job
+ * milik orang lain dan job lama tanpa catatan pemilik (tidak membocorkan
+ * keberadaan job), tapi menyebut jalur klaim manualnya dengan jelas:
+ * klaim mandiri tidak disediakan karena memegang id saja bukan bukti
+ * kepemilikan untuk provider non-capability.
+ */
+export function pesanJobTidakDitemukan(label: string): string {
+  return `${label} tidak ditemukan untuk akun ini. ` +
+    'Bila ini job lama dari sebelum pencatatan pemilik, hubungi admin untuk klaim manual.'
+}
+
+/** Provider yang job-nya boleh diklaim manual oleh admin. */
+export const PROVIDER_JOB_OWNER_PROVIDERS = new Set([
+  'posbot', 'seavi', 'kie', 'runninghub', 'createpulse', 'muse', 'clipper',
+  'clipper-plan', 'sml', 'muller', 'dirghi', 'universeai', 'nexabot',
+])
+
+/**
+ * Klaim manual job lama tanpa owner oleh admin (sudah diverifikasi admin
+ * di luar sistem, mis. dari bukti pembayaran member). Menolak menimpa
+ * pemilik yang sudah tercatat dari bukti mana pun — klaim hanya mengisi
+ * kekosongan, tidak pernah memindahkan job antar-member.
+ */
+export function claimProviderJobOwner(
+  provider: string, jobId: unknown, userId: number,
+): { ok: true; ownerId: number; alreadyOwned: boolean } | { ok: false; error: string } {
+  const id = String(jobId ?? '').trim().slice(0, 200)
+  if (!PROVIDER_JOB_OWNER_PROVIDERS.has(provider)) return { ok: false, error: `Provider ${provider} tidak dikenal.` }
+  if (!id) return { ok: false, error: 'jobId wajib diisi.' }
+  if (!Number.isInteger(userId) || userId <= 0) return { ok: false, error: 'userId tidak valid.' }
+  const user = ownerFrom('SELECT id AS user_id FROM users WHERE id = ?', [userId])
+  if (user == null) return { ok: false, error: `User ${userId} tidak ditemukan.` }
+  const existing = providerJobOwnerId(provider, id)
+  if (existing != null) {
+    if (existing === userId || existing === walletUserIdFor(userId)) {
+      recordProviderJobOwner(provider, id, existing)
+      return { ok: true, ownerId: existing, alreadyOwned: true }
+    }
+    return { ok: false, error: 'Job ini sudah tercatat milik akun lain; klaim ditolak.' }
+  }
+  recordProviderJobOwner(provider, id, userId)
+  return { ok: true, ownerId: userId, alreadyOwned: false }
 }
 
 /**
@@ -128,6 +180,10 @@ export function canAccessProviderJob(
   if (!userId) return false
   const owner = providerJobOwnerId(provider, jobId)
   if (owner == null) return false
+  // Backfill: bukti lama (tiket/notif/owner provider) dipersist ke tabel
+  // owner supaya pemeriksaan berikutnya satu sumber dan job lama yang sah
+  // tidak bergantung selamanya pada tabel bukti yang bisa dibersihkan.
+  recordProviderJobOwner(provider, jobId, owner)
   return owner === userId || owner === walletUserIdFor(userId)
 }
 

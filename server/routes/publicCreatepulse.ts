@@ -7,7 +7,8 @@ import { isAdminUser, masterKey } from '../lib/providerMasterKey.js'
 import { isPrivateHostname } from '../lib/ssrfGuard.js'
 import { walletUserIdFor } from '../lib/effectiveWallet.js'
 import { autoRefundUsage } from '../lib/autoRefund.js'
-import { canAccessProviderJob, recordProviderJobOwner } from '../lib/providerChargeTicket.js'
+import { canAccessProviderJob, pesanJobTidakDitemukan, recordProviderJobOwner } from '../lib/providerChargeTicket.js'
+import { validateCreatepulseSubmitParams } from '../../shared/relayParamBinding.js'
 
 // ─── Proxy CreatePulse (jalur Express) ──────────────────────────────────────
 // Semua kebijakan dan pencatatan ada di shared/createpulseUpstream.ts, dipakai
@@ -230,6 +231,12 @@ router.all('/{*path}', (req: Request, res: Response, next: NextFunction) => {
           if (!model) {
             return res.status(400).json({ error: 'model wajib diisi untuk generate kunci server' })
           }
+          // Binding tarif rata: hanya model katalog 10 detik yang dijual;
+          // durasi/aspek/field di luar itu ditolak sebelum tiket diklaim.
+          if (!isAdminUser(userId)) {
+            const salahParam = validateCreatepulseSubmitParams(body)
+            if (salahParam) return res.status(400).json({ error: salahParam })
+          }
           if (!isAdminUser(userId)) {
             const header = req.headers['x-provider-charge']
             const mentah = Array.isArray(header) ? header[0] : header
@@ -263,7 +270,7 @@ router.all('/{*path}', (req: Request, res: Response, next: NextFunction) => {
         const kunciKlien = clientApiKey(req)
         // Anti-IDOR: status batch kunci server hanya untuk pemiliknya.
         if (!kunciKlien && !canAccessProviderJob('createpulse', batchId, userId, isAdminUser(userId))) {
-          return res.status(404).json({ error: 'Batch CreatePulse tidak ditemukan untuk akun ini' })
+          return res.status(404).json({ error: pesanJobTidakDitemukan('Batch CreatePulse') })
         }
         const apiKey = kunciKlien || createpulseServerKey()
         if (!apiKey) {

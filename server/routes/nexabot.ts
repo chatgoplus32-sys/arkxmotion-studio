@@ -60,6 +60,7 @@ import {
 import { refundNexabotUsageId } from '../lib/nexabotPremium.js'
 import { siapkanPayloadOmniR2v } from '../lib/nexabotOmniR2vTrim.js'
 import { isOmniR2vPayload } from '../../shared/nexabotOmniR2v.js'
+import { validateNexabotSubmitParams } from '../../shared/relayParamBinding.js'
 import { SHORTS_DEFAULT_VOICE_ID, SHORTS_DEFAULT_VOICES } from '../../shared/shortsVoices.js'
 import { cropGambarKeRasio, cropGambarListKeRasio, normalisasiGambarKeJpeg, normalisasiHasilKeRasio } from '../lib/aspectCrop.js'
 import { recordUpstreamUsage, userIdFromRequest, type ResolvedCredential } from '../lib/nexabotUpstreamUsage.js'
@@ -1852,6 +1853,20 @@ router.post('/submit', async (req: Request, res: Response) => {
   } catch (e: any) {
     lepasReservasi(auth.accountId)
     return res.status(400).json({ ok: false, error: e?.message || 'Payload Video to Reference tidak valid.' })
+  }
+  // Binding durasi/resolusi tarif rata: kredensial server hanya melayani
+  // parameter katalog UI (durasi maks 15 detik, resolusi 720/1080), bukan
+  // rentang penuh upstream (60 detik). Kunci/cookie member sendiri dan
+  // admin tidak dibatasi. Divalidasi sebelum tiket diklaim.
+  if (auth.credential?.source === 'master' || auth.credential?.source === 'client-master') {
+    const peminta = userIdFromRequest(req)
+    if (!(peminta && isAdminUser(peminta))) {
+      const salahParam = validateNexabotSubmitParams(req.body)
+      if (salahParam) {
+        lepasReservasi(auth.accountId)
+        return res.status(400).json({ ok: false, error: salahParam })
+      }
+    }
   }
   const tiket = tiketServer(req, auth, 'submit', modelTagihSubmit(req.body))
   if (!tiket.ok) {

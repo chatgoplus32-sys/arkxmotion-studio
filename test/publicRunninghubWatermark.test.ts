@@ -6,9 +6,11 @@
 // traversal lewat validasi taskId + containment path.
 //
 // Pipeline Python asli tidak dijalankan di sini: PYTHON_EXECUTABLE diarahkan
-// ke skrip palsu yang membuat file clean_<id>.mp4 (cukup untuk menguji jalur
-// HTTP + validasi). Batas ukuran unduhan di pipeline.py diuji lewat py_compile
-// + validasi host/task di level route; perilaku streaming-nya tidak di-stub.
+// ke skrip palsu yang membuat file output dari --input file lokal. Unduhan
+// CDN dilakukan Node dengan koneksi ter-pin (anti TOCTOU DNS-rebinding:
+// Python tidak lagi menerima --url); upstream di-stub lewat globalThis.fetch
+// dan DNS host CDN di-stub ke IP publik, skrip palsu menegaskan ia menerima
+// --input (bukan --url) dan isi file raw hasil unduhan.
 //
 // Router di-import DINAMIS sesudah chdir ke temp dir, karena WATERMARK_OUTPUT_DIR
 // dihitung dari process.cwd() saat modul dievaluasi.
@@ -20,6 +22,7 @@ import jwt from 'jsonwebtoken'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import dns from 'node:dns/promises'
 
 process.env.JWT_SECRET = 'test-wm-secret'
 
@@ -37,6 +40,9 @@ app.use(express.json())
 
 let server: ReturnType<typeof app.listen>
 let base = ''
+const originalFetch = globalThis.fetch
+const originalLookup = dns.lookup
+let upstreamCalls: Array<{ url: string; init: any }> = []
 
 before(async () => {
   // Skrip palsu: parse --id/--output, tidur sebentar (untuk uji konkurensi),
@@ -45,23 +51,40 @@ before(async () => {
     FAKE_PYTHON,
     [
       '#!/bin/sh',
-      'id=""',
+      'input=""',
       'out=""',
       'prev=""',
       'for a in "$@"; do',
-      '  if [ "$prev" = "--id" ]; then id="$a"; prev=""; continue; fi',
+      '  if [ "$a" = "--url" ]; then echo "URL mentah ke Python dilarang" >&2; exit 9; fi',
+      '  if [ "$prev" = "--input" ]; then input="$a"; prev=""; continue; fi',
       '  if [ "$prev" = "--output" ]; then out="$a"; prev=""; continue; fi',
-      '  case "$a" in --id|--output) prev="$a";; esac',
+      '  case "$a" in --input|--output) prev="$a";; esac',
       'done',
+      'test -f "$input" || { echo "input lokal tidak ada: $input" >&2; exit 8; }',
+      'grep -q "ftyp" "$input" || { echo "isi raw bukan unduhan CDN" >&2; exit 7; }',
       'sleep "${FAKE_CLEAN_SLEEP:-0}"',
-      'mkdir -p "$out"',
-      "printf 'fake-mp4-content' > \"$out/clean_${id}.mp4\"",
+      'mkdir -p "$(dirname "$out")"',
+      "printf 'fake-mp4-content' > \"$out\"",
       '',
     ].join('\n'),
   )
   fs.chmodSync(FAKE_PYTHON, 0o755)
   fs.mkdirSync(path.join(TMP_ROOT, 'python', 'watermark_cleaner'), { recursive: true })
   process.env.PYTHON_EXECUTABLE = FAKE_PYTHON
+  ;(dns as any).lookup = async (host: string, opts?: any) => {
+    if (host.endsWith('.xiaoyaoyou.com')) return [{ address: '93.184.216.34', family: 4 }]
+    return (originalLookup as any)(host, opts)
+  }
+  globalThis.fetch = (async (input: any, init?: any) => {
+    if (String(input).startsWith(base)) return originalFetch(input, init)
+    upstreamCalls.push({ url: String(input), init: init || {} })
+    if (String(input).includes('/redirect-evil')) {
+      return new Response(null, { status: 302, headers: { Location: 'https://169.254.169.254/latest/meta-data/' } })
+    }
+    // Video MP4 palsu > 50KB dengan box ftyp (lolos cek header unduhan).
+    const body = Buffer.concat([Buffer.from('....ftypisom'), Buffer.alloc(60 * 1024, 1)])
+    return new Response(body, { status: 200, headers: { 'Content-Type': 'video/mp4', 'Content-Length': String(body.length) } })
+  }) as typeof fetch
   process.chdir(TMP_ROOT)
   const mod = await import('../server/routes/publicRunninghubWatermark.js')
   app.use('/api/public/runninghub/watermark-clean', mod.default)
@@ -71,6 +94,8 @@ before(async () => {
 })
 
 after(async () => {
+  globalThis.fetch = originalFetch
+  ;(dns as any).lookup = originalLookup
   await new Promise<void>((resolve) => server.close(() => resolve()))
   process.chdir(ORIGINAL_CWD)
   delete process.env.PYTHON_EXECUTABLE
@@ -124,6 +149,22 @@ test('POST /clean login + URL CDN sah → 200 dan file bersih dibuat', async () 
     fs.existsSync(path.join(TMP_ROOT, 'data', 'watermark_cleaned', 'clean_rh_task_123.mp4')),
     true,
   )
+  // Unduhan CDN ter-pin (dispatcher) dan file raw dibersihkan sesudahnya.
+  assert.ok(upstreamCalls.some((c) => c.url === GOOD_URL && c.init.dispatcher), 'unduhan CDN memakai dispatcher pin-IP')
+  const sisaRaw = fs.readdirSync(path.join(TMP_ROOT, 'data', 'watermark_cleaned')).filter((f) => f.startsWith('raw_'))
+  assert.deepEqual(sisaRaw, [])
+})
+
+test('POST /clean + CDN redirect ke metadata cloud → 500, hop jahat tidak di-fetch', async () => {
+  const sebelum = upstreamCalls.length
+  const res = await postClean(
+    { taskId: 'rh_redirect_evil', videoUrl: 'https://rh-hk-images.xiaoyaoyou.com/redirect-evil' },
+    AUTH,
+  )
+  assert.equal(res.status, 500)
+  const baru = upstreamCalls.slice(sebelum)
+  assert.equal(baru.length, 1)
+  assert.equal(baru.some((c) => c.url.includes('169.254')), false)
 })
 
 test('POST /clean 3 paralel (limit 2) → 2 sukses + 1 ditolak 429', async () => {

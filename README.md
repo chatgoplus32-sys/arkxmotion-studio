@@ -114,7 +114,15 @@ sudo nginx -t && sudo systemctl reload nginx
 Verifikasi dengan `curl -I https://arkxmotion-studio.win/` — harus ada
 `Strict-Transport-Security`, `Content-Security-Policy`, `Referrer-Policy`, dan
 `Permissions-Policy`. URL yang tidak dikenal juga harus mengembalikan status
-404 (bukan 200).
+404 (bukan 200). Cara lengkapnya (CSP live harus persis sama dengan repo,
+gerbang `/studio/`, staging tidak teriris CSP utama):
+
+```bash
+bash scripts/verify-nginx-csp.sh --live
+# origin staging terpisah (setelah DNS + sertifikat siap, lihat
+# docs/staging-origin.md):
+bash scripts/verify-nginx-csp.sh --live --staging https://staging.arkxmotion-studio.win
+```
 
 <!-- deploy retrigger 2026-12-20 -->
 <!-- deploy retrigger logo 2026-12-20 -->

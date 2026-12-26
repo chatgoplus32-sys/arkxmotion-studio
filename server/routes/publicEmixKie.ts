@@ -2,7 +2,8 @@ import { Router, type Request, type Response } from 'express'
 import { userIdFromToken } from '../lib/appToken.js'
 import { walletUserIdFor } from '../lib/effectiveWallet.js'
 import { isAdminUser, keyEligibility } from '../lib/providerMasterKey.js'
-import { canAccessProviderJob, claimChargeTicket, noteChargeTicketJob, recordProviderJobOwner, refundChargeTicketForJob, releaseChargeTicket } from '../lib/providerChargeTicket.js'
+import { canAccessProviderJob, claimChargeTicket, noteChargeTicketJob, pesanJobTidakDitemukan, recordProviderJobOwner, refundChargeTicketForJob, releaseChargeTicket } from '../lib/providerChargeTicket.js'
+import { validateKieSubmitParams } from '../../shared/relayParamBinding.js'
 import { autoRefundUsage } from '../lib/autoRefund.js'
 import {
   kieBodyCode,
@@ -188,6 +189,10 @@ router.post('/', async (req: Request, res: Response) => {
     // pembayaran, kecuali admin yang tidak dipotong. Baca/upload/status
     // cukup identitas + kelayakan di atas.
     if (action === 'submit' && !serverAdmin) {
+      // Binding tarif rata: model/mode resolusi/field submit harus katalog
+      // yang dijual, divalidasi sebelum tiket diklaim.
+      const salahParam = validateKieSubmitParams(payload)
+      if (salahParam) return res.status(400).json({ ok: false, error: salahParam })
       const cek = claimChargeTicket('kie', serverWalletUserId, chargeIdOf(req), payload?.model)
       if (!cek.ok) {
         return res.status(402).json({ ok: false, error: cek.reason || 'Pembayaran generate ini belum terverifikasi.' })
@@ -432,7 +437,7 @@ router.post('/', async (req: Request, res: Response) => {
       // Anti-IDOR: status job pool server hanya untuk pemiliknya. Kunci
       // member sendiri tidak diikat (upstream menegakkan akun pemilik).
       if (isServerKey && !canAccessProviderJob('kie', taskId, serverUserId, serverAdmin)) {
-        return res.status(404).json({ ok: false, error: 'Task Kie AI tidak ditemukan untuk akun ini' })
+        return res.status(404).json({ ok: false, error: pesanJobTidakDitemukan('Task Kie AI') })
       }
       const upstream = await fetch(kieRelayTarget('status', taskId)!.url, {
         method: 'GET',

@@ -3,7 +3,7 @@ import { Readable } from 'node:stream'
 import db from '../db.js'
 import { describeFetchError, fetchWithProviderRetry } from '../lib/fetchTimeout.js'
 import { decideCredential, settleTicket } from '../lib/providerRelay.js'
-import { releaseChargeTicket } from '../lib/providerChargeTicket.js'
+import { canAccessProviderJob, pesanJobTidakDitemukan, releaseChargeTicket } from '../lib/providerChargeTicket.js'
 import { walletUserIdFor } from '../lib/effectiveWallet.js'
 import { isAdminUser } from '../lib/providerMasterKey.js'
 import { userIdFromToken } from '../lib/appToken.js'
@@ -373,13 +373,11 @@ router.post('/generate', async (req: Request, res: Response) => {
 
 function cekKepemilikan(req: Request, res: Response, taskId: string): boolean {
   const userId = appUserId(req)
-  const owner = db.prepare('SELECT user_id FROM universeai_task_owner WHERE task_id = ?').get(taskId) as { user_id: number } | undefined
-  if (!owner && !(userId && isAdminUser(userId))) {
-    res.status(404).json({ status: 'error', success: false, code: 'TASK_NOT_FOUND', error: 'Task ARKX Studio tidak ditemukan untuk akun ini' })
-    return false
-  }
-  if (owner && userId && owner.user_id !== userId && !isAdminUser(userId)) {
-    res.status(404).json({ status: 'error', success: false, code: 'TASK_NOT_FOUND', error: 'Task ARKX Studio tidak ditemukan untuk akun ini' })
+  // Kepemilikan dari semua bukti server (owner UniverseAI, tiket charge,
+  // notif generate) + wallet induk akun add-on; job lama tanpa bukti
+  // ditolak jelas dan hanya bisa diklaim manual oleh admin.
+  if (!canAccessProviderJob('universeai', taskId, userId, !!userId && isAdminUser(userId))) {
+    res.status(404).json({ status: 'error', success: false, code: 'TASK_NOT_FOUND', error: pesanJobTidakDitemukan('Task ARKX Studio') })
     return false
   }
   return true

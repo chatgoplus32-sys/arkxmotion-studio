@@ -9,7 +9,7 @@ import crypto from 'node:crypto'
 import { mullerJobId } from '../lib/mullerJobId.js'
 import db from '../db.js'
 import { decideCredential } from '../lib/providerRelay.js'
-import { canAccessProviderJob, noteChargeTicketJob, recordProviderJobOwner, releaseChargeTicket } from '../lib/providerChargeTicket.js'
+import { canAccessProviderJob, noteChargeTicketJob, pesanJobTidakDitemukan, recordProviderJobOwner, releaseChargeTicket } from '../lib/providerChargeTicket.js'
 import { autoRefundUsage } from '../lib/autoRefund.js'
 import { biayaAkhirTaskMuller, settleMullerUsage } from '../lib/mullerSettle.js'
 import { userIdFromToken } from '../lib/appToken.js'
@@ -134,7 +134,7 @@ async function teruskan(
     if (init.method === 'GET' && jalur.startsWith('/tasks/')) {
       const jid = decodeURIComponent(jalur.slice('/tasks/'.length))
       if (!canAccessProviderJob('muller', jid, appId, admin)) {
-        res.status(404).json({ ok: false, error: 'Task ARKX Muller tidak ditemukan untuk akun ini' })
+        res.status(404).json({ ok: false, error: pesanJobTidakDitemukan('Task ARKX Muller') })
         return
       }
     }

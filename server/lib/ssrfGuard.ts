@@ -1,6 +1,6 @@
 import dns from 'node:dns/promises'
 import { BlockList, isIP } from 'node:net'
-import { Agent, fetch as undiciFetch } from 'undici'
+import { Agent } from 'undici'
 
 /**
  * Penjaga SSRF untuk relay publik — satu tempat untuk semua validasi URL/task.
@@ -59,6 +59,9 @@ function parseHttpUrl(raw: unknown): URL | null {
   }
   if (parsed.protocol !== 'https:') return null
   if (parsed.username || parsed.password) return null
+  // Hanya 443: host allowlist di port lain = pemindaian layanan lain di
+  // host yang sama, bukan API/CDN sahnya (pola fetchSafePublic).
+  if (parsed.port && Number(parsed.port) !== 443) return null
   if (isPrivateHostname(parsed.hostname)) return null
   return parsed
 }
@@ -188,10 +191,6 @@ export async function resolvePublicAddresses(
   return out
 }
 
-async function assertResolvesPublic(hostname: string): Promise<void> {
-  await resolvePublicAddresses(hostname)
-}
-
 /**
  * Lookup DNS yang HANYA mengembalikan alamat tervalidasi, apa pun hostname
  * yang ditanyakan stack jaringan. Inilah pin-nya: koneksi TCP/TLS pergi ke
@@ -237,12 +236,15 @@ export async function fetchPinned(
   if (addresses.length === 0) return fetch(url, init)
   const agent = new Agent({ connect: { lookup: pinnedLookup(addresses) as never } })
   try {
-    const res = await undiciFetch(url.toString(), {
-      ...(init as Record<string, unknown>),
+    // Global fetch Node adalah undici dan menerima `dispatcher` (pola yang
+    // sama dengan dispatcher proxy MAAM): koneksi tetap pergi ke IP pin,
+    // Host/SNI/verifikasi sertifikat tetap dari hostname URL.
+    const res = await fetch(url.toString(), {
+      ...init,
       dispatcher: agent,
-    } as never)
+    } as unknown as RequestInit)
     void agent.close().catch(() => {})
-    return res as unknown as Response
+    return res
   } catch (err) {
     void agent.close().catch(() => {})
     throw err
@@ -251,28 +253,45 @@ export async function fetchPinned(
 
 /**
  * URL Firefly yang boleh di-fetch: allowlist host Adobe + semua alamat hasil
- * resolve harus publik. Throw bila tidak lolos (dipakai route → 403).
+ * resolve harus publik. Varian Pin ikut mengembalikan alamat tervalidasi
+ * untuk di-pin ke koneksi (fetchPinned/fetchAllowlistedPinned) — validasi
+ * saja lalu fetch biasa masih TOCTOU: fetch me-resolve ulang dan jawaban
+ * DNS kedua bisa menunjuk IP internal. Throw bila tidak lolos (route → 403).
  */
-export async function assertAllowedFireflyUrl(raw: unknown): Promise<URL> {
+export async function validateAllowedFireflyUrlPin(
+  raw: unknown,
+): Promise<{ url: URL; addresses: ResolvedAddress[] }> {
   const parsed = parseHttpUrl(raw)
   if (!parsed || !isAllowedFireflyUrl(raw)) {
     throw new Error('URL target tidak diizinkan (hanya host Adobe)')
   }
-  await assertResolvesPublic(parsed.hostname)
-  return parsed
+  const addresses = await resolvePublicAddresses(parsed.hostname)
+  return { url: parsed, addresses }
+}
+
+export async function assertAllowedFireflyUrl(raw: unknown): Promise<URL> {
+  return (await validateAllowedFireflyUrlPin(raw)).url
 }
 
 /**
  * URL video watermark-clean yang boleh diunduh: allowlist CDN RunningHub +
- * semua alamat hasil resolve harus publik. Throw bila tidak lolos.
+ * semua alamat hasil resolve harus publik. Varian Pin untuk koneksi ter-pin
+ * (jangan serahkan URL mentah ke pengunduh lain yang me-resolve ulang,
+ * mis. requests.get di Python). Throw bila tidak lolos.
  */
-export async function assertAllowedCleanVideoUrl(raw: unknown): Promise<URL> {
+export async function validateAllowedCleanVideoUrlPin(
+  raw: unknown,
+): Promise<{ url: URL; addresses: ResolvedAddress[] }> {
   const parsed = parseHttpUrl(raw)
   if (!parsed || !isAllowedCleanVideoUrl(raw)) {
     throw new Error('videoUrl tidak diizinkan (hanya CDN RunningHub)')
   }
-  await assertResolvesPublic(parsed.hostname)
-  return parsed
+  const addresses = await resolvePublicAddresses(parsed.hostname)
+  return { url: parsed, addresses }
+}
+
+export async function assertAllowedCleanVideoUrl(raw: unknown): Promise<URL> {
+  return (await validateAllowedCleanVideoUrlPin(raw)).url
 }
 
 /** taskId yang aman dipakai sebagai bagian nama file. */
@@ -342,6 +361,90 @@ export async function fetchSafePublic(raw: string, init: RequestInit = {}, maxRe
     if (!loc) return res
     try { await res.body?.cancel() } catch { /* abaikan */ }
     current = new URL(loc, url).toString()
+  }
+  throw new Error('Terlalu banyak redirect')
+}
+
+/** Validator allowlist yang mengembalikan alamat tervalidasi untuk di-pin. */
+export type PinValidator = (
+  raw: string,
+) => Promise<{ url: URL; addresses: ResolvedAddress[] }>
+
+export interface FetchAllowlistedOptions {
+  maxRedirects?: number
+  /** Hasil validasi hop pertama yang sudah dilakukan pemanggil (hindari resolve ganda). */
+  initial?: { url: URL; addresses: ResolvedAddress[] }
+  /**
+   * Dispatcher proxy (MAAM): resolusi DNS target terjadi di sisi proxy,
+   * jadi pin IP lokal tidak bisa diterapkan — koneksi CONNECT memakai
+   * hostname. Allowlist + validasi resolve publik tetap jalan tiap hop;
+   * sisa risiko rebinding ada di jaringan proxy, bukan VPS ini.
+   */
+  dispatcher?: unknown
+  /** Buang Authorization/Cookie saat redirect lintas origin (default true, paritas fetch bawaan). */
+  stripSensitiveOnCrossOrigin?: boolean
+}
+
+function headersToRecord(headers: RequestInit['headers']): Record<string, string> {
+  const out: Record<string, string> = {}
+  if (!headers) return out
+  new Headers(headers as ConstructorParameters<typeof Headers>[0]).forEach((v, k) => { out[k] = v })
+  return out
+}
+
+/**
+ * Fetch jalur allowlist dengan pin IP + redirect manual: tiap hop
+ * divalidasi ulang oleh `validatePin` (allowlist host + resolve publik)
+ * dan koneksinya di-pin ke alamat hasil validasi hop itu. Ini menutup
+ * TOCTOU DNS-rebinding yang tersisa bila pemanggil hanya memvalidasi
+ * lalu `fetch` biasa (resolve kedua dikendalikan penyerang) atau
+ * membiarkan fetch mengikuti redirect ke host di luar allowlist.
+ * Semantik redirect meniru fetch bawaan: 301/302/303 mengubah POST
+ * menjadi GET tanpa body, 307/308 mempertahankan method+body.
+ */
+export async function fetchAllowlistedPinned(
+  raw: string,
+  init: RequestInit,
+  validatePin: PinValidator,
+  opts: FetchAllowlistedOptions = {},
+): Promise<Response> {
+  const maxRedirects = opts.maxRedirects ?? 3
+  let pin = opts.initial ?? (await validatePin(raw))
+  let method = (init.method || 'GET').toUpperCase()
+  let body = init.body
+  let headers = headersToRecord(init.headers)
+  for (let hop = 0; hop <= maxRedirects; hop++) {
+    const hopInit: RequestInit = {
+      ...init,
+      method,
+      headers,
+      body: method === 'GET' || method === 'HEAD' ? undefined : body,
+      redirect: 'manual',
+    }
+    const res = opts.dispatcher
+      ? await fetch(pin.url.toString(), { ...hopInit, dispatcher: opts.dispatcher } as RequestInit)
+      : await fetchPinned(pin.url, hopInit, pin.addresses)
+    if (![301, 302, 303, 307, 308].includes(res.status)) return res
+    const loc = res.headers.get('location')
+    if (!loc) return res
+    try { await res.body?.cancel() } catch { /* abaikan */ }
+    if (hop === maxRedirects) throw new Error('Terlalu banyak redirect')
+    const next = new URL(loc, pin.url)
+    // Hop berikutnya WAJIB lolos allowlist yang sama sebelum di-fetch.
+    const nextPin = await validatePin(next.toString())
+    if (opts.stripSensitiveOnCrossOrigin !== false && nextPin.url.origin !== pin.url.origin) {
+      headers = { ...headers }
+      delete headers.authorization
+      delete headers.cookie
+    }
+    if (res.status === 303 || ((res.status === 301 || res.status === 302) && method === 'POST')) {
+      if (method !== 'HEAD') method = 'GET'
+      body = undefined
+      headers = { ...headers }
+      delete headers['content-type']
+      delete headers['content-length']
+    }
+    pin = nextPin
   }
   throw new Error('Terlalu banyak redirect')
 }

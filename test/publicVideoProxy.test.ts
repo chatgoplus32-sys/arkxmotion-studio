@@ -167,6 +167,9 @@ test('GET login + URL publik sah → 200 video/mp4', async () => {
   assert.equal(res.headers.get('x-content-type-options'), 'nosniff')
   assert.equal(await res.text(), 'fake-video-bytes')
   assert.equal(upstreamCalls.length, 1)
+  // Koneksi di-pin ke IP hasil validasi (dispatcher), bukan resolve ulang.
+  assert.ok(upstreamCalls[0].init.dispatcher, 'upstream fetch memakai dispatcher pin-IP')
+  assert.equal(upstreamCalls[0].init.redirect, 'manual')
 })
 
 test('GET login + upstream 404 → 404 diteruskan', async () => {

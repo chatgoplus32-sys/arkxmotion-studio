@@ -106,6 +106,7 @@ import {
   kiePoolTokenById,
   kieProbePoolToken,
 } from '../lib/kiePool.js'
+import { claimProviderJobOwner } from '../lib/providerChargeTicket.js'
 
 /**
  * Hapus member beserta seluruh data yang terikat kepadanya — satu transaksi.
@@ -443,6 +444,20 @@ router.get('/member-overview', authenticateToken, requireAdmin, (req: AuthReques
     console.error('[admin/member-overview]', e)
     res.status(500).json({ error: 'Gagal memuat ringkasan member' })
   }
+})
+
+// Klaim manual job lama tanpa catatan pemilik (sebelum provider_job_owner
+// ada). Admin memverifikasi kepemilikan di luar sistem (bukti pembayaran/
+// riwayat member), lalu mencatatnya di sini. Klaim tidak pernah menimpa
+// pemilik yang sudah tercatat — lihat claimProviderJobOwner.
+router.post('/provider-job-owner/claim', authenticateToken, requireAdmin, (req: AuthRequest, res: Response) => {
+  const provider = String(req.body?.provider || '').trim().toLowerCase()
+  const jobId = String(req.body?.jobId || '').trim()
+  const userId = Number(req.body?.userId)
+  const hasil = claimProviderJobOwner(provider, jobId, userId)
+  if (hasil.ok === false) return res.status(409).json({ ok: false, error: hasil.error })
+  console.warn(`[admin] klaim manual job ${provider}/${jobId} -> user ${hasil.ownerId} oleh admin ${req.user?.id}`)
+  return res.json({ ok: true, provider, jobId, ownerId: hasil.ownerId, alreadyOwned: hasil.alreadyOwned })
 })
 
 router.get('/users', authenticateToken, requireAdmin, (_req: AuthRequest, res: Response) => {

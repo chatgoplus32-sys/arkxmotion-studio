@@ -1,7 +1,8 @@
 import { Router, Request, Response, NextFunction } from 'express'
 import jwt from 'jsonwebtoken'
 import { contentDispositionFilename } from '../../shared/downloadName.js'
-import { assertSafeSourceUrl, UploadError } from '../lib/uploadGuards.js'
+import { assertSafeSourceUrlPin, UploadError } from '../lib/uploadGuards.js'
+import { fetchPinned, type ResolvedAddress } from '../lib/ssrfGuard.js'
 import db from '../db.js'
 import { matchRefreshToken } from '../lib/refreshToken.js'
 
@@ -17,8 +18,10 @@ const router = Router()
 //     dan unduhan lewat anchor (`downloadExternalViaProxy`) tetap jalan —
 //     keduanya tidak bisa mengirim header Authorization, tapi browser
 //     otomatis mengirim cookie same-origin.
-//   • URL awal + SETIAP hop redirect divalidasi `assertSafeSourceUrl`
-//     (resolve DNS + tolak IP privat, maks 3 redirect).
+//   • URL awal + SETIAP hop redirect divalidasi `assertSafeSourceUrlPin`
+//     (resolve DNS + tolak IP privat, maks 3 redirect) dan koneksinya
+//     di-pin ke IP hasil validasi hop itu (anti TOCTOU DNS-rebinding:
+//     fetch biasa sesudah validasi me-resolve ulang).
 //   • Rate limit per user + batas byte stream supaya satu URL tidak
 //     dipakai membanjiri VPS.
 const REFRESH_SECRET =
@@ -130,26 +133,28 @@ function ssrfStatus(err: unknown): number {
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308])
 
 /**
- * Fetch dengan validasi SSRF di tiap hop: URL awal dan setiap target
- * redirect harus lolos `assertSafeSourceUrl` (DNS resolve + tolak IP
- * privat). Mengembalikan respons final.
+ * Fetch dengan validasi SSRF + pin IP di tiap hop: URL awal dan setiap
+ * target redirect harus lolos `assertSafeSourceUrlPin` (DNS resolve +
+ * tolak IP privat) dan koneksi pergi ke alamat tervalidasi itu, bukan
+ * hasil resolve kedua. Mengembalikan respons final.
  */
 async function fetchValidated(
-  startUrl: string,
+  initial: { url: URL; addresses: ResolvedAddress[] },
   upstreamHeaders: Record<string, string>,
 ): Promise<globalThis.Response> {
-  let current = await assertSafeSourceUrl(startUrl)
+  let { url: current, addresses } = initial
   for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
-    const res = await fetch(current, {
+    const res = await fetchPinned(current, {
       headers: upstreamHeaders,
       redirect: 'manual',
       signal: AbortSignal.timeout(PROXY_TIMEOUT_MS),
-    })
+    }, addresses)
     if (REDIRECT_STATUSES.has(res.status)) {
       const location = res.headers.get('location')
+      try { await res.body?.cancel() } catch { /* abaikan */ }
       if (!location) throw new UploadError(502, 'Upstream mengembalikan redirect tanpa tujuan')
       if (hop === MAX_REDIRECTS) throw new UploadError(400, 'Terlalu banyak redirect')
-      current = await assertSafeSourceUrl(new URL(location, current).toString())
+      ;({ url: current, addresses } = await assertSafeSourceUrlPin(new URL(location, current).toString()))
       continue
     }
     return res
@@ -175,7 +180,8 @@ router.get('/', authenticateVideoProxy, rateLimitVideoProxy, async (req: ProxyAu
     // Validasi awal (hostname/IP + DNS resolve) sebelum fetch apa pun.
     // Rewrite `localhost` → createpulse.online yang lama dihapus: URL
     // localhost adalah SSRF, bukan alamat CDN yang sah.
-    const initial = await assertSafeSourceUrl(url)
+    const initialPin = await assertSafeSourceUrlPin(url)
+    const initial = initialPin.url
 
     const isMeitu = /meitudata\.com/i.test(initial.hostname)
     const isCatbox = /catbox\.moe|litter\.box|files\.catbox/i.test(initial.hostname)
@@ -190,7 +196,7 @@ router.get('/', authenticateVideoProxy, rateLimitVideoProxy, async (req: ProxyAu
     if (isLeonardo) { upstreamHeaders['Referer'] = 'https://app.leonardo.ai/'; upstreamHeaders['Origin'] = 'https://app.leonardo.ai' }
     if (req.headers.range) upstreamHeaders['Range'] = req.headers.range
 
-    const upstream = await fetchValidated(url, upstreamHeaders)
+    const upstream = await fetchValidated(initialPin, upstreamHeaders)
 
     if (!upstream.ok && upstream.status !== 206) {
       const errText = await upstream.text().catch(() => `Upstream: ${upstream.status}`)

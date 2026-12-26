@@ -1,17 +1,18 @@
 import { Router } from 'express'
 import type { Request, Response } from 'express'
 import { createHash, randomUUID } from 'node:crypto'
-import { spawn } from 'node:child_process'
 import { join } from 'node:path'
 import { existsSync, mkdirSync } from 'node:fs'
 import { rhJwtExp, rhJwtExpired, rhJwtSub } from '../lib/rhJwt.js'
 import { userIdFromToken } from '../lib/appToken.js'
 import { isAdminUser, keyEligibility, masterKey } from '../lib/providerMasterKey.js'
 import { walletUserIdFor } from '../lib/effectiveWallet.js'
-import { canAccessProviderJob, claimChargeTicket, noteChargeTicketJob, recordProviderJobOwner, releaseChargeTicket } from '../lib/providerChargeTicket.js'
+import { canAccessProviderJob, claimChargeTicket, noteChargeTicketJob, pesanJobTidakDitemukan, recordProviderJobOwner, releaseChargeTicket } from '../lib/providerChargeTicket.js'
+import { validateRunninghubPoolParams } from '../../shared/relayParamBinding.js'
 import { autoRefundUsage } from '../lib/autoRefund.js'
 import { rhBuildRunBody, rhRunOptions } from '../lib/runninghubOpenApi.js'
 import { assertAllowedCleanVideoUrl, isSafeTaskId } from '../lib/ssrfGuard.js'
+import { cleanRunninghubWatermarkToFile } from '../lib/runninghubWatermarkClean.js'
 import { WATERMARK_CLEANED_DIR as WATERMARK_OUTPUT_DIR } from '../lib/mediaStorage.js'
 import {
   rhPoolCandidates,
@@ -40,7 +41,6 @@ function lepasKlaimDanKembalikanSaldo(usageId: number, sebab: string) {
 }
 
 // ── Watermark Cleaner ─────────────────────────────────────────────────────
-const PYTHON_SCRIPT = join(process.cwd(), 'python', 'watermark_cleaner', 'cli.py')
 // Dedupe pipeline per taskId: poll berturut-turut (setiap 5 detik) bisa
 // men-trigger pembersihan berkali-kali — prosesnya berbagi file raw dan
 // hasil bersih yang sama, jadi poll berikutnya cukup menunggu yang berjalan.
@@ -89,34 +89,9 @@ async function cleanRunninghubWatermark(videoUrl: string, taskId: string): Promi
 async function _cleanRunninghubWatermark(videoUrl: string, taskId: string): Promise<string | null> {
   try {
     console.log(`[watermark-clean] Memulai pembersihan: taskId=${taskId}, url=${videoUrl}`)
-
-    const python = process.env.PYTHON_EXECUTABLE || 'python3'
-    const child = spawn(python, [PYTHON_SCRIPT, '--url', videoUrl, '--id', taskId, '--output', WATERMARK_OUTPUT_DIR], {
-      cwd: join(process.cwd(), 'python', 'watermark_cleaner'),
-      stdio: ['pipe', 'pipe', 'pipe']
-    })
-
-    let stdout = ''
-    let stderr = ''
-
-    child.stdout.on('data', (data) => { stdout += data.toString() })
-    child.stderr.on('data', (data) => { stderr += data.toString() })
-
-    await new Promise<void>((resolve, reject) => {
-      child.on('close', (code) => {
-        if (code === 0) resolve()
-        else reject(new Error(`Python pipeline exit code ${code}: ${stderr}`))
-      })
-      child.on('error', (err) => reject(err))
-    })
-
-    const cleanPath = join(WATERMARK_OUTPUT_DIR, `clean_${taskId}.mp4`)
-
-    if (!existsSync(cleanPath)) {
-      console.error(`[watermark-clean] File tidak ditemukan: ${cleanPath}`)
-      return null
-    }
-
+    // Unduh ter-pin di Node, Python hanya menerima file lokal (URL mentah
+    // ke requests.get = TOCTOU DNS-rebinding + redirect bebas).
+    const cleanPath = await cleanRunninghubWatermarkToFile(videoUrl, taskId, WATERMARK_OUTPUT_DIR)
     console.log(`[watermark-clean] Selesai: ${cleanPath}`)
     return cleanPath
   } catch (err: any) {
@@ -995,6 +970,19 @@ router.all('/', async (req: Request, res: Response) => {
   }
 
   const consuming = rhActionConsuming(action)
+  // Binding tarif rata pool: kelas GPU plus/ultra, antrean pribadi, retensi
+  // berbayar, dan webhook asing tidak termasuk tiket; workflow/app id dari
+  // klien dibuang supaya handler selalu memakai app katalog aksinya (id
+  // kustom hanya untuk kunci member sendiri di jalur 1). Admin pemilik pool
+  // dikecualikan. Semua sebelum klaim tiket.
+  if (!isAdminUser(userId)) {
+    const salahParam = validateRunninghubPoolParams(params)
+    if (salahParam) return res.status(200).json({ ok: false, error: salahParam })
+    delete params.workflow_id
+    delete params.workflowId
+    delete params.app_id
+    delete params.appId
+  }
   let usageId: number | null = null
   if (consuming) {
     // /deduct menulis saldo & `runninghub_usage` pada wallet pemilik (akun
@@ -1020,7 +1008,7 @@ router.all('/', async (req: Request, res: Response) => {
   if (action === 'query') {
     const taskId = typeof params?.taskId === 'string' ? params.taskId : ''
     if (!taskId || !canAccessProviderJob('runninghub', taskId, userId, isAdminUser(userId))) {
-      return res.status(200).json({ ok: false, error: 'Task RunningHub tidak ditemukan untuk akun ini' })
+      return res.status(200).json({ ok: false, error: pesanJobTidakDitemukan('Task RunningHub') })
     }
   }
   if ((action === 'check-balance' || action === 'get-workflow-info') && !isAdminUser(userId)) {

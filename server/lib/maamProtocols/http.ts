@@ -1,5 +1,5 @@
-import { isIP } from 'node:net'
-import { assertSafeSourceUrl } from '../uploadGuards.js'
+import { assertSafeSourceUrlPin } from '../uploadGuards.js'
+import { fetchAllowlistedPinned, type ResolvedAddress } from '../ssrfGuard.js'
 import type { MaamProvider } from '../maamTypes.js'
 
 export const MAAM_HOSTS: Record<MaamProvider, string[]> = {
@@ -37,39 +37,44 @@ function loopbackOverride(parsed: URL, provider: MaamProvider): string | null {
   return origin
 }
 
-async function validate(url: URL, provider: MaamProvider): Promise<URL> {
+async function validatePin(
+  raw: string,
+  provider: MaamProvider,
+): Promise<{ url: URL; addresses: ResolvedAddress[] }> {
+  const url = new URL(raw)
   if (loopbackOverride(url, provider)) {
     if (url.username || url.password) throw new Error('URL tidak boleh memuat kredensial')
-    return url
+    // Override loopback eksplisit operator (dev/test): tidak ada pin,
+    // alamatnya memang tertulis di URL.
+    return { url, addresses: [] }
   }
-  const safe = await assertSafeSourceUrl(url.toString())
+  const { url: safe, addresses } = await assertSafeSourceUrlPin(url.toString())
   if (!hostAllowed(safe.hostname, provider)) {
     throw new Error(`host ${safe.hostname} tidak diizinkan untuk provider ${provider}`)
   }
   if (safe.protocol === 'http:') throw new Error('Hanya HTTPS yang diizinkan untuk provider ini')
-  return safe
+  return { url: safe, addresses }
 }
 
-/** Fetch dengan validasi ulang setiap hop redirect — tidak mengikuti redirect buta. */
+/**
+ * Fetch provider MAAM: allowlist host per provider + validasi ulang setiap
+ * hop redirect, dan koneksi DI-PIN ke IP hasil validasi hop itu (anti
+ * TOCTOU DNS-rebinding — dulu validasi resolve sekali lalu fetch biasa
+ * me-resolve ulang). Dengan dispatcher proxy, resolusi target terjadi di
+ * sisi proxy sehingga pin lokal tidak berlaku; allowlist + cek resolve
+ * publik lokal tetap jalan tiap hop.
+ * Header kredensial dipertahankan antar-hop karena target redirect wajib
+ * tetap host allowlist provider yang sama (perilaku lama jalur OAuth).
+ */
 export async function maamSafeFetch(
   url: string,
   init: RequestInit,
   provider: MaamProvider,
   opts?: { dispatcher?: unknown },
 ): Promise<Response> {
-  let current = new URL(url)
-  for (let hop = 0; hop <= 5; hop++) {
-    const safe = await validate(current, provider)
-    const res = await fetch(safe.toString(), {
-      ...init,
-      redirect: 'manual',
-      ...(opts?.dispatcher ? { dispatcher: opts.dispatcher } : {}),
-    } as RequestInit)
-    if ([301, 302, 303, 307, 308].includes(res.status) && res.headers.get('location')) {
-      current = new URL(res.headers.get('location')!, safe)
-      continue
-    }
-    return res
-  }
-  throw new Error('Terlalu banyak redirect untuk provider ini')
+  return fetchAllowlistedPinned(url, init, (raw) => validatePin(raw, provider), {
+    maxRedirects: 5,
+    dispatcher: opts?.dispatcher,
+    stripSensitiveOnCrossOrigin: false,
+  })
 }

@@ -6,7 +6,8 @@ import { authenticateToken, type AuthRequest } from '../middleware/auth.js'
 import { cancelQueued, enqueue, getJob, listByUser, QueueLimitError } from '../lib/nexabotGlobalQueue.js'
 import { orchestratorEnabled } from '../lib/nexabotOrchestratorWorker.js'
 import { walletUserIdFor } from '../lib/effectiveWallet.js'
-import { nexabotExpectedModels, nexabotOrchestratorModelAllowed } from '../lib/nexabotChargeTicket.js'
+import { isAdminUser, nexabotExpectedModels, nexabotOrchestratorModelAllowed } from '../lib/nexabotChargeTicket.js'
+import { validateNexabotSubmitParams } from '../../shared/relayParamBinding.js'
 import { ticketModelMatches } from '../lib/providerChargeTicket.js'
 import db from '../db.js'
 import { isOmniR2vPayload } from '../../shared/nexabotOmniR2v.js'
@@ -62,6 +63,14 @@ router.post('/', authenticateToken, async (req: AuthRequest, res: Response) => {
     // mode upstream lain di balik model job (binding tiket di dispatch).
     if (!nexabotOrchestratorModelAllowed(model, payload)) {
       return res.status(400).json({ error: 'Model/mode generate tidak valid untuk antrean server.' })
+    }
+    // Binding durasi/resolusi tarif rata yang sama dengan relay /submit:
+    // job antrean selalu memakai session server, jadi parameter di luar
+    // katalog UI ditolak sebelum masuk antrean. Model gambar dikecualikan
+    // (resolution-nya enum K, bukan 720/1080 video).
+    if (!/^(nano_banana|gpt_image|mai_image)/i.test(model) && !isAdminUser(req.user.id)) {
+      const salahParam = validateNexabotSubmitParams(payload)
+      if (salahParam) return res.status(400).json({ error: salahParam })
     }
     // Video to Reference: kontrak stabil + video maks 10 detik dipotong
     // server sebelum masuk antrean (payload tersimpan sudah final).

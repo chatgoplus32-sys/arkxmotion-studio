@@ -1,6 +1,6 @@
 import { Router, Request, Response } from 'express'
 import { authenticateToken } from '../middleware/auth.js'
-import { assertAllowedFireflyUrl, isSafeFireflyPath } from '../lib/ssrfGuard.js'
+import { fetchAllowlistedPinned, isSafeFireflyPath, validateAllowedFireflyUrlPin } from '../lib/ssrfGuard.js'
 
 // Proxy Firefly (Adobe).
 //
@@ -46,7 +46,14 @@ router.get('/', async (req: Request, res: Response) => {
   if (accountId) fetchHeaders['x-account-id'] = accountId
 
   try {
-    const r = await fetch(`${FIREFLY_API}/v1/${path}`, { method: 'GET', headers: fetchHeaders })
+    // Koneksi di-pin ke IP hasil validasi + redirect divalidasi ulang ke
+    // allowlist Adobe (anti TOCTOU DNS-rebinding; fetch biasa me-resolve
+    // ulang sesudah validasi dan mengikuti redirect ke mana pun).
+    const r = await fetchAllowlistedPinned(
+      `${FIREFLY_API}/v1/${path}`,
+      { method: 'GET', headers: fetchHeaders },
+      validateAllowedFireflyUrlPin,
+    )
     const text = await r.text()
     let data: any
     try { data = JSON.parse(text) } catch { data = { raw: text } }
@@ -83,9 +90,12 @@ router.post('/', authenticateToken, async (req: Request, res: Response) => {
   }
 
   // Allowlist host Adobe + DNS resolve harus publik (P0-6 audit penuh 7 Des
-  // 2026): cek hostname saja rentan DNS rebinding.
+  // 2026): cek hostname saja rentan DNS rebinding. Alamat tervalidasi ini
+  // di-pin ke koneksi di bawah — validasi saja lalu fetch biasa masih
+  // TOCTOU (resolve kedua bisa menunjuk IP internal).
+  let initialPin
   try {
-    await assertAllowedFireflyUrl(url)
+    initialPin = await validateAllowedFireflyUrlPin(url)
   } catch {
     return res.status(403).json({ ok: false, error: 'URL target tidak diizinkan (hanya host Adobe)' })
   }
@@ -130,7 +140,9 @@ router.post('/', authenticateToken, async (req: Request, res: Response) => {
       }
     }
 
-    const r = await fetch(url, fetchOpts)
+    const r = await fetchAllowlistedPinned(url, fetchOpts, validateAllowedFireflyUrlPin, {
+      initial: initialPin,
+    })
     const text = await r.text()
     console.log(`[firefly-proxy] ${isPoll ? 'POLL' : 'SUBMIT'} ${upstreamMethod} ${url} → ${r.status}`)
 

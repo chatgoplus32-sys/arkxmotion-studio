@@ -5,7 +5,7 @@ import db from '../db.js'
 import { isAdminUser } from '../lib/providerMasterKey.js'
 import { walletUserIdFor } from '../lib/effectiveWallet.js'
 import { autoRefundUsage } from '../lib/autoRefund.js'
-import { canAccessProviderJob, recordProviderJobOwner } from '../lib/providerChargeTicket.js'
+import { canAccessProviderJob, pesanJobTidakDitemukan, recordProviderJobOwner } from '../lib/providerChargeTicket.js'
 
 const router = Router()
 
@@ -33,9 +33,8 @@ const MAX_MESSAGES = 50
 const MAX_MESSAGE_CHARS = 20000
 const MAX_PROMPT_CHARS = 4000
 const MAX_IMAGES = 4
-const MAX_N = 4
-const MIN_VIDEO_DURATION = 5
-const MAX_VIDEO_DURATION = 30
+const MAX_N = 1 // tarif rata per generate = 1 gambar; n>1 tidak dijual UI
+const VIDEO_DURATIONS = [5, 10, 15, 30] // pilihan UI; tarif rata s/d 30 detik
 
 /** Umur maksimum usage yang masih boleh dipakai sebagai tiket (sama dengan providerChargeTicket). */
 const CHARGE_TICKET_TTL_MS = 2 * 60 * 60 * 1000
@@ -272,8 +271,8 @@ router.all('/', authenticateToken, async (req: AuthRequest, res: Response) => {
       if (size !== undefined && !IMAGE_SIZES.includes(String(size))) {
         return res.status(400).json({ ok: false, error: `size tidak dikenal (pilih: ${IMAGE_SIZES.join(', ')})` })
       }
-      if (duration !== undefined && !isIntInRange(duration, MIN_VIDEO_DURATION, MAX_VIDEO_DURATION)) {
-        return res.status(400).json({ ok: false, error: `duration harus ${MIN_VIDEO_DURATION}–${MAX_VIDEO_DURATION} detik` })
+      if (duration !== undefined && !VIDEO_DURATIONS.includes(Number(duration))) {
+        return res.status(400).json({ ok: false, error: `duration harus salah satu dari ${VIDEO_DURATIONS.join('/')} detik` })
       }
       const usageId = requireMuseTicket(req, res, VIDEO_MODEL)
       if (usageId === null && !isAdminUser(userId)) return
@@ -306,7 +305,7 @@ router.all('/', authenticateToken, async (req: AuthRequest, res: Response) => {
       if (!taskId || taskId.length > 200) return res.status(400).json({ ok: false, error: 'taskId wajib diisi' })
       // Anti-IDOR: status video kunci server hanya untuk pemiliknya.
       if (!canAccessProviderJob('muse', taskId, userId, isAdminUser(userId))) {
-        return res.status(404).json({ ok: false, error: 'Task video tidak ditemukan untuk akun ini' })
+        return res.status(404).json({ ok: false, error: pesanJobTidakDitemukan('Task video') })
       }
       const data = await museRequest(`/videos/${encodeURIComponent(taskId)}`, {}, { method: 'GET', timeoutMs: 60000 })
       // Video yang sudah dipoll dan ternyata GAGAL final: kembalikan saldo
