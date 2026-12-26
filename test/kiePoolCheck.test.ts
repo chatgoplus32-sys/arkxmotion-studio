@@ -338,3 +338,67 @@ test('probe: pesan upstream yang memantulkan token disembunyikan', async () => {
     restore()
   }
 })
+
+test('Cek Semua cepat: default konkurensi/pacing/cache untuk 400+ token', async () => {
+  const mod = await import('../server/lib/kiePool.js')
+  assert.ok(mod.KIE_CHECK_ALL_CONCURRENCY >= 12, `konkurensi ${mod.KIE_CHECK_ALL_CONCURRENCY}`)
+  assert.ok(mod.KIE_CHECK_ALL_PACING_MS <= 100, `pacing ${mod.KIE_CHECK_ALL_PACING_MS}ms`)
+  assert.ok(mod.KIE_CHECK_ALL_CACHE_TTL_MS >= 600_000, `cache ${mod.KIE_CHECK_ALL_CACHE_TTL_MS}ms`)
+  // Estimasi kasar 400 token dari pacing saja: jauh di bawah pacing lama 550ms.
+  assert.ok(400 * mod.KIE_CHECK_ALL_PACING_MS < 60_000)
+})
+
+test('Cek Semua: token bermasalah diprioritaskan, yang baru dicek dilewati dari cache', async () => {
+  kiePoolAddBulk('prio-sehat-baru\nprio-ditolak\nprio-belum-dicek', 'Prioritas uji')
+  const rows = db.prepare('SELECT id, token FROM kie_master_token ORDER BY id').all() as Array<{ id: number; token: string }>
+  const byToken = new Map(rows.map((r) => [r.token, r.id]))
+  const now = Date.now()
+  db.prepare("UPDATE kie_master_token SET credit_balance = 90, credit_checked_at = ?, status = 'active' WHERE id = ?")
+    .run(now, byToken.get('prio-sehat-baru'))
+  db.prepare("UPDATE kie_master_token SET status = 'rejected', credit_balance = 0, credit_checked_at = ? WHERE id = ?")
+    .run(now - 60 * 60 * 1000, byToken.get('prio-ditolak'))
+  const urutan: string[] = []
+  const restore = mockKieFetch((_url, init) => {
+    const key = String(init?.headers?.Authorization || '').replace(/^Bearer\s+/i, '')
+    urutan.push(key)
+    return jsonResponse({ code: 200, msg: 'success', data: 75 })
+  })
+  try {
+    const { done } = startKiePoolCheckAll({ concurrency: 1, pacingMs: 0 })
+    const progress = await done
+    assert.equal(progress.checked, 3)
+    assert.equal(progress.cached, 1, 'token sehat yang baru dicek dilewati')
+    assert.ok(!urutan.includes('prio-sehat-baru'), 'tidak ada probe untuk token cache')
+    assert.deepEqual(urutan, ['prio-ditolak', 'prio-belum-dicek'], 'bermasalah duluan')
+    assert.equal(progress.ok, 3)
+  } finally {
+    restore()
+  }
+})
+
+test('Cek Semua: 429 diantre ulang dengan pacing melambat, bukan gagal final', async () => {
+  kiePoolAddBulk('rl-kena-429\nrl-sehat', 'Rate limit uji')
+  let kenaCalls = 0
+  const restore = mockKieFetch((_url, init) => {
+    const key = String(init?.headers?.Authorization || '').replace(/^Bearer\s+/i, '')
+    if (key === 'rl-kena-429') {
+      kenaCalls++
+      if (kenaCalls === 1) return jsonResponse({ code: 429, msg: 'rate limited' })
+    }
+    return jsonResponse({ code: 200, msg: 'success', data: 60 })
+  })
+  try {
+    const { done } = startKiePoolCheckAll({ concurrency: 2, pacingMs: 10, cacheTtlMs: 0 })
+    const awal = kiePoolCheckAllProgress()
+    assert.ok(awal.etaMs !== null && awal.etaMs >= 0, 'estimasi selesai tersedia sejak awal')
+    const progress = await done
+    assert.equal(progress.checked, 2)
+    assert.equal(progress.ok, 2, 'token 429 akhirnya valid sesudah antre ulang')
+    assert.equal(progress.failed, 0)
+    assert.ok(progress.rateLimited >= 1, 'kejadian 429 dilaporkan')
+    assert.equal(kenaCalls, 2)
+    assert.ok(progress.pacingMs >= 250, `pacing melambat sesudah 429 (${progress.pacingMs}ms)`)
+  } finally {
+    restore()
+  }
+})

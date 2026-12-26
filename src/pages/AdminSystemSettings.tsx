@@ -1661,6 +1661,10 @@ interface KieCheckAllProgressView {
   transient: number
   cached: number
   networkFailures: number
+  rateLimited?: number
+  probed?: number
+  etaMs?: number | null
+  estimatedFinishAt?: number | null
   startedAt: number | null
   finishedAt: number | null
   results: Record<string, { ok: boolean; message: string; transient?: boolean; rejected?: boolean; cached?: boolean }>
@@ -1670,6 +1674,15 @@ function kiePoolCheckView(check: { ok: boolean; rejected: boolean; message: stri
   if (check.ok) return { ok: true, text: 'Token diterima', detail: check.message }
   if (check.rejected) return { ok: false, text: 'Token ditolak permanen', detail: check.message }
   return { ok: false, transient: true, text: 'Cek gagal sementara', detail: check.message }
+}
+
+function formatEtaKie(etaMs: number | null | undefined): string | null {
+  if (etaMs === null || etaMs === undefined) return null
+  const dtk = Math.max(1, Math.round(etaMs / 1000))
+  if (dtk < 60) return `±${dtk} dtk lagi`
+  const mnt = Math.floor(dtk / 60)
+  const sisa = dtk % 60
+  return sisa ? `±${mnt} mnt ${sisa} dtk lagi` : `±${mnt} mnt lagi`
 }
 
 function KiePoolSection({
@@ -1765,7 +1778,7 @@ function KiePoolSection({
         }
       } catch { /* job server tetap jalan; poll berikutnya mencoba lagi */ }
     }
-    const timer = window.setInterval(poll, 1500)
+    const timer = window.setInterval(poll, 1000)
     void poll()
     return () => { berhenti = true; window.clearInterval(timer) }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1938,7 +1951,7 @@ function KiePoolSection({
           addToast(
             data.alreadyRunning
               ? 'Cek Semua sudah berjalan — menampilkan progresnya'
-              : `Cek Semua dimulai untuk ${progress?.total ?? tokens.length} token — hasil tampil bertahap`,
+              : `Cek Semua dimulai untuk ${progress?.total ?? tokens.length} token${formatEtaKie(progress?.etaMs) ? ` — estimasi selesai ${formatEtaKie(progress?.etaMs)}` : ''} — token bermasalah dicek duluan`,
             'info',
           )
         }
@@ -2049,7 +2062,11 @@ function KiePoolSection({
               <span className="text-emerald-400">{checkProgress.ok} valid</span>
               <span className="text-red-400">{checkProgress.failed} gagal</span>
               {checkProgress.transient > 0 && <span className="text-amber-400">{checkProgress.transient} sementara (jaringan/rate limit)</span>}
-              {checkProgress.cached > 0 && <span>{checkProgress.cached} dari cache</span>}
+              {checkProgress.cached > 0 && <span>{checkProgress.cached} dari cache (baru dicek, dilewati)</span>}
+              {(checkProgress.rateLimited ?? 0) > 0 && <span className="text-amber-400">{checkProgress.rateLimited} kena rate limit, diantre ulang</span>}
+              {checkProgress.running && formatEtaKie(checkProgress.etaMs) && (
+                <span>estimasi selesai {formatEtaKie(checkProgress.etaMs)}</span>
+              )}
             </div>
             <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-border/60">
               <div
