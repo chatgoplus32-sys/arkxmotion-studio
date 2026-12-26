@@ -101,9 +101,21 @@ test('submitNexabot: duration TIDAK dikirim untuk r2v & mode non-video', async (
     return jsonResponse({ ok: true, job_id: 'job-nodur', status: 'queued' })
   }) as typeof fetch
   try {
-    // r2v mengikuti durasi video sumber — docs tidak memberi parameter duration.
-    await submitNexabot({ mode: 'r2v', prompt: 'buat versi baru', duration: 15 }, AUTH, FAST)
-    assert.equal(JSON.parse(sentBody).duration, undefined)
+    // r2v mengikuti durasi video sumber — duration diabaikan, media[0]
+    // video + media[1] gambar opsional walau masukan terbalik.
+    await submitNexabot({
+      mode: 'r2v',
+      prompt: 'buat versi baru',
+      duration: 15,
+      ratio: 2,
+      resolution: 1080,
+      media: ['data:image/png;base64,AAA', 'data:video/mp4;base64,AAAA'],
+    }, AUTH, FAST)
+    const r2vBody = JSON.parse(sentBody)
+    assert.equal(r2vBody.duration, undefined)
+    assert.deepEqual(r2vBody.media, ['data:video/mp4;base64,AAAA', 'data:image/png;base64,AAA'])
+    assert.equal(r2vBody.ratio, 2)
+    assert.equal(r2vBody.resolution, 1080)
     await submitNexabot({ mode: 'img', prompt: 'kucing', duration: 15 }, AUTH, FAST)
     assert.equal(JSON.parse(sentBody).duration, undefined)
   } finally {

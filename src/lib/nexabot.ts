@@ -14,6 +14,7 @@ import {
 } from './nexabotRetry.js'
 import { cleanupPathLabel, type CleanupVia } from './watermark-labels.js'
 import { buildVoicePayload, DEFAULT_VOICE_SETTINGS, type VoiceFacets, type VoiceSettings } from './voiceGenerator.js'
+import { normalizeOmniR2vPayload } from '../../shared/nexabotOmniR2v.js'
 
 const NEXABOT_BASE = '/api/public/nexabot'
 
@@ -835,24 +836,44 @@ export async function submitNexabot(
     throw new Error('ARKX Nxbot: tidak ada API key / cookie session yang valid — cek format di halaman Providers')
   }
 
-  const body: Record<string, any> = {
-    mode: params.mode,
-    prompt: params.prompt,
-  }
-  if (params.ratio !== undefined) body.ratio = params.ratio
-  if (params.aspect !== undefined) body.aspect = params.aspect
-  if (params.voice) body.voice = params.voice
-  if (params.media) body.media = params.media
-  // EKSPERIMEN Des 2026 (lihat `images` di NexabotSubmitParams): referensi
-  // mode img sebagai `images`, bersama `media` — salah satu yang dihormati
-  // upstream. Hanya dikirim bila ada isinya.
-  if (params.images?.length) body.images = params.images
-  if (params.refs?.length) body.refs = params.refs
-  if (params.reference_images?.length) body.reference_images = params.reference_images
-  if (params.references?.length) body.references = params.references
-  // Resolusi video (720|1080) — mode video saja; img/music/tts menolaknya.
-  if (params.resolution !== undefined && ['t2v', 'sfv', 'i2v', 'r2v'].includes(params.mode)) {
-    body.resolution = params.resolution
+  // Video to Reference Omni Flash 1.2: kontrak distabilkan di satu helper
+  // bersama — prompt wajib, media[0] video + media[1] gambar opsional,
+  // rasio 16:9/9:16, resolusi 720/1080, duration diabaikan.
+  const r2v = params.mode === 'r2v'
+    ? normalizeOmniR2vPayload({
+        mode: params.mode,
+        prompt: params.prompt,
+        media: params.media,
+        ratio: params.ratio,
+        resolution: params.resolution,
+        duration: params.duration,
+        model: params.model,
+      })
+    : null
+  if (r2v && 'error' in r2v) throw new Error(r2v.error)
+
+  const body: Record<string, any> = r2v && r2v.ok
+    ? { ...r2v.payload }
+    : {
+        mode: params.mode,
+        prompt: params.prompt,
+      }
+  if (!r2v) {
+    if (params.ratio !== undefined) body.ratio = params.ratio
+    if (params.aspect !== undefined) body.aspect = params.aspect
+    if (params.voice) body.voice = params.voice
+    if (params.media) body.media = params.media
+    // EKSPERIMEN Des 2026 (lihat `images` di NexabotSubmitParams): referensi
+    // mode img sebagai `images`, bersama `media` — salah satu yang dihormati
+    // upstream. Hanya dikirim bila ada isinya.
+    if (params.images?.length) body.images = params.images
+    if (params.refs?.length) body.refs = params.refs
+    if (params.reference_images?.length) body.reference_images = params.reference_images
+    if (params.references?.length) body.references = params.references
+    // Resolusi video (720|1080) — mode video saja; img/music/tts menolaknya.
+    if (params.resolution !== undefined && ['t2v', 'sfv', 'i2v'].includes(params.mode)) {
+      body.resolution = params.resolution
+    }
   }
   // Durasi video (detik) — mode Google Vids t2v/sfv/i2v/extend saja; docs
   // nexabot.id/api-docs: default 15 detik, rentang 1–60. r2v mengikuti

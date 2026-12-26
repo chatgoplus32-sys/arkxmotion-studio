@@ -9,6 +9,8 @@ import { walletUserIdFor } from '../lib/effectiveWallet.js'
 import { nexabotExpectedModels, nexabotOrchestratorModelAllowed } from '../lib/nexabotChargeTicket.js'
 import { ticketModelMatches } from '../lib/providerChargeTicket.js'
 import db from '../db.js'
+import { isOmniR2vPayload } from '../../shared/nexabotOmniR2v.js'
+import { siapkanPayloadOmniR2v } from '../lib/nexabotOmniR2vTrim.js'
 
 const router = Router()
 
@@ -45,14 +47,14 @@ router.get('/', authenticateToken, (req: AuthRequest, res: Response) => {
  * mengantrekannya, dan dispatcher yang memilih session. Relay lama tetap
  * dipakai halaman yang belum dipindah dan kredensial pribadi member.
  */
-router.post('/', authenticateToken, (req: AuthRequest, res: Response) => {
+router.post('/', authenticateToken, async (req: AuthRequest, res: Response) => {
   try {
     if (!req.user?.id) return res.status(401).json({ error: 'Access token required' })
     if (!orchestratorEnabled()) {
       return res.status(503).json({ error: 'Orkestrator multi-session belum aktif. Gunakan alur generate biasa.' })
     }
     const model = String(req.body?.model || '').trim().slice(0, 80)
-    const payload = req.body?.payload
+    let payload = req.body?.payload
     if (!model || payload === undefined || payload === null) {
       return res.status(400).json({ error: 'model dan payload wajib diisi' })
     }
@@ -60,6 +62,15 @@ router.post('/', authenticateToken, (req: AuthRequest, res: Response) => {
     // mode upstream lain di balik model job (binding tiket di dispatch).
     if (!nexabotOrchestratorModelAllowed(model, payload)) {
       return res.status(400).json({ error: 'Model/mode generate tidak valid untuk antrean server.' })
+    }
+    // Video to Reference: kontrak stabil + video maks 10 detik dipotong
+    // server sebelum masuk antrean (payload tersimpan sudah final).
+    if (isOmniR2vPayload(payload)) {
+      try {
+        payload = await siapkanPayloadOmniR2v(payload)
+      } catch (e: any) {
+        return res.status(400).json({ error: e?.message || 'Payload Video to Reference tidak valid.' })
+      }
     }
 
     const userId = req.user.id

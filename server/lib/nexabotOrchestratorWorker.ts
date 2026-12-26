@@ -13,6 +13,7 @@ import { apiAdapter } from './nexabotApiAdapter.js'
 import { createNotificationOnce, type NotificationType } from './notifications.js'
 import { alertGenerateBerhasil } from './alerts.js'
 import { refundChargeForJob } from '../routes/nexabotWallet.js'
+import { refundNexabotUsageId } from './nexabotPremium.js'
 import { cleanVideoIfVideo } from './watermarkCleaner.js'
 import { DISK_FILE_BASE, storeMedia } from './mediaStorage.js'
 import { NEXABOT_ADAPTER_TIMEOUTS, NexabotAdapterError, type JobStatus, type NexabotAdapter } from '../../shared/nexabotEndpointAuth.js'
@@ -293,10 +294,22 @@ async function doPollInFlightJobs(): Promise<number> {
           }
         }
       } else if (status.state === 'failed') {
+        // Gagal terminal terverifikasi poll server: refund otomatis walau
+        // tiket sudah consumed (job memang lahir, tapi tidak menghasilkan
+        // video). Idempoten lewat status usage 'used' sekali.
+        const refund = row.charge_usage_id ? refundNexabotUsageId(Number(row.charge_usage_id)) : null
         markState(row.id, 'FAILED', { errorMessage: status.error || 'Upstream melaporkan job gagal' })
         releaseJobLock(row.id)
         if (laneKey) markNexabotJobFinished(row.provider_job_id)
-        notify(Number(row.user_id), 'error', 'Generate gagal', `Job #${row.id} (${row.model}) gagal diproses. Cek saldo/refund sebelum generate ulang supaya tidak terpotong dua kali; hubungi admin bila saldo tidak kembali.`)
+        notify(
+          Number(row.user_id),
+          'error',
+          'Generate gagal',
+          `Job #${row.id} (${row.model}) gagal diproses.` +
+            (refund?.refunded
+              ? ' Saldo sudah dikembalikan otomatis — aman generate lagi bila masih dibutuhkan.'
+              : ' Cek saldo/refund sebelum generate ulang supaya tidak terpotong dua kali; hubungi admin bila saldo tidak kembali.'),
+        )
         finished++
       } else if (Date.now() - Number(row.started_at || 0) > PROCESSING_MAX_AGE_MS) {
         // Provider tidak pernah terminal: lepas slot, tandai untuk admin.

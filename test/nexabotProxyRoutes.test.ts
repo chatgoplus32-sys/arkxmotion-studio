@@ -206,6 +206,42 @@ test('/generate: resolution diteruskan ke upstream', async () => {
   }
 })
 
+test('/generate r2v: media video→gambar, duration dibuang, invalid tidak ke upstream', async () => {
+  const { execFile } = await import('node:child_process')
+  const { promisify } = await import('node:util')
+  const fs = await import('node:fs/promises')
+  const os = await import('node:os')
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'arkx-r2v-relay-'))
+  try {
+    const file = path.join(dir, 'ref.mp4')
+    await promisify(execFile)('ffmpeg', [
+      '-hide_banner', '-loglevel', 'error', '-y',
+      '-f', 'lavfi', '-i', 'testsrc=size=160x90:rate=10:duration=2',
+      '-c:v', 'libx264', '-pix_fmt', 'yuv420p', file,
+    ], { timeout: 60_000 })
+    const video = `data:video/mp4;base64,${(await fs.readFile(file)).toString('base64')}`
+    const gambar = 'data:image/png;base64,iVBORw0KGgo='
+    queue.push(() => jsonResponse({ ok: true, job_id: 'job-r2v', status: 'queued' }))
+    const res = await post('/api/public/nexabot/generate', {
+      mode: 'r2v', prompt: 'tiru gerakannya', media: [gambar, video],
+      aspect_ratio: '9:16', resolution: '1080p', duration: 15,
+    }, { 'X-Nexabot-Cookie': 'session=abc' })
+    assert.equal(res.status, 200)
+    assert.deepEqual(bodies[0].media, [video, gambar])
+    assert.equal(bodies[0].duration, undefined)
+    assert.equal(bodies[0].ratio, 2)
+    assert.equal(bodies[0].resolution, 1080)
+
+    const invalid = await post('/api/public/nexabot/generate', {
+      mode: 'r2v', prompt: '', media: [video],
+    }, { 'X-Nexabot-Cookie': 'session=abc' })
+    assert.equal(invalid.status, 400)
+    assert.equal(calls.length, 1, 'payload invalid tidak menyentuh upstream')
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true })
+  }
+})
+
 test('/submit & /generate: duration diteruskan ke upstream', async () => {
   let sentBody = ''
   const prevFetch = globalThis.fetch

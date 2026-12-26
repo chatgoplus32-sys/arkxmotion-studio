@@ -28,6 +28,7 @@ import { consumeChargeTicket, nexabotExpectedModels, reserveChargeForJob } from 
 import { recordProviderJobOwner } from './providerChargeTicket.js'
 import { isAdminUser } from './nexabotChargeTicket.js'
 import { potongSaldoNexabotServer, refundChargeForJob } from '../routes/nexabotWallet.js'
+import { isOmniR2vPayload, normalizeOmniR2vPayload } from '../../shared/nexabotOmniR2v.js'
 
 /** Pointer Round Robin: nomor pool (1..4) yang terakhir mendapat job. */
 const POOL_SETTING = 'last_assigned_pool'
@@ -70,6 +71,11 @@ const IMAGE_SIZES = new Set(['landscape_4_3', 'landscape_16_9', 'square_hd', 'sq
  */
 export function payloadForNexabotEndpoint(model: string, payload: unknown, endpoint: string): Record<string, unknown> {
   const p = (payload && typeof payload === 'object' ? payload : {}) as Record<string, any>
+  if (isOmniR2vPayload(p)) {
+    const normal = normalizeOmniR2vPayload(p)
+    if ('error' in normal) throw new Error(normal.error)
+    return normal.payload
+  }
   if (!/^(nano_banana|gpt_image|mai_image)/i.test(model)) return { ...p }
   const rawRefs = Array.isArray(p.refs) ? p.refs
     : Array.isArray(p.images) ? p.images

@@ -37,6 +37,8 @@ import { serverAccounts, type ServerAccount } from './nexabotAccounts.js'
 import { bersihkanTandaCookie, cookieSedangDitolak, tandaiCookieDitolak } from './nexabotCookieReject.js'
 import { getNexabotSubmitQueueConfig } from './nexabotQueueSettings.js'
 import { isNexabotStockEmptyText, logNexabotAkunKosong, logNexabotKreditKosong, logNexabotSemuaSibuk } from './nexabotStock.js'
+import { normalizeOmniR2vPayload } from '../../shared/nexabotOmniR2v.js'
+import { siapkanPayloadOmniR2v } from './nexabotOmniR2vTrim.js'
 
 function nexabotBase(): string {
   return (process.env.NEXABOT_BASE || 'https://nexabot.id').replace(/\/+$/, '')
@@ -231,24 +233,30 @@ function validateOmniFlash(body: Record<string, unknown>): Validation {
       ? `Mode ${mode} tidak menerima video input.`
       : `Mode ${mode} butuh tepat ${rule.videos[0]} video (sekarang ${media.videos.length}).`)
   }
+  if (mode === 'r2v') {
+    // Kontrak stabil bersama: media[0] video, media[1] gambar opsional,
+    // rasio 16:9/9:16, resolusi 720/1080, duration diabaikan.
+    const normal = normalizeOmniR2vPayload(body)
+    if ('error' in normal) return bad(normal.error)
+    return good('job', normal.payload)
+  }
   const payload: Record<string, unknown> = { mode, prompt }
-  const ordered = mode === 'r2v' || mode === 'extend' ? [...media.videos, ...media.images] : media.images
+  const ordered = mode === 'extend' ? [...media.videos, ...media.images] : media.images
   if (ordered.length) payload.media = ordered
   const aspect = aspectRatio(body)
   if ('error' in aspect) return bad(aspect.error)
   if (aspect.ratio != null) payload.ratio = aspect.ratio
-  else if (mode !== 'r2v') payload.ratio = 2
+  else payload.ratio = 2
   if (body.resolution != null && mode === 'extend') return bad('resolution tidak dipakai mode extend (selalu 1080p).')
   const res = resolutionOf(body)
   if ('error' in res) return bad(res.error)
   if (res.resolution != null) payload.resolution = res.resolution
   else if (mode !== 'extend') payload.resolution = 720
   if (body.duration != null) {
-    if (mode === 'r2v') return bad('duration tidak dipakai mode r2v (mengikuti video sumber).')
     const duration = Number(body.duration)
     if (!Number.isInteger(duration) || duration < 1 || duration > 60) return bad('duration harus bilangan bulat 1-60 detik.')
     payload.duration = duration
-  } else if (mode !== 'r2v') payload.duration = 15
+  } else payload.duration = 15
   return good('job', payload)
 }
 
@@ -715,9 +723,20 @@ function parseSubmitSuccess(
 }
 
 export async function submitNexabotFeature(
-  validated: ValidatedNexabot,
+  validatedInput: ValidatedNexabot,
   opts: { cookieOnly?: boolean } = {},
 ): Promise<NexabotSubmitResult> {
+  let validated = validatedInput
+  if (validated.kind === 'job' && validated.payload.mode === 'r2v') {
+    try {
+      validated = { ...validated, payload: await siapkanPayloadOmniR2v(validated.payload) }
+    } catch (e: any) {
+      return {
+        ok: false, status: 400, code: 'INVALID_REFERENCE_VIDEO',
+        error: e?.message || 'Video referensi tidak valid. Saldo direfund.',
+      }
+    }
+  }
   const list = candidates(validated.kind === 'image_sync', { ...opts, skipRejectedCookies: true })
   if (list.length === 0) {
     logNexabotAkunKosong(!!opts.cookieOnly)

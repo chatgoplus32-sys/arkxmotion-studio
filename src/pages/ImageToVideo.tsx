@@ -4200,9 +4200,20 @@ export default function ImageToVideoPage() {
           const { compressForApi } = await import('@/lib/nexabot')
           const { fileToBase64 } = await import('@/lib/oneover')
           const siap: string[] = []
-          const kompresVideoOmni = async (vf: File, label: string) => {
+          const kompresVideoOmni = async (vf: File, label: string, maksDetik?: number) => {
             addLog(`[1/3] 🎬 Menyiapkan ${label} (${(vf.size / 1024 / 1024).toFixed(1)}MB)...`, 'info', 'nexabot')
-            const cv = await compressVideo(vf, 6, (msg, pct) => {
+            let sumber = vf
+            if (maksDetik) {
+              const durasi = await deteksiDurasiMedia(vf)
+              if (durasi != null && durasi > maksDetik + 0.05) {
+                addLog(`[1/3] ✂️ ${label} ${durasi.toFixed(1)} detik — dipotong otomatis ke ${maksDetik} detik pertama`, 'info', 'nexabot')
+                const { trimVideoFFmpeg } = await import('@/lib/ffmpeg-compress')
+                sumber = await trimVideoFFmpeg(vf, maksDetik, (msg, pct) => {
+                  setStatus((st) => ({ ...st, text: msg, pct: Math.min(pct || 0, 10) }))
+                })
+              }
+            }
+            const cv = await compressVideo(sumber, 6, (msg, pct) => {
               setStatus((st) => ({ ...st, text: msg, pct: Math.min(pct || 0, 10) }))
             })
             if (cv.size > 6 * 1024 * 1024) {
@@ -4213,7 +4224,7 @@ export default function ImageToVideoPage() {
           if (omniMode === 'sfv' || omniMode === 'i2v') {
             for (const f of omniImageFiles) siap.push(await fileToBase64(await compressForApi(f)))
           } else if (omniMode === 'r2v') {
-            if (omniVideoFiles[0]) siap.push(await kompresVideoOmni(omniVideoFiles[0], 'video referensi'))
+            if (omniVideoFiles[0]) siap.push(await kompresVideoOmni(omniVideoFiles[0], 'video referensi', 10))
             if (omniImageFiles[0]) siap.push(await fileToBase64(await compressForApi(omniImageFiles[0])))
           } else if (omniMode === 'extend') {
             if (omniVideoFiles[0]) siap.push(await kompresVideoOmni(omniVideoFiles[0], 'video sumber'))
@@ -4435,7 +4446,16 @@ export default function ImageToVideoPage() {
                 // (puluhan MB) meledak jadi base64 dan jebol limit body JSON.
                 if (videoFile) {
                   addLog(`[2/3] 🎬 Menyiapkan video referensi (${(videoFile.size / 1024 / 1024).toFixed(1)}MB)...`, 'info', 'nexabot')
-                  const refVideo = await compressVideo(videoFile, 6, (msg, pct) => {
+                  let sumberRef = videoFile
+                  const durasiRef = await deteksiDurasiMedia(videoFile)
+                  if (durasiRef != null && durasiRef > 10.05) {
+                    addLog(`[2/3] ✂️ Video referensi ${durasiRef.toFixed(1)} detik — dipotong otomatis ke 10 detik pertama`, 'info', 'nexabot')
+                    const { trimVideoFFmpeg } = await import('@/lib/ffmpeg-compress')
+                    sumberRef = await trimVideoFFmpeg(videoFile, 10, (msg, pct) => {
+                      setStatus((s) => ({ ...s, text: msg, pct: Math.min(pct || 0, 10) }))
+                    })
+                  }
+                  const refVideo = await compressVideo(sumberRef, 6, (msg, pct) => {
                     setStatus((s) => ({ ...s, text: msg, pct: Math.min(pct || 0, 10) }))
                   })
                   if (refVideo.size > 6 * 1024 * 1024) {
@@ -4446,7 +4466,6 @@ export default function ImageToVideoPage() {
                 for (const f of imageFiles.slice(0, 1)) {
                   media.push(await fileToBase64(await compressForApi(f)))
                 }
-                if (media.length === 0 && imageFiles[0]) media.push(await fileToBase64(await compressForApi(imageFiles[0])))
               } else if (nbMode === 'extend') {
                 // Extend: media[0] = 1 video sumber (mp4), tanpa gambar.
                 // Kompresi sama seperti r2v — payload JSON harus < 1MB.
@@ -4677,7 +4696,7 @@ export default function ImageToVideoPage() {
                   // di tahap Submitting lebih dari 5 menit dan masih jalan
                   // di web Nexabot (kasus nyata 25 Des 2026 dinyatakan
                   // error di 304s padahal upstream masih memproses).
-                  ...(isVeo || isNexavidsModel || isHappywanModel || isSeedance25FlashModel || isPremiumWebModel
+                  ...(isVeo || isNexavidsModel || isHappywanModel || isSeedance25FlashModel || isPremiumWebModel || nbMode === 'r2v'
                     ? { maxAttempts: 1400, maxTotalMs: 90 * 60 * 1000, stuckMs: 45 * 60 * 1000 }
                     : {}),
                   // Docs Premium Generator: poll tiap 5-10 detik (batas baca
@@ -6592,7 +6611,7 @@ export default function ImageToVideoPage() {
                 <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground">
                   {omniMode === 'sfv' && 'Wajib tepat 1 foto — foto ini jadi gambar awal videonya. Ketuk × untuk menghapus, lalu tambah foto lain bila mau ganti.'}
                   {omniMode === 'i2v' && 'Wajib 1–5 foto bahan. Tombol + menambah foto, bukan mengganti yang sudah ada.'}
-                  {omniMode === 'r2v' && 'Wajib 1 video referensi (gerakannya ditiru) + boleh tambah 1 foto pendamping. Total maks 2 lampiran.'}
+                  {omniMode === 'r2v' && 'Wajib 1 video referensi maks 10 detik (lebih panjang dipotong otomatis; gerakannya ditiru) + boleh tambah 1 foto pendamping. Total maks 2 lampiran.'}
                   {omniMode === 'extend' && 'Wajib tepat 1 video sumber yang mau dilanjutkan. Hasilnya selalu 1080p. Bisa juga mulai dari tombol "Lanjutkan Video (Extend)" di kartu hasil di galeri bawah.'}
                   {' '}Foto/video dikompresi otomatis agar muat dikirim (video maks ±6 MB setelah kompresi).
                 </p>
@@ -6628,7 +6647,7 @@ export default function ImageToVideoPage() {
                 {' '}· {omniMeta.labelId} ({omniMeta.label})
                 {' '}· {ratio === '9:16' ? 'Tegak 9:16 (Portrait)' : 'Lebar 16:9 (Landscape)'}
                 {' '}· {omniMode === 'extend' ? '1080p' : `${omniQualityParsed.resolution}p`}
-                {' '}· {omniModelId === 'lama' ? 'durasi tetap 10 detik' : omniMode === 'r2v' ? 'durasi mengikuti video referensi' : `durasi ${omniMode === 'extend' ? '+' : ''}${omniQualityParsed.duration} detik`}
+                {' '}· {omniModelId === 'lama' ? 'durasi tetap 10 detik' : omniMode === 'r2v' ? 'durasi mengikuti video referensi maks 10 detik' : `durasi ${omniMode === 'extend' ? '+' : ''}${omniQualityParsed.duration} detik`}
                 {' '}· lampiran {refFiles.length}
                 {' '}· Biaya <b className="text-foreground">{omniCostLabel}</b>
                 {omniCostKind === 'saldo' && (

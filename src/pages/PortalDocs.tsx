@@ -110,9 +110,9 @@ export default function PortalDocsPage() {
       '',
       '== GENERATE OMNI FLASH ==',
       'Model omni_flash memakai field mode dan media array base64 data URI (data:image/...;base64,... atau data:video/...;base64,...), bukan URL.',
-      'Mode: t2v tanpa media, sfv tepat 1 gambar, i2v 1-5 gambar, r2v 1 video + maks 1 gambar, extend tepat 1 video.',
+      'Mode: t2v tanpa media, sfv tepat 1 gambar, i2v 1-5 gambar, r2v media[0]=1 video referensi maks 10 detik (lebih panjang dipotong otomatis) + media[1]=maks 1 gambar opsional, extend tepat 1 video.',
       'prompt wajib. aspect_ratio 9:16 atau 16:9. resolution 720 atau 1080 untuk t2v/sfv/i2v/r2v (extend selalu 1080p).',
-      'duration 1-60 detik default 15 untuk t2v/sfv/i2v/extend; r2v mengikuti video sumber.',
+      'duration 1-60 detik default 15 untuk t2v/sfv/i2v/extend; duration r2v diabaikan (mengikuti video referensi maks 10 detik).',
       '',
       'curl -X POST ' + BASE + '/api/v1/video/generate \\',
       '  -H "Authorization: Bearer arkx-live-xxxxxxxx" \\',
@@ -340,10 +340,10 @@ export default function PortalDocsPage() {
             Model <code>omni_flash</code> memakai field <code>mode</code> dan <code>media</code> berupa array
             base64 data URI (<code>data:image/…;base64,…</code> atau <code>data:video/…;base64,…</code>), bukan URL.
             Mode: <code>t2v</code> tanpa media, <code>sfv</code> tepat 1 gambar, <code>i2v</code> 1–5 gambar,
-            <code> r2v</code> 1 video + maksimal 1 gambar, <code>extend</code> tepat 1 video.
+            <code> r2v</code> media[0]=1 video referensi maks 10 detik (lebih panjang dipotong otomatis) + media[1]=maksimal 1 gambar opsional, <code>extend</code> tepat 1 video.
             <code> prompt</code> wajib. <code>aspect_ratio</code> 9:16 atau 16:9.
             <code> resolution</code> 720 atau 1080 untuk t2v/sfv/i2v/r2v (extend selalu 1080p).
-            <code> duration</code> 1–60 detik, default 15, untuk t2v/sfv/i2v/extend; r2v mengikuti video sumber.
+            <code> duration</code> 1–60 detik, default 15, untuk t2v/sfv/i2v/extend; duration r2v diabaikan (mengikuti video referensi maks 10 detik).
             Harga Omni Flash tercantum di tabel model di atas dan dipotong sekali per generate.
           </p>
           <Code>{`curl -X POST ${BASE}/api/v1/video/generate \

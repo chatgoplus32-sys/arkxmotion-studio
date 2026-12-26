@@ -58,6 +58,8 @@ import {
   reserveChargeTicket,
 } from '../lib/nexabotChargeTicket.js'
 import { refundNexabotUsageId } from '../lib/nexabotPremium.js'
+import { siapkanPayloadOmniR2v } from '../lib/nexabotOmniR2vTrim.js'
+import { isOmniR2vPayload } from '../../shared/nexabotOmniR2v.js'
 import { SHORTS_DEFAULT_VOICE_ID, SHORTS_DEFAULT_VOICES } from '../../shared/shortsVoices.js'
 import { cropGambarKeRasio, cropGambarListKeRasio, normalisasiGambarKeJpeg, normalisasiHasilKeRasio } from '../lib/aspectCrop.js'
 import { recordUpstreamUsage, userIdFromRequest, type ResolvedCredential } from '../lib/nexabotUpstreamUsage.js'
@@ -1804,6 +1806,19 @@ router.get('/session', async (req: Request, res: Response) => {
   })
 })
 
+/**
+ * Video to Reference Omni Flash 1.2 di relay generik: normalisasi kontrak
+ * stabil + potong video referensi maks 10 detik SEBELUM tiket saldo
+ * diklaim/upstream disentuh. Null = bukan r2v, body diteruskan apa adanya.
+ */
+async function siapkanBodyOmniR2v(body: any): Promise<Record<string, any> | null> {
+  if (!isOmniR2vPayload(body)) return null
+  const payload = await siapkanPayloadOmniR2v(body)
+  // telegram_id hanya penagihan jalur API key; field lain r2v sudah final.
+  if (body.telegram_id) payload.telegram_id = body.telegram_id
+  return payload
+}
+
 // ── Submit job ──
 router.post('/submit', async (req: Request, res: Response) => {
   const auth = resolveUpstreamAuth(req, { membuatJob: true })
@@ -1830,6 +1845,13 @@ router.post('/submit', async (req: Request, res: Response) => {
   if (!NEXABOT_SUBMIT_MODES.has(String(req.body?.mode || '').trim().toLowerCase())) {
     lepasReservasi(auth.accountId)
     return res.status(400).json({ ok: false, error: 'Mode generate tidak valid.' })
+  }
+  try {
+    const r2v = await siapkanBodyOmniR2v(req.body)
+    if (r2v) req.body = r2v
+  } catch (e: any) {
+    lepasReservasi(auth.accountId)
+    return res.status(400).json({ ok: false, error: e?.message || 'Payload Video to Reference tidak valid.' })
   }
   const tiket = tiketServer(req, auth, 'submit', modelTagihSubmit(req.body))
   if (!tiket.ok) {
@@ -1954,13 +1976,19 @@ router.post('/generate', async (req: Request, res: Response) => {
     return res.status(400).json({ ok: false, error: 'Missing X-Nexabot-Cookie header' })
   }
 
-  const body = req.body
+  let body = req.body
   // Model divalidasi dulu supaya permintaan invalid tidak menyentuh upstream
   // (lihat nexabotVideoModelError). Mode `img` memakai model image.
   const salahModel = nexabotVideoModelError(body?.model, { allowImage: body?.mode === 'img' })
   if (salahModel) return res.status(400).json({ ok: false, error: salahModel })
   if (!NEXABOT_SUBMIT_MODES.has(String(body?.mode || '').trim().toLowerCase())) {
     return res.status(400).json({ ok: false, error: 'Mode generate tidak valid.' })
+  }
+  try {
+    const r2v = await siapkanBodyOmniR2v(body)
+    if (r2v) body = r2v
+  } catch (e: any) {
+    return res.status(400).json({ ok: false, error: e?.message || 'Payload Video to Reference tidak valid.' })
   }
   console.log(`[nexabot-local] POST /api/v1/generate (session, mode: ${body.mode})`)
 
