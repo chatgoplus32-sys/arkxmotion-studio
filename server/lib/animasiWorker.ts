@@ -56,7 +56,7 @@ import { gabungVideo, gabungVideoDracin, tempelSuaraVideo } from './ffmpegServer
 import { ALLOWED_VOICES, DELIVERY, MAX_TEXT_CHARS, TTS_MODEL, mintaGeminiTts, wavDariJawabanTts } from './geminiTts.js'
 import { recordStudioUsage, studioGeminiKey } from './studioAi.js'
 import { buatAss } from './shortsWorker.js'
-import { cleanVideoWatermark } from './watermarkCleaner.js'
+import { cleanVideoWatermark, peringatanWatermarkBelumBersih } from './watermarkCleaner.js'
 import { isAdminUser } from './nexabotChargeTicket.js'
 import { amankanPromptAwalDracin, catatanRetrySafetyDracin, ditolakSafetyFilterDracin, lembutkanPromptSafetyDracin, MAKS_PROMPT_PAYLOAD_DRACIN, MAKS_RETRY_SAFETY_DRACIN, PESAN_SAFETY_FINAL_DRACIN } from '../../shared/dracinSafety.js'
 import { fetchAman } from './unduhAman.js'
@@ -219,6 +219,12 @@ function bacaInput(batch: BatchRow): AnimasiInput {
     mode: raw.mode === 'dracin' ? 'dracin' : 'animasi',
     mediaByScene: Array.isArray(raw.mediaByScene) ? raw.mediaByScene : undefined,
   }
+}
+
+/** Scene boleh ikut digabung: bersih terverifikasi, atau seam-blur berlabel peringatan jujur. */
+function sceneLayakGabung(x: SceneRow): boolean {
+  return x.status === 'done' && !!x.final_url &&
+    (x.watermark_bersih === 1 || String(x.error || '').startsWith('Peringatan: watermark'))
 }
 
 function simpanScene(id: number, fields: Partial<Pick<SceneRow, 'status' | 'usage_id' | 'upstream_job_id' | 'upstream_account_id' | 'video_url' | 'final_url' | 'error' | 'upaya_safety' | 'upaya_dialog' | 'prompt_override' | 'watermark_bersih' | 'watermark_skor_pada' | 'finishing_ulang'>>): void {
@@ -899,7 +905,11 @@ async function prosesScene(
         (bersihWatermark.reason ? ` — ${String(bersihWatermark.reason).slice(0, 160)}` : ''),
       )
     }
-    if (!bersihWatermark || !bersihWatermark.applied || bersihWatermark.terverifikasi !== true) {
+    // Seam blur (jalur landscape/menu): bintang tertutup blur katalog
+    // lebar — boleh disimpan sebagai hasil dengan peringatan jujur dan
+    // watermark_bersih=0 (tidak diklaim bersih), bukan digagalkan total.
+    const seamDiblur = !!bersihWatermark?.applied && bersihWatermark.via === 'seam-area' && !!bersihWatermark.buffer?.length
+    if (!bersihWatermark || !bersihWatermark.applied || (bersihWatermark.terverifikasi !== true && !seamDiblur)) {
       const sebab = galatWatermark || String(bersihWatermark?.reason || 'hasil cleaning tidak terverifikasi bersih').slice(0, 200)
       if (finishingUlang) { pulihkanFinishingUlang(sebab); return }
       simpanScene(scene.id, {
@@ -983,8 +993,10 @@ async function prosesScene(
     const finalUrl = await cobaUlang(3, () => simpanVideo(akhirBuf, 'animasi-batch'), (n) => 1_000 * 2 ** n)
     // Watermark sudah gerbang keras di atas; peringatan tersisa hanya
     // dialog yang benar-benar anomali sesudah retry.
-    const peringatan = peringatanDialog
-    simpanScene(scene.id, { status: 'done', video_url: hasilUrl || scene.video_url || '', final_url: finalUrl, watermark_bersih: 1, watermark_skor_pada: new Date().toISOString(), finishing_ulang: 0, error: peringatan, prompt_override: '' })
+    const peringatan = seamDiblur
+      ? `${peringatanWatermarkBelumBersih(String(bersihWatermark.reason || 'pojok diblur lebar').slice(0, 160))} Scene ini memakai jalur blur pojok (seperti menu Watermark Remover) — watermark tertutup blur, bukan terverifikasi bersih exact.${peringatanDialog ? ` ${peringatanDialog}` : ''}`
+      : peringatanDialog
+    simpanScene(scene.id, { status: 'done', video_url: hasilUrl || scene.video_url || '', final_url: finalUrl, watermark_bersih: seamDiblur ? 0 : 1, watermark_skor_pada: seamDiblur ? '' : new Date().toISOString(), finishing_ulang: 0, error: peringatan, prompt_override: '' })
   } catch (e: any) {
     const pesanMentah = String(e?.message || e || 'Gagal membuat video')
     if (finishingUlang) {
@@ -1125,10 +1137,10 @@ async function prosesBatch(batch: BatchRow): Promise<void> {
     }
 
     const semua = db.prepare('SELECT * FROM animasi_batch_scene WHERE batch_id = ? ORDER BY idx').all(batch.id) as SceneRow[]
-    const selesai = semua.filter((x) => x.status === 'done' && x.final_url && x.watermark_bersih === 1)
+    const selesai = semua.filter((x) => sceneLayakGabung(x))
     if (semua.length === 0 || selesai.length !== semua.length) {
       const hasil = cobaFinalisasiBatch(batch.id, (scenes) => {
-        const jadi = scenes.filter((x) => x.status === 'done' && x.final_url && x.watermark_bersih === 1).length
+        const jadi = scenes.filter((x) => sceneLayakGabung(x)).length
         const gagal = scenes.filter((x) => x.status === 'error').length
         return {
           status: 'failed',
@@ -1215,7 +1227,7 @@ export function startAnimasiWorker(): void {
 /** Gabungkan scene doneyg jadi dari batch selesai/gagal (endpoint Gabungkan). */
 export async function gabungBatchSelesai(batchId: number): Promise<string> {
   const semua = db.prepare('SELECT * FROM animasi_batch_scene WHERE batch_id = ? ORDER BY idx').all(batchId) as SceneRow[]
-  const selesai = semua.filter((x) => x.status === 'done' && x.final_url && x.watermark_bersih === 1)
+  const selesai = semua.filter((x) => sceneLayakGabung(x))
   if (selesai.length < 2) throw new Error('Minimal 2 scene selesai untuk digabung')
   const buffers: Buffer[] = []
   for (const x of selesai) buffers.push(await ambilBuffer(x.final_url))

@@ -127,7 +127,10 @@ function publik(row: any) {
   try { input = row.input_json ? JSON.parse(row.input_json) : null } catch { input = null }
   const scenes = db.prepare('SELECT * FROM animasi_batch_scene WHERE batch_id = ? ORDER BY idx').all(row.id) as any[]
   const sceneBersih = scenes.filter((x) => x.status === 'done' && x.final_url && x.watermark_bersih === 1)
-  const adaBelumBersih = scenes.some((x) => x.status === 'done' && x.final_url && x.watermark_bersih !== 1)
+  // Seam-blur berlabel peringatan (pojok diblur seperti menu Watermark
+  // Remover) boleh tampil & tergabung dengan label tidak-bersih; yang
+  // disembunyikan hanya final tanpa bukti yang tidak berlabel seam.
+  const adaBelumBersih = scenes.some((x) => x.status === 'done' && x.final_url && x.watermark_bersih !== 1 && !String(x.error || '').startsWith('Peringatan: watermark'))
   return {
     id: row.id,
     status: row.status,
@@ -138,13 +141,15 @@ function publik(row: any) {
     // Gabungan lama dari scene klaim-bersih pra-skor-template ditandai
     // perlu verifikasi (tidak disembunyikan): sesudah finishing ulang
     // semua scene, worker menggabung ulang otomatis dari file bersih.
-    merged_perlu_verifikasi: !!row.merged_url && scenes.some((x) => x.finishing_ulang === 1 || (x.status === 'done' && x.final_url && x.watermark_bersih === 1 && !x.watermark_skor_pada)),
+    merged_perlu_verifikasi: !!row.merged_url && scenes.some((x) => x.finishing_ulang === 1 || (x.status === 'done' && x.final_url && x.watermark_bersih === 1 && !x.watermark_skor_pada) || (x.status === 'done' && x.final_url && x.watermark_bersih !== 1 && String(x.error || '').startsWith('Peringatan: watermark'))),
     created_at: row.created_at,
     updated_at: row.updated_at,
     input,
-    scenes: scenes.map((x) => ({
+    scenes: scenes.map((x) => {
+      const seamDiblur = x.watermark_bersih !== 1 && String(x.error || '').startsWith('Peringatan: watermark')
+      return {
       idx: x.idx,
-      error: x.status === 'done' && x.final_url && x.watermark_bersih !== 1
+      error: x.status === 'done' && x.final_url && x.watermark_bersih !== 1 && !seamDiblur
         ? 'Hasil lama scene ini belum terbukti bersih watermark — tekan Ulangi untuk finishing ulang tanpa potong saldo baru.'
         : (x.error || ''),
       // Download utama HANYA final_url (hasil bersih tanpa watermark +
@@ -154,16 +159,17 @@ function publik(row: any) {
       // final_url lama tanpa bukti bersih (berwatermark) tidak
       // diserahkan untuk diunduh/digabung/Hasil Saya; scene ditandai
       // error supaya tombol Ulangi (finishing ulang) muncul.
-      final_url: x.watermark_bersih === 1 ? (x.final_url || '') : '',
+      final_url: x.watermark_bersih === 1 || seamDiblur ? (x.final_url || '') : '',
       watermark_bersih: x.watermark_bersih === 1,
       // Bukti skor template cleaner baru; kosong = klaim bersih lama
       // (pra-d62f0e1) yang tidak boleh dipercaya buta.
       watermark_terverifikasi_skor: !!x.watermark_skor_pada,
-      perlu_finishing_ulang: x.status === 'done' && !!x.final_url && x.watermark_bersih === 1 && !x.watermark_skor_pada,
+      perlu_finishing_ulang: x.status === 'done' && !!x.final_url && ((x.watermark_bersih === 1 && !x.watermark_skor_pada) || seamDiblur),
       finishing_ulang: x.finishing_ulang === 1,
-      status: x.status === 'done' && x.final_url && x.watermark_bersih !== 1 ? 'error' : x.status,
+      status: x.status === 'done' && x.final_url && x.watermark_bersih !== 1 && !seamDiblur ? 'error' : x.status,
       video_url: '',
-    })),
+      }
+    }),
   }
 }
 

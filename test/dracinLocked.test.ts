@@ -67,10 +67,16 @@ test('LOCKED audit transkrip: toleran ASR, anomali nyata tetap gagal', async () 
   assert.equal(nilaiTranskripDracin(`${naskah} gibberish asing panjang sekali lagi terus`, naskah).ok, false)
 })
 
-test('LOCKED watermark: gerbang keras, tidak ada final_url berwatermark', () => {
+test('LOCKED watermark: gerbang keras, tidak ada final_url berwatermark tanpa label', () => {
   const worker = baca('server/lib/animasiWorker.ts')
   assert.match(worker, /cleanVideoWatermark\(videoBuf, \{ bergerak: true, geminiKhusus: true \}\)/)
-  assert.match(worker, /!bersihWatermark\.applied \|\| bersihWatermark\.terverifikasi !== true/)
+  // Exact tak terverifikasi DITOLAK kecuali seam-blur berlabel peringatan
+  // (kontrak menu Watermark Remover, disetujui eksplisit pemilik 27 Des):
+  // seam disimpan dengan watermark_bersih=0 + awalan peringatan, tidak
+  // pernah diklaim bersih.
+  assert.match(worker, /terverifikasi !== true && !seamDiblur/)
+  assert.match(worker, /watermark_bersih: seamDiblur \? 0 : 1/)
+  assert.match(worker, /peringatanWatermarkBelumBersih/)
   assert.match(worker, /video berwatermark tidak disimpan untuk diunduh/)
   assert.doesNotMatch(worker, /Video tetap disimpan apa adanya/)
 })
@@ -132,16 +138,18 @@ test('LOCKED episode persist di server dan Hasil Saya memuat dracin server', () 
 //     tanpa bukti bersih tidak diserahkan, gerbang sama member+admin.
 test('LOCKED merge/download/Hasil Saya hanya dari bersih terverifikasi, paritas member-admin', () => {
   const worker = baca('server/lib/animasiWorker.ts')
-  const merges = worker.match(/status === 'done' && x\.final_url[^\n]*/g) || []
+  const merges = worker.match(/sceneLayakGabung\(x\)/g) || []
   assert.ok(merges.length >= 2, 'kedua jalur merge terdaftar')
-  for (const m of merges) assert.match(m, /watermark_bersih === 1/, `merge dari bersih saja: ${m}`)
-  assert.match(worker, /watermark_bersih: 1/, 'flag bersih hanya ditulis sesudah gerbang lolos')
+  // Layak gabung = bersih terverifikasi ATAU seam-blur berlabel peringatan
+  // (watermark_bersih=0); void klaim bersih lama tanpa skor tetap ditolak.
+  assert.match(worker, /watermark_bersih === 1 \|\| String\(x\.error \|\| ''\)\.startsWith\('Peringatan: watermark'\)/, 'merge hanya dari bersih/seam berlabel')
+  assert.match(worker, /watermark_bersih: seamDiblur \? 0 : 1/, 'flag bersih hanya sesudah gerbang lolos; seam tetap 0')
   // Paritas: cleaning tidak digerbang admin/member.
   const blokBersih = worker.slice(worker.indexOf('cleanVideoWatermark(videoBuf'), worker.indexOf('videoBuf = bersihWatermark.buffer'))
   assert.doesNotMatch(blokBersih, /\badmin\b/, 'gerbang watermark tidak membedakan admin/member')
   for (const rute of ['server/routes/dracin.ts', 'server/routes/animasi.ts']) {
     const isi = baca(rute)
-    assert.match(isi, /watermark_bersih === 1 \? \(x\.final_url/, `${rute}: final lama berwatermark disembunyikan`)
+    assert.match(isi, /watermark_bersih === 1 \|\| seamDiblur \? \(x\.final_url/, `${rute}: hanya bersih/seam berlabel yang diserahkan`)
     assert.match(isi, /video_url: ''/, `${rute}: video mentah upstream tidak diserahkan`)
     assert.match(isi, /!adaBelumBersih/, `${rute}: gabungan lama berwatermark disembunyikan`)
   }
@@ -180,7 +188,7 @@ test('LOCKED finishing ulang scene done + penanda klaim bersih lama', () => {
   const worker = baca('server/lib/animasiWorker.ts')
   assert.match(worker, /antrekanFinishingUlangScene/)
   assert.match(worker, /pulihkanFinishingUlang/, 'gagal finishing = file lama dipertahankan')
-  assert.match(worker, /watermark_skor_pada: new Date\(\)\.toISOString\(\)/, 'bukti skor hanya ditulis sesudah gerbang lolos')
+  assert.match(worker, /watermark_skor_pada: seamDiblur \? '' : new Date\(\)\.toISOString\(\)/, 'bukti skor hanya sesudah gerbang lolos; seam kosong')
   assert.match(worker, /input\.mode === 'dracin' && !finishingUlang/, 'finishing ulang tidak mengenerate ulang dialog')
   for (const rute of ['server/routes/dracin.ts', 'server/routes/animasi.ts']) {
     const isi = baca(rute)

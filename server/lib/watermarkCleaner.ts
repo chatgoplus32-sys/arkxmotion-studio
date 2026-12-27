@@ -479,6 +479,54 @@ export function skorTemplatePlanWatermark(
   return jumlahDalam / nDalam - jumlahLuar / nLuar
 }
 
+/**
+ * Metrik outline ring: selisih luminansi terbesar pita tepi diamond
+ * (alpha 0,03-0,3) terhadap inti (alpha>0,5) dan ring luar kotak.
+ * Hasil exact yang benar keduanya hampir sama; outline gelap sisa
+ * (plan meleset/overshoot) atau crescent putih sisa membuat tepi
+ * menyimpang jauh. Terukur: hasil bersih portrait ~15, sisa landscape
+ * batch Dracin live ~27-32, mentah portrait ~49.
+ */
+export function skorOutlineRingPlanWatermark(
+  rgba: Uint8Array,
+  frameWidth: number,
+  frameHeight: number,
+  plan: FramePlan,
+): number {
+  const { x, y, width, height, alphaMap } = plan
+  if (alphaMap.length !== width * height) return -Infinity
+  const lum = (px: number, py: number): number => {
+    const idx = (py * frameWidth + px) * 4
+    return (rgba[idx] + rgba[idx + 1] + rgba[idx + 2]) / 3
+  }
+  let jDalam = 0, nDalam = 0, jTepi = 0, nTepi = 0
+  for (let py = 0; py < height; py++) {
+    for (let px = 0; px < width; px++) {
+      const gx = x + px, gy = y + py
+      if (gx < 0 || gy < 0 || gx >= frameWidth || gy >= frameHeight) continue
+      const a = alphaMap[py * width + px]
+      const v = lum(gx, gy)
+      if (a > 0.5) { jDalam += v; nDalam++ }
+      else if (a > 0.03 && a <= 0.3) { jTepi += v; nTepi++ }
+    }
+  }
+  let jLuar = 0, nLuar = 0
+  for (let py = Math.max(0, y - 24); py < Math.min(frameHeight, y + height + 24); py++) {
+    for (let px = Math.max(0, x - 24); px < Math.min(frameWidth, x + width + 24); px++) {
+      if (px >= x && px < x + width && py >= y && py < y + height) continue
+      jLuar += lum(px, py); nLuar++
+    }
+  }
+  if (!nDalam || !nTepi || !nLuar) return -Infinity
+  const dalam = jDalam / nDalam
+  const tepi = jTepi / nTepi
+  const luar = jLuar / nLuar
+  return Math.max(dalam - tepi, tepi - dalam, luar - tepi, tepi - luar)
+}
+
+/** Ambang ring di atasnya hasil exact dinilai masih menyisakan outline. */
+export const AMBANG_RING_OUTLINE_WATERMARK = 22
+
 export interface KandidatTemplateSparkle {
   x: number
   y: number
@@ -1455,6 +1503,7 @@ async function cleanVideoWatermarkInternal(
         // geometri lain. Sisa kontur gelap diperiksa dengan contour
         // repair pada salinan frame hasil.
         let skorSisa = -Infinity
+        let ringTerburuk = -Infinity
         let sampelResiduKuat = 0
         for (const t of titikSampel.slice(1, 4)) {
           const rgbaHasil = await ambilFrameRgba(outUpaya, t, info)
@@ -1462,6 +1511,7 @@ async function cleanVideoWatermarkInternal(
           for (const cand of upaya) {
             skorSisa = Math.max(skorSisa, skorTemplatePlanWatermark(rgbaHasil, info.width, cand.plan))
           }
+          ringTerburuk = Math.max(ringTerburuk, skorOutlineRingPlanWatermark(rgbaHasil, info.width, info.height, planK))
           if (katalogPlan) {
             skorSisa = Math.max(skorSisa, skorTemplatePlanWatermark(rgbaHasil, info.width, katalogPlan))
           }
@@ -1484,9 +1534,14 @@ async function cleanVideoWatermarkInternal(
           }
         }
         const residuKontur = sampelResiduKuat >= 2
-        const reason = `plan ${upayaIni.sumber} ${planK.width}x${planK.height} @ (${planK.x},${planK.y}) skor lintas ${upayaIni.skorLintas.toFixed(0)} -> sisa ${Number.isFinite(skorSisa) ? skorSisa.toFixed(0) : '?'} residu kontur=${residuKontur}, reverse-alpha+contour per frame (logika menu Watermark Remover)`
+        const reason = `plan ${upayaIni.sumber} ${planK.width}x${planK.height} @ (${planK.x},${planK.y}) skor lintas ${upayaIni.skorLintas.toFixed(0)} -> sisa ${Number.isFinite(skorSisa) ? skorSisa.toFixed(0) : '?'} ring ${Number.isFinite(ringTerburuk) ? ringTerburuk.toFixed(0) : '?'} residu kontur=${residuKontur}, reverse-alpha+contour per frame (logika menu Watermark Remover)`
+        // Landscape: outline diamond sisa jauh lebih terlihat di latar
+        // terang/ratas (lantai) — ambang ring diketatkan; gagal di sini
+        // jatuh ke blur seam di bawah, bukan lolos sebagai exact.
+        const ambangRing = info.width > info.height ? 12 : AMBANG_RING_OUTLINE_WATERMARK
         const bersihTerbukti = upayaIni.skorLintas >= AMBANG_SKOR_TEMPLATE_WATERMARK &&
-          skorSisa < AMBANG_SKOR_TEMPLATE_WATERMARK && skorSisa > -25 && !residuKontur
+          skorSisa < AMBANG_SKOR_TEMPLATE_WATERMARK && skorSisa > -25 && !residuKontur &&
+          ringTerburuk < ambangRing
         if (bersihTerbukti) {
           return { buffer, applied: true, via: 'gemini-exact', reason, terverifikasi: true }
         }
@@ -1495,11 +1550,32 @@ async function cleanVideoWatermarkInternal(
       // Semua geometri statis gagal verifikasi: kemungkinan besar watermark
       // bergerak yang salah terklasifikasi statis (detektor tidak konsisten
       // antar-sampel pada latar ramai). Coba lintasan bergerak dari buffer
-      // asli sebelum menyerah dengan hasil tak terverifikasi.
-      const bergerakHasil = await bersihkanGeminiKhususBergerak(
-        inFile, path.join(dir, 'gemini-statis-gagal-bergerak.mp4'), info, dir, !!opts?.normalisasiAudio,
-      ).catch(() => null)
-      if (bergerakHasil?.terverifikasi) return bergerakHasil
+      // asli sebelum menyerah dengan hasil tak terverifikasi. Landscape
+      // dilewati: watermark Omni selalu statis, dan verifikasi bergerak
+      // berbasis skor tidak melihat outline ring seperti di atas.
+      if (info.width <= info.height) {
+        const bergerakHasil = await bersihkanGeminiKhususBergerak(
+          inFile, path.join(dir, 'gemini-statis-gagal-bergerak.mp4'), info, dir, !!opts?.normalisasiAudio,
+        ).catch(() => null)
+        if (bergerakHasil?.terverifikasi) return bergerakHasil
+      }
+      // Landscape: detektor exact terbukti tidak reliabel (hanya 1/5
+      // sampel terdeteksi pada frame mentah 1920x1080, plan meleset
+      // menyisakan crescent/outline — insiden batch Dracin landscape
+      // live). Seperti menu Watermark Remover, tutup bintang dengan
+      // blur katalog lebar dan tandai seam-area jujur (bukan bersih),
+      // alih-alih menyerahkan hasil exact setengah jadi.
+      if (info.width > info.height) {
+        const outBlur = path.join(dir, 'gemini-landscape-blur.mp4')
+        await prosesBlurRegion(inFile, outBlur, info, !!opts?.normalisasiAudio, true)
+        const bufferBlur = await fs.promises.readFile(outBlur)
+        if (!bufferBlur.length) throw new Error('Hasil blur landscape kosong')
+        const reason = 'exact landscape tidak terverifikasi (deteksi tidak reliabel), pojok ditutup blur lebar seperti menu Watermark Remover'
+        return {
+          buffer: bufferBlur, applied: true, via: 'seam-area', reason,
+          terverifikasi: false, peringatan: peringatanWatermarkBelumBersih(reason),
+        }
+      }
       return {
         buffer: bufferTerbaik as Buffer, applied: true, via: 'gemini-exact', reason: reasonTerbaik,
         terverifikasi: false, peringatan: peringatanWatermarkBelumBersih(reasonTerbaik),
