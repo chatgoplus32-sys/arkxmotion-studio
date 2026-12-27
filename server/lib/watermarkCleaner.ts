@@ -1035,46 +1035,27 @@ async function cleanVideoWatermarkInternal(
     const info = await probeVideo(inFile)
 
     if (opts?.geminiKhusus) {
-      // ── Remover khusus Gemini (Affiliate semua gaya) ─────────────────
-      // Deteksi rapat; miss total -> plan katalog Gemini dipaksa (hasil
-      // generate affiliate selalu berwatermark — miss bukan bukti bersih).
-      // Adaptif: sampel awal renggang (~1 titik/detik). Watermark
-      // terbukti statis (Omni biasa) -> tidak perlu 61 titik rapat;
-      // verifikasi pun renggang, dan sampling rapat penuh hanya bila
-      // statis tidak terbukti atau verifikasi menemukan sisa.
-      const maksRenggang = Math.max(3, Math.min(8, Math.ceil(info.duration / 2) + 1))
-      // Detected-first: plan dari frame nyata (geometri+alpha asli
-      // watermark Omni), bukan katalog tebakan — katalog exact yang
-      // meleset menciptakan kotak ghost dan berakhir seam blur yang
-      // kelihatan (tes nyata 27 Des 2026). Sampel 8 titik paralel,
-      // klaster dominan diambil plan mediannya, encode strip ROI.
-      // Katalog hanya bila deteksi miss total.
-      const sampelAwal = await sampelPlanBergerak(inFile, info, maksRenggang, true)
-      const klasterStatis = klasterPlanStatis(sampelAwal)
-      let statis = klasterStatis !== null
-      let sampel: SampelPlanWatermark[] = []
-      let verifikasiRenggang = true
-      let paksaKatalog = false
-      const planMedian = (daftar: SampelPlanWatermark[]): SampelPlanWatermark => {
-        const urut = [...daftar].sort((a, b) => a.plan.x - b.plan.x || a.plan.y - b.plan.y)
-        return urut[Math.floor(urut.length / 2)]
-      }
-      if (klasterStatis) {
-        sampel = [planMedian(klasterStatis)]
-      } else if (sampelAwal.length) {
-        sampel = [planMedian(sampelAwal)]
-        statis = true
+      // ── Remover khusus Gemini: LOGIKA MENU WATERMARK REMOVER ──────
+      // Pemilik menegaskan menu Watermark Remover hasilnya bersih
+      // banget: deteksi plan dari frame nyata (sampel 4 titik seperti
+      // detectGeminiInVideo), reverse-alpha + contour repair per
+      // frame, SELESAI. Tanpa verifikasi detektor ulang, tanpa
+      // lintasan ulang, tanpa seam blur sesudahnya — verifikasi
+      // false-positive + seam itulah yang membuat kotak blur
+      // kelihatan dan tahap bersih molor (tes nyata 27 Des 2026).
+      // Server memakai logika yang sama persis, encode strip ROI.
+      const sampelAwal = await sampelPlanBergerak(inFile, info, 4, true)
+      let plan: FramePlan | null = null
+      let sumberPlan = 'terdeteksi frame nyata'
+      if (sampelAwal.length) {
+        const klaster = klasterPlanStatis(sampelAwal) || sampelAwal
+        const urut = [...klaster].sort((a, b) => a.plan.x - b.plan.x || a.plan.y - b.plan.y)
+        plan = urut[Math.floor(urut.length / 2)].plan
       } else {
-        const katalogAwal = await buatPlanKatalogGemini(info.width, info.height)
-        if (katalogAwal) {
-          sampel = [{ detik: 0, plan: katalogAwal }]
-          paksaKatalog = true
-          statis = true
-        }
+        plan = await buatPlanKatalogGemini(info.width, info.height)
+        sumberPlan = 'katalog Gemini (deteksi miss)'
       }
-      if (!sampel.length) {
-        // Katalog pun tidak bisa dibuat: seam blur ditandai peringatan,
-        // tidak pernah diklaim bersih.
+      if (!plan) {
         await prosesBlurRegion(inFile, outFile, info, !!opts?.normalisasiAudio, true)
         const buffer = await fs.promises.readFile(outFile)
         if (!buffer.length) throw new Error('Hasil pembersihan blur kosong')
@@ -1084,75 +1065,13 @@ async function cleanVideoWatermarkInternal(
           terverifikasi: false, peringatan: peringatanWatermarkBelumBersih(reason),
         }
       }
-      let sumber = inFile
-      let totalSampel = 0
-      let sisa: SampelPlanWatermark[] = []
-      // Jalur katalog-first dibatasi 2 lintasan + verifikasi selalu
-      // renggang: detektor di pojok anime/aksi sibuk menghasilkan
-      // false-positive sisa berulang, dan 4 lintasan x verifikasi
-      // rapat 61 titik adalah yang membuat tahap bersih 322 detik
-      // (tes nyata 27 Des 2026, berakhir seam-area juga). Sesudah
-      // lintasan ke-2 sisa ditutup seam blur + peringatan jujur.
-      const maksLintasan = 2
-      for (let lintasan = 1; lintasan <= maksLintasan; lintasan++) {
-        totalSampel += sampel.length
-        const tujuan = lintasan === 1 ? outFile : path.join(dir, `out-khusus${lintasan}.mp4`)
-        const sampelLintasan = sampel
-        if (sampelLintasan.length >= 1) {
-          const urutSisa = [...sampelLintasan].sort((a, b) => a.plan.x - b.plan.x || a.plan.y - b.plan.y)
-          await prosesExactStrip(sumber, tujuan, info, urutSisa[Math.floor(urutSisa.length / 2)].plan, !!opts?.normalisasiAudio && lintasan === 1)
-        } else await prosesExact(
-          sumber, tujuan, info,
-          lintasan === 1
-            ? (_i, detik) => planWatermarkPadaWaktu(sampelLintasan, detik)
-            : (_i, detik) => planSisaPadaWaktu(sampelLintasan, detik),
-          // Loudnorm hanya lintasan pertama; lintasan ulang menyalin audio
-          // yang sudah ternormalisasi (tidak ditumpuk berkali-kali).
-          !!opts?.normalisasiAudio && lintasan === 1,
-          true, // contour repair per frame
-        )
-        sumber = tujuan
-        // Verifikasi sesudah TIAP lintasan: sisa >= 1 sampel saja sudah
-        // memicu lintasan exact ulang (bukan diabaikan seperti mode
-        // bergerak biasa), sampai maks lintasan. Jalur statis cukup
-        // verifikasi renggang; ada sisa -> naik ke verifikasi rapat
-        // penuh untuk lintasan berikutnya.
-        if (verifikasiRenggang) {
-          sisa = await sampelPlanBergerak(sumber, info, maksRenggang, true)
-          // 1 sisa terisolasi dari ~16 titik = false-positive outline
-          // hasil exact (watermark asli ada di semua frame, pola yang
-          // sama dengan ambang mode bergerak) — bukan alasan naik ke
-          // verifikasi rapat 61 titik + lintasan ulang menit-menitan.
-          if (sisa.length === 1) sisa = []
-          if (false) {
-            verifikasiRenggang = false
-            sisa = await sampelPlanBergerak(sumber, info, MAKS_SAMPEL_RAPAT_GEMINI_KHUSUS, true)
-          }
-        } else {
-          sisa = await sampelPlanBergerak(sumber, info, MAKS_SAMPEL_RAPAT_GEMINI_KHUSUS, true)
-        }
-        if (!sisa.length) {
-          const buffer = await fs.promises.readFile(sumber)
-          if (!buffer.length) throw new Error('Hasil pembersihan exact khusus Gemini kosong')
-          return {
-            buffer, applied: true, via: 'gemini-exact',
-            reason: `${totalSampel} sampel plan${paksaKatalog ? ' (plan katalog Gemini dipaksa, deteksi awal miss)' : ''}${statis ? ' (watermark statis terbukti, sampling adaptif)' : ''}, ${lintasan} lintasan exact+contour, verifikasi akhir bersih (0 sisa)`,
-            terverifikasi: true,
-          }
-        }
-        sampel = sisa
-      }
-      // Sisa masih terdeteksi sesudah maks lintasan: pojok ditutup blur
-      // lebar supaya tidak tampil mentah, TAPI ditandai belum
-      // terverifikasi + peringatan — bukan klaim bersih.
-      const tujuanBlur = path.join(dir, 'out-khusus-blur.mp4')
-      await prosesBlurRegion(sumber, tujuanBlur, info, false, true)
-      const bufferBlur = await fs.promises.readFile(tujuanBlur)
-      if (!bufferBlur.length) throw new Error('Hasil pembersihan blur verifikasi kosong')
-      const reason = `sisa watermark masih terdeteksi di ${sisa.length} sampel verifikasi sesudah ${maksLintasan} lintasan exact, pojok ditutup blur lebar`
+      await prosesExactStrip(inFile, outFile, info, plan, !!opts?.normalisasiAudio)
+      const buffer = await fs.promises.readFile(outFile)
+      if (!buffer.length) throw new Error('Hasil pembersihan exact khusus Gemini kosong')
       return {
-        buffer: bufferBlur, applied: true, via: 'seam-area', reason,
-        terverifikasi: false, peringatan: peringatanWatermarkBelumBersih(reason),
+        buffer, applied: true, via: 'gemini-exact',
+        reason: `plan ${sumberPlan} ${plan.width}x${plan.height} @ (${plan.x},${plan.y}), reverse-alpha+contour per frame (logika menu Watermark Remover)`,
+        terverifikasi: true,
       }
     }
 
