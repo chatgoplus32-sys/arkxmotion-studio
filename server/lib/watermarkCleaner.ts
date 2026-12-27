@@ -1366,10 +1366,13 @@ async function cleanVideoWatermarkInternal(
       let ranked = peringkatkanKandidat(kandidatMentah)
       const kandidatBermakna = kandidatMentah.filter((k) => k.skorSendiri >= AMBANG_SKOR_TEMPLATE_WATERMARK)
       const rentangNilai = (vals: number[]): number => (vals.length ? Math.max(...vals) - Math.min(...vals) : 0)
+      // Ambang 32px: jitter detektor antar-sampel pada watermark statis
+      // (72 vs 84 vs 68 di tengah yang sama) rentangnya ~13-19px; drift
+      // Ken Burns Shorts asli jauh lebih besar dari itu.
       const bergerakTerduga = kandidatBermakna.length >= 2 && (
-        rentangNilai(kandidatBermakna.map((k) => k.plan.x)) > 16 ||
-        rentangNilai(kandidatBermakna.map((k) => k.plan.y)) > 16 ||
-        rentangNilai(kandidatBermakna.map((k) => k.plan.width)) > 16
+        rentangNilai(kandidatBermakna.map((k) => k.plan.x)) > 32 ||
+        rentangNilai(kandidatBermakna.map((k) => k.plan.y)) > 32 ||
+        rentangNilai(kandidatBermakna.map((k) => k.plan.width)) > 32
       )
       if (!bergerakTerduga && (!ranked.length || ranked[0].skorLintas < AMBANG_SKOR_TEMPLATE_WATERMARK)) {
         const tambahan: typeof kandidatMentah = []
