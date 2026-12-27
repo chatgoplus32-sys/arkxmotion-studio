@@ -21,7 +21,7 @@ const produk = {
   deskripsiProduk: 'semi katun adem saku dada',
   kategoriProduk: 'fashion',
 }
-const DEADLINE_TULIS: Record<number, string> = { 5: '4,5', 10: '9', 15: '14' }
+const DEADLINE_TULIS: Record<number, string> = { 5: '4,5', 10: '9', 15: '13,5' }
 
 test('durasi: target kata muat kapasitas tempo x deadline semua durasi', () => {
   assert.equal(KATA_PER_DETIK_NARASI_AFFILIATE, 1.8)
@@ -84,7 +84,7 @@ test('semua gaya x durasi: prompt master/klien/bulk tempo+deadline sama, lipsync
       assert.equal(klien, server, `${gaya} ${durasi} dtk paritas klien/bulk`)
       const tanpaOrang = gayaPovAffiliate(gaya) || gaya === 'Produk Saja Tanpa Tangan'
       for (const [nama, prompt] of [['master', mp.prompt], ['video', klien]] as const) {
-        assert.ok(prompt.includes(`tempo natural jelas 1,8 kata/detik`), `${gaya} ${durasi} dtk ${nama} tempo`)
+        assert.ok(prompt.includes(`tempo natural jelas 2,0 kata/detik`), `${gaya} ${durasi} dtk ${nama} tempo`)
         assert.ok(
           prompt.includes(`selesai paling lambat detik ${DEADLINE_TULIS[durasi]}`),
           `${gaya} ${durasi} dtk ${nama} deadline`,

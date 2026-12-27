@@ -1452,32 +1452,49 @@ export function dialogSederhanaAffiliate(opts: {
   const tokenAda = new Set(`${hook} ${ekor} ${cta}`.toLowerCase().replace(/[^a-z\s-]/g, ' ').split(/[\s-]+/).filter(Boolean))
   const detail: string[] = []
   for (const calon of pool) {
-    if (detail.length >= (tingkat <= 2 && durasi === 15 ? 2 : 1)) break
+    if (detail.length >= 1) break
     const tokenCalon = calon.toLowerCase().split(/[\s-]+/).filter(Boolean)
     if (tokenCalon.some((k) => k.length >= 4 && tokenAda.has(k))) continue
     detail.push(calon)
     tokenCalon.forEach((k) => tokenAda.add(k))
   }
   if (!detail.length) detail.push('detail jelas')
+  let hookPakai = hook
+  let ekorPakai = ekor
   const susunRetry = (d: string[]) => buangSapaanAffiliate([
-    hook,
+    hookPakai,
     d.length ? `${d.join(', ').charAt(0).toUpperCase()}${d.join(', ').slice(1)}.` : '',
-    ekor,
+    ekorPakai,
   ].filter(Boolean).join(' '))
   let script = susunRetry(detail)
-  // Anggaran kata retry MENYUSUT per tingkat (audit 27 Des 2026:
-  // retry 10 dtk tingkat 1-3 sama-sama 17 kata, jadi generate ulang
-  // tidak lebih mudah sama sekali). Tingkat 2 maks = maks-1,
-  // tingkat 3 maks = maks-2; klausa detail dibuang dari belakang
-  // sampai muat — hook, sebutan varian, dan CTA tidak pernah dibuang.
-  // Nama varian panjang yang memang tidak muat dibiarkan di minimum
-  // wajibnya (tidak dipotong diam-diam).
-  const anggaranRetry = targetKataNarasiAffiliate(durasi).maks - (tingkat - 1)
+  // Anggaran kata retry MENYUSUT nyata per tingkat. Bukti live
+  // 27 Des 2026 (Varian42+43): attempt 24 kata, retry 1-2 masih
+  // 22 kata — sapaan karangan + cakupan 76-81% berulang karena
+  // dialog retry praktis sama padatnya. Sekarang 15 dtk:
+  // 21/19/17 kata; 10 dtk: 15/14/13; 5 dtk: 9/8/8. Klausa detail
+  // dibuang dari belakang sampai muat — hook, sebutan varian, dan
+  // CTA tidak pernah dibuang. Nama varian panjang yang memang tidak
+  // muat dibiarkan di minimum wajibnya (tidak dipotong diam-diam).
+  const potongRetry = durasi === 15 ? [4, 6, 8][tingkat - 1] : durasi === 10 ? [2, 3, 4][tingkat - 1] : [0, 1, 1][tingkat - 1]
+  const anggaranRetry = targetKataNarasiAffiliate(durasi).maks - potongRetry
   while (detail.length && hitungKataAffiliate(`${script} ${cta}`) > anggaranRetry) {
     detail.pop()
     script = susunRetry(detail)
   }
-  return { hook, script, cta }
+  // Masih di atas anggaran tanpa detail (10 dtk: hook+ekor+CTA saja
+  // sudah 15 kata): sebutan varian dipendekkan ke label pembeda —
+  // ekor di tingkat 2, hook juga di tingkat 3 — supaya retry benar-
+  // benar menyusut, bukan tiga tingkat sama panjang.
+  const labelPendek = labelVarianPendekAffiliate(varian)
+  if (labelPendek && tingkat >= 2 && hitungKataAffiliate(`${script} ${cta}`) > anggaranRetry) {
+    varian.forEach((v, i) => { ekorPakai = ekorPakai.split(v).join(labelPendek[i]) })
+    script = susunRetry(detail)
+  }
+  if (labelPendek && tingkat >= 3 && hitungKataAffiliate(`${script} ${cta}`) > anggaranRetry) {
+    varian.forEach((v, i) => { hookPakai = hookPakai.split(v).join(labelPendek[i]) })
+    script = susunRetry(detail)
+  }
+  return { hook: hookPakai, script, cta }
 }
 
 /**
@@ -1813,40 +1830,87 @@ export function panduanVarianProdukAffiliate(
  * (tidak membelakangi/menutupi mulut), lip-sync artikulasi tiap
  * suku kata.
  */
+/** Deadline selesai ucapan per durasi x tingkat retry (detik). */
+export function deadlineUcapanTingkatAffiliate(durasiDetik?: number, tingkatSederhana = 0): number {
+  const durasi = [5, 10, 15].includes(Number(durasiDetik)) ? Number(durasiDetik) : 15
+  const tingkat = Math.max(0, Math.min(3, Math.floor(tingkatSederhana || 0)))
+  // Selesai lebih awal dari deadline lama (15 dtk: 14 -> 13,5): bukti
+  // live 27 Des 2026 CTA terpotong/tidak utuh di akhir pada dialog
+  // 24 kata deadline 14 — tidak ada ruang untuk jeda napas antar
+  // kalimat. Retry makin pendek selesai makin awal.
+  const peta: Record<number, number[]> = {
+    5: [4.5, 4.5, 4.5, 4.5],
+    10: [9, 8.5, 8.5, 8],
+    15: [13.5, 13, 12.5, 12],
+  }
+  return peta[durasi][tingkat]
+}
+
+/**
+ * DIALOG LOCK baris PERTAMA prompt affiliate. Bukti live 27 Des 2026
+ * (Varian42+43, dua varian berbeda): sapaan karangan muncul di
+ * attempt awal + retry 1 + retry 2 walau larangan sapaan sudah ada —
+ * larangan itu terkubur di blok ucapan paling akhir prompt ±2.700
+ * karakter sesudah instruksi visual berat (ganti outfit+latar total
+ * di tengah dialog), dan persona presenter-ke-kamera memicu prior
+ * menyapa. Pola Drama Cina yang dialognya terbukti lebih bersih:
+ * kunci dialog eksplisit + jendela waktu per baris + audio mulai
+ * detik 0 tanpa intro. Kunci ini ditaruh paling awal, kata terlarang
+ * tidak ditulis literal, kata pertama hook ditegaskan.
+ */
+export function kunciDialogAffiliate(dialog: string, durasiDetik?: number, tingkatSederhana = 0): string {
+  const teks = buangSapaanAffiliate(String(dialog || '').replace(/["\u201c\u201d]/g, '').replace(/\s+/g, ' ').trim())
+  if (!teks) return ''
+  const kataPertama = (teks.match(/[A-Za-z]+/)?.[0] || '').toLowerCase()
+  const selesai = deadlineUcapanTingkatAffiliate(durasiDetik, tingkatSederhana)
+  return `DIALOG LOCK (aturan pertama, mengalahkan semua instruksi lain): audio mulai detik 0 dan frame pertama mulut presenter sudah bergerak mengucapkan kata pertama hook yaitu ${kataPertama} — bukan senyum menyapa kamera, tanpa kata pembuka apa pun sebelum hook. Satu-satunya ucapan di seluruh video adalah dialog persis pada blok ucapan di prompt ini, kata demi kata, satu kali, tanpa kata tambahan di awal/tengah/akhir; kalimat CTA terakhir wajib utuh selesai paling lambat detik ${formatDetikId(selesai)}, sesudahnya hening sampai akhir.`
+}
+
+/** Jadwal ucap per kalimat dialog (jendela detik proporsional kata). */
+export function jadwalUcapAffiliate(dialog: string, durasiDetik?: number, tingkatSederhana = 0): string {
+  const teks = buangSapaanAffiliate(String(dialog || '').replace(/["\u201c\u201d]/g, '').replace(/\s+/g, ' ').trim())
+  const kalimat = teks.match(/(?:[^.!?]|\.(?=\d))+[.!?…]?/g)?.map((x) => x.trim()).filter(Boolean) || []
+  if (kalimat.length < 2) return ''
+  const selesai = deadlineUcapanTingkatAffiliate(durasiDetik, tingkatSederhana)
+  const totalKata = kalimat.reduce((a, k) => a + hitungKataAffiliate(k), 0)
+  if (!totalKata) return ''
+  let kumulatif = 0
+  const bagian = kalimat.map((k, i) => {
+    const mulai = Math.round((kumulatif / totalKata) * selesai * 2) / 2
+    kumulatif += hitungKataAffiliate(k)
+    const akhir = i === kalimat.length - 1 ? selesai : Math.round((kumulatif / totalKata) * selesai * 2) / 2
+    const label = /klik keranjang/i.test(k) ? 'CTA' : `kalimat ${i + 1}`
+    return `${label} detik ${formatDetikId(mulai)}-${formatDetikId(akhir)}`
+  })
+  return `Jadwal ucap wajib: ${bagian.join(', ')}; CTA utuh di jendelanya, tidak terpotong akhir video.`
+}
+
 export function ucapanSatuKutipanAffiliate(dialog: string, durasiDetik?: number, pov = false, tingkatSederhana = 0): string {
   const teks = buangSapaanAffiliate(String(dialog || '').replace(/["\u201c\u201d]/g, '').replace(/\s+/g, ' ').trim())
   const durasi = [5, 10, 15].includes(Number(durasiDetik)) ? Number(durasiDetik) : 15
   const tingkat = Math.max(0, Math.min(3, Math.floor(tingkatSederhana || 0)))
-  // Dialog terstruktur mengisi durasi tempo natural: mulai detik 0
-  // kata pertama hook, selesai deadline durasi-1, hening singkat
-  // sesudah CTA. Retry makin sederhana selesai sedikit lebih awal.
-  const jendela: Record<number, Array<[number, number]>> = {
-    5: [[0, 4.5], [0, 4.5], [0, 4.5], [0, 4.5]],
-    10: [[0, 9], [0, 9], [0, 8.5], [0, 8]],
-    15: [[0, 14], [0, 13.5], [0, 13.5], [0, 13]],
-  }
-  const [mulai, selesai] = jendela[durasi][tingkat]
-  void mulai
-  // Tempo tingkat 0 = KATA_PER_DETIK_NARASI_AFFILIATE (1,8, satu
-  // sumber dengan target kata); retry tingkat 1-3 lebih pelan karena
-  // dialognya juga lebih pendek (dialogSederhanaAffiliate) — tingkat 1
-  // tidak boleh identik attempt awal (sapaan karangan berulang live).
-  const tempo = ['1,8', '1,7', '1,7', '1,6'][tingkat]
-  // Larangan sapaan PALING KERAS ditaruh sebelum kutipan dialog dan
-  // kata terlarangnya TIDAK ditulis literal: bukti live 27 Des 2026
-  // gaya Pamer Berjalan tetap bocor sapaan karena prompt lama menulis
-  // kata itu ("Jangan bilang ...") sehingga model malah
-  // mengucapkannya. Kata pertama dialog ditegaskan eksplisit supaya
-  // suara pertama yang terdengar langsung kata pertama hook.
+  const selesai = deadlineUcapanTingkatAffiliate(durasi, tingkat)
+  // Tempo ucap yang DIINSTRUKSIKAN = tempo natural Omni terukur
+  // ±2 kata/detik (lihat KATA_PER_DETIK_NARASI_AFFILIATE): dialog
+  // 24 kata @1,8 = 13,3 dtk + jeda antar kalimat menabrak deadline
+  // sehingga CTA terpotong (bukti live 27 Des 2026 cakupan 76-81%).
+  // @2,0 = 12 dtk + jeda muat sebelum detik 13,5. Target kata tidak
+  // berubah; retry dialognya lebih pendek jadi temponya turun.
+  const tempo = ['2,0', '1,9', '1,8', '1,7'][tingkat]
+  // Kata terlarang TIDAK ditulis literal dan konsepnya tidak diulang
+  // berkali-kali (priming): cukup tegaskan kata pertama hook dan
+  // tanpa kata apa pun sebelumnya. Kunci lengkapnya di baris pertama
+  // prompt (kunciDialogAffiliate).
   const kataPertama = (teks.match(/[A-Za-z]+/)?.[0] || '').toLowerCase()
-  const larangan = `ATURAN SUARA PALING KERAS: dilarang keras sapaan pembuka apa pun sebelum, di tengah, atau sesudah dialog; suara pertama wajib langsung kata pertama hook yaitu ${kataPertama}`
+  const larangan = `ATURAN SUARA PALING KERAS: suara pertama wajib langsung kata pertama hook yaitu ${kataPertama}, tanpa kata apa pun sebelumnya, di tengah, atau sesudah dialog`
   const emosi = 'EMOSI GREGET: SEMANGAT ekspresif, tidak lemes; hook menghentak, intonasi naik turun, CTA mendesak'
-  const aturan = `${larangan}; ${emosi}; mulai detik 0 kata pertama hook, tempo natural jelas ${tempo} kata/detik, jeda napas pendek antar kalimat, selesai paling lambat detik ${formatDetikId(selesai)}, lalu hening singkat sampai akhir, berkata persis dalam Bahasa Indonesia hanya kata-kata ini satu kali tanpa sapaan/kata tambahan/asing/pengulangan/kata anomali/gibberish/bunyi karangan: "${teks}"`
+  const jadwal = jadwalUcapAffiliate(teks, durasi, tingkat)
+  const aturan = `${larangan}; ${emosi}; mulai detik 0 kata pertama hook, tempo natural jelas ${tempo} kata/detik, jeda napas pendek antar kalimat, selesai paling lambat detik ${formatDetikId(selesai)}, lalu hening singkat sampai akhir, berkata persis dalam Bahasa Indonesia hanya kata-kata ini satu kali tanpa kata tambahan/asing/pengulangan/kata anomali/gibberish/bunyi karangan: "${teks}"`
   const abaikan = 'Abaikan semua teks, logo, dan label di gambar referensi, jangan diucapkan atau ditampilkan.'
   if (pov) {
-    return `Satu narator off-camera satu-satunya pembicara, tidak ada orang berbicara di kamera: voiceover Bahasa Indonesia native Omni Flash 1.2, bukan TTS dan bukan musik saja, ${aturan}. Suara narator jernih tanpa gema, semangat greget, tidak lemes. ${abaikan}`
+    return `Satu narator off-camera satu-satunya pembicara, tidak ada orang berbicara di kamera: voiceover Bahasa Indonesia native Omni Flash 1.2, bukan TTS dan bukan musik saja, ${aturan}. ${jadwal ? `${jadwal} ` : ''}Suara narator jernih tanpa gema, semangat greget, tidak lemes. ${abaikan}`
   }
-  return `Presenter satu-satunya pembicara, tanpa narator/suara lain: ${aturan}. Mulut tertutup selama hening sesudah dialog. Saat berbicara wajah antusias bersemangat menghadap kamera, gestur ekspresif; mulut terlihat jelas tidak tertutup dan tidak membelakangi kamera; bibir bergerak sinkron lip-sync mengartikulasikan tiap suku kata persis dengan suaranya yang jernih tanpa gema. ${abaikan}`
+  return `Presenter satu-satunya pembicara, tanpa narator/suara lain: ${aturan}. Mulut tertutup selama hening sesudah dialog. ${jadwal ? `${jadwal} ` : ''}Saat berbicara wajah antusias bersemangat menghadap kamera, gestur ekspresif; mulut terlihat jelas tidak tertutup dan tidak membelakangi kamera; bibir bergerak sinkron lip-sync mengartikulasikan tiap suku kata persis dengan suaranya yang jernih tanpa gema. ${abaikan}`
 }
 
 /**
@@ -1993,12 +2057,13 @@ export function promptProdukTanpaTanganAffiliate(opts: {
     ? ` Varian tampil berganti satu per satu persis urutan dialog: ${varian.join(', lalu ')}; tiap varian tampil besar di tempat yang sama dengan potongan tegas, bentuk dan warna persis namanya, tidak ada varian lain.`
     : ''
   return [
+    kunciDialogAffiliate(dialog, durasi, opts.tingkatSederhana),
     `Video vertikal 9:16 tepat ${durasi} detik${opts.background ? `, background ${opts.background}` : ''}. ${stagingGayaAffiliate('Produk Saja Tanpa Tangan')}${faseVarian} Produknya sama persis seperti foto referensi produk (bentuk dan warna, polos tanpa tulisan/logo). Tanpa grid, poster, teks, ikon keranjang, atau label harga; visual bersih tanpa glitch/morph/flicker.`,
     dialog
       ? ucapanSatuKutipanAffiliate(dialog, durasi, true, opts.tingkatSederhana)
         + ' Voiceover ini WAJIB terdengar jelas mulai detik 0 sampai CTA selesai; video tanpa voiceover adalah kegagalan. TANPA MUSIK: tidak ada musik latar sama sekali, hanya voiceover jernih dekat mikrofon.'
       : 'Tidak ada voiceover, dialog, atau kata apa pun di seluruh video.',
-  ].join('\n')
+  ].filter(Boolean).join('\n')
 }
 
 /** Ciri bentuk versi Indonesia singkat untuk prompt natural. */
@@ -2260,12 +2325,17 @@ export function susunPromptPovAffiliate(opts: {
   // Voiceover lock TEPAT sesudah pembuka visual tangan-saja, sebelum
   // detail adegan: bukti live 25 Des 2026 voiceover hilang (audio
   // musik/hening saja) saat blok ucapan ditaruh sesudah adegan penuh.
+  const dialogPov = dialogTerstrukturAffiliate({
+    script: opts.script, cta: ctaAffiliate(durasi), gaya: opts.style || undefined,
+    varian, durasiDetik: durasi, seed: opts.latarSeed, tingkatSederhana: opts.tingkatSederhana,
+  })
   return [
+    kunciDialogAffiliate(dialogPov, durasi, opts.tingkatSederhana),
     pembuka,
     blokUcapanAffiliate({ script: opts.script, cta: opts.cta, durasiDetik: durasi, pov: true, tingkatSederhana: opts.tingkatSederhana, gaya: opts.style || undefined, varian, seed: opts.latarSeed })
       + ' Voiceover ini WAJIB terdengar jelas mulai detik 0 sampai CTA selesai; video tanpa voiceover adalah kegagalan. TANPA MUSIK: tidak ada musik latar sama sekali, hanya voiceover dan suara alami tangan menyentuh produk yang sangat pelan, supaya voiceover tidak tabrakan dengan musik.',
     adegan + ' ' + larangan + (referensi ? ' ' + referensi : ''),
-  ].join('\n')
+  ].filter(Boolean).join('\n')
 }
 
 
@@ -2387,7 +2457,7 @@ export function susunPromptBerorangAffiliate(opts: {
       : pamerVarian
         ? `${orangSederhana} ${berjalan && tingkat === 2 ? 'berjalan sangat pelan' : 'berdiri diam'} menghadap kamera di ruangan polos terang, wajah dan mulut jelas. Pakaiannya berganti dengan potongan tegas: ${varian.join(', lalu ')}.`
         : `${orangSederhana} berdiri diam menghadap kamera di ruangan polos terang, wajah dan mulut jelas, produk terlihat di samping wajah.`
-    return `Video vertikal 9:16 selama ${formatDetikId(durasi)} detik, satu kamera diam, gerakan sangat pelan. ${adeganSederhana} ${ucapanSederhana} Satu orang, tanpa teks, subtitle, logo, watermark, grid, atau panel.`
+    return [kunciDialogAffiliate(dialog, durasi, tingkat), `Video vertikal 9:16 selama ${formatDetikId(durasi)} detik, satu kamera diam, gerakan sangat pelan. ${adeganSederhana} ${ucapanSederhana} Satu orang, tanpa teks, subtitle, logo, watermark, grid, atau panel.`].filter(Boolean).join('\n\n')
   }
 
   if (hanger) {
@@ -2430,6 +2500,7 @@ export function susunPromptBerorangAffiliate(opts: {
       ? ucapanSatuKutipanAffiliate(dialog, durasi, false, opts.tingkatSederhana)
       : 'Presenter tidak berbicara, mulut tertutup dan hening sepanjang video, tanpa suara orang lain.'
     return [
+      kunciDialogAffiliate(dialog, durasi, tingkat),
       `Video vertikal 9:16 selama ${formatDetikId(durasi)} detik, satu klip utuh. ${orang} berjalan santai ke arah kamera di ${backgroundMaster || latarHangerAffiliate(opts.catatanKarakter, opts.latarSeed)}, full body kepala sampai sepatu utuh di dalam frame, langkah kaki terlihat, memakai sepatu, wajah/mulut jelas, ${pakaianPresenter}.`,
       `${urutan} Pakaian tergantung longgar proporsional sebatas pinggul, lengan kosong, kait hanger menyambung jelas digenggam tangan, tidak dipakai presenter, tidak disampirkan di lengan, tanpa rak/stand pakaian.`,
       catatan ? `Catatan karakter: ${potongRingkas(catatan, 160)}${opts.adaKarakter ? ' (gender mengikuti foto)' : ''}.` : '',
@@ -2538,6 +2609,6 @@ export function susunPromptBerorangAffiliate(opts: {
     ? ucapanSatuKutipanAffiliate(dialog, durasi, false, opts.tingkatSederhana)
     : 'Presenter tidak berbicara, mulut tertutup dan hening sepanjang video, tanpa suara orang lain.'
   const penutup = 'Satu orang, suaranya jelas di depan, jernih tanpa gema, tanpa teks, subtitle, logo, atau watermark di dalam video. Satu adegan penuh, bukan grid/panel/storyboard/kolase. Tanpa glitch/morph. ' + desainVisualAffiliate(opts.latarSeed) + '.'
-  return [pembuka + adegan, referensi, ucapan + ' ' + penutup]
+  return [kunciDialogAffiliate(dialog, durasi, tingkat), pembuka + adegan, referensi, ucapan + ' ' + penutup]
     .filter(Boolean).join('\n\n')
 }

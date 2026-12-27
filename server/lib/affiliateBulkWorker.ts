@@ -1550,6 +1550,11 @@ async function prosesSatuVarianBulkDalam(
                 tambahLogBulkRun(runId, `Generate ulang anomali ke-${tingkatBerikut} gagal submit (${submitUlang.error}) — status perlu generate ulang: ${label}`)
               } else {
                 tambahLogBulkRun(runId, `Audio anomali terbukti — generate ulang otomatis ke-${tingkatBerikut} dari 3 dengan dialog/prompt lebih sederhana, tanpa potong saldo lagi: ${label}`)
+                // Dialog retry yang BENAR-BENAR dikirim dicatat apa
+                // adanya supaya bisa diverifikasi dari UI (bukti live
+                // 27 Des 2026 sapaan karangan berulang tanpa terlihat
+                // dialog retry-nya di log antrean).
+                tambahLogBulkRun(runId, `Dialog retry ke-${tingkatBerikut} yang dikirim: "${dialogBerikut.script} ${dialogBerikut.cta}"`)
                 throw new BulkAnomaliUlangError(submitUlang.upstreamTaskId, submitUlang.accountId)
               }
             }

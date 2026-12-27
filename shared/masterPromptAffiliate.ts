@@ -18,7 +18,7 @@ import {
   templateDialogAffiliate, ctaAffiliate, hitungKataAffiliate,
   targetKataNarasiAffiliate, gayaPovAffiliate,
   parseVarianProdukAffiliate, buangSapaanAffiliate,
-  stagingGayaAffiliate, ucapanSatuKutipanAffiliate,
+  stagingGayaAffiliate, ucapanSatuKutipanAffiliate, kunciDialogAffiliate,
   kataMinimumWajibAffiliate, promptProdukTanpaTanganAffiliate,
 } from './affiliatePov.js'
 
@@ -169,7 +169,7 @@ export function buatMasterPromptAffiliate(opts: {
         const emosi = 'Emosi greget semangat ekspresif tidak lemes: hook menghentak, intonasi naik turun, CTA mendesak.'
         const anti = ['anti overclaim', 'anti glitch/morph/flicker', 'anti kata anomali/gibberish', 'tanpa sapaan pembuka', 'tanpa teks/grid/poster di video', 'anatomi normal lima jari']
         // Aturan suara SATU sumber dengan prompt video klien/bulk
-        // (ucapanSatuKutipanAffiliate): tempo 1,8 kata/detik,
+        // (ucapanSatuKutipanAffiliate + kunciDialogAffiliate baris pertama):
         // deadline per durasi, lipsync berorang vs voiceover
         // POV/tanpa-tangan. Dulu master menulis "selesai sebelum
         // detik {durasi}" tanpa tempo dan "produk dan karakter
@@ -181,6 +181,7 @@ export function buatMasterPromptAffiliate(opts: {
               kategoriProduk: opts.kategoriProduk, seed,
             })
           : [
+              kunciDialogAffiliate(dialog, durasi),
               `Video vertikal 9:16 tepat ${durasi} detik, gaya ${gaya}, background ${background}.`,
               staging,
               povAtauTanpa

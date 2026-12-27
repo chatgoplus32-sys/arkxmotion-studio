@@ -886,7 +886,7 @@ export default function AffiliateAutomationPage() {
               })
               scriptAktif = dialogBerikut.script
               ctaAktif = dialogBerikut.cta
-              toast(`Audio Omni anomali terbukti — generate ulang otomatis ke-${percobaan + 1} dari 3 dengan dialog/prompt lebih sederhana, tanpa potong saldo lagi`, 'error')
+              toast(`Audio Omni anomali terbukti — generate ulang otomatis ke-${percobaan + 1} dari 3 dengan dialog/prompt lebih sederhana, tanpa potong saldo lagi. Dialog retry yang dikirim: "${dialogBerikut.script} ${dialogBerikut.cta}"`, 'error')
               continue
             }
             if (saved.narasi?.anomali) {
@@ -1789,7 +1789,7 @@ export default function AffiliateAutomationPage() {
                   <video src={v.result_url} controls className="max-h-80 rounded-lg" />
                   <a href={v.result_url} download target="_blank" rel="noreferrer"
                     className="inline-flex items-center gap-2 rounded-lg border border-border px-3 py-1.5 text-sm font-medium">
-                    <Download className="h-4 w-4" /> {String(v.error || '').startsWith('Peringatan: watermark') ? 'Download video (watermark belum bersih)' : 'Download video bersih tanpa watermark'}
+                    <Download className="h-4 w-4" /> {v.status === 'needs_retry' || String(v.error || '').startsWith('Audio masih anomali') ? 'Download video hasil anomali (belum dibersihkan watermark — perlu generate ulang)' : String(v.error || '').startsWith('Peringatan: watermark') ? 'Download video (watermark belum bersih)' : 'Download video bersih tanpa watermark'}
                   </a>
                 </div>
               )}
