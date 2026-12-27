@@ -65,6 +65,14 @@ import { bersihkanEkorSceneDracin, teksDiharapkanDariVoiceoverDracin, verifikasi
 const APP_URL = (process.env.APP_URL || 'https://arkxmotion-studio.win').replace(/\/+$/, '')
 const TICK_MS = 5_000
 const POLL_MS = 8_000
+/** Jeda poll adaptif sama seperti Affiliate/Generate: rapat di awal supaya
+ *  scene selesai terdeteksi cepat (poll rata 8 detik menambah jeda mati
+ *  rata-rata 4 detik per scene), melonggar bila render memang lama. */
+export function jedaPollSceneBerikutnya(msBerlalu: number): number {
+  if (msBerlalu < 60_000) return 2_000
+  if (msBerlalu < 180_000) return 4_000
+  return POLL_MS
+}
 const MAKS_POLL_MS = 20 * 60 * 1000
 const POLL_GAGAL_MAKS = 12
 const SUBMIT_TENGGAT_MS = 10 * 60 * 1000
@@ -875,7 +883,7 @@ async function prosesScene(
         simpanScene(scene.id, { status: 'error', error: `Batas waktu pantau habis; job ${jobId} mungkin tetap selesai di ARKX Nxbot. Saldo belum direfund — tekan Retry untuk memeriksa job yang sama tanpa potong saldo baru.` })
         return
       }
-      await tidur(POLL_MS)
+      await tidur(jedaPollSceneBerikutnya(Date.now() - mulaiPoll))
     }
 
     // ── Unduh hasil upstream ──
@@ -1220,8 +1228,9 @@ async function prosesBatch(batch: BatchRow): Promise<void> {
     // cobaFinalisasiBatch yang membaca ulang keadaan terbaru.
     let mergedUrl: string
     try {
-      const buffers: Buffer[] = []
-      for (const x of semua) buffers.push(await ambilBuffer(x.final_url))
+      // Unduh scene paralel berbatas 15 detik: serial 60 detik/scene
+      // membuat merge episode jadi tahap paling lambat sesudah render.
+      const buffers = await Promise.all(semua.map((x) => ambilBuffer(x.final_url, UNDUH_SCENE_TIMEOUT_MS)))
       // Dracin selalu finishing re-encode 1080 (satu scene pun); animasi lama tetap gabungVideo.
       const gabung = input.mode === 'dracin'
         ? await gabungVideoDracin(buffers, input.aspectRatio)
@@ -1287,8 +1296,7 @@ export async function gabungBatchSelesai(batchId: number): Promise<string> {
   const semua = db.prepare('SELECT * FROM animasi_batch_scene WHERE batch_id = ? ORDER BY idx').all(batchId) as SceneRow[]
   const selesai = semua.filter((x) => sceneLayakGabung(x))
   if (selesai.length < 2) throw new Error('Minimal 2 scene selesai untuk digabung')
-  const buffers: Buffer[] = []
-  for (const x of selesai) buffers.push(await ambilBuffer(x.final_url))
+  const buffers = await Promise.all(selesai.map((x) => ambilBuffer(x.final_url, UNDUH_SCENE_TIMEOUT_MS)))
   // Mode/aspek dari input batch tersimpan: dracin memakai finishing 1080
   // yang sama dengan merge otomatis worker; animasi lama tetap gabungVideo.
   const batchRow = db.prepare('SELECT input_json FROM animasi_batch WHERE id = ?').get(batchId) as { input_json: string } | undefined

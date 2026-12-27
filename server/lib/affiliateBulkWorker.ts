@@ -269,11 +269,12 @@ export interface BulkRunJobRow {
 /** Semaphore sederhana in-process (satu proses, sama seperti antrean submit
  *  ARKX Nxbot). Slot ditransfer langsung ke penunggu saat dilepas, jadi jumlah
  *  pemegang tidak pernah melebihi batas walau ada yang bangun bersamaan. */
-export function buatSemaphore(batas: number) {
+export function buatSemaphore(batas: number | (() => number)) {
+  const batasEfektif = () => Math.max(1, Math.floor(typeof batas === 'function' ? batas() : batas))
   let aktif = 0
   const menunggu: Array<() => void> = []
   async function acquire(): Promise<() => void> {
-    if (aktif < batas) {
+    if (aktif < batasEfektif()) {
       aktif += 1
       return release
     }
@@ -294,7 +295,9 @@ export function buatSemaphore(batas: number) {
 
 /** Unduhan video bersamaan di seluruh proses (bukan per run) — yang dijaga
  *  adalah memori, bukan run-nya. */
-const semaphoreUnduh = buatSemaphore(BULK_MAKS_UNDUH_BERSAMAAN)
+// Batas mengikuti pool cookie dinamis (4 akun=4, 7 akun=7): cap tetap 4
+// membuat finalisasi varian antre padahal lane render bebas saat pool naik.
+const semaphoreUnduh = buatSemaphore(() => Math.max(BULK_MAKS_UNDUH_BERSAMAAN, bulkConcurrencyEfektifSession()))
 
 /** Buat / perbarui baris job satu varian (upsert per UNIQUE run+variant).
  *  Hanya kolom yang dikirim yang diubah — memanggil tanpa field hanya
@@ -1221,7 +1224,7 @@ async function tungguLaneBebas(
         : `Masih menunggu jalur ARKX Nxbot bebas (${detik} dtk): ${label}`)
       logTerakhir = Date.now()
     }
-    const jedaMs = Math.min(Math.max((cek.retryAfterSeconds ?? 15) * 1000, 3000), 20000)
+    const jedaMs = Math.min(Math.max((cek.retryAfterSeconds ?? 5) * 1000, 2000), 5000)
     await deps.tidur(Math.min(jedaMs, Math.max(1, tenggat - Date.now())))
   }
 }
@@ -1248,7 +1251,7 @@ async function submitDenganTungguLane(
     // Lane terlihat bebas sesaat lalu submit tetap MODEL_BUSY (balapan
     // antar varian/member): jeda nyata sebelum mencoba lagi supaya
     // loop tidak spin microtask dan mengeringkan timer proses lain.
-    await deps.tidur(3000)
+    await deps.tidur(2000)
     if (Date.now() >= tenggat) return { submit, tunggu: 'tenggat' }
     submit = await deps.submit(payload)
   }

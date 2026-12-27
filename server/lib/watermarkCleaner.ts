@@ -1843,7 +1843,10 @@ async function cleanVideoWatermarkInternal(
 const WM_CHILD_AKTIF = process.env.WM_CHILD_PROCESS !== '0' && process.env.WM_IN_CHILD !== '1'
 const WM_CHILD_MAKS = (() => {
   const n = Number(process.env.WM_CHILD_CONCURRENCY)
-  return Number.isFinite(n) && n > 0 ? Math.min(6, Math.max(1, Math.floor(n))) : 4
+  // Default 6 (cap yang sama): pool cookie naik ke ~7 membuat 7 finalisasi
+  // bersamaan; cap 4 + antre slot 5 detik membuat scene/varian menyerah
+  // applied=false padahal lane render bebas.
+  return Number.isFinite(n) && n > 0 ? Math.min(6, Math.max(1, Math.floor(n))) : 6
 })()
 let wmChildBerjalan = 0
 const wmChildAntre: (() => boolean)[] = []
