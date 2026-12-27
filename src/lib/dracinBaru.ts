@@ -1078,7 +1078,7 @@ export function bangunSceneDracin(
   lines.forEach((l) => tambahCast(l.who))
   const teksVisual: string = [mentah.shot_en, mentah.blocking_en, mentah.end_state_en]
     .concat(beats.map((b) => b.en)).join(' ')
-  ;(teksVisual.match(/\{(c\d+)\}/g) || []).forEach((x) => tambahCast(x.slice(1, -1)))
+  ;((teksVisual.match(/\{(c\d+)\}/g) || []) as string[]).forEach((x) => tambahCast(x.slice(1, -1)))
   const scene: DracinScene = {
     no: Number(mentah.no) || rencanaScene.no,
     locationId: rencanaScene.locationId,
