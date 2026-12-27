@@ -31,10 +31,14 @@ test('finalisasi member: hasil Omni wajib bersih, tidak simpan asli', () => {
   assert.match(s, /Pembersihan watermark belum berhasil/)
 })
 
-test('remover Gemini: plan pertama frame penuh persis menu', () => {
+test('remover Gemini: deteksi frame penuh persis menu, plan dipilih skor template', () => {
   const s = baca('server/lib/watermarkCleaner.ts')
-  assert.match(s, /plan PERTAMA yang terdeteksi/)
-  assert.doesNotMatch(s.slice(s.indexOf('opts?.geminiKhusus'), s.indexOf('prosesExactStrip')), /median|klasterPlanStatis\(sampelAwal\)/)
+  // Crop setengah frame + plan pertama tanpa bukti terbukti merusak
+  // Drama Cina 1080p (sparkle utuh / diamond hitam, klaim bersih palsu).
+  assert.match(s, /framePenuh: true/)
+  assert.match(s, /skorTemplatePlanWatermark/)
+  assert.match(s, /bersihTerbukti/)
+  assert.doesNotMatch(s.slice(s.indexOf('opts?.geminiKhusus'), s.indexOf('if (opts?.bergerak)')), /median|klasterPlanStatis\(sampelAwal\)/)
 })
 
 test('sesi login aktif terus: access 24 jam, refresh 90 hari, grace 24 jam', async () => {

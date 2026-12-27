@@ -18,6 +18,9 @@ import {
   planWatermarkStatis,
   repairContourPadaFrame,
   resampleAlphaBilinear,
+  skorTemplatePlanWatermark,
+  cariKandidatTemplateSparkle,
+  AMBANG_SKOR_TEMPLATE_WATERMARK,
   MAKS_LINTASAN_GEMINI_KHUSUS,
   MAKS_SAMPEL_RAPAT_GEMINI_KHUSUS,
 } from '../server/lib/watermarkCleaner.ts'
@@ -530,4 +533,43 @@ test('geminiKhusus: watermark katalog sintetis bersih terverifikasi rapat (0 sis
   } finally {
     fs.rmSync(dir, { recursive: true, force: true })
   }
+})
+
+test('LOCKED skor template: sparkle 1080p posisi dracin menang atas kandidat detektor salah', async () => {
+  // Insiden 27 Des 2026: sparkle nyata 76@(862,1702) di frame
+  // 1080x1920, detektor kadang memilih 96@(804,1644) varian 20260520
+  // dan panel tetap klaim bersih. Skor template harus membedakan.
+  const W = 1080
+  const H = 1920
+  const data = new Uint8Array(W * H * 4)
+  for (let i = 0; i < W * H; i++) {
+    data[i * 4] = 40; data[i * 4 + 1] = 38; data[i * 4 + 2] = 42; data[i * 4 + 3] = 255
+  }
+  const { WatermarkEngine } = await import('@pilio/gemini-watermark-remover')
+  const engine = await WatermarkEngine.create()
+  const alpha96 = await engine.getAlphaMap(96)
+  const alpha76 = resampleAlphaBilinear(alpha96, 96, 96, 76, 76)
+  const benar = { x: 862, y: 1702, width: 76, height: 76, alphaMap: alpha76, alphaGain: 1 }
+  for (let py = 0; py < 76; py++) {
+    for (let px = 0; px < 76; px++) {
+      const a = Math.abs(alpha76[py * 76 + px])
+      if (a < 0.01) continue
+      const idx = ((benar.y + py) * W + (benar.x + px)) * 4
+      for (let c = 0; c < 3; c++) data[idx + c] = Math.round(data[idx + c] * (1 - a) + 255 * a)
+    }
+  }
+  const salah = { x: 804, y: 1644, width: 96, height: 96, alphaMap: alpha96, alphaGain: 0.85 }
+  const skorBenar = skorTemplatePlanWatermark(data, W, benar)
+  const skorSalah = skorTemplatePlanWatermark(data, W, salah)
+  assert.ok(skorBenar >= AMBANG_SKOR_TEMPLATE_WATERMARK, `plan benar skor ${skorBenar}`)
+  assert.ok(skorSalah < AMBANG_SKOR_TEMPLATE_WATERMARK, `plan salah skor ${skorSalah}`)
+  const temuan = cariKandidatTemplateSparkle(data, W, H)
+  assert.ok(temuan, 'pencarian template menemukan sparkle')
+  assert.ok(Math.abs(temuan.x - benar.x) <= 12 && Math.abs(temuan.y - benar.y) <= 12,
+    `temuan ${temuan.size}@(${temuan.x},${temuan.y}) dekat sparkle nyata`)
+  assert.ok(temuan.skor >= AMBANG_SKOR_TEMPLATE_WATERMARK)
+  // Sesudah reverse-alpha plan benar, skor sisa runtuh (bukti bersih).
+  applyReverseAlphaToFrame(data, W, benar)
+  const skorSisa = skorTemplatePlanWatermark(data, W, benar)
+  assert.ok(skorSisa < AMBANG_SKOR_TEMPLATE_WATERMARK && skorSisa > -25, `skor sisa ${skorSisa}`)
 })

@@ -287,7 +287,7 @@ export async function buatPlanDariFrame(
   width: number,
   height: number,
   rgba: Uint8Array,
-  opts: { hanyaCrop?: boolean } = {},
+  opts: { hanyaCrop?: boolean; framePenuh?: boolean } = {},
 ): Promise<FramePlan | null> {
   const cobaDeteksi = async (w: number, h: number, data: Uint8ClampedArray): Promise<FramePlan | null> => {
     const frame = { width: w, height: h, data }
@@ -315,7 +315,14 @@ export async function buatPlanDariFrame(
   // 720x1280 & 1080x1920, ~3-6x lebih cepat — penting untuk sampling
   // rapat geminiKhusus 61 titik agar tidak memblokir event loop
   // bermenit-menit). Miss di crop -> deteksi frame penuh seperti lama.
-  if (width >= 320 && height >= 320) {
+  // framePenuh = persis menu Watermark Remover (createGeminiFramePlan
+  // mendeteksi frame utuh). Crop setengah frame mengubah konfigurasi
+  // katalog detektor: pada 1080x1920 crop 540x960 menghasilkan plan
+  // gain 0,1 / posisi meleset sehingga sparkle putih tetap utuh atau
+  // reverse-alpha menghitamkan posisi salah (insiden Drama Cina
+  // 27 Des 2026, terbukti frame gabungan 90 detik). Pada 720x1280
+  // crop kebetulan cocok katalog sehingga Affiliate tampak bersih.
+  if (!opts.framePenuh && width >= 320 && height >= 320) {
     const cw = Math.floor(width / 2)
     const ch = Math.floor(height / 2)
     const ox = width - cw
@@ -341,7 +348,7 @@ export async function buatPlanDariFrame(
   // plan kosong (fallback blur pun sering luput). Turunkan frame ke lebar
   // 720 — resolusi yang terbukti terdeteksi — lalu skalakan kembali
   // geometri + peta alpha-nya ke ukuran asli (resolusi 1080p).
-  if (width > 760) {
+  if (!opts.framePenuh && width > 760) {
     try {
       const kecil = turunkanFrame(rgba, width, height, 720)
       const planKecil = await cobaDeteksi(kecil.width, kecil.height, kecil.data)
@@ -388,6 +395,142 @@ export async function buatPlanKatalogGemini(
     return null
   }
 }
+
+/**
+ * Skor template sparkle pada satu plan: selisih luminansi rata-rata
+ * piksel ber-alpha tinggi (isi logo putih) terhadap piksel ber-alpha
+ * ~0 di kotak yang sama (latar sudut kotak). Bukti frame Drama Cina
+ * 1080x1920 27 Des 2026: plan benar 76@(862,1702) skor +44..+72,
+ * kandidat detektor salah 96@(804,1644) skor -53..+10, scene bersih
+ * ~0, diamond hitam hasil reverse-alpha posisi salah negatif besar.
+ * Detektor kadang memilih kandidat varian 20260520 yang salah
+ * tergantung latar; skor ini yang membedakan plan nyata dari palsu.
+ */
+export function skorTemplatePlanWatermark(
+  rgba: Uint8Array,
+  frameWidth: number,
+  plan: FramePlan,
+): number {
+  const { x, y, width, height, alphaMap } = plan
+  if (alphaMap.length !== width * height) return -Infinity
+  let jumlahDalam = 0
+  let nDalam = 0
+  let jumlahLuar = 0
+  let nLuar = 0
+  for (let py = 0; py < height; py++) {
+    for (let px = 0; px < width; px++) {
+      const a = alphaMap[py * width + px]
+      const idx = ((y + py) * frameWidth + (x + px)) * 4
+      if (idx < 0 || idx + 2 >= rgba.length) continue
+      const lum = (rgba[idx] + rgba[idx + 1] + rgba[idx + 2]) / 3
+      if (a > 0.25) { jumlahDalam += lum; nDalam++ }
+      else if (Math.abs(a) < 0.02) { jumlahLuar += lum; nLuar++ }
+    }
+  }
+  if (nDalam < 20 || nLuar < 20) return -Infinity
+  return jumlahDalam / nDalam - jumlahLuar / nLuar
+}
+
+export interface KandidatTemplateSparkle {
+  x: number
+  y: number
+  size: number
+  skor: number
+}
+
+/**
+ * Cari sparkle putih berbentuk diamond di kuadran kanan-bawah dengan
+ * skor template yang sama. Hanya dipakai bila semua kandidat detektor
+ * frame-penuh skornya rendah (detektor memilih kandidat salah / miss):
+ * tanpa ini finishing hanya bisa gagal jujur berulang-ulang. Geometri
+ * hasil pencarian dipakai dengan alpha map engine yang di-resample —
+ * reverse-alpha + contour tetap logika menu, yang diganti hanya cara
+ * menemukan plan yang terbukti menempel pada sparkle nyata.
+ */
+export function cariKandidatTemplateSparkle(
+  rgba: Uint8Array,
+  width: number,
+  height: number,
+): KandidatTemplateSparkle | null {
+  const lum = new Float32Array(width * height)
+  for (let i = 0; i < width * height; i++) {
+    lum[i] = (rgba[i * 4] + rgba[i * 4 + 1] + rgba[i * 4 + 2]) / 3
+  }
+  const skorKotak = (x: number, y: number, size: number): number => {
+    let dalam = 0
+    let nDalam = 0
+    let luar = 0
+    let nLuar = 0
+    // Korelasi profil diamond: sparkle nyata luminansinya mengikuti
+    // profil alpha (terang di pusat, meruncing ke ujung) corr >= 0,78
+    // terbukti; objek terang pojok scene bersih corr 0,57. Tanpa gerbang
+    // korelasi pencarian template merusak objek terang bukan sparkle.
+    let sProf = 0
+    let sLum = 0
+    let sProf2 = 0
+    let sLum2 = 0
+    let sProfLum = 0
+    let n = 0
+    const langkah = size >= 72 ? 2 : 1
+    for (let py = 0; py < size; py += langkah) {
+      for (let px = 0; px < size; px += langkah) {
+        const d = Math.abs(px - size / 2) + Math.abs(py - size / 2)
+        const v = lum[(y + py) * width + (x + px)]
+        if (d < size * 0.32) { dalam += v; nDalam++ }
+        else if (d > size * 0.62 && d < size * 0.85) { luar += v; nLuar++ }
+        const prof = Math.max(0, 1 - d / (size / 2))
+        sProf += prof; sLum += v; sProf2 += prof * prof; sLum2 += v * v; sProfLum += prof * v; n++
+      }
+    }
+    if (!nDalam || !nLuar || !n) return -Infinity
+    const skor = dalam / nDalam - luar / nLuar
+    if (skor < AMBANG_SKOR_TEMPLATE_WATERMARK) return skor
+    const kov = sProfLum - (sProf * sLum) / n
+    const varProf = sProf2 - (sProf * sProf) / n
+    const varLum = sLum2 - (sLum * sLum) / n
+    const corr = varProf > 0 && varLum > 0 ? kov / Math.sqrt(varProf * varLum) : 0
+    return corr >= 0.65 ? skor : -Infinity
+  }
+  const skala = width / 1080
+  const ukuran = [40, 48, 56, 64, 72, 76, 84, 96, 108]
+    .map((s) => Math.max(24, Math.round(s * skala)))
+    .filter((s, i, arr) => arr.indexOf(s) === i)
+  let terbaik: KandidatTemplateSparkle | null = null
+  // Ukuran besar dulu: inti diamond terang membuat ukuran kecil
+  // skornya mirip, tetapi alpha map resample ukuran kecil terlalu
+  // tajam dan reverse-alpha menghitamkan (sisa skor -27..-32 terbukti
+  // scene 4/6). Ukuran lebih kecil hanya menang bila skornya jauh
+  // lebih tinggi.
+  for (const size of [...ukuran].reverse()) {
+    const langkah = Math.max(2, Math.round(size / 16))
+    // Sparkle Gemini selalu menempel pojok kanan-bawah (terbukti
+    // 76@(862,1702)/1080x1920 dan katalog 48@(640,1200)/720x1280):
+    // batasi pencarian ke pita pojok itu. Tanpa batas, pencarian
+    // menemukan objek terang lain di tengah frame scene yang sudah
+    // bersih dan reverse-alpha merusaknya (bukti scene 3 uji lokal).
+    for (let y = Math.floor(height * 0.7); y + size <= height; y += langkah) {
+      if (y + size < height * 0.82) continue
+      for (let x = Math.floor(width * 0.6); x + size <= width; x += langkah) {
+        if (x + size < width * 0.8) continue
+        const skor = skorKotak(x, y, size)
+        if (!terbaik || skor > terbaik.skor * 1.12) terbaik = { x, y, size, skor }
+      }
+    }
+  }
+  if (!terbaik) return null
+  // Refine 1px di sekitar kandidat kasar.
+  const kasar = terbaik
+  for (let y = Math.max(0, kasar.y - 8); y <= Math.min(height - kasar.size, kasar.y + 8); y++) {
+    for (let x = Math.max(0, kasar.x - 8); x <= Math.min(width - kasar.size, kasar.x + 8); x++) {
+      const skor = skorKotak(x, y, kasar.size)
+      if (skor > terbaik.skor) terbaik = { x, y, size: kasar.size, skor }
+    }
+  }
+  return terbaik
+}
+
+/** Ambang skor template: sparkle nyata terbukti >= +44, palsu <= +10. */
+export const AMBANG_SKOR_TEMPLATE_WATERMARK = 18
 
 interface ProbeInfo {
   width: number
@@ -1036,28 +1179,52 @@ async function cleanVideoWatermarkInternal(
 
     if (opts?.geminiKhusus) {
       // ── Remover khusus Gemini: LOGIKA MENU WATERMARK REMOVER ──────
-      // Pemilik menegaskan menu Watermark Remover hasilnya bersih
-      // banget: deteksi plan dari frame nyata (sampel 4 titik seperti
-      // detectGeminiInVideo), reverse-alpha + contour repair per
-      // frame, SELESAI. Tanpa verifikasi detektor ulang, tanpa
-      // lintasan ulang, tanpa seam blur sesudahnya — verifikasi
-      // false-positive + seam itulah yang membuat kotak blur
-      // kelihatan dan tahap bersih molor (tes nyata 27 Des 2026).
-      // Server memakai logika yang sama persis, encode strip ROI.
-      // PERSIS menu detectGeminiInVideo: frame pertama, lalu sampel
-      // t=durasi*i/5 (i=1..4), plan PERTAMA yang terdeteksi langsung
-      // dipakai, deteksi frame penuh. Median sampel crop server lama
-      // bisa memilih plan meleset -> watermark member hanya tertutup
-      // sebagian (insiden 27 Des 2026), padahal menu bersih.
-      let plan: FramePlan | null = null
-      let sumberPlan = 'terdeteksi frame nyata'
+      // Deteksi plan dari frame nyata (sampel menu detectGeminiInVideo:
+      // frame pertama + t=durasi*i/5 i=1..4), reverse-alpha + contour
+      // repair per frame, SELESAI. Dua deviasi server lama terbukti
+      // merusak hasil Drama Cina 1080x1920 (27 Des 2026, frame
+      // gabungan 90 detik: sparkle putih utuh sebagian scene, diamond
+      // hitam posisi salah scene lain, panel tetap klaim bersih):
+      //  1. Deteksi crop setengah frame (menu: frame penuh) mengubah
+      //     konfigurasi katalog detektor -> plan gain 0,1/posisi
+      //     meleset di 1080p. Sekarang framePenuh persis menu.
+      //  2. Plan PERTAMA langsung dipakai + terverifikasi:true tanpa
+      //     bukti: detektor kadang memilih kandidat varian 20260520
+      //     96@(804,1644) padahal sparkle nyata 76@(862,1702).
+      //     Sekarang semua kandidat sampel dinilai skor template
+      //     sparkle pada frame-nya sendiri dan yang tertinggi dipakai;
+      //     kandidat palsu terbukti skor <= +10, nyata >= +44. Bila
+      //     semua kandidat rendah, pencarian template diamond di
+      //     kuadran kanan-bawah menemukan geometri sparkle nyata.
+      //     Sesudah exact, skor template hasil diperiksa: sisa
+      //     sparkle / diamond hitam = terverifikasi:false, bukan
+      //     klaim bersih. Reverse-alpha+contour tidak berubah.
       const titikSampel = [0, ...[1, 2, 3, 4].map((i) => Math.min(Math.max(0, info.duration - 0.1), (info.duration * i) / 5))]
+      const frameSampel: { t: number; rgba: Uint8Array }[] = []
+      let plan: FramePlan | null = null
+      let skorPlan = -Infinity
+      let sumberPlan = 'terdeteksi frame penuh'
       for (const t of titikSampel) {
         const rgba = await ambilFrameRgba(inFile, t, info)
         if (!rgba) continue
-        plan = await buatPlanDariFrame(info.width, info.height, rgba).catch(() => null)
-        if (plan) break
+        frameSampel.push({ t, rgba })
+        const kandidat = await buatPlanDariFrame(info.width, info.height, rgba, { framePenuh: true }).catch(() => null)
+        if (!kandidat || kandidat.alphaGain < 0.4) continue
+        const skor = skorTemplatePlanWatermark(rgba, info.width, kandidat)
+        if (skor > skorPlan) { plan = kandidat; skorPlan = skor }
       }
+      if (!plan || skorPlan < AMBANG_SKOR_TEMPLATE_WATERMARK) {
+        for (const { rgba } of frameSampel.slice(1, 3)) {
+          const temuan = cariKandidatTemplateSparkle(rgba, info.width, info.height)
+          if (!temuan || temuan.skor <= skorPlan) continue
+          const alphaMap = await resolveAlphaMap(temuan.size, undefined)
+          if (!alphaMap || alphaMap.length !== temuan.size * temuan.size) continue
+          plan = { x: temuan.x, y: temuan.y, width: temuan.size, height: temuan.size, alphaMap, alphaGain: 0.85 }
+          skorPlan = temuan.skor
+          sumberPlan = 'template sparkle frame nyata (kandidat detektor skor rendah)'
+        }
+      }
+      const planTerbukti = !!plan && skorPlan >= AMBANG_SKOR_TEMPLATE_WATERMARK
       if (!plan) {
         plan = await buatPlanKatalogGemini(info.width, info.height)
         sumberPlan = 'katalog Gemini (deteksi miss)'
@@ -1075,10 +1242,21 @@ async function cleanVideoWatermarkInternal(
       await prosesExactStrip(inFile, outFile, info, plan, !!opts?.normalisasiAudio)
       const buffer = await fs.promises.readFile(outFile)
       if (!buffer.length) throw new Error('Hasil pembersihan exact khusus Gemini kosong')
+      // Bukti hasil: skor template pada plan yang sama di frame hasil.
+      // Sisa sparkle putih (skor tetap tinggi) atau diamond hitam
+      // overcorrection (skor negatif besar) tidak boleh diklaim bersih.
+      let skorSisa = -Infinity
+      for (const t of titikSampel.slice(1, 4)) {
+        const rgbaHasil = await ambilFrameRgba(outFile, t, info)
+        if (!rgbaHasil) continue
+        skorSisa = Math.max(skorSisa, skorTemplatePlanWatermark(rgbaHasil, info.width, plan))
+      }
+      const bersihTerbukti = planTerbukti && skorSisa < AMBANG_SKOR_TEMPLATE_WATERMARK && skorSisa > -25
+      const reason = `plan ${sumberPlan} ${plan.width}x${plan.height} @ (${plan.x},${plan.y}) skor template ${skorPlan.toFixed(0)} -> sisa ${Number.isFinite(skorSisa) ? skorSisa.toFixed(0) : '?'}, reverse-alpha+contour per frame (logika menu Watermark Remover)`
       return {
-        buffer, applied: true, via: 'gemini-exact',
-        reason: `plan ${sumberPlan} ${plan.width}x${plan.height} @ (${plan.x},${plan.y}), reverse-alpha+contour per frame (logika menu Watermark Remover)`,
-        terverifikasi: true,
+        buffer, applied: true, via: 'gemini-exact', reason,
+        terverifikasi: bersihTerbukti,
+        ...(bersihTerbukti ? {} : { peringatan: peringatanWatermarkBelumBersih(reason) }),
       }
     }
 
