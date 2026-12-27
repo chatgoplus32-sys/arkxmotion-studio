@@ -946,20 +946,31 @@ async function cleanVideoWatermarkInternal(
       // verifikasi pun renggang, dan sampling rapat penuh hanya bila
       // statis tidak terbukti atau verifikasi menemukan sisa.
       const maksRenggang = Math.max(3, Math.min(31, Math.ceil(info.duration) + 1))
-      const sampelAwal = await sampelPlanBergerak(inFile, info, maksRenggang, true)
-      const klasterStatis = klasterPlanStatis(sampelAwal)
-      const statis = klasterStatis !== null
-      let sampel = statis
-        ? klasterStatis
-        : await sampelPlanBergerak(inFile, info, MAKS_SAMPEL_RAPAT_GEMINI_KHUSUS, true)
-      let verifikasiRenggang = statis
+      // Katalog-first: posisi watermark Omni Flash 1.2 tetap (plan
+      // katalog terbukti), jadi sampling deteksi awal dilewati sama
+      // sekali — encode exact katalog dulu, verifikasi renggang jadi
+      // jaring pengaman. Sisa >=2 naik ke verifikasi rapat + lintasan
+      // ulang berbasis plan sisa (jalur lama utuh). Sampling awal
+      // 16-61 titik detektor adalah biaya terbesar tahap bersih
+      // (tes nyata 27 Des 2026: >277 detik di bawah kontensi).
+      const katalogAwal = await buatPlanKatalogGemini(info.width, info.height)
+      let statis = false
+      let sampel: SampelPlanWatermark[] = []
+      let verifikasiRenggang = false
       let paksaKatalog = false
-      if (!sampel.length) {
-        const katalog = await buatPlanKatalogGemini(info.width, info.height)
-        if (katalog) {
-          sampel = [{ detik: 0, plan: katalog }]
-          paksaKatalog = true
-        }
+      if (katalogAwal) {
+        sampel = [{ detik: 0, plan: katalogAwal }]
+        paksaKatalog = true
+        statis = true
+        verifikasiRenggang = true
+      } else {
+        const sampelAwal = await sampelPlanBergerak(inFile, info, maksRenggang, true)
+        const klasterStatis = klasterPlanStatis(sampelAwal)
+        statis = klasterStatis !== null
+        sampel = statis
+          ? klasterStatis
+          : await sampelPlanBergerak(inFile, info, MAKS_SAMPEL_RAPAT_GEMINI_KHUSUS, true)
+        verifikasiRenggang = statis
       }
       if (!sampel.length) {
         // Katalog pun tidak bisa dibuat: seam blur ditandai peringatan,
@@ -1145,7 +1156,7 @@ async function cleanVideoWatermarkInternal(
 const WM_CHILD_AKTIF = process.env.WM_CHILD_PROCESS !== '0' && process.env.WM_IN_CHILD !== '1'
 const WM_CHILD_MAKS = (() => {
   const n = Number(process.env.WM_CHILD_CONCURRENCY)
-  return Number.isFinite(n) && n > 0 ? Math.min(4, Math.max(1, Math.floor(n))) : 2
+  return Number.isFinite(n) && n > 0 ? Math.min(6, Math.max(1, Math.floor(n))) : 4
 })()
 let wmChildBerjalan = 0
 const wmChildAntre: (() => void)[] = []

@@ -2759,15 +2759,33 @@ async function prosesSimpanHasilJob(
   let tRasioSelesai = tMulaiSimpan
   let potonganUnduh = 0
   let bytesUnduhan = 0
+  // Cache unduhan per job di disk: job upstream satu kali unduh /
+  // kedaluwarsa cepat — restart deploy di tengah pembersihan membuat
+  // klien mendaftar ulang simpan, dan unduhan kedua dijawab 404
+  // "Job tidak ditemukan" padahal video sudah pernah terunduh
+  // (tes nyata 27 Des 2026). Cache membuat daftar ulang memakai
+  // buffer yang sama; dihapus sesudah simpan CDN berhasil.
+  const cacheUnduhFile = path.join(
+    process.env.TMPDIR || '/tmp',
+    `arkx-save-cache-${createHash('sha256').update(`${jobId}|${upstreamUrl}`).digest('hex').slice(0, 32)}.bin`,
+  )
   try {
     onStage('unduh')
     console.log(`[nexabot-local] POST save ${jobId} → unduh & simpan di server`)
+    let bufferCache: Buffer | null = null
+    try {
+      const st = fs.statSync(cacheUnduhFile)
+      if (Date.now() - st.mtimeMs < 2 * 60 * 60 * 1000 && st.size > 0) {
+        bufferCache = fs.readFileSync(cacheUnduhFile)
+        console.log(`[nexabot-local] save ${jobId} memakai cache unduhan ${(st.size / 1048576).toFixed(1)} MB (daftar ulang sesudah restart)`)
+      }
+    } catch { /* belum ada cache */ }
     // Unduh Range paralel bila upstream mendukung (satu koneksi dari
     // upstream sering jadi bottleneck tahap simpan); gagal/kecil/tidak
     // didukung -> unduhan penuh jalur lama di bawah.
-    let bufferParalel: Buffer | null = null
+    let bufferParalel: Buffer | null = bufferCache
     let upstreamRes: Awaited<ReturnType<typeof fetch>> | null = null
-    try {
+    if (!bufferCache) try {
       const hasilUnduh = await unduhParalelBilaBisa({
         maksBytes: MAX_UPLOAD_BYTES,
         fetchRange: async (awal, akhir) => {
@@ -2855,6 +2873,9 @@ async function prosesSimpanHasilJob(
     // Magic bytes: Content-Type upstream tidak dipercaya untuk penyimpanan
     // permanen (halaman error HTML berlabel video/mp4 tidak boleh tersimpan
     // sebagai .mp4). Tipe kanonis dari isi file.
+    if (!bufferCache) {
+      try { fs.writeFileSync(cacheUnduhFile, bufferUnduhan) } catch { /* cache gagal tidak menggagalkan simpan */ }
+    }
     const sniffedHasil = sniffMediaType(bufferUnduhan)
     if (!sniffedHasil) {
       return { status: 502, body: { ok: false, error: 'Hasil upstream bukan media yang dikenal' } }
@@ -2983,6 +3004,7 @@ async function prosesSimpanHasilJob(
     tRasioSelesai = Date.now()
     onStage('simpan-cdn')
     const stored = await storeMedia(bufferHasil, { ext: extHasil, mimeType: mimeHasil })
+    try { fs.rmSync(cacheUnduhFile, { force: true }) } catch { /* abaikan */ }
     const tSimpanSelesai = Date.now()
     const timingMs = {
       unduh: tUnduhSelesai - tMulaiSimpan,
