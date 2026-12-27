@@ -121,11 +121,11 @@ export function applyReverseAlphaToFrame(
 ): void {
   const { x, y, width, height, alphaMap, alphaGain } = plan
   if (alphaMap.length !== width * height) return
-  // Piksel yang hasil restore-nya negatif sebelum clamp: di latar nyaris
-  // hitam (jubah gelap) alpha efektif sedikit berlebih + noise kompresi
-  // membuat inti diamond clamp ke 0 (diamond hitam terlihat). Piksel
-  // seperti itu ditambal dari tetangga non-clamp di bawah, bukan dibiarkan
-  // hitam — latar terang praktis tidak punya piksel clamp.
+  // Piksel yang hasil restore-nya negatif/nyaris-0 sebelum clamp: di
+  // latar nyaris hitam (jubah gelap) alpha efektif sedikit berlebih +
+  // noise kompresi membuat inti diamond clamp ke 0 (diamond hitam
+  // terlihat). Piksel seperti itu ditambal dari tetangga non-clamp di
+  // bawah, bukan dibiarkan hitam — latar terang praktis tidak kena.
   const clampMask = new Uint8Array(width * height)
   let jumlahClamp = 0
   for (let py = 0; py < height; py++) {
@@ -142,7 +142,9 @@ export function applyReverseAlphaToFrame(
       let clampPiksel = false
       for (let c = 0; c < 3; c++) {
         const original = (frame[idx + c] - alpha * logoValue) / oneMinusAlpha
-        if (original < 0) clampPiksel = true
+        // <0 jelas clamp; nyaris-0 pada alpha kuat juga hampir pasti
+        // overshoot (inti diamond hitam di objek gelap sesudah encode).
+        if (original < 0 || (original < 12 && alpha >= 0.3)) clampPiksel = true
         frame[idx + c] = Math.max(0, Math.min(255, Math.round(original)))
       }
       if (clampPiksel) { clampMask[i] = 1; jumlahClamp++ }
