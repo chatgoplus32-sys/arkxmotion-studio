@@ -361,8 +361,8 @@ test('campuran ffmpeg pacing lokal: voiceover pendek + jeda mengisi video 15 dtk
 // ── Audit ketat 25 Des 2026 ─────────────────────────────────────────────
 
 test('audit: batas kata server 6/10/12 target 6/10/12 + pangkas aman CTA utuh', async () => {
-  assert.deepEqual(targetKataNarasiAffiliateServer(5), { target: 10, maks: 11 })
-  assert.deepEqual(targetKataNarasiAffiliateServer(10), { target: 17, maks: 18 })
+  assert.deepEqual(targetKataNarasiAffiliateServer(5), { target: 8, maks: 9 })
+  assert.deepEqual(targetKataNarasiAffiliateServer(10), { target: 16, maks: 17 })
   assert.deepEqual(targetKataNarasiAffiliateServer(15), { target: 24, maks: 25 })
   const scriptPanjang = Array.from({ length: 30 }, (_, i) => `kata${i}`).join(' ') + ' dengan'
   const cta = 'Klik keranjang sekarang jangan sampai habis.'

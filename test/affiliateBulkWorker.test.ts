@@ -361,8 +361,8 @@ test('durasiVideoAffiliate: hanya 5/10/15 yang lolos, sisanya default 15', () =>
 
 test('narasiKepanjanganServer: maks selaras klien 6/10/12, target 6/10/12', async () => {
   const { targetKataNarasiServer } = await import('../server/lib/affiliateBulkWorker.ts')
-  assert.deepEqual(targetKataNarasiServer(5), { target: 10, maks: 11 })
-  assert.deepEqual(targetKataNarasiServer(10), { target: 17, maks: 18 })
+  assert.deepEqual(targetKataNarasiServer(5), { target: 8, maks: 9 })
+  assert.deepEqual(targetKataNarasiServer(10), { target: 16, maks: 17 })
   assert.deepEqual(targetKataNarasiServer(15), { target: 24, maks: 25 })
   const pas = Array.from({ length: 8 }, () => 'kata').join(' ')
   const cta = 'beli sekarang di keranjang'
@@ -370,7 +370,7 @@ test('narasiKepanjanganServer: maks selaras klien 6/10/12, target 6/10/12', asyn
   const lebih = narasiKepanjanganServer(`${pas} tambahan`, cta, 15)
   assert.equal(lebih, null, '13 kata di bawah maks 25')
   assert.equal(narasiKepanjanganServer(pas, cta, 10), null)
-  assert.deepEqual(narasiKepanjanganServer(pas, cta, 5), { kata: 12, maks: 11 })
+  assert.deepEqual(narasiKepanjanganServer(pas, cta, 5), { kata: 12, maks: 9 })
   // Script pendek lama tetap lolos (pacing campuran yang mengisinya).
   assert.equal(narasiKepanjanganServer('kaos hitam putih biru', 'cek keranjang', 15), null)
 })

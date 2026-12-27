@@ -10,7 +10,7 @@ import {
 import { refundNexabotWallet, fetchNexabotWallet, nexabotFreeForModel, NEXABOT_PRICE_FALLBACK, type NexabotWallet } from '@/lib/nexabotWallet'
 import { rememberPendingCharge } from '@/lib/pendingCharges'
 import { uploadBlobToCdn } from '@/lib/cdn'
-import { promptKonsistensiAffiliate, urutanMediaAffiliate, varianAntrean, sanitasiNamaFile, namaFileVideoAffiliate, varianScriptTidakLengkap, DURASI_VIDEO_AFFILIATE, durasiVideoAffiliate, maksKataScriptAffiliate, targetKataNarasiAffiliate, panduanNarasiAffiliate, aturanAntiOverclaim, deteksiOverclaim, deteksiOverclaimDenganProduk, narasiKepanjangan, rapikanNarasiAffiliate, sanitasiCaptionVarianAffiliate, tampilanKuotaAffiliate, type KuotaAiStudioAffiliate, estimasiDetikBaca, outfitUntukUrutan, gayaPovAffiliate, gayaBerjalanAffiliate, gayaHangerAffiliate, parseVarianProdukAffiliate, MAKS_VARIAN_PRODUK_AFFILIATE, parseFotoProdukAffiliate, MAKS_FOTO_PRODUK_AFFILIATE, tandaDuplikatScriptAffiliate, scriptMiripAffiliate, POLA_HOOK_AFFILIATE, validasiTemplateDialogAffiliate, templateDialogAffiliate, normalisasiTemplateDialogAffiliate, dialogSederhanaAffiliate, kataMinimumWajibAffiliate } from '@/lib/affiliateAuto'
+import { promptKonsistensiAffiliate, urutanMediaAffiliate, varianAntrean, sanitasiNamaFile, namaFileVideoAffiliate, varianScriptTidakLengkap, DURASI_VIDEO_AFFILIATE, durasiVideoAffiliate, maksKataScriptAffiliate, targetKataNarasiAffiliate, panduanNarasiAffiliate, aturanAntiOverclaim, deteksiOverclaim, deteksiOverclaimDenganProduk, narasiKepanjangan, rapikanNarasiAffiliate, sanitasiCaptionVarianAffiliate, tampilanKuotaAffiliate, type KuotaAiStudioAffiliate, estimasiDetikBaca, outfitUntukUrutan, gayaPovAffiliate, gayaBerjalanAffiliate, gayaHangerAffiliate, parseVarianProdukAffiliate, MAKS_VARIAN_PRODUK_AFFILIATE, parseFotoProdukAffiliate, MAKS_FOTO_PRODUK_AFFILIATE, tandaDuplikatScriptAffiliate, scriptMiripAffiliate, POLA_HOOK_AFFILIATE, validasiTemplateDialogAffiliate, templateDialogAffiliate, normalisasiTemplateDialogAffiliate, dialogSederhanaAffiliate, kataMinimumWajibAffiliate, ctaAffiliate } from '@/lib/affiliateAuto'
 import { buatMasterPromptAffiliate } from '../../shared/masterPromptAffiliate'
 import { startGenerationTask, removeActiveTask, throwIfGenerationStopped, GenerationStoppedError } from '@/lib/backgroundTasks'
 import { putarGemini, kunciGeminiPribadi } from '@/lib/geminiRotation'
@@ -840,7 +840,10 @@ export default function AffiliateAutomationPage() {
           let authSubmit = auth
           let submit: Awaited<ReturnType<typeof submitNexabot>> | null = null
           let scriptAktif = v.script
-          let ctaAktif = 'Klik keranjang sekarang jangan sampai habis.'
+          // CTA per durasi: 5 dtk CTA pendek — dulu hardcoded CTA panjang
+          // sehingga verifikasi transkrip server mengharapkan kata yang
+          // tidak pernah disuruh prompt, video 5 dtk sempurna pun anomali.
+          let ctaAktif = ctaAffiliate(durasiVideoAffiliate(camp?.video_duration))
           for (let percobaan = 0; percobaan < 4; percobaan++) {
           setStatus(percobaan ? `Audio anomali terbukti — generate ulang otomatis ke-${percobaan} dari 3, dialog/prompt lebih sederhana…` : `Mengirim video ke ARKX Nxbot (${via})…`)
           submit = await runWithNexabotThrottleRetry(
@@ -1742,7 +1745,7 @@ export default function AffiliateAutomationPage() {
               </div>
               <div><Label>Hook</Label><Input defaultValue={v.hook} disabled={!!busy} onBlur={(e) => e.target.value !== v.hook && void simpanEditVarian(v, { hook: e.target.value })} /></div>
               <div><Label>Script voiceover</Label><textarea className={inputCls} rows={2} defaultValue={v.script} disabled={!!busy} onBlur={(e) => e.target.value !== v.script && void simpanEditVarian(v, { script: e.target.value })} /></div>
-              <div><Label>CTA (ikut diucapkan di akhir narasi)</Label><Input defaultValue="Klik keranjang sekarang jangan sampai habis." disabled={!!busy} placeholder="Klik keranjang sekarang jangan sampai habis." onBlur={(e) => { e.target.value = 'Klik keranjang sekarang jangan sampai habis.'; if ((v.cta || '') !== 'Klik keranjang sekarang jangan sampai habis.') void simpanEditVarian(v, { cta: 'Klik keranjang sekarang jangan sampai habis.' }) }} /></div>
+              <div><Label>CTA (ikut diucapkan di akhir narasi)</Label><Input defaultValue={ctaAffiliate(durasiVideoAffiliate(campaigns.find((c) => c.id === v.campaign_id)?.video_duration))} disabled={!!busy} placeholder={ctaAffiliate(durasiVideoAffiliate(campaigns.find((c) => c.id === v.campaign_id)?.video_duration))} onBlur={(e) => { const ctaWajib = ctaAffiliate(durasiVideoAffiliate(campaigns.find((c) => c.id === v.campaign_id)?.video_duration)); e.target.value = ctaWajib; if ((v.cta || '') !== ctaWajib) void simpanEditVarian(v, { cta: ctaWajib }) }} /></div>
               <div><Label>Outfit &amp; nuansa (opsional — kosongkan untuk pakai outfit foto referensi)</Label><Input defaultValue={v.outfit || ''} disabled={!!busy} placeholder="mis. Blazer krem elegan, di kafe modern sore hari" onBlur={(e) => e.target.value !== (v.outfit || '') && void simpanEditVarian(v, { outfit: e.target.value })} /></div>
               <div><Label>Caption</Label><textarea className={inputCls} rows={2} defaultValue={v.caption} disabled={!!busy} onBlur={(e) => e.target.value !== v.caption && void simpanEditVarian(v, { caption: e.target.value })} /></div>
               <p className="text-xs text-muted-foreground">{v.hashtags}</p>

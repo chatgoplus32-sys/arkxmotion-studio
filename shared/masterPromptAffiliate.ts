@@ -16,8 +16,10 @@
  */
 import {
   templateDialogAffiliate, ctaAffiliate, hitungKataAffiliate,
-  targetKataNarasiAffiliate, gayaPovAffiliate, gayaBerjalanAffiliate,
-  gayaHangerAffiliate, parseVarianProdukAffiliate, buangSapaanAffiliate,
+  targetKataNarasiAffiliate, gayaPovAffiliate,
+  parseVarianProdukAffiliate, buangSapaanAffiliate,
+  stagingGayaAffiliate, ucapanSatuKutipanAffiliate,
+  kataMinimumWajibAffiliate, promptProdukTanpaTanganAffiliate,
 } from './affiliatePov.js'
 
 export const GAYA_PRODUK_TANPA_TANGAN = 'Produk Saja Tanpa Tangan'
@@ -34,23 +36,11 @@ export function gayaTanpaTanganAffiliate(style?: string | null): boolean {
   return String(style || '').trim() === GAYA_PRODUK_TANPA_TANGAN
 }
 
-/** Staging terkunci per gaya — visual produk/karakter referensi. */
+/** Staging terkunci per gaya — satu sumber di shared/affiliatePov
+ *  (stagingGayaAffiliate) supaya master prompt dan prompt video
+ *  klien/bulk tidak pernah menyimpang. */
 export function stagingMasterPromptAffiliate(style: string): string {
-  if (gayaTanpaTanganAffiliate(style)) return 'Produk saja tanpa tangan dan tanpa orang: produk dari foto referensi tampil besar di tengah, kamera bergerak pelan mengelilingi produk, varian berganti satu per satu di tempat yang sama, tidak ada tangan, wajah, atau badan sama sekali.'
-  if (gayaPovAffiliate(style)) return 'POV tangan saja tanpa wajah: kamera mata pemilik tangan melihat ke bawah, hanya dua tangan dan produk dari foto referensi, tanpa orang/wajah/badan/grid/poster.'
-  if (gayaHangerAffiliate(style)) return 'Presenter dari foto karakter berjalan sambil mengangkat pakaian tiap varian di hanger kayu, pakaian tergantung bukan dipakai, fase CTA dua hanger kiri-kanan sampai frame terakhir, outfit presenter tetap.'
-  if (gayaBerjalanAffiliate(style)) return 'Model dari foto karakter berjalan natural multi-scene angle depan/samping/tiga perempat, outfit berganti persis per varian, mulut terlihat berbicara, tidak membelakangi kamera.'
-  const peta: Record<string, string> = {
-    'UGC Product': 'Presenter dari foto karakter bicara santai ala pengguna asli ke kamera sambil memegang produk di samping wajah.',
-    'Product Demo': 'Presenter memperagakan cara pakai produk langkah demi langkah, produk besar terbaca, wajah tetap terlihat berbicara.',
-    'Product Review': 'Presenter mengulas produk dari dekat, memutar produk menunjukkan detail, wajah besar berbicara ke kamera.',
-    'Unboxing': 'Presenter membuka paket di depan kamera, reaksi pertama, lalu menunjukkan produk dari foto referensi.',
-    'Listicle': 'Presenter menyebut poin keunggulan satu per satu dengan gestur hitung jari, produk ditunjukkan tiap poin.',
-    'Comparison': 'Presenter membandingkan cara lama vs produk ini, produk selalu jadi fokus akhir tiap beat.',
-    'Problem Solution': 'Presenter menunjukkan masalah sehari-hari lalu produk sebagai solusi, ekspresi berubah lega semangat.',
-    'Storytelling': 'Presenter bercerita pengalaman memakai produk, adegan mengalir situasi-konflik-produk-akhir senang.',
-  }
-  return peta[style] || 'Presenter dari foto karakter berbicara ke kamera sambil menunjukkan produk dari foto referensi tanpa menutupi mulut.'
+  return stagingGayaAffiliate(style)
 }
 
 /** 20 background beda menyesuaikan kategori produk. */
@@ -95,16 +85,24 @@ export interface HasilMasterPromptAffiliate {
 
 const kataPertama = (t: string) => (t.toLowerCase().match(/[a-z]+/) || [''])[0]
 
-/** Validator 8 cek per prompt master. */
-export function validasiMasterPromptAffiliate(p: MasterPromptAffiliate): string[] {
+/** Validator per prompt master. Batas kata selaras validator
+ *  template: nama varian panjang yang tidak bisa dipersingkat
+ *  (kataMinimumWajibAffiliate) tidak ditolak — dulu master menolak
+ *  total di atas maks tanpa kecuali sehingga generate script gagal
+ *  total untuk produk bervarian nama panjang (mis. botol 1 liter). */
+export function validasiMasterPromptAffiliate(
+  p: MasterPromptAffiliate,
+  varian?: string[] | string,
+): string[] {
   const gagal: string[] = []
   const total = hitungKataAffiliate(p.dialog)
   const { min, maks } = targetKataNarasiAffiliate(p.durasi_detik)
-  if (total < min || total > maks) gagal.push(`kata ${total} di luar ${min}-${maks}`)
+  const kataMinimum = kataMinimumWajibAffiliate(varian, p.durasi_detik, p.cta)
+  if (total < min || (total > maks && total > kataMinimum)) gagal.push(`kata ${total} di luar ${min}-${maks}`)
   if (!p.dialog.endsWith(ctaAffiliate(p.durasi_detik))) gagal.push('CTA kuat tidak utuh di akhir')
   if ((p.dialog.match(/klik keranjang/gi) || []).length !== 1) gagal.push('CTA tidak tepat sekali')
   if (!p.dialog.startsWith(p.hook)) gagal.push('hook bukan kalimat pertama')
-  if (/\b(halo|hallo|helo|hello|hai)\b/i.test(p.dialog)) gagal.push('sapaan bocor')
+  if (/\b(ha+l+o+|he+l+o+|ha+i+|he+i+|assalamualaikum|selamat|kenalkan|perkenalkan)\b/i.test(p.dialog)) gagal.push('sapaan bocor')
   if (!p.background.trim()) gagal.push('background kosong')
   if (!p.staging.trim()) gagal.push('staging kosong')
   if (!p.prompt.includes(`"${p.dialog}"`)) gagal.push('dialog bukan satu kutipan utuh di prompt')
@@ -134,51 +132,72 @@ export function buatMasterPromptAffiliate(opts: {
   const backgrounds = bankBackgroundMasterPrompt(opts.kategoriProduk, opts.namaProduk)
   const seedAwal = Math.abs(Math.floor(opts.seed || 0))
   const hookDipakai = new Set((opts.hookTerpakai || []).map((h) => h.toLowerCase().trim()))
-  const kataPertamaDipakai = new Set<string>()
+  const kataPertamaDipakai = new Set((opts.hookTerpakai || []).map((h) => kataPertama(h)).filter(Boolean))
   const narasiDipakai = new Set<string>()
   const prompts: MasterPromptAffiliate[] = []
 
   for (let i = 0; i < jumlah; i++) {
     let terpilih: MasterPromptAffiliate | null = null
-    // Geser seed sampai hook/kata pertama/narasi benar-benar beda.
-    for (let geser = 0; geser < 200 && !terpilih; geser++) {
-      const seed = seedAwal + i + geser * 31
-      const tpl = templateDialogAffiliate({
-        gaya, varian, durasiDetik: durasi, seed,
-        namaProduk: opts.namaProduk, deskripsiProduk: opts.deskripsiProduk,
-        kategoriProduk: opts.kategoriProduk,
-      })
-      const hook = buangSapaanAffiliate(tpl.hook).trim()
-      const script = buangSapaanAffiliate(tpl.script).trim()
-      const cta = ctaAffiliate(durasi)
-      const dialog = `${script} ${cta}`.replace(/\s+/g, ' ').trim()
-      if (hookDipakai.has(hook.toLowerCase())) continue
-      if (i < 20 && kataPertamaDipakai.has(kataPertama(hook))) continue
-      if (narasiDipakai.has(dialog.toLowerCase())) continue
-      const background = backgrounds[(seedAwal + i) % backgrounds.length]
-      const staging = stagingMasterPromptAffiliate(gaya)
-      const povAtauTanpa = gayaPovAffiliate(gaya) || gayaTanpaTanganAffiliate(gaya)
-      const lipSync = povAtauTanpa
-        ? 'Voiceover native Omni Flash 1.2, narator off-camera satu suara, tanpa musik, bukan TTS.'
-        : 'Lip sync native Omni Flash 1.2: presenter mengucapkan dialog persis, mulut terlihat jelas tiap shot, speaker lock satu pembicara.'
-      const emosi = 'Emosi greget semangat ekspresif tidak lemes: hook menghentak, intonasi naik turun, CTA mendesak.'
-      const anti = ['anti overclaim', 'anti glitch/morph/flicker', 'anti kata anomali/gibberish', 'tanpa sapaan pembuka', 'tanpa teks/grid/poster di video', 'anatomi normal lima jari']
-      const prompt = [
-        `Video vertikal 9:16 tepat ${durasi} detik, gaya ${gaya}, background ${background}.`,
-        staging,
-        `Produk dan karakter persis foto referensi, konsisten sepanjang video.`,
-        `ATURAN SUARA PALING KERAS: dilarang sapaan pembuka apa pun; suara pertama wajib langsung kata pertama hook. ${lipSync} ${emosi}`,
-        `Dialog persis satu kutipan utuh, mulai detik 0, selesai sebelum detik ${durasi} lalu hening, closing utuh tidak terpotong: "${dialog}"`,
-        `Anti: ${anti.join(', ')}.`,
-      ].join(' ')
-      const calon: MasterPromptAffiliate = {
-        model: 'omni_flash_1.2', gaya, durasi_detik: durasi, hook, script, cta,
-        dialog, background, staging, lip_sync: lipSync, emosi, anti, prompt,
+    // Tiga fase dedupe: ketat (hook + kata pertama + narasi beda),
+    // lalu longgarkan kata pertama, lalu hook/narasi. Audit 27 Des
+    // 2026: dedupe ketat mustahil untuk sebagian kombinasi (5 dtk
+    // bervarian hook-nya satu bentuk minimum; 10 dtk 4 varian pola
+    // hook valid habis di varian ke-18) dan dulu SELURUH batch
+    // generate script gagal. Sekarang batch tetap jadi, ringkasan
+    // melaporkan hookUnik/narasiBeda apa adanya.
+    for (let fase = 0; fase < 3 && !terpilih; fase++) {
+      for (let geser = 0; geser < 200 && !terpilih; geser++) {
+        const seed = seedAwal + i + geser * 31
+        const tpl = templateDialogAffiliate({
+          gaya, varian, durasiDetik: durasi, seed,
+          namaProduk: opts.namaProduk, deskripsiProduk: opts.deskripsiProduk,
+          kategoriProduk: opts.kategoriProduk,
+        })
+        const hook = buangSapaanAffiliate(tpl.hook).trim()
+        const script = buangSapaanAffiliate(tpl.script).trim()
+        const cta = ctaAffiliate(durasi)
+        const dialog = `${script} ${cta}`.replace(/\s+/g, ' ').trim()
+        if (fase < 2 && hookDipakai.has(hook.toLowerCase())) continue
+        if (fase === 0 && i < 20 && kataPertamaDipakai.has(kataPertama(hook))) continue
+        if (fase < 2 && narasiDipakai.has(dialog.toLowerCase())) continue
+        const background = backgrounds[(seedAwal + i) % backgrounds.length]
+        const staging = stagingMasterPromptAffiliate(gaya)
+        const povAtauTanpa = gayaPovAffiliate(gaya) || gayaTanpaTanganAffiliate(gaya)
+        const lipSync = povAtauTanpa
+          ? 'Voiceover native Omni Flash 1.2, narator off-camera satu suara, tanpa musik, bukan TTS.'
+          : 'Lip sync native Omni Flash 1.2: presenter mengucapkan dialog persis, mulut terlihat jelas tiap shot, speaker lock satu pembicara.'
+        const emosi = 'Emosi greget semangat ekspresif tidak lemes: hook menghentak, intonasi naik turun, CTA mendesak.'
+        const anti = ['anti overclaim', 'anti glitch/morph/flicker', 'anti kata anomali/gibberish', 'tanpa sapaan pembuka', 'tanpa teks/grid/poster di video', 'anatomi normal lima jari']
+        // Aturan suara SATU sumber dengan prompt video klien/bulk
+        // (ucapanSatuKutipanAffiliate): tempo 1,8 kata/detik,
+        // deadline per durasi, lipsync berorang vs voiceover
+        // POV/tanpa-tangan. Dulu master menulis "selesai sebelum
+        // detik {durasi}" tanpa tempo dan "produk dan karakter
+        // persis foto referensi" juga untuk gaya tanpa orang.
+        const prompt = gayaTanpaTanganAffiliate(gaya)
+          ? promptProdukTanpaTanganAffiliate({
+              script, cta, durasiDetik: durasi, varian, background,
+              namaProduk: opts.namaProduk, deskripsiProduk: opts.deskripsiProduk,
+              kategoriProduk: opts.kategoriProduk, seed,
+            })
+          : [
+              `Video vertikal 9:16 tepat ${durasi} detik, gaya ${gaya}, background ${background}.`,
+              staging,
+              povAtauTanpa
+                ? 'Produknya sama persis seperti foto referensi produk (bentuk dan warna); hanya tangan dan produk yang terlihat, tidak ada orang/karakter sama sekali.'
+                : 'Karakter dan produk persis foto referensi, konsisten sepanjang video.',
+              ucapanSatuKutipanAffiliate(dialog, durasi, povAtauTanpa),
+              `Anti: ${anti.join(', ')}.`,
+            ].join(' ')
+        const calon: MasterPromptAffiliate = {
+          model: 'omni_flash_1.2', gaya, durasi_detik: durasi, hook, script, cta,
+          dialog, background, staging, lip_sync: lipSync, emosi, anti, prompt,
+        }
+        if (validasiMasterPromptAffiliate(calon, varian).length) continue
+        terpilih = calon
       }
-      if (validasiMasterPromptAffiliate(calon).length) continue
-      terpilih = calon
     }
-    if (!terpilih) throw new Error(`Master prompt gagal membuat varian ${i + 1} yang valid dan beda`)
+    if (!terpilih) throw new Error(`Master prompt gagal membuat varian ${i + 1} yang valid`)
     hookDipakai.add(terpilih.hook.toLowerCase())
     kataPertamaDipakai.add(kataPertama(terpilih.hook))
     narasiDipakai.add(terpilih.dialog.toLowerCase())
@@ -188,7 +207,7 @@ export function buatMasterPromptAffiliate(opts: {
     prompts,
     ringkasan: {
       total: prompts.length,
-      lolos: prompts.filter((p) => !validasiMasterPromptAffiliate(p).length).length,
+      lolos: prompts.filter((p) => !validasiMasterPromptAffiliate(p, varian).length).length,
       hookUnik: new Set(prompts.map((p) => p.hook.toLowerCase())).size,
       narasiBeda: new Set(prompts.map((p) => p.dialog.toLowerCase())).size,
       backgroundBeda: new Set(prompts.map((p) => p.background)).size,

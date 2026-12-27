@@ -92,7 +92,7 @@ import {
   STALE_GENERATING_MINUTES,
 } from '../routes/affiliateAuto.js'
 import { deteksiOverclaimDenganProduk } from '../../shared/affiliateOverclaim.js'
-import { gayaPovAffiliate, stagingPovAffiliate, gayaBerjalanAffiliate, gayaHangerAffiliate, stagingBerjalanAffiliate, stagingLipSyncAffiliate, blokUcapanAffiliate, parseVarianProdukAffiliate, stagingVarianProdukAffiliate, promptIntiVarianBerorangAffiliate, susunPromptBerorangAffiliate, susunPromptPovAffiliate, parseFotoProdukAffiliate, validasiTemplateDialogAffiliate, normalisasiTemplateDialogAffiliate, dialogSederhanaAffiliate, kataMinimumWajibAffiliate, CTA_WAJIB_AFFILIATE } from '../../shared/affiliatePov.js'
+import { gayaPovAffiliate, stagingPovAffiliate, gayaBerjalanAffiliate, gayaHangerAffiliate, stagingBerjalanAffiliate, stagingLipSyncAffiliate, blokUcapanAffiliate, parseVarianProdukAffiliate, stagingVarianProdukAffiliate, promptIntiVarianBerorangAffiliate, susunPromptBerorangAffiliate, susunPromptPovAffiliate, parseFotoProdukAffiliate, validasiTemplateDialogAffiliate, normalisasiTemplateDialogAffiliate, dialogSederhanaAffiliate, kataMinimumWajibAffiliate, ctaAffiliate, promptProdukTanpaTanganAffiliate } from '../../shared/affiliatePov.js'
 import { outfitUntukUrutan } from '../../shared/affiliateOutfit.js'
 import { isAdminUser } from './nexabotChargeTicket.js'
 import { gabungFotoJadiGrid } from './aspectCrop.js'
@@ -508,11 +508,15 @@ export function promptKonsistensiAffiliateServer(opts: {
   // Master Prompt: gaya Produk Saja Tanpa Tangan memakai master prompt
   // JSON Omni 1.2 apa adanya (video_prompt tersimpan), tanpa orang/tangan.
   if (String(opts.style || '').trim() === 'Produk Saja Tanpa Tangan') {
-    // Master prompt tersimpan dipakai apa adanya; bila kosong (script
-    // lama/manual) bangun dari script+CTA dengan staging tanpa tangan.
+    // Master prompt tersimpan dipakai apa adanya; bila kosong builder
+    // bersama tanpa-tangan (paritas klien, tempo/deadline per durasi).
     if (opts.videoPrompt.trim().includes('"')) return opts.videoPrompt.trim()
-    const norm = normalisasiTemplateDialogAffiliate({ script: opts.script, cta: opts.cta || '', gaya: opts.style, varian: parseVarianProdukAffiliate(opts.productVariants), durasiDetik: opts.durationSeconds, namaProduk: opts.namaProduk, deskripsiProduk: opts.deskripsiProduk, seed: opts.latarSeed }); const dialog = `${norm.script} ${norm.cta}`.trim()
-    return `Video vertikal 9:16 tepat ${opts.durationSeconds || 15} detik, produk saja tanpa tangan dan tanpa orang: produk dari foto referensi tampil besar, kamera bergerak pelan mengelilingi produk, varian berganti satu per satu, tanpa tangan/wajah/badan/grid/poster/teks, anti glitch/morph/flicker, suara jernih dekat mikrofon. voiceover Bahasa Indonesia native Omni Flash 1.2, bukan TTS dan bukan musik saja, Satu narator off-camera satu-satunya pembicara, tidak ada orang berbicara di kamera, tanpa musik, emosi greget semangat tidak lemes. ATURAN SUARA PALING KERAS: dilarang sapaan pembuka; dialog persis satu kutipan utuh mulai detik 0 kata pertama hook, tempo natural jelas 1,7 kata/detik, jeda napas pendek antar kalimat, selesai paling lambat detik 14, lalu hening singkat sampai akhir, tanpa sapaan/kata tambahan/asing/pengulangan/kata anomali/gibberish/bunyi karangan: "${dialog}"`
+    return promptProdukTanpaTanganAffiliate({
+      script: opts.script, cta: opts.cta, durasiDetik: opts.durationSeconds,
+      varian: parseVarianProdukAffiliate(opts.productVariants),
+      namaProduk: opts.namaProduk, deskripsiProduk: opts.deskripsiProduk,
+      seed: opts.latarSeed, tingkatSederhana: opts.tingkatSederhana,
+    })
   }
   const pov = gayaPovAffiliate(opts.style)
   const berjalan = gayaBerjalanAffiliate(opts.style)
@@ -562,6 +566,7 @@ export function promptKonsistensiAffiliateServer(opts: {
       hanger,
       varianProduk,
       tingkatSederhana: opts.tingkatSederhana,
+      gaya: opts.style,
     })
   }
   if (pov) {
@@ -1188,7 +1193,7 @@ async function prosesSatuVarianBulkDalam(
   // ulang anomali (termasuk jalur resume) memakai prompt/media persis
   // sama — script terbaca saat dipanggil (sesudah normalisasi).
   let scriptAktif = variant.script
-  let ctaAktif = variant.cta?.trim() ? variant.cta : CTA_WAJIB_AFFILIATE
+  let ctaAktif = variant.cta?.trim() ? variant.cta : ctaAffiliate(durasiVarian)
   let jumlahUlangAnomali = 0
   const buatPayloadGenerate = () => validateOmniFlashPayload({
     mode: media.media.length ? 'i2v' : 't2v',

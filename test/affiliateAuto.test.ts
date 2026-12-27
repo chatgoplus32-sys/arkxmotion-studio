@@ -599,16 +599,16 @@ test('durasi video affiliate: pilihan 5/10/15 (Omni Flash menolak 20/30), normal
   // Rivilla: script 15 kata diimprovisasi ±30-33 kata, hook/CTA
   // hilang). Efektif 1,8 kata/detik, deadline durasi-1,0,
   // target 7/16/25, maks 8/16/25.
-  assert.deepEqual(targetKataNarasiAffiliate(5), { min: 9, target: 10, maks: 11 })
-  assert.deepEqual(targetKataNarasiAffiliate(10), { min: 16, target: 17, maks: 18 })
+  assert.deepEqual(targetKataNarasiAffiliate(5), { min: 7, target: 8, maks: 9 })
+  assert.deepEqual(targetKataNarasiAffiliate(10), { min: 14, target: 16, maks: 17 })
   assert.deepEqual(targetKataNarasiAffiliate(15), { min: 22, target: 24, maks: 25 })
-  assert.equal(maksKataScriptAffiliate(5), 11)
-  assert.equal(maksKataScriptAffiliate(10), 18)
+  assert.equal(maksKataScriptAffiliate(5), 9)
+  assert.equal(maksKataScriptAffiliate(10), 17)
   assert.equal(maksKataScriptAffiliate(15), 25)
   assert.equal(maksKataScriptAffiliate(20), 25)
   assert.equal(maksKataScriptAffiliate(30), 25)
   assert.equal(maksKataScriptAffiliate(99), 25)
-  assert.equal(estimasiDetikBaca('satu dua tiga empat lima enam tujuh delapan sembilan'), 5.3, 'estimasi UI 1,3 kata/detik')
+  assert.equal(estimasiDetikBaca('satu dua tiga empat lima enam tujuh delapan sembilan'), 5, 'estimasi UI 1,8 kata/detik')
   assert.equal(narasiKepanjangan('satu dua tiga', 15), null)
   // CTA ikut dihitung: 34 kata script + 4 CTA = 38 > 27.
   const lebih = narasiKepanjangan(Array.from({ length: 34 }, (_, i) => 'kata' + i).join(' '), 15, 'beli sekarang di keranjang')
@@ -668,7 +668,7 @@ test('narasi affiliate mengikuti durasi video dan gaya konten', () => {
   assert.ok(n15.includes('nyambung'), 'harus meminta frasa antar beat nyambung')
   // Gaya lain dapat panduan berbeda, durasi lain diskalakan.
   const demo = panduanNarasiAffiliate('Product Demo', 10)
-  assert.ok(demo.includes('10 detik') && demo.includes('TARGET 16-17 kata'))
+  assert.ok(demo.includes('10 detik') && demo.includes('TARGET 14-16 kata'))
   assert.ok(demo.includes('langkah demi langkah'))
   assert.notEqual(demo, panduanNarasiAffiliate('Storytelling', 10))
   // Durasi lama 20/30 dinormalisasi ke 15.
@@ -1267,7 +1267,7 @@ test('prompt natural v2: dialog satu kutipan utuh, jauh lebih pendek dari prompt
   assert.ok(terkutip[0].endsWith('Klik keranjang sekarang jangan sampai habis.'), 'CTA kuat kalimat terakhir dialog terstruktur')
   assert.ok(terkutip[0].split(/\s+/).length >= 22 && terkutip[0].split(/\s+/).length <= 25, 'dialog 22-25 kata bukan ultra pendek')
   assert.equal(p.split('Klik keranjang sekarang jangan sampai habis.').length - 1, 1, 'CTA dikutip sekali, tidak diulang')
-  assert.match(p, /mulai detik 0 kata pertama hook, tempo natural jelas 1,7 kata\/detik, jeda napas pendek antar kalimat, selesai paling lambat detik 14, lalu hening singkat sampai akhir/)
+  assert.match(p, /mulai detik 0 kata pertama hook, tempo natural jelas 1,8 kata\/detik, jeda napas pendek antar kalimat, selesai paling lambat detik 14, lalu hening singkat sampai akhir/)
   assert.doesNotMatch(p, /SCENE STAGE|HARD RULES|CONTINUITY LOCK|WARDROBE LOCK|ACTION TIMELINE/)
   // Script kosong: tidak mengarang dialog.
   const bisu = promptKonsistensiAffiliate({
@@ -1471,12 +1471,12 @@ test('audit ketat 4: tempo terukur deadline durasi-1,0, target 6/10/12, estimasi
   assert.equal(deadlineUcapanAffiliate(5), 4.5)
   assert.equal(deadlineUcapanAffiliate(10), 9)
   assert.equal(deadlineUcapanAffiliate(15), 14)
-  assert.equal(targetKataNarasiAffiliate(5).target, 10)
-  assert.equal(targetKataNarasiAffiliate(10).target, 17)
+  assert.equal(targetKataNarasiAffiliate(5).target, 8)
+  assert.equal(targetKataNarasiAffiliate(10).target, 16)
   assert.equal(targetKataNarasiAffiliate(15).target, 24)
   // Hitungan bukti: aktual 30-33 kata/15 dtk mepet akhir; target 25
   // kata / 1,8 = 13,9 dtk selesai sebelum deadline 14,0, sisa napas.
-  assert.equal(estimasiDetikBaca(Array(18).fill('kata').join(' ')), 10.6)
+  assert.equal(estimasiDetikBaca(Array(18).fill('kata').join(' ')), 10)
   const g = panduanNarasiAffiliate('UGC Product', 15)
   assert.match(g, /hook menantang mulai detik 0/)
   assert.match(g, /hook menantang mulai detik 0/)
@@ -1484,7 +1484,7 @@ test('audit ketat 4: tempo terukur deadline durasi-1,0, target 6/10/12, estimasi
     videoPrompt: '', script: 'Kaos nyaman dipakai.', cta: 'Klik keranjang sekarang jangan sampai habis.',
     durationSeconds: 10, namaProduk: 'Kaos', adaKarakter: false, adaProduk: true, style: 'Review POV',
   })
-  assert.match(pov, /mulai detik 0 kata pertama hook, tempo natural jelas 1,7 kata\/detik, jeda napas pendek antar kalimat, selesai paling lambat detik 9, lalu hening singkat sampai akhir/,
+  assert.match(pov, /mulai detik 0 kata pertama hook, tempo natural jelas 1,8 kata\/detik, jeda napas pendek antar kalimat, selesai paling lambat detik 9, lalu hening singkat sampai akhir/,
     'deadline POV = durasi-1, tempo 1,8 kata/detik')
 })
 
@@ -1656,7 +1656,7 @@ test('hook bank 24 pola: 20 varian pola + kata pertama berbeda, mirip ditolak, C
       assert.match(prompt, /berkata persis dalam Bahasa Indonesia/, style)
       assert.match(prompt, /Mulut tertutup selama hening sesudah dialog/, style)
     } else {
-      assert.match(prompt, /tempo natural jelas 1,7 kata\/detik/, style)
+      assert.match(prompt, /tempo natural jelas 1,8 kata\/detik/, style)
       assert.match(prompt, /selesai paling lambat detik 14/, style)
       assert.equal(prompt.split(rapi.cta).length - 1, 1, `${style}: CTA sekali dalam satu kutipan utuh`)
     }
@@ -1718,7 +1718,7 @@ test('bukti live Rivilla 25 Des 2026: script 15 kata diisi tempo terukur, hook t
     namaProduk: 'Kemeja Rivilla', adaKarakter: true, adaProduk: true,
     style: 'Pamer Varian Model Berjalan', productVariants: varian,
   })
-  assert.match(jalan, /mulai detik 0 kata pertama hook, tempo natural jelas 1,7 kata\/detik, jeda napas pendek antar kalimat, selesai paling lambat detik 14, lalu hening singkat sampai akhir/)
+  assert.match(jalan, /mulai detik 0 kata pertama hook, tempo natural jelas 1,8 kata\/detik, jeda napas pendek antar kalimat, selesai paling lambat detik 14, lalu hening singkat sampai akhir/)
   assert.doesNotMatch(jalan, /"Halo"|"selamat datang"|"kenalkan"/, 'kata sapaan terlarang tidak ditulis dalam kutip')
 })
 
@@ -1841,7 +1841,7 @@ test('semua gaya affiliate: hook tajam, anti-Halo, CTA persis, karakter konsiste
     assert.equal([...p.matchAll(/"([^"]+)"/g)].length, 1, `${style}: tepat satu kutipan dialog utuh`)
     assert.ok([...p.matchAll(/"([^"]+)"/g)][0][1].endsWith('Klik keranjang sekarang jangan sampai habis.'), 'CTA kuat kalimat terakhir dialog terstruktur')
     assert.ok([...p.matchAll(/"([^"]+)"/g)][0][1].split(/\s+/).length >= 22, 'dialog 22-25 kata bukan ultra pendek')
-    assert.match(p, /mulai detik 0 kata pertama hook, tempo natural jelas 1,7 kata\/detik, jeda napas pendek antar kalimat, selesai paling lambat detik 14, lalu hening singkat sampai akhir/, style)
+    assert.match(p, /mulai detik 0 kata pertama hook, tempo natural jelas 1,8 kata\/detik, jeda napas pendek antar kalimat, selesai paling lambat detik 14, lalu hening singkat sampai akhir/, style)
     assert.match(p, /tanpa sapaan\/kata tambahan\/asing\/pengulangan\/kata anomali\/gibberish\/bunyi karangan/, style)
     if (style.includes('POV') || style === 'Produk Saja Tanpa Tangan') {
       assert.match(p, /Satu narator off-camera satu-satunya pembicara/, style)
@@ -2124,7 +2124,7 @@ test('regresi 26 Des 2026 malam: satu kutipan semua gaya, 10 seed berjalan lokas
     assert.ok(terkutip[0].split(/\s+/).length >= 22 && terkutip[0].split(/\s+/).length <= 25, `${style}: dialog terstruktur 22-25 kata`)
     assert.doesNotMatch(terkutip[0], /^Stop dulu/, `${style}: hook ultra lama dibangun ulang menantang`)
     assert.equal(p.split(cta).length - 1, 1, `${style}: CTA sekali, tidak dikutip ulang`)
-    assert.match(p, /mulai detik 0 kata pertama hook, tempo natural jelas 1,7 kata\/detik, jeda napas pendek antar kalimat, selesai paling lambat detik 14, lalu hening singkat sampai akhir/, style)
+    assert.match(p, /mulai detik 0 kata pertama hook, tempo natural jelas 1,8 kata\/detik, jeda napas pendek antar kalimat, selesai paling lambat detik 14, lalu hening singkat sampai akhir/, style)
     assert.match(p, /tanpa sapaan\/kata tambahan\/asing\/pengulangan\/kata anomali\/gibberish\/bunyi karangan/, style)
     assert.doesNotMatch(p, /DIALOGUE LOCK|SPOKEN LANGUAGE LOCK|FINAL DIALOGUE LOCK|NEGATIVE PROMPT|presenter berkata:/, `${style}: tanpa blok meta berlapis/kutipan per fase`)
     if (style.includes('POV') || style === 'Produk Saja Tanpa Tangan') {

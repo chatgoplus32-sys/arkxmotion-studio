@@ -285,6 +285,7 @@ export async function buatPlanDariFrame(
   width: number,
   height: number,
   rgba: Uint8Array,
+  opts: { hanyaCrop?: boolean } = {},
 ): Promise<FramePlan | null> {
   const cobaDeteksi = async (w: number, h: number, data: Uint8ClampedArray): Promise<FramePlan | null> => {
     const frame = { width: w, height: h, data }
@@ -323,6 +324,11 @@ export async function buatPlanDariFrame(
     }
     const planCrop = await cobaDeteksi(cw, ch, crop).catch(() => null)
     if (planCrop) return { ...planCrop, x: planCrop.x + ox, y: planCrop.y + oy }
+    // Mode sampel rapat (61 titik x lintasan verifikasi): detektor
+    // sinkron memblokir event loop ~0,8-1,2 dtk per panggilan
+    // (terukur); fallback frame penuh + downscale menggandakan
+    // blokir per sampel. Katalog posisi run tetap jaring pengaman.
+    if (opts.hanyaCrop) return null
   }
 
   const langsung = await cobaDeteksi(width, height, new Uint8ClampedArray(rgba))
@@ -650,7 +656,7 @@ async function sampelPlanBergerak(
       if (i >= waktu.length) return
       const frame = await ambilFrameRgba(inFile, waktu[i], info)
       if (!frame) continue
-      const plan = await buatPlanDariFrame(info.width, info.height, frame).catch(() => null)
+      const plan = await buatPlanDariFrame(info.width, info.height, frame, { hanyaCrop: rapat }).catch(() => null)
       if (plan) hasil[i] = { detik: waktu[i], plan }
       // Detektor sinkron memblokir event loop ratusan ms per sampel;
       // beri giliran health/request lain di antara sampel rapat.
@@ -771,11 +777,11 @@ async function cleanVideoWatermarkInternal(
   input: Buffer,
   opts?: OpsiBersihWatermark,
 ): Promise<CleanVideoResult> {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'arkx-wm-'))
+  const dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'arkx-wm-'))
   const inFile = path.join(dir, 'in.mp4')
   const outFile = path.join(dir, 'out.mp4')
   try {
-    fs.writeFileSync(inFile, input)
+    await fs.promises.writeFile(inFile, input)
     const info = await probeVideo(inFile)
 
     if (opts?.geminiKhusus) {
@@ -795,7 +801,7 @@ async function cleanVideoWatermarkInternal(
         // Katalog pun tidak bisa dibuat: seam blur ditandai peringatan,
         // tidak pernah diklaim bersih.
         await prosesBlurRegion(inFile, outFile, info, !!opts?.normalisasiAudio, true)
-        const buffer = fs.readFileSync(outFile)
+        const buffer = await fs.promises.readFile(outFile)
         if (!buffer.length) throw new Error('Hasil pembersihan blur kosong')
         const reason = 'deteksi exact dan plan katalog Gemini gagal, pojok ditutup blur lebar'
         return {
@@ -826,7 +832,7 @@ async function cleanVideoWatermarkInternal(
         // mode bergerak biasa), sampai maks lintasan.
         sisa = await sampelPlanBergerak(sumber, info, MAKS_SAMPEL_RAPAT_GEMINI_KHUSUS, true)
         if (!sisa.length) {
-          const buffer = fs.readFileSync(sumber)
+          const buffer = await fs.promises.readFile(sumber)
           if (!buffer.length) throw new Error('Hasil pembersihan exact khusus Gemini kosong')
           return {
             buffer, applied: true, via: 'gemini-exact',
@@ -841,7 +847,7 @@ async function cleanVideoWatermarkInternal(
       // terverifikasi + peringatan — bukan klaim bersih.
       const tujuanBlur = path.join(dir, 'out-khusus-blur.mp4')
       await prosesBlurRegion(sumber, tujuanBlur, info, false, true)
-      const bufferBlur = fs.readFileSync(tujuanBlur)
+      const bufferBlur = await fs.promises.readFile(tujuanBlur)
       if (!bufferBlur.length) throw new Error('Hasil pembersihan blur verifikasi kosong')
       const reason = `sisa watermark masih terdeteksi di ${sisa.length} sampel verifikasi rapat sesudah ${MAKS_LINTASAN_GEMINI_KHUSUS} lintasan exact, pojok ditutup blur lebar`
       return {
@@ -884,7 +890,7 @@ async function cleanVideoWatermarkInternal(
         if (sisa.length >= 2) {
           const tujuanBlur = path.join(dir, 'out-blur.mp4')
           await prosesBlurRegion(sumber, tujuanBlur, info, !!opts?.normalisasiAudio, true)
-          const bufferBlur = fs.readFileSync(tujuanBlur)
+          const bufferBlur = await fs.promises.readFile(tujuanBlur)
           if (!bufferBlur.length) throw new Error('Hasil pembersihan blur verifikasi kosong')
           return {
             buffer: bufferBlur,
@@ -893,12 +899,12 @@ async function cleanVideoWatermarkInternal(
             reason: `sisa watermark terdeteksi di ${sisa.length} sampel verifikasi akhir, pojok ditutup blur lebar`,
           }
         }
-        const buffer = fs.readFileSync(sumber)
+        const buffer = await fs.promises.readFile(sumber)
         if (!buffer.length) throw new Error('Hasil pembersihan exact bergerak kosong')
         return { buffer, applied: true, via: 'gemini-exact', reason: `${totalSampel} sampel plan, verifikasi akhir bersih` }
       }
       await prosesBlurRegion(inFile, outFile, info, !!opts?.normalisasiAudio, true)
-      const buffer = fs.readFileSync(outFile)
+      const buffer = await fs.promises.readFile(outFile)
       if (!buffer.length) throw new Error('Hasil pembersihan blur kosong')
       return { buffer, applied: true, via: 'seam-area', reason: 'exact bergerak tidak terdeteksi, pojok ditutup blur lebar' }
     }
@@ -917,13 +923,13 @@ async function cleanVideoWatermarkInternal(
 
     if (plan) {
       await prosesExact(inFile, outFile, info, plan, !!opts?.normalisasiAudio)
-      const buffer = fs.readFileSync(outFile)
+      const buffer = await fs.promises.readFile(outFile)
       if (!buffer.length) throw new Error('Hasil pembersihan exact kosong')
       return { buffer, applied: true, via: 'gemini-exact' }
     }
 
     await prosesBlurRegion(inFile, outFile, info, !!opts?.normalisasiAudio)
-    const buffer = fs.readFileSync(outFile)
+    const buffer = await fs.promises.readFile(outFile)
     if (!buffer.length) throw new Error('Hasil pembersihan blur kosong')
     return { buffer, applied: true, via: 'seam-area' }
   } catch (e: any) {
@@ -938,7 +944,7 @@ async function cleanVideoWatermarkInternal(
         : {}),
     }
   } finally {
-    fs.rmSync(dir, { recursive: true, force: true })
+    await fs.promises.rm(dir, { recursive: true, force: true })
   }
 }
 

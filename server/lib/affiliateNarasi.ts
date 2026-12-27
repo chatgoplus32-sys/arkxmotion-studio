@@ -40,7 +40,7 @@ import path from 'node:path'
 import { promisify } from 'node:util'
 import { MAX_TEXT_CHARS, TTS_MODEL, mintaGeminiTts, wavDariJawabanTts } from './geminiTts.js'
 import { finalizeStudioUsage, pesanBatasStudioAi, reserveStudioUsage, studioGeminiKey } from './studioAi.js'
-import { CTA_WAJIB_AFFILIATE, ctaAffiliate, gayaHangerAffiliate, gayaPovAffiliate } from '../../shared/affiliatePov.js'
+import { ctaAffiliate, gayaHangerAffiliate, gayaPovAffiliate, targetKataNarasiAffiliate } from '../../shared/affiliatePov.js'
 
 const execFileAsync = promisify(execFile)
 
@@ -66,18 +66,15 @@ export function teksNarasiAffiliate(script?: string | null, cta?: string | null,
 }
 
 /**
- * Anggaran kata script+CTA selaras klien (tempo nyata Omni terukur
- * ±2 kata/detik, bukti live 25 Des 2026 Rivilla: script 15 kata total
- * diimprovisasi ±30-33 kata, hook/CTA hilang):
- * maks 5 dtk=8, 10 dtk=16, 15 dtk=25 (=target, CTA selesai sebelum deadline); target penulisan 7/16/25
- * (1,8 kata/detik efektif, deadline durasi-1,0).
- * Di atas maks ucapan rawan terpotong sebelum CTA selesai, jadi server
- * menolak di /start & bulk sebelum potong saldo, dan finishing hanya
- * memangkas script (CTA tidak pernah dipotong) untuk jalur lama/resume.
+ * Anggaran kata script+CTA: SATU sumber shared
+ * (targetKataNarasiAffiliate — tempo 1,8 kata/detik, deadline
+ * 4,5/9/14 dtk). Dulu server menyalin angka sendiri (5 dtk target
+ * 10/maks 11) yang mustahil selesai sebelum deadline pada tempo
+ * prompt, sehingga dialog dipaksa ngebut/terpotong.
  */
 export function targetKataNarasiAffiliateServer(durasiDetik: number): { target: number; maks: number } {
-  const d = [5, 10, 15].includes(Number(durasiDetik)) ? Number(durasiDetik) : 15
-  return { 5: { target: 10, maks: 11 }, 10: { target: 17, maks: 18 }, 15: { target: 24, maks: 25 } }[d as 5 | 10 | 15]
+  const { target, maks } = targetKataNarasiAffiliate(durasiDetik)
+  return { target, maks }
 }
 export function maksKataNarasiAffiliateServer(durasiDetik: number): number {
   return targetKataNarasiAffiliateServer(durasiDetik).maks
@@ -407,15 +404,15 @@ async function deteksiSegmenSuara(file: string, durasiTotal: number): Promise<Se
  * selesai 0,4 detik sebelum video berakhir.
  */
 export async function campurNarasiKeVideo(video: Buffer, wav: Buffer, wavCta?: Buffer): Promise<Buffer> {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'arkx-narasi-'))
+  const dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'arkx-narasi-'))
   const inFile = path.join(dir, 'in.mp4')
   const voFile = path.join(dir, 'vo.wav')
   const ctaFile = path.join(dir, 'cta.wav')
   const outFile = path.join(dir, 'out.mp4')
   try {
-    fs.writeFileSync(inFile, video)
-    fs.writeFileSync(voFile, wav)
-    if (wavCta?.length) fs.writeFileSync(ctaFile, wavCta)
+    await fs.promises.writeFile(inFile, video)
+    await fs.promises.writeFile(voFile, wav)
+    if (wavCta?.length) await fs.promises.writeFile(ctaFile, wavCta)
     const infoVideo = await probeMedia(inFile)
     const infoVo = await probeMedia(voFile)
     // Dua voiceover (script + CTA terpisah): pacing dua segmen pasti,
@@ -438,7 +435,7 @@ export async function campurNarasiKeVideo(video: Buffer, wav: Buffer, wavCta?: B
         outFile,
       ]
       await execFileAsync('ffmpeg', ['-v', 'error', ...argsDua], { timeout: 5 * 60 * 1000, maxBuffer: 4 * 1024 * 1024 })
-      const hasilDua = fs.readFileSync(outFile)
+      const hasilDua = await fs.promises.readFile(outFile)
       if (!hasilDua.length) throw new Error('Hasil campuran narasi kosong')
       return hasilDua
     }
@@ -465,11 +462,11 @@ export async function campurNarasiKeVideo(video: Buffer, wav: Buffer, wavCta?: B
       outFile,
     ]
     await execFileAsync('ffmpeg', ['-v', 'error', ...args], { timeout: 5 * 60 * 1000, maxBuffer: 4 * 1024 * 1024 })
-    const hasil = fs.readFileSync(outFile)
+    const hasil = await fs.promises.readFile(outFile)
     if (!hasil.length) throw new Error('Hasil campuran narasi kosong')
     return hasil
   } finally {
-    fs.rmSync(dir, { recursive: true, force: true })
+    await fs.promises.rm(dir, { recursive: true, force: true })
   }
 }
 
@@ -567,10 +564,10 @@ export function alasanFallbackTtsAffiliate(info: InfoAudioAsliAffiliate): string
 
 /** Probe audio asli buffer video (ffprobe + volumedetect/silencedetect). */
 export async function probeAudioAsliAffiliate(video: Buffer): Promise<InfoAudioAsliAffiliate> {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'arkx-narasi-probe-'))
+  const dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'arkx-narasi-probe-'))
   const inFile = path.join(dir, 'in.mp4')
   try {
-    fs.writeFileSync(inFile, video)
+    await fs.promises.writeFile(inFile, video)
     const info = await probeMedia(inFile)
     if (!info.hasAudio) {
       return { adaAudio: false, durasiDetik: info.duration, meanDb: null, maxDb: null, heningDetik: info.duration }
@@ -589,7 +586,7 @@ export async function probeAudioAsliAffiliate(video: Buffer): Promise<InfoAudioA
     }
     return parseInfoAudioAsliAffiliate(stderr, info.duration, true)
   } finally {
-    fs.rmSync(dir, { recursive: true, force: true })
+    await fs.promises.rm(dir, { recursive: true, force: true })
   }
 }
 
@@ -755,6 +752,21 @@ export function alasanTranskripAffiliate(
       return `pengulangan kata anomali di transkrip (${k} ${n}x)`
     }
   }
+  // Kata yang sama berurutan ("adem adem") adalah loop model, bukan
+  // toleransi ASR: toleransi kata pendek lama membiarkannya lolos.
+  const pasanganSama = (arr: string[]) => {
+    const m = new Map<string, number>()
+    for (let i = 0; i + 1 < arr.length; i++) {
+      if (arr[i].length >= 3 && arr[i] === arr[i + 1]) m.set(arr[i], (m.get(arr[i]) || 0) + 1)
+    }
+    return m
+  }
+  const samaS = pasanganSama(s)
+  for (const [k, n] of pasanganSama(t)) {
+    // Nama varian seperti "abu abu" sah berurutan di script; yang
+    // ditolak hanya pasangan sama MELEBIHI jumlah di script.
+    if (n > (samaS.get(k) || 0)) return `pengulangan kata berurutan di transkrip (${k} ${k})`
+  }
   const bigramS = hitung(s.slice(0, -1).map((k, i) => `${k} ${s[i + 1]}`))
   const bigramT = hitung(t.slice(0, -1).map((k, i) => `${k} ${t[i + 1]}`))
   for (const [b, n] of bigramT) {
@@ -775,14 +787,14 @@ export function alasanTranskripAffiliate(
 export async function transkripAudioAsliAffiliate(video: Buffer, userId: number): Promise<string> {
   const apiKey = studioGeminiKey()
   if (!apiKey) throw new Error('kunci Gemini kosong')
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'arkx-narasi-stt-'))
+  const dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'arkx-narasi-stt-'))
   const inFile = path.join(dir, 'in.mp4')
   const wavFile = path.join(dir, 'audio.wav')
   try {
-    fs.writeFileSync(inFile, video)
+    await fs.promises.writeFile(inFile, video)
     await execFileAsync('ffmpeg', ['-v', 'error', '-y', '-protocol_whitelist', 'file,crypto,pipe', '-i', inFile, '-vn', '-ac', '1', '-ar', '16000', wavFile],
       { timeout: 60000, maxBuffer: 4 * 1024 * 1024 })
-    const wav = fs.readFileSync(wavFile)
+    const wav = await fs.promises.readFile(wavFile)
     if (!wav.length) throw new Error('ekstrak audio kosong')
     const model = 'gemini-3.1-flash-lite'
     const reservasi = reserveStudioUsage(userId, model, 'transkrip-affiliate')
@@ -811,7 +823,7 @@ export async function transkripAudioAsliAffiliate(video: Buffer, userId: number)
       finalizeStudioUsage(reservasi.id, model, status, Date.now() - mulai)
     }
   } finally {
-    fs.rmSync(dir, { recursive: true, force: true })
+    await fs.promises.rm(dir, { recursive: true, force: true })
   }
 }
 
@@ -834,11 +846,11 @@ export const POTONG_AWAL_HANGER_DETIK = 1.0
  * Hasil 15 dtk -> ~14,6 dtk.
  */
 export async function potongAwalHangerAffiliate(video: Buffer): Promise<Buffer> {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'arkx-hanger-trim-'))
+  const dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'arkx-hanger-trim-'))
   const inFile = path.join(dir, 'in.mp4')
   const outFile = path.join(dir, 'out.mp4')
   try {
-    fs.writeFileSync(inFile, video)
+    await fs.promises.writeFile(inFile, video)
     const info = await probeMedia(inFile)
     if (!(info.duration > POTONG_AWAL_HANGER_DETIK + 1)) throw new Error(`durasi video ${info.duration} detik terlalu pendek untuk dipotong`)
     const s = POTONG_AWAL_HANGER_DETIK.toFixed(1)
@@ -852,11 +864,11 @@ export async function potongAwalHangerAffiliate(video: Buffer): Promise<Buffer> 
       '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '18', '-pix_fmt', 'yuv420p',
       '-movflags', '+faststart', outFile,
     ], { timeout: 5 * 60 * 1000, maxBuffer: 4 * 1024 * 1024 })
-    const hasil = fs.readFileSync(outFile)
+    const hasil = await fs.promises.readFile(outFile)
     if (!hasil.length) throw new Error('Hasil potong awal hanger kosong')
     return hasil
   } finally {
-    fs.rmSync(dir, { recursive: true, force: true })
+    await fs.promises.rm(dir, { recursive: true, force: true })
   }
 }
 
