@@ -31,7 +31,7 @@ const PROXY_TIMEOUT_MS = 55_000
 const MAX_REDIRECTS = 3
 const MAX_PROXY_BYTES = 500 * 1024 * 1024
 const RATE_WINDOW_MS = 10 * 60 * 1000
-const RATE_LIMIT = 120
+const RATE_LIMIT = 1200
 const rateBuckets = new Map<number, { start: number; count: number }>()
 
 interface ProxyAuthRequest extends Request {
@@ -144,11 +144,18 @@ async function fetchValidated(
 ): Promise<globalThis.Response> {
   let { url: current, addresses } = initial
   for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
-    const res = await fetchPinned(current, {
-      headers: upstreamHeaders,
-      redirect: 'manual',
-      signal: AbortSignal.timeout(PROXY_TIMEOUT_MS),
-    }, addresses)
+    const ctrl = new AbortController()
+    const timer = setTimeout(() => ctrl.abort(), PROXY_TIMEOUT_MS)
+    let res: globalThis.Response
+    try {
+      res = await fetchPinned(current, {
+        headers: upstreamHeaders,
+        redirect: 'manual',
+        signal: ctrl.signal,
+      }, addresses)
+    } finally {
+      clearTimeout(timer)
+    }
     if (REDIRECT_STATUSES.has(res.status)) {
       const location = res.headers.get('location')
       try { await res.body?.cancel() } catch { /* abaikan */ }
@@ -221,7 +228,10 @@ router.get('/', authenticateVideoProxy, rateLimitVideoProxy, async (req: ProxyAu
     res.setHeader('X-Accel-Buffering', 'no')
     if (download) res.setHeader('Content-Disposition', contentDispositionFilename(downloadName))
 
-    if (req.method === 'HEAD') return res.status(200).end()
+    if (req.method === 'HEAD') {
+      try { await upstream.body?.cancel() } catch { /* abaikan */ }
+      return res.status(200).end()
+    }
 
     const body = upstream.body
     if (!body) return res.status(502).json({ ok: false, error: 'No body from upstream' })

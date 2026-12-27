@@ -49,6 +49,7 @@ export default function VideoPlayer({ directUrl, proxyFallback, rawUrl, ratio }:
               key={src}
               src={src!}
               controls
+              autoPlay
               playsInline
               preload="metadata"
               onError={handleError}
