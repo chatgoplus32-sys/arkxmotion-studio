@@ -12,6 +12,8 @@ import {
   OMNI_NXBOT_DURATION,
   OMNI_NXBOT_MODELS,
   OMNI_NXBOT_MODES,
+  buildOmniFlashEstafetPayload,
+  isOmniFlashEstafetPayload,
   omniNxbotCostLabel,
   omniNxbotModeFor,
   omniNxbotModeMeta,
@@ -109,6 +111,42 @@ test('validasi Omni: media per mode + prompt Extend opsional', () => {
   assert.match(String(omniNxbotValidate('extend', '', 0, 0)), /1 video sumber/)
   assert.equal(omniNxbotValidate('extend', '', 0, 1), null, 'prompt Extend boleh kosong')
   assert.match(String(omniNxbotValidate('t2v', '  ', 0, 0)), /Tulis prompt dulu di langkah 7/)
+})
+
+test('payload estafet Omni Flash 1.2: marker omni_flash, tanpa durasi r2v / resolusi extend', () => {
+  assert.deepEqual(
+    buildOmniFlashEstafetPayload({
+      mode: 't2v', prompt: ' halo ', media: [], aspectRatio: '16:9', resolution: 1080, duration: 7,
+    }),
+    { model: 'omni_flash', mode: 't2v', prompt: 'halo', aspect_ratio: '16:9', resolution: 1080, duration: 7 },
+  )
+  assert.deepEqual(
+    buildOmniFlashEstafetPayload({
+      mode: 'r2v', prompt: 'tiru geraknya', media: ['data:video/mp4;base64,AAA', 'data:image/png;base64,BBB'],
+      aspectRatio: '9:16', resolution: 720, duration: 15,
+    }),
+    {
+      model: 'omni_flash', mode: 'r2v', prompt: 'tiru geraknya',
+      media: ['data:video/mp4;base64,AAA', 'data:image/png;base64,BBB'],
+      aspect_ratio: '9:16', resolution: 720,
+    },
+    'r2v: media [video, gambar] apa adanya, tanpa duration',
+  )
+  const extend = buildOmniFlashEstafetPayload({
+    mode: 'extend', prompt: '', media: ['data:video/mp4;base64,AAA'], aspectRatio: '1:1', resolution: 1080, duration: 10,
+  })
+  assert.equal(extend.resolution, undefined, 'extend: resolution tidak dikirim (selalu 1080p upstream)')
+  assert.equal(extend.aspect_ratio, undefined, 'rasio di luar 16:9/9:16 tidak dikirim')
+  assert.equal(extend.duration, 10)
+  assert.deepEqual(extend.media, ['data:video/mp4;base64,AAA'])
+
+  assert.equal(isOmniFlashEstafetPayload(extend), true)
+  assert.equal(isOmniFlashEstafetPayload({ model: 'omni_lama', mode: 't2v' }), false, 'Omni Lama bukan estafet 1.2')
+  assert.equal(isOmniFlashEstafetPayload({ mode: 't2v', prompt: 'x' }), false)
+  assert.equal(isOmniFlashEstafetPayload(null), false)
+  // UI hanya memakai jalur ini untuk Flash 1.2 jalur kunci server.
+  assert.ok(PAGE.includes("isOmniNxbot && omniModelId === 'flash'"))
+  assert.ok(PAGE.includes('buildOmniFlashEstafetPayload'))
 })
 
 test('biaya member: Rp150 / gratis Unlimited, bukan 0,3 cr upstream', () => {

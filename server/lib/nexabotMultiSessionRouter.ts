@@ -36,6 +36,17 @@ import { isOmniR2vPayload, normalizeOmniR2vPayload } from '../../shared/nexabotO
 const POOL_SETTING = 'last_assigned_pool'
 
 /**
+ * Payload estafet Omni Flash 1.2 (`model: 'omni_flash'`): khusus antrean
+ * server. Payload ini hanya boleh dilayani sesi cookie ke /api/v1/generate;
+ * sesi API key tidak pernah mencobanya (marker dibuang sebelum submit).
+ */
+export function isOmniFlashEstafetPayload(payload: unknown): boolean {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return false
+  const model = (payload as Record<string, unknown>).model
+  return typeof model === 'string' && model.trim().toLowerCase() === 'omni_flash'
+}
+
+/**
  * Endpoint upstream untuk sebuah model, sesuai jenis auth session.
  * Gambar: jalur web `/api/v1/generate` (cookie) atau API resmi
  * `/api/v1/image` (API key). Veo hanya jalur web. Video Omni lewat
@@ -44,6 +55,9 @@ const POOL_SETTING = 'last_assigned_pool'
 export function endpointForModel(model: string, authType: string, payload?: unknown): string {
   const m = String(model || '')
   const isApiKey = authType === 'api_key'
+  // Estafet Omni Flash 1.2 selalu jalur web cookie, apa pun sesi yang
+  // kebetulan diperiksa — sesi API key disaring di sessionSkipReasons.
+  if (isOmniFlashEstafetPayload(payload)) return '/api/v1/generate'
   if (/^(nano_banana|gpt_image|mai_image)/i.test(m)) {
     if (isApiKey) return '/api/v1/image'
     const p = payload as any
@@ -77,6 +91,27 @@ export function payloadForNexabotEndpoint(model: string, payload: unknown, endpo
     const normal = normalizeOmniR2vPayload(p)
     if ('error' in normal) throw new Error(normal.error)
     return normal.payload
+  }
+  if (isOmniFlashEstafetPayload(p)) {
+    // Whitelist upstream Omni Flash 1.2: tanpa field `model` (default
+    // upstream), tanpa field internal UI. Rasio diterima sebagai angka
+    // (payload tersimpan) atau aspect_ratio string (payload mentah).
+    const body: Record<string, unknown> = {}
+    if (typeof p.mode === 'string' && p.mode) body.mode = p.mode
+    if (typeof p.prompt === 'string') body.prompt = p.prompt
+    if (Array.isArray(p.media) && p.media.length) body.media = p.media
+    if (p.ratio != null) body.ratio = p.ratio
+    else if (p.aspect_ratio === '16:9') body.ratio = 1
+    else if (p.aspect_ratio === '9:16') body.ratio = 2
+    if (p.resolution != null) {
+      const resolution = Number(String(p.resolution).replace(/p$/i, ''))
+      if (Number.isFinite(resolution)) body.resolution = resolution
+    }
+    if (p.duration != null && p.mode !== 'r2v') {
+      const duration = Number(p.duration)
+      if (Number.isFinite(duration)) body.duration = duration
+    }
+    return body
   }
   if (!/^(nano_banana|gpt_image|mai_image)/i.test(model)) return { ...p }
   const rawRefs = Array.isArray(p.refs) ? p.refs
@@ -191,6 +226,10 @@ export function sessionSkipReasons(model: string, now = Date.now(), payload?: un
       continue
     }
     const kind = session.authenticationType === 'api_key' ? 'api_key' : 'cookie'
+    if (isOmniFlashEstafetPayload(payload) && kind !== 'cookie') {
+      alasan[session.id] = 'Omni Flash 1.2 estafet hanya sesi cookie'
+      continue
+    }
     const p = payload as any
     const hasRefs = !!(p && ((Array.isArray(p.refs) && p.refs.length) || (Array.isArray(p.images) && p.images.length) || p.media))
     if (hasRefs && /^(gpt_image|mai_image)/i.test(model) && kind !== 'api_key') {
@@ -244,7 +283,12 @@ export function candidateSessions(model: string, now = Date.now(), payload?: unk
  * untuk memutuskan lanjut melewati job terblokir model (anti
  * head-of-line) atau berhenti.
  */
-export function anySessionAvailable(now = Date.now()): boolean {
+export function anySessionAvailable(now = Date.now(), model?: string, payload?: unknown): boolean {
+  // Dengan model/payload: hanya sesi yang memang bisa melayani job itu
+  // (mis. estafet Omni Flash cookie-only tidak dihitung dari sesi API key).
+  if (model !== undefined || payload !== undefined) {
+    return candidateSessions(model || '', now, payload).length > 0
+  }
   return listSessions().some((session) => {
     if (!session.enabled || session.paused) return false
     if (!['VALID', 'DEGRADED'].includes(session.healthStatus)) return false
@@ -388,7 +432,11 @@ async function routeOneJob(dilewati: number[]): Promise<boolean | 'skip'> {
       const payloadUpstream = payloadForNexabotEndpoint(job.model, job.payload ?? {}, endpoint)
       const result = await adapter.submit({
         sessionId: session.id,
-        model: typeof payloadUpstream.model === 'string' && payloadUpstream.model ? payloadUpstream.model : job.model,
+        // Estafet Omni Flash: tanpa field model ke upstream (adapter
+        // menghilangkan model kosong) — jangan kirim tag mode job sebagai model.
+        model: isOmniFlashEstafetPayload(job.payload)
+          ? ''
+          : typeof payloadUpstream.model === 'string' && payloadUpstream.model ? payloadUpstream.model : job.model,
         payload: payloadUpstream,
         chargeToken: usageId ? `usage-${usageId}` : `job-${job.id}`,
         endpoint,

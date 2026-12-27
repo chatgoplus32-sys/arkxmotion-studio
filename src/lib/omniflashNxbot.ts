@@ -235,6 +235,70 @@ export function omniNxbotValidate(
   return null
 }
 
+/**
+ * Penanda payload estafet Omni Flash 1.2. Payload ini hanya untuk antrean
+ * server (orchestrator) jalur kunci server: `model: 'omni_flash'` adalah
+ * penanda internal enqueue/router agar job selalu dilayani sesi cookie
+ * server. Field ini TIDAK pernah diteruskan ke upstream (omni_flash adalah
+ * model default upstream untuk /api/v1/generate).
+ */
+export const OMNI_FLASH_ESTAFET_MODEL = 'omni_flash' as const
+
+export interface OmniFlashEstafetPayload {
+  model: typeof OMNI_FLASH_ESTAFET_MODEL
+  mode: OmniNxbotMode
+  prompt: string
+  media?: string[]
+  aspect_ratio?: '16:9' | '9:16'
+  resolution?: number
+  duration?: number
+}
+
+/**
+ * Bangun payload estafet Omni Flash 1.2 dari nilai UI yang SUDAH siap
+ * (prompt sudah termasuk teksnya, media sudah terkompresi + ter-encode
+ * base64 dengan urutan sesuai mode). Resolusi tidak dikirim untuk Extend
+ * (hasil selalu 1080p) dan durasi tidak dikirim untuk Reference (mengikuti
+ * video sumber). Server memvalidasi ulang payload ini dengan validator
+ * yang sama sebelum masuk antrean.
+ */
+export function buildOmniFlashEstafetPayload(input: {
+  mode: OmniNxbotMode
+  prompt: string
+  media?: string[]
+  aspectRatio?: string | null
+  resolution?: number | string | null
+  duration?: number | null
+}): OmniFlashEstafetPayload {
+  const payload: OmniFlashEstafetPayload = {
+    model: OMNI_FLASH_ESTAFET_MODEL,
+    mode: input.mode,
+    prompt: input.prompt.trim(),
+  }
+  if (input.media?.length) payload.media = [...input.media]
+  if (input.aspectRatio === '16:9' || input.aspectRatio === '9:16') {
+    payload.aspect_ratio = input.aspectRatio
+  }
+  if (input.mode !== 'extend') {
+    const resolution = Number(String(input.resolution ?? '').replace(/p$/i, ''))
+    payload.resolution = resolution === 1080 ? 1080 : 720
+  }
+  if (input.mode !== 'r2v') {
+    const duration = Math.round(Number(input.duration))
+    payload.duration = Number.isFinite(duration)
+      ? Math.min(OMNI_NXBOT_DURATION.max, Math.max(OMNI_NXBOT_DURATION.min, duration))
+      : OMNI_NXBOT_DURATION.default
+  }
+  return payload
+}
+
+/** True bila payload adalah payload estafet Omni Flash 1.2 (cookie-only). */
+export function isOmniFlashEstafetPayload(raw: unknown): boolean {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return false
+  const model = (raw as Record<string, unknown>).model
+  return typeof model === 'string' && model.trim().toLowerCase() === OMNI_FLASH_ESTAFET_MODEL
+}
+
 export type OmniNxbotCostKind = 'admin' | 'unlimited' | 'saldo' | 'api-key-sendiri'
 
 /**

@@ -12,8 +12,21 @@ import { ticketModelMatches } from '../lib/providerChargeTicket.js'
 import db from '../db.js'
 import { isOmniR2vPayload } from '../../shared/nexabotOmniR2v.js'
 import { siapkanPayloadOmniR2v } from '../lib/nexabotOmniR2vTrim.js'
+import { validateOmniFlashPayload } from '../lib/arkxNexabot.js'
 
 const router = Router()
+
+/**
+ * Payload estafet Omni Flash 1.2: penanda `model: 'omni_flash'` dari UI
+ * jalur server. Payload seperti ini wajib lolos validator Omni Flash yang
+ * sama dengan jalur cookie yang sudah terbukti, lalu disimpan dalam bentuk
+ * tervalidasi (marker dipertahankan supaya router tahu ini cookie-only).
+ */
+function isOmniFlashEstafetPayload(payload: unknown): boolean {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return false
+  const model = (payload as Record<string, unknown>).model
+  return typeof model === 'string' && model.trim().toLowerCase() === 'omni_flash'
+}
 
 function activityView(job: ReturnType<typeof listByUser>[number]) {
   // Posisi antrean jujur untuk member: peringkat menurut urutan claim
@@ -96,6 +109,15 @@ router.post('/', authenticateToken, async (req: AuthRequest, res: Response) => {
     if (!nexabotOrchestratorModelAllowed(model, payload)) {
       return res.status(400).json({ error: 'Model/mode generate tidak valid untuk antrean server.' })
     }
+    // Estafet Omni Flash 1.2: validasi final di server sebelum masuk
+    // antrean. Payload yang tersimpan adalah hasil validator (rasio/resolusi
+    // ternormalisasi), bukan kiriman klien mentah.
+    const estafetOmniFlash = isOmniFlashEstafetPayload(payload)
+    if (estafetOmniFlash) {
+      const divalidasi = validateOmniFlashPayload(payload)
+      if (!divalidasi.ok) return res.status(400).json({ error: (divalidasi as { error: string }).error })
+      payload = { ...divalidasi.payload, model: 'omni_flash' }
+    }
     // Binding durasi/resolusi tarif rata yang sama dengan relay /submit:
     // job antrean selalu memakai session server, jadi parameter di luar
     // katalog UI ditolak sebelum masuk antrean. Model gambar dikecualikan
@@ -109,6 +131,9 @@ router.post('/', authenticateToken, async (req: AuthRequest, res: Response) => {
     if (isOmniR2vPayload(payload)) {
       try {
         payload = await siapkanPayloadOmniR2v(payload)
+        // Trim r2v membuang marker model; pasang lagi untuk estafet supaya
+        // router tetap tahu job ini cookie-only.
+        if (estafetOmniFlash) payload = { ...payload, model: 'omni_flash' }
       } catch (e: any) {
         return res.status(400).json({ error: e?.message || 'Payload Video to Reference tidak valid.' })
       }

@@ -91,6 +91,12 @@ export const browserAdapter: NexabotAdapter = {
     if (!credentialMayServe('cookie', endpoint)) {
       throw new NexabotAdapterError(`Endpoint ${endpoint} menolak sesi cookie`, { status: 0 })
     }
+    // Model kosong = field model tidak dikirim sama sekali (estafet Omni
+    // Flash 1.2 memakai model default upstream). Model dari payload juga
+    // dibuang dalam kasus itu supaya marker internal tidak bocor ke upstream.
+    const bodyPayload: Record<string, unknown> = { ...((input.payload as object) || {}) }
+    if (typeof input.model === 'string' && input.model) bodyPayload.model = input.model
+    else delete bodyPayload.model
     const response = await nexabotFetch(
       `${baseUrl()}${endpoint}`,
       {
@@ -100,7 +106,7 @@ export const browserAdapter: NexabotAdapter = {
           'Content-Type': 'application/json',
           Accept: 'application/json',
         },
-        body: JSON.stringify({ ...(input.payload as object || {}), model: input.model }),
+        body: JSON.stringify(bodyPayload),
       },
       NEXABOT_ADAPTER_TIMEOUTS.submit,
     )

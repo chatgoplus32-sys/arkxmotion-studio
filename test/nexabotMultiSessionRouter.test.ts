@@ -325,6 +325,65 @@ test('GPT Image 2.5 edit: endpoint + payload mempertahankan model dan referensi'
   )
 })
 
+test('Omni Flash 1.2 estafet: hanya sesi cookie, payload upstream tanpa model', async () => {
+  await freshState()
+  for (const id of SESSION_IDS) { setHealth(id, 'VALID'); setAvailability(id, true, false) }
+  const pointerSebelum = db.prepare("SELECT value FROM app_settings WHERE key = 'last_assigned_pool'").get() as { value: string } | undefined
+  const estafet = {
+    model: 'omni_flash', mode: 't2v', prompt: 'halo estafet',
+    aspect_ratio: '16:9', resolution: 1080, duration: 7,
+  }
+  assert.equal(router.isOmniFlashEstafetPayload(estafet), true)
+  assert.equal(router.isOmniFlashEstafetPayload({ ...estafet, model: 'omni_lama' }), false)
+  assert.deepEqual(
+    router.payloadForNexabotEndpoint('t2v', { ...estafet, voice: 'Achernar', aspect: 2 }, '/api/v1/generate'),
+    { mode: 't2v', prompt: 'halo estafet', ratio: 1, resolution: 1080, duration: 7 },
+    'whitelist upstream: tanpa model/voice/aspect, rasio dari aspect_ratio',
+  )
+  assert.equal(router.endpointForModel('t2v', 'api_key', estafet), '/api/v1/generate')
+  // SESSION_IDS[2] adalah sesi API key pada fixture ini.
+  assert.match(router.sessionSkipReasons('t2v', Date.now(), estafet)[SESSION_IDS[2]] || '', /cookie/)
+  assert.ok(!router.candidateSessions('t2v', Date.now(), estafet).some((s) => s.id === SESSION_IDS[2]))
+  assert.equal(router.anySessionAvailable(Date.now(), 't2v', estafet), true, 'sesi cookie bebas tersedia')
+
+  db.prepare('INSERT OR IGNORE INTO users (id, email, password, name, role, approved) VALUES (309, ?, ?, ?, ?, 1)').run('estafet309@test.local', 'x', 'Estafet 309', 'user')
+  db.prepare('INSERT OR IGNORE INTO nexabot_balance (user_id, balance) VALUES (309, 100000)').run()
+  respond = () => new Response('{"job_id":"up-estafet-1"}', { status: 200 })
+  calls.length = 0
+  const { jobId } = queue.enqueue({ userId: 309, model: 't2v', idempotencyKey: 'estafet-cookie-1', payload: estafet })
+  assert.equal(await router.routeNextJob(), true)
+  const job = queue.getJob(jobId)!
+  assert.equal(job.queueStatus, 'PROCESSING')
+  assert.notEqual(job.sessionId, SESSION_IDS[2], 'job estafet lahir di sesi cookie, bukan API key')
+  const bodyUpstream = JSON.parse(String(calls.at(-1)!.init.body))
+  assert.equal(bodyUpstream.model, undefined, 'field model tidak dikirim ke upstream')
+  assert.equal(bodyUpstream.mode, 't2v')
+  assert.equal(bodyUpstream.prompt, 'halo estafet')
+
+  // Hanya sesi API key yang bebas: estafet tidak tersedia, jalur umum tetap
+  // melihat ada lane bebas (dipakai anti head-of-line dispatcher).
+  for (const id of [SESSION_IDS[0], SESSION_IDS[1], SESSION_IDS[3]]) setAvailability(id, true, true)
+  try {
+    assert.equal(router.anySessionAvailable(Date.now(), 't2v', estafet), false)
+    assert.equal(router.anySessionAvailable(), true)
+  } finally {
+    for (const id of SESSION_IDS) setAvailability(id, true, false)
+  }
+  // Bersihkan job uji ini supaya tidak bocor ke test berikutnya (termasuk
+  // pointer rotasi yang dimajukan submit estafet ini).
+  lock.releaseSessionLock(job.sessionId!, lock.getSessionLock(job.sessionId!)!.lockToken!)
+  markNexabotJobFinished(job.providerJobId)
+  queue.markState(jobId, 'COMPLETED')
+  if (pointerSebelum) {
+    db.prepare(
+      `INSERT INTO app_settings (key, value) VALUES ('last_assigned_pool', ?)
+       ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+    ).run(pointerSebelum.value)
+  } else {
+    db.prepare("DELETE FROM app_settings WHERE key = 'last_assigned_pool'").run()
+  }
+})
+
 test('429 di akun pertama: cooldown lane, job pindah akun sehat, tiket tidak refund', async () => {
   await freshState()
   for (const id of SESSION_IDS) { setHealth(id, 'VALID'); setAvailability(id, true, false) }

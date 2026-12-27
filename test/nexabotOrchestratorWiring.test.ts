@@ -199,6 +199,34 @@ test('member bisa enqueue lewat API, idempoten, dan membatalkan job', async () =
   process.env.NEXABOT_ORCHESTRATOR_ENABLED = '0'
 })
 
+test('enqueue estafet Omni Flash 1.2: payload tervalidasi tersimpan, payload rusak ditolak', async () => {
+  process.env.NEXABOT_ORCHESTRATOR_ENABLED = '1'
+  db.prepare('INSERT OR IGNORE INTO users (id, email, password, name, role, approved) VALUES (9, ?, ?, ?, ?, 1)').run('estafet9@test.local', 'x', 'Estafet 9', 'user')
+  db.prepare('INSERT OR IGNORE INTO nexabot_balance (user_id, balance) VALUES (9, 10000)').run()
+  const ok = await api('POST', '/api/nexabot/activity', tokenFor(9, 'user'), {
+    model: 't2v',
+    payload: {
+      model: 'omni_flash', mode: 't2v', prompt: 'estafet halo',
+      aspect_ratio: '9:16', resolution: 720, duration: 10,
+    },
+  })
+  assert.equal(ok.status, 201, ok.text)
+  const tersimpan = queue.getJob(ok.json.jobId)!.payload as Record<string, unknown>
+  assert.equal(tersimpan.model, 'omni_flash', 'marker estafet dipertahankan untuk router cookie-only')
+  assert.equal(tersimpan.mode, 't2v')
+  assert.equal(tersimpan.ratio, 2, 'aspect_ratio 9:16 ternormalisasi server')
+  assert.equal(tersimpan.aspect_ratio, undefined)
+  assert.equal(tersimpan.resolution, 720)
+  assert.equal(tersimpan.duration, 10)
+
+  const rusak = await api('POST', '/api/nexabot/activity', tokenFor(9, 'user'), {
+    model: 'sfv',
+    payload: { model: 'omni_flash', mode: 'sfv', prompt: 'tanpa gambar' },
+  })
+  assert.equal(rusak.status, 400, rusak.text)
+  process.env.NEXABOT_ORCHESTRATOR_ENABLED = '0'
+})
+
 test('enqueue ditolak saat flag mati', async () => {
   process.env.NEXABOT_ORCHESTRATOR_ENABLED = '0'
   const res = await api('POST', '/api/nexabot/activity', tokenFor(1, 'user'), { model: 'omni_flash', payload: {} })

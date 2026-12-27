@@ -84,7 +84,7 @@ import {
 } from '@/lib/arkxvids'
 import { isProviderCardReady, providerStatusLabel } from '@/lib/providerReadiness'
 import {
-  OMNI_NXBOT_DURATION, OMNI_NXBOT_MODELS, OMNI_NXBOT_MODES, omniNxbotCostLabel,
+  OMNI_NXBOT_DURATION, OMNI_NXBOT_MODELS, OMNI_NXBOT_MODES, buildOmniFlashEstafetPayload, omniNxbotCostLabel,
   omniNxbotModeFor, omniNxbotModeMeta, omniNxbotModelMeta, omniNxbotOfValue,
   omniNxbotParseQuality, omniNxbotQualityValue, omniNxbotValidate, omniNxbotValueFor,
   type OmniNxbotCostKind, type OmniNxbotMode, type OmniNxbotModelId,
@@ -4492,11 +4492,24 @@ export default function ImageToVideoPage() {
             // /nexavids + API key) — selalu jalur relay /nexavids di bawah.
             if (viaMaster && authToken && (nbChargeRef.current || currentUser?.role === 'admin') && !isNexavidsModel && !isHappywanModel && !isSeedance25FlashModel && !isPremiumWebModel) {
               const { enqueueOrchestratorJob, waitForOrchestratorJob } = await import('@/lib/nexabotOrchestrator')
+              // Omni Flash 1.2 jalur kunci server: payload estafet cookie-only
+              // (marker model omni_flash). Model/mode lain tetap payload lama
+              // persis. Tiket hanya dilepas halaman setelah enqueue berhasil.
+              const payloadOmniFlashEstafet = isOmniNxbot && omniModelId === 'flash'
+                ? buildOmniFlashEstafetPayload({
+                    mode: omniMode,
+                    prompt: prompt.trim(),
+                    media,
+                    aspectRatio: ratio,
+                    resolution: nbResolution,
+                    duration: nbDuration,
+                  })
+                : null
               let enqueued: { jobId: number; created: boolean } | null = null
               try {
                 enqueued = await enqueueOrchestratorJob(authToken, {
                   model: apiModel,
-                  payload: isVeoModel
+                  payload: payloadOmniFlashEstafet ?? (isVeoModel
                     ? {
                         mode: apiModel === 'veo_i2v' ? 'i2v' : 't2v',
                         prompt: prompt.trim(),
@@ -4514,7 +4527,7 @@ export default function ImageToVideoPage() {
                         voice: apiModel === 'tts' ? NEXABOT_DEFAULT_VOICE : undefined,
                         media: media.length > 0 ? media : undefined,
                         model: currentModel?.upstreamModel,
-                      },
+                      }),
                   chargeUsageId: nbChargeRef.current ?? undefined,
                 })
               } catch (e: any) {
