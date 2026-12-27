@@ -1044,14 +1044,21 @@ async function cleanVideoWatermarkInternal(
       // false-positive + seam itulah yang membuat kotak blur
       // kelihatan dan tahap bersih molor (tes nyata 27 Des 2026).
       // Server memakai logika yang sama persis, encode strip ROI.
-      const sampelAwal = await sampelPlanBergerak(inFile, info, 4, true)
+      // PERSIS menu detectGeminiInVideo: frame pertama, lalu sampel
+      // t=durasi*i/5 (i=1..4), plan PERTAMA yang terdeteksi langsung
+      // dipakai, deteksi frame penuh. Median sampel crop server lama
+      // bisa memilih plan meleset -> watermark member hanya tertutup
+      // sebagian (insiden 27 Des 2026), padahal menu bersih.
       let plan: FramePlan | null = null
       let sumberPlan = 'terdeteksi frame nyata'
-      if (sampelAwal.length) {
-        const klaster = klasterPlanStatis(sampelAwal) || sampelAwal
-        const urut = [...klaster].sort((a, b) => a.plan.x - b.plan.x || a.plan.y - b.plan.y)
-        plan = urut[Math.floor(urut.length / 2)].plan
-      } else {
+      const titikSampel = [0, ...[1, 2, 3, 4].map((i) => Math.min(Math.max(0, info.duration - 0.1), (info.duration * i) / 5))]
+      for (const t of titikSampel) {
+        const rgba = await ambilFrameRgba(inFile, t, info)
+        if (!rgba) continue
+        plan = await buatPlanDariFrame(info.width, info.height, rgba).catch(() => null)
+        if (plan) break
+      }
+      if (!plan) {
         plan = await buatPlanKatalogGemini(info.width, info.height)
         sumberPlan = 'katalog Gemini (deteksi miss)'
       }
