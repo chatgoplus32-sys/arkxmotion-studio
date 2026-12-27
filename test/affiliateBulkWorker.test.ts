@@ -1341,3 +1341,62 @@ test('regresi live bulk 27 Des 2026: dialog mengisi durasi penuh + baris hening,
   assert.match(halaman, /AbortController\(\)[\s\S]*kontrol\.abort\(\), 10_000/, 'poll panel bulk timeout 10 dtk')
   assert.match(halaman, /signal: init\?\.signal \?\? AbortSignal\.timeout\(30_000\)/, 'api halaman bertimeout bawaan')
 })
+
+test('regresi live bulk 7 27 Des 2026: lane berosilasi bebas/sibuk tidak livelock, semua terminal', async () => {
+  // Skenario live: 4 varian paralel anomali, submit retry selalu
+  // MODEL_BUSY padahal cek ketersediaan sesaat terlihat bebas —
+  // loop lama berputar melewati tenggat 10 menit tanpa tidur
+  // (spin microtask), slot worker + semaphore unduh tertahan,
+  // varian berikutnya tidak pernah mulai, heartbeat tidak muncul.
+  const { userId, campaignId, ids } = seedCampaign(7)
+  const run = buatBulkRun(userId, campaignId, 7)
+  let submitKe = 0
+  const { deps } = depsStub({
+    konkurensi: 4,
+    submit: async () => {
+      submitKe += 1
+      // Submit awal tiap varian berhasil; semua submit retry sibuk.
+      if (submitKe <= 7) return { ok: true, upstreamTaskId: `job-${submitKe}`, accountId: 'acc-1', upstreamKind: 'job' as const }
+      return { ok: false, status: 429, code: 'MODEL_BUSY', error: 'Semua jalur ARKX Nxbot sedang menjalankan generate lain' } as any
+    },
+    cekKetersediaan: () => ({ ok: true }),
+    narasi: async (buf: Buffer) => ({
+      buffer: buf, applied: true, sumber: 'omni' as const, anomali: true,
+      reason: 'pengulangan frasa tengah', transkrip: 'saku jelas saku jelas klik keranjang sekarang jangan sampai habis',
+    }),
+  })
+  await prosesBulkRun(run.id, deps)
+  const akhir = ambilBulkRun(run.id) as BulkRunRow
+  assert.equal(akhir.status, 'done', 'run terminal, bukan menggantung di tunggu lane')
+  assert.equal(akhir.selesai, 7, 'semua 7 varian terminal termasuk yang antre di belakang')
+  assert.ok(submitKe <= 7 + 7 * 121, `submit retry terbatas putaran keras, bukan spin tak berujung (submit=${submitKe})`)
+  for (const id of ids) assert.ok(['needs_retry', 'failed'].includes(varianDb(id).status), `varian terminal: ${varianDb(id).status}`)
+})
+
+test('regresi live bulk 7 27 Des 2026: baris dialog pendek digabung, tempo natural, jeda hening antar baris', async () => {
+  const { ucapanSatuKutipanAffiliate, dialogSederhanaAffiliate } = await import('../shared/affiliatePov.ts')
+  const dialog = 'Berani tebak beda Kaos denim ini? Saku jelas. Nah Kaos abu abu. Klik keranjang sekarang jangan sampai habis.'
+  const p = ucapanSatuKutipanAffiliate(dialog, 15, false, 2)
+  assert.doesNotMatch(p, /presenter speaks: "Saku jelas\."/, 'klausa 2 kata bukan baris dialog sendiri')
+  assert.match(p, /presenter speaks: "Saku jelas\. Nah Kaos abu abu\."/, 'klausa pendek digabung ke baris berikutnya, kata dialog utuh')
+  const tempo = Number(/natural pace ([0-9],[0-9]) words\/second/.exec(p)?.[1].replace(',', '.'))
+  assert.ok(tempo >= 1.6, `tempo retry pendek tidak direntangkan lambat (tempo=${tempo})`)
+  assert.match(p, /Silent pauses between lines/, 'jeda hening antar baris mengisi jendela')
+  assert.match(p, /never stretch\/repeat\/add filler/, 'larangan mengisi waktu dengan pengulangan')
+  assert.match(p, /14,5-15s: silence/, 'deadline anti-ekor dipertahankan')
+  // Klausa detail retry berotasi per seed: tidak semua varian/tingkat
+  // memakai frasa terpendek yang sama persis.
+  const frasa = new Set<string>()
+  for (let seed = 1; seed <= 8; seed++) {
+    for (const tingkat of [1, 2, 3]) {
+      const d = dialogSederhanaAffiliate({
+        script: 'x', varian: ['Kaos denim', 'Kaos abu abu'], durasiDetik: 15, seed, tingkat,
+        namaProduk: 'Kaos pocket saku MBN pria semi katun premium',
+        deskripsiProduk: 'bahan semi katun adem nyaman saku jelas',
+        gaya: 'Review Santai ala Pengguna',
+      })
+      frasa.add(d.script)
+    }
+  }
+  assert.ok(frasa.size > 3, `dialog retry bervariasi antar seed/tingkat (${frasa.size} variasi)`)
+})

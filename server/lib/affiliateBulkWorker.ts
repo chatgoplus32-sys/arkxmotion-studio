@@ -1159,22 +1159,62 @@ async function tungguLaneBebas(
   deps: BulkDeps, runId: number, tenggat: number,
   label?: string,
 ): Promise<HasilTungguLane> {
-  let sudahLog = false
+  const mulaiTunggu = Date.now()
+  let logTerakhir = 0
   for (;;) {
+    // Tenggat diperiksa SEBELUM ketersediaan: bukti live bulk 7
+    // 27 Des 2026 empat varian menunggu lane ±25 menit melewati
+    // tenggat segar 10 menit — cek lama mengembalikan 'bebas' tiap
+    // lane sesaat terlihat bebas walau tenggat sudah lewat, submit
+    // berikutnya MODEL_BUSY lagi, dan loop submit/tunggu berputar
+    // tanpa jeda (spin microtask) menahan slot worker + semaphore
+    // unduh, mengeringkan timer poll/heartbeat varian lain.
+    if (Date.now() >= tenggat) return 'tenggat'
     const cek = deps.cekKetersediaan()
     if (cek.ok) return 'bebas'
     if (runHarusBerhenti(runId)) return 'berhenti'
-    if (Date.now() >= tenggat) return 'tenggat'
-    // Panel tidak boleh diam tanpa keterangan: tunggu lane dilog sekali
-    // per tahap menunggu (bukti live bulk 27 Des 2026 panel tampak
-    // macet padahal varian menunggu lane/poll tanpa log apa pun).
-    if (label && !sudahLog) {
-      sudahLog = true
-      tambahLogBulkRun(runId, `Menunggu jalur ARKX Nxbot bebas: ${label}`)
+    // Panel tidak boleh diam tanpa keterangan: tunggu lane dilog di
+    // awal lalu heartbeat maks 1x/menit (bukti live bulk 27 Des 2026
+    // panel tampak macet padahal varian menunggu lane/poll).
+    if (label && Date.now() - logTerakhir >= 60_000) {
+      const detik = Math.round((Date.now() - mulaiTunggu) / 1000)
+      tambahLogBulkRun(runId, detik < 60
+        ? `Menunggu jalur ARKX Nxbot bebas: ${label}`
+        : `Masih menunggu jalur ARKX Nxbot bebas (${detik} dtk): ${label}`)
+      logTerakhir = Date.now()
     }
     const jedaMs = Math.min(Math.max((cek.retryAfterSeconds ?? 15) * 1000, 3000), 20000)
-    await deps.tidur(jedaMs)
+    await deps.tidur(Math.min(jedaMs, Math.max(1, tenggat - Date.now())))
   }
+}
+
+/**
+ * Submit dengan tunggu lane MODEL_BUSY yang PASTI terminal: tenggat
+ * diperiksa di loop submit itu sendiri (bukan hanya di tungguLaneBebas),
+ * jeda anti-spin antar percobaan, dan batas putaran keras. Tanpa ini
+ * ketersediaan yang berosilasi bebas/sibuk membuat loop berputar
+ * melewati tenggat tanpa tidur — livelock bulk 7 live 27 Des 2026.
+ * Kembalikan submit terakhir + hasil tunggu terakhir.
+ */
+async function submitDenganTungguLane(
+  deps: BulkDeps, runId: number, tenggat: number, label: string,
+  payload: Record<string, unknown>,
+): Promise<{ submit: NexabotSubmitResult; tunggu: HasilTungguLane }> {
+  let submit = await deps.submit(payload)
+  let putaran = 0
+  while (submit.ok === false && submit.code === 'MODEL_BUSY') {
+    putaran += 1
+    if (putaran > 120 || Date.now() >= tenggat) return { submit, tunggu: 'tenggat' }
+    const tunggu = await tungguLaneBebas(deps, runId, tenggat, label)
+    if (tunggu !== 'bebas') return { submit, tunggu }
+    // Lane terlihat bebas sesaat lalu submit tetap MODEL_BUSY (balapan
+    // antar varian/member): jeda nyata sebelum mencoba lagi supaya
+    // loop tidak spin microtask dan mengeringkan timer proses lain.
+    await deps.tidur(3000)
+    if (Date.now() >= tenggat) return { submit, tunggu: 'tenggat' }
+    submit = await deps.submit(payload)
+  }
+  return { submit, tunggu: 'bebas' }
 }
 
 /**
@@ -1423,9 +1463,10 @@ async function prosesSatuVarianBulkDalam(
     // refund dan tanpa klaim ulang. Submit yang sudah ditagih tidak
     // diulang dari klaim; tenggat yang sama dengan pre-check di atas.
     tambahLogBulkRun(runId, `Mengirim generate ke ARKX Nxbot: ${label}`)
-    let submit = await deps.submit(validasi.payload)
-    while (submit.ok === false && submit.code === 'MODEL_BUSY') {
-      const tunggu = await tungguLaneBebas(deps, runId, tenggatLane, label)
+    const hasilSubmit = await submitDenganTungguLane(deps, runId, tenggatLane, label, validasi.payload)
+    let submit = hasilSubmit.submit
+    if (submit.ok === false && submit.code === 'MODEL_BUSY') {
+      const tunggu = hasilSubmit.tunggu
       if (tunggu === 'berhenti') {
         pulihkanStatistik()
         deps.refund(usageId)
@@ -1440,7 +1481,6 @@ async function prosesSatuVarianBulkDalam(
         tambahLogBulkRun(runId, `Gagal: ${label} — semua jalur ARKX Nxbot sibuk lebih dari 10 menit`)
         return 'gagal'
       }
-      submit = await deps.submit(validasi.payload)
     }
     if (submit.ok === false) {
       // Gagal pasti maupun ambigu: refund. Pada kasus ambigu job id tidak
@@ -1488,7 +1528,19 @@ async function prosesSatuVarianBulkDalam(
       // Unduhan dibatasi 2 bersamaan di seluruh proses — tiap video
       // ditahan penuh di memori, jadi unduhan tidak boleh ikut
       // konkurensi varian (N besar + video 200 MB = OOM).
-      const lepasUnduh = await semaphoreUnduh.acquire()
+      const lepasUnduhMentah = await semaphoreUnduh.acquire()
+      // Lepas idempoten: slot unduh dilepas LEBIH AWAL sebelum submit
+      // retry anomali + tunggu lane (bisa 10 menit) — bukti live bulk 7
+      // 27 Des 2026 empat varian memegang semua slot unduh sambil
+      // menunggu lane retry, varian lain tidak bisa finishing.
+      // Buffer hasil sudah di memori; yang dijaga semaphore adalah
+      // unduh/bersih bersamaan, bukan masa tunggu lane.
+      let unduhSudahLepas = false
+      const lepasUnduh = () => {
+        if (unduhSudahLepas) return
+        unduhSudahLepas = true
+        lepasUnduhMentah()
+      }
       // Stop dihormati juga di finishing (unduh/narasi/bersihkan/simpan
       // bisa lama): cek di tiap tahap, bukan hanya saat poll — user yang
       // menekan berhenti tidak membayar video yang tidak dimintanya lagi.
@@ -1553,13 +1605,12 @@ async function prosesSatuVarianBulkDalam(
               anomaliFinal = true
               tambahLogBulkRun(runId, `Generate ulang anomali ke-${tingkatBerikut} batal (${validasiUlang.error}) — status perlu generate ulang: ${label}`)
             } else {
-              let submitUlang = await deps.submit(validasiUlang.payload)
+              // Lepas slot unduh sebelum submit retry/tunggu lane:
+              // menunggu lane tidak boleh menahan finishing varian lain.
+              lepasUnduh()
               const tenggatLaneRetry = Date.now() + BULK_MAKS_TUNGGU_LANE_MS
-              while (submitUlang.ok === false && submitUlang.code === 'MODEL_BUSY') {
-                const tunggu = await tungguLaneBebas(deps, runId, tenggatLaneRetry, label)
-                if (tunggu !== 'bebas') break
-                submitUlang = await deps.submit(validasiUlang.payload)
-              }
+              const hasilUlang = await submitDenganTungguLane(deps, runId, tenggatLaneRetry, label, validasiUlang.payload)
+              const submitUlang = hasilUlang.submit
               if (submitUlang.ok === false) {
                 anomaliFinal = true
                 scriptAktif = scriptSebelum

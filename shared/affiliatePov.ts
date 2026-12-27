@@ -1444,11 +1444,23 @@ export function dialogSederhanaAffiliate(opts: {
     varian, durasiDetik: tingkat === 1 ? durasi : tingkat === 2 ? durasi - 5 : 5,
     seed: (opts.seed || 0) + tingkat * 7, namaProduk: opts.namaProduk,
   })
-  const pool = detailProdukAffiliate({
+  const poolUrut = detailProdukAffiliate({
     namaProduk: opts.namaProduk, deskripsiProduk: opts.deskripsiProduk,
     kategoriProduk: opts.kategoriProduk, varian, gaya: opts.gaya, seed: (opts.seed || 0) + tingkat,
   }).filter((k) => k !== 'detail jelas')
     .sort((a, b) => hitungKataAffiliate(a) - hitungKataAffiliate(b))
+  // Rotasi titik mulai pool per seed+tingkat: urutan terpendek yang
+  // deterministik membuat klausa yang sama persis ("saku jelas")
+  // muncul di semua retry semua varian — bukti live bulk 7 frasa itu
+  // yang diulang Omni jadi loop tengah. Kandidat tetap yang pendek
+  // (selisih <=1 kata dari terpendek), hanya pilihannya berputar.
+  const pool = (() => {
+    if (poolUrut.length < 2) return poolUrut
+    const pendek = poolUrut.filter((k) => hitungKataAffiliate(k) <= hitungKataAffiliate(poolUrut[0]) + 1)
+    const sisa = poolUrut.slice(pendek.length)
+    const geser = Math.abs((opts.seed || 0) + tingkat) % pendek.length
+    return [...pendek.slice(geser), ...pendek.slice(0, geser), ...sisa]
+  })()
   const tokenAda = new Set(`${hook} ${ekor} ${cta}`.toLowerCase().replace(/[^a-z\s-]/g, ' ').split(/[\s-]+/).filter(Boolean))
   const detail: string[] = []
   for (const calon of pool) {
@@ -1913,7 +1925,25 @@ export function ucapanSatuKutipanAffiliate(dialog: string, durasiDetik?: number,
   // patuh: tiap kalimat satu baris "mulai-akhir s: speaker: \"...\"",
   // instruksi Inggris, negative prompt anti-improvisasi. Dialog satu
   // kutipan prosa Indonesia terbukti diabaikan (Varian45 live).
-  const kalimat = teks.match(/(?:[^.!?]|\.(?=\d))+[.!?…]?/g)?.map((x) => x.trim()).filter(Boolean) || [teks]
+  const kalimatMentah = teks.match(/(?:[^.!?]|\.(?=\d))+[.!?…]?/g)?.map((x) => x.trim()).filter(Boolean) || [teks]
+  // Kalimat sangat pendek (mis. klausa detail retry "Saku jelas.")
+  // TIDAK jadi baris dialog sendiri: bukti live bulk 7 27 Des 2026
+  // baris 2 kata direntangkan jendelanya ±1,7 dtk pada tempo lambat
+  // dan diisi Omni pengulangan pengisi "Saku jelas, saku jelas" di
+  // keempat varian paralel. Gabung ke baris berikutnya (kata dialog
+  // tidak berubah, hanya pengelompokan baris/jendela).
+  const kalimat: string[] = []
+  for (const k of kalimatMentah) {
+    if (kalimat.length && hitungKataAffiliate(kalimat[kalimat.length - 1]) < 4) {
+      kalimat[kalimat.length - 1] = `${kalimat[kalimat.length - 1]} ${k}`
+    } else {
+      kalimat.push(k)
+    }
+  }
+  if (kalimat.length > 1 && hitungKataAffiliate(kalimat[kalimat.length - 1]) < 4) {
+    const ekorPendek = kalimat.pop()!
+    kalimat[kalimat.length - 1] = `${kalimat[kalimat.length - 1]} ${ekorPendek}`
+  }
   const totalKata = kalimat.reduce((a, k) => a + hitungKataAffiliate(k), 0) || 1
   let kumulatif = 0
   const pembicara = pov ? 'narrator voiceover says' : 'presenter speaks'
@@ -1923,10 +1953,14 @@ export function ucapanSatuKutipanAffiliate(dialog: string, durasiDetik?: number,
     const akhir = i === kalimat.length - 1 ? selesai : Math.round((kumulatif / totalKata) * selesai * 2) / 2
     return `${formatDetikId(mulai)}-${formatDetikId(akhir)}s: ${pembicara}: "${k}"`
   })
-  // Tempo dihitung dari kata/dialog ÷ jendela ucap penuh supaya
-  // dialog retry yang lebih pendek diucapkan lebih lambat mengisi
-  // durasi, bukan selesai awal menyisakan ekor gibberish.
-  const tempo = (totalKata / selesai).toFixed(1).replace('.', ',')
+  // Tempo TIDAK diturunkan di bawah tempo natural: dialog retry
+  // pendek yang direntangkan ke deadline penuh (17 kata/14,5 dtk =
+  // 1,2 kata/dtk) terbukti live diisi pengulangan frasa pengisi di
+  // tengah ("Saku jelas, saku jelas", CTA terulang). Jendela baris
+  // tetap mengisi durasi (anti-ekor), tetapi ucapannya tempo natural
+  // dengan jeda hening antar baris — bukan kata direntangkan/diisi.
+  const tempoAngka = Math.min(2, Math.max(1.6, totalKata / selesai))
+  const tempo = tempoAngka.toFixed(1).replace('.', ',')
   const barisHening = pov
     ? `${formatDetikId(selesai)}-${durasi}s: silence — no voice, no words at all.`
     : `${formatDetikId(selesai)}-${durasi}s: silence — mouth closed, smile at camera, point down at the cart, NO words.`
@@ -1934,7 +1968,7 @@ export function ucapanSatuKutipanAffiliate(dialog: string, durasiDetik?: number,
     ? 'SPEAKER LOCK: Satu narator off-camera satu-satunya pembicara, voiceover Bahasa Indonesia native Omni Flash 1.2, bukan TTS dan bukan musik saja, nobody on camera speaks, no music under the voice.'
     : 'SPEAKER LOCK: Presenter satu-satunya pembicara, tanpa narator/suara lain: wajah antusias bersemangat menghadap kamera, gestur ekspresif; bibir bergerak sinkron lip-sync mengartikulasikan tiap suku kata, mulut terlihat jelas tidak tertutup dan tidak membelakangi kamera. Mulut tertutup selama hening sesudah dialog.'
   return [
-    `DIALOGUE (native Bahasa Indonesia, NO subtitles, energetic delivery, natural pace ${tempo} words/second): berkata persis dalam Bahasa Indonesia hanya kata-kata ini satu kali tanpa kata tambahan/asing/pengulangan/kata anomali/gibberish/bunyi karangan: exact words inside the quotes, word for word, once — nothing added, improvised or repeated:`,
+    `DIALOGUE (native Bahasa Indonesia, NO subtitles, energetic delivery, natural pace ${tempo} words/second): berkata persis dalam Bahasa Indonesia hanya kata-kata ini satu kali tanpa kata tambahan/asing/pengulangan/kata anomali/gibberish/bunyi karangan: exact words inside the quotes, word for word, once — nothing added, improvised or repeated. Silent pauses between lines — never stretch/repeat/add filler to fill time:`,
     ...baris,
     barisHening,
     aturanPembicara + ' EMOSI GREGET: semangat ekspresif, hook menghentak, intonasi naik turun, kalimat penutup mendesak. Abaikan semua teks, logo, dan label di gambar referensi, jangan diucapkan atau ditampilkan.',
