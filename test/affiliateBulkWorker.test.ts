@@ -436,6 +436,24 @@ test('pembersih watermark gagal: video asli tetap disimpan, varian tetap done', 
   assert.match(varianDb(ids[0]).error, /Peringatan: watermark belum berhasil dibersihkan/, 'gagal remover ditandai di varian, bukan diam')
 })
 
+test('watermark seam belum terverifikasi: varian done tapi ditandai peringatan, bukan klaim bersih', async () => {
+  const { userId, campaignId, ids } = seedCampaign(1)
+  const run = buatBulkRun(userId, campaignId, 1)
+  const { deps } = depsStub({
+    bersihkan: async (buf: Buffer) => ({
+      buffer: buf, applied: true, via: 'seam-area' as const, terverifikasi: false,
+      peringatan: 'Peringatan: watermark belum terverifikasi bersih total (sisa 1 sampel) — periksa pojok kanan-bawah sebelum diunggah/diunduh.',
+      reason: 'sisa watermark masih terdeteksi di 1 sampel verifikasi rapat',
+    }),
+  })
+  await prosesBulkRun(run.id, deps)
+  const akhir = ambilBulkRun(run.id) as BulkRunRow
+  assert.equal(akhir.status, 'done')
+  assert.equal(varianDb(ids[0]).status, 'done')
+  assert.match(varianDb(ids[0]).error, /^Peringatan: watermark belum terverifikasi/, 'peringatan cleaner diteruskan ke varian (dikecualikan download massal)')
+  assert.ok(bacaBulkRunUntukKlien(akhir).log_lines.some((l) => l.includes('belum terverifikasi bersih')), 'log jujur, bukan klaim bersih')
+})
+
 test('satu varian gagal tidak menghentikan antrean; saldo varian gagal direfund', async () => {
   const { userId, campaignId, ids } = seedCampaign(3)
   const run = buatBulkRun(userId, campaignId, 3)

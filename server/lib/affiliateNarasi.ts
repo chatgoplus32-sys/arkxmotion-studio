@@ -600,14 +600,24 @@ export function kataNormalAffiliate(teks: string): string[] {
     .replace(/[^a-z0-9\s-]/g, ' ').split(/\s+/).filter(Boolean)
 }
 
-/** Samakan varian lisan wajar sebelum banding transkrip ketat. */
+/**
+ * Samakan varian lisan/ASR wajar sebelum banding transkrip ketat:
+ * singkatan lisan, dan imbuhan -nya/-mu/-ku panjang dilucuti di
+ * KEDUA sisi (transkrip "bahannya/pilihanmu" = script "bahan/
+ * pilihan") supaya toleransi ASR tidak mengorbankan keketatan isi.
+ */
 function kataBandingKetat(teks: string): string[] {
   const peta: Record<string, string> = {
-    nggak: 'tidak', enggak: 'tidak', gak: 'tidak', ga: 'tidak',
-    keranjangnya: 'keranjang', kuningnya: 'kuning', favoritmu: 'favorit',
-    banget: 'banget', bgt: 'banget', udah: 'sudah', aja: 'saja',
+    nggak: 'tidak', enggak: 'tidak', ngga: 'tidak', gak: 'tidak', ga: 'tidak',
+    keranjangnya: 'keranjang', kuningnya: 'kuning',
+    bgt: 'banget', udah: 'sudah', aja: 'saja', kalo: 'kalau',
+    blm: 'belum', sdh: 'sudah', yg: 'yang', dgn: 'dengan', utk: 'untuk', krn: 'karena',
   }
-  return kataNormalAffiliate(teks).flatMap((k) => (peta[k] || k).split('-')).filter(Boolean)
+  return kataNormalAffiliate(teks)
+    .flatMap((k) => (peta[k] || k).split('-')).filter(Boolean)
+    .map((k) => (k.length >= 7 && /(nya|mu|ku)$/.test(k) && !/^(hanya|punya)$/.test(k)
+      ? k.replace(/(nya|mu|ku)$/, '')
+      : k))
 }
 
 /**
@@ -615,14 +625,17 @@ function kataBandingKetat(teks: string): string[] {
  * dipertahankan, lip sync utuh). String = alasan penolakan.
  *
  * Mode longgar (bawaan, dipakai Drama Cina): cakupan set >=60%, ekor
- * <=3 kata. Mode KETAT (Affiliate, audit Alexander 26 Des 2026 malam —
- * lip sync masih ada kata anomali yang lolos ambang longgar):
- * cakupan urutan (LCS) >=80%, hook kata pertama muncul di awal tanpa
- * sapaan karangan, CTA keranjang utuh di bagian akhir, ekor <=1 kata,
- * panjang <=1,25x+2, tanpa kata asing/karangan di tengah, tanpa
- * pengulangan kata/frasa melebihi script. Yang gagal di-generate
- * ulang otomatis sekali oleh pemanggil; hasil kedua diterima dengan
- * peringatan jujur (bukan TTS).
+ * <=3 kata. Mode KETAT (Affiliate; diperketat lagi 27 Des 2026 atas
+ * keluhan Alexander kata-kata masih salah/kacau): kata script yang
+ * hilang berurutan maks 2-3 kata (toleransi ASR wajar), hook kata
+ * pertama di 2 kata pertama tanpa sapaan karangan, CTA klik
+ * keranjang utuh berurutan di akhir (maks 1 kata CTA hilang karena
+ * ASR, kata terakhir CTA wajib di ekor), ekor sesudah CTA hanya
+ * boleh 1 filler pendek, panjang maks script+3-15%, kata asing di
+ * tengah maks 2, tanpa kata sulit/asing/karangan, tanpa pengulangan
+ * kata isi/frasa melebihi script. Yang gagal di-generate ulang
+ * otomatis oleh pemanggil dengan dialog makin mudah; hasil akhir
+ * diterima dengan peringatan jujur (bukan TTS).
  */
 export function alasanTranskripAffiliate(
   transkrip: string,
@@ -659,8 +672,12 @@ export function alasanTranskripAffiliate(
     const jumlah = t.filter((k) => polaSapaan.test(k) || /^(ha+l+o+){2,}$/.test(k)).length
     return `sapaan karangan di transkrip (${sapaan}${jumlah > 1 ? ' berulang' : ''})`
   }
-  if (!t.slice(0, 3).includes(s[0])) {
+  if (!t.slice(0, 2).includes(s[0])) {
     return `hook tidak terucap di awal transkrip (mulai: ${t.slice(0, 4).join(' ')})`
+  }
+  const frasaCta = (arr: string[]) => arr.filter((k, i) => k === 'klik' && arr[i + 1] === 'keranjang').length
+  if (frasaCta(t) > Math.max(1, frasaCta(s))) {
+    return 'frasa klik keranjang berulang di transkrip (loop CTA)'
   }
   // Cakupan urutan LCS: kata script yang muncul berurutan di transkrip.
   const dp = new Array(t.length + 1).fill(0)
@@ -673,34 +690,52 @@ export function alasanTranskripAffiliate(
     }
   }
   const cakupan = dp[t.length] / s.length
-  if (cakupan < 0.8) return `transkrip tidak cocok script (cakupan urutan ${Math.round(cakupan * 100)}%)`
-  if (t.length > s.length * 1.25 + 2) return 'transkrip jauh lebih panjang dari script (improvisasi/anomali)'
-  const idxTerakhir = t.lastIndexOf(s[s.length - 1])
-  if (idxTerakhir >= 0 && t.length - idxTerakhir - 1 > 1) {
-    return `kata anomali ekor sesudah CTA (${t.slice(idxTerakhir + 1).join(' ').slice(0, 60)})`
+  const kataHilang = s.length - dp[t.length]
+  if (kataHilang > Math.max(2, Math.floor(s.length * 0.15))) {
+    return `transkrip tidak cocok script (cakupan urutan ${Math.round(cakupan * 100)}%, ${kataHilang} kata script hilang)`
   }
-  const frasaCta = (arr: string[]) => arr.filter((k, i) => k === 'klik' && arr[i + 1] === 'keranjang').length
-  if (frasaCta(t) > Math.max(1, frasaCta(s))) {
-    return 'frasa klik keranjang berulang di transkrip (loop CTA)'
+  if (t.length > s.length + Math.max(3, Math.floor(s.length * 0.15))) return 'transkrip jauh lebih panjang dari script (improvisasi/anomali)'
+  const idxTerakhir = t.lastIndexOf(s[s.length - 1])
+  const ekor = idxTerakhir >= 0 ? t.slice(idxTerakhir + 1) : []
+  if (ekor.length > 1 || (ekor.length === 1 && !/^(ya|nih|tuh|deh)$/.test(ekor[0]))) {
+    return `kata anomali ekor sesudah CTA (${ekor.join(' ').slice(0, 60)})`
   }
   const setS = new Set(s)
   const pemicuLoop = t.find((k) => !setS.has(k) && /^(bandingkan|kaget|kuning)$/.test(k))
   if (pemicuLoop) return `kata pemicu loop di transkrip (${pemicuLoop})`
   if (s.includes('keranjang')) {
+    // CTA wajib UTUH berurutan di akhir: frasa klik/cek keranjang,
+    // lalu kata CTA script berikutnya berurutan (maks 1 hilang
+    // karena ASR), kata terakhir CTA di 2 kata terakhir transkrip.
+    const idxKlikScript = s.lastIndexOf('klik')
+    const kataCta = idxKlikScript >= 0 ? s.slice(idxKlikScript) : ['klik', 'keranjang']
     const idxKeranjang = t.lastIndexOf('keranjang')
-    const adaAjakan = idxKeranjang > 0 && t.slice(Math.max(0, idxKeranjang - 3), idxKeranjang)
-      .some((k) => ['klik', 'cek', 'amankan'].includes(k))
-    if (idxKeranjang < t.length * 0.5 || !adaAjakan) return 'CTA klik keranjang tidak terucap utuh di akhir transkrip'
+    const adaAjakan = idxKeranjang > 0 && ['klik', 'cek'].includes(t[idxKeranjang - 1])
+    let cocokCta = 0
+    let posisiCta = idxKeranjang >= 0 ? idxKeranjang - 1 : 0
+    for (const k of kataCta) {
+      const idx = t.indexOf(k, posisiCta)
+      if (idx >= 0) { cocokCta++; posisiCta = idx + 1 }
+    }
+    const kataAkhirCta = kataCta[kataCta.length - 1]
+    if (idxKeranjang < t.length * 0.5 || !adaAjakan
+      || cocokCta < kataCta.length - 1
+      || !t.slice(-2).includes(kataAkhirCta)) {
+      return 'CTA klik keranjang tidak terucap utuh di akhir transkrip'
+    }
   }
   const terlarang = t.find((k) => !setS.has(k)
-    && /^(checkout|outfit|styling|oversize|premium|review|live|link|bio|worth|limited|exclusive|trending|viral|flash|sale|scrolling|swipe|ehm|emm|anu)$/.test(k))
+    && /^(checkout|outfit|styling|oversize|premium|review|live|link|bio|worth|limited|exclusive|trending|viral|flash|sale|scrolling|swipe|ehm|emm|anu|favorit|fashion|style|order|cart|shop|buy|wear|daily|cozy|trendy|perhatikan|diremehkan|remehkan|dilewatkan|lewatkan|mengejutkan|menentukan|sentuhan|jawab|pilihanmu|sanggup|tenggelam|ternyata|akhir|pembuka|terlihat|merupakan|terdapat|menggunakan|selanjutnya|kelihatan|kejutan|pasangan)$/.test(k))
   if (terlarang) return `kata asing/anomali di transkrip (${terlarang})`
-  const asing = t.filter((k) => k.length >= 4 && !setS.has(k))
-  if (asing.length > Math.max(2, Math.floor(s.length * 0.2))) {
+  // Kata di luar script: maks 2 (salah dengar ASR nama varian dsb),
+  // filler lisan pendek tidak dihitung.
+  const asing = t.filter((k) => k.length >= 3 && !setS.has(k)
+    && !/^(ya|nih|tuh|deh|sih|dong|kok|lah|kan)$/.test(k))
+  if (asing.length > 2) {
     return `kata asing/anomali di tengah transkrip (${asing.slice(0, 5).join(' ')})`
   }
   if (t.some((k) => !setS.has(k) && k.length >= 3
-    && (!/[aiueo]/.test(k) || /[^aiueo]{4,}/.test(k.replace(/ng|ny|kh|sy/g, 'x'))))) {
+    && (!/[aiueo]/.test(k) || /[^aiueo]{3,}/.test(k.replace(/ng|ny|kh|sy/g, 'x'))))) {
     return 'bunyi karangan di transkrip (kata tanpa pola bahasa Indonesia)'
   }
   const hitung = (arr: string[]) => {
@@ -711,14 +746,22 @@ export function alasanTranskripAffiliate(
   const hitungT = hitung(t)
   const hitungS = hitung(s)
   for (const [k, n] of hitungT) {
-    if (k.length >= 4 && n > (hitungS.get(k) || 0) + 1) {
+    // Kata isi panjang tidak boleh muncul lebih sering dari script;
+    // kata 4 huruf diberi toleransi 1x salah dengar ASR.
+    const batas = (hitungS.get(k) || 0) + (k.length >= 5 ? 0 : 1)
+    // Kata baru di luar script dinilai cek asing/terlarang di atas,
+    // bukan pengulangan (1 kata salah dengar ASR ditoleransi).
+    if (k.length >= 4 && (hitungS.get(k) || 0) > 0 && n > batas) {
       return `pengulangan kata anomali di transkrip (${k} ${n}x)`
     }
   }
   const bigramS = hitung(s.slice(0, -1).map((k, i) => `${k} ${s[i + 1]}`))
   const bigramT = hitung(t.slice(0, -1).map((k, i) => `${k} ${t[i + 1]}`))
   for (const [b, n] of bigramT) {
-    if (n > (bigramS.get(b) || 0)) return `pengulangan frasa anomali di transkrip (${b})`
+    // Frasa baru sekali bisa lahir dari 1 kata hilang karena ASR
+    // ("jangan sampai habis" -> "jangan habis"); yang ditolak frasa
+    // yang BERULANG melebihi script (loop).
+    if (n > 1 && n > (bigramS.get(b) || 0)) return `pengulangan frasa anomali di transkrip (${b})`
   }
   return null
 }

@@ -574,7 +574,7 @@ export default function AffiliateAutomationPage() {
       // yang benar-benar down tidak menggantung halaman.
       const durasiScript = durasiVideoAffiliate(camp.video_duration)
       const SUDUT_VARIAN_SCRIPT = [
-        'hook penasaran (curiosity gap): buka dengan pertanyaan/kejutan spesifik tentang produk yang membuat penonton penasaran dan berhenti scroll, jawabannya baru terungkap lewat produknya — bukan clickbait kosong',
+        'hook menantang penasaran: buka dengan pertanyaan/tantangan spesifik tentang produk yang membuat penonton penasaran dan berhenti scroll, jawabnya baru tampak lewat produknya — bukan clickbait kosong, kata mudah saja',
         'pembuka masalah atau keluhan sehari-hari yang diselesaikan produk',
         'keunggulan bahan dan kenyamanan saat dipakai',
         'cara pakai dan padu-padankan dengan outfit lain',
@@ -614,7 +614,7 @@ export default function AffiliateAutomationPage() {
                 ? 'Setiap varian: hook menantang 1 kalimat (6-8 kata untuk 15 detik), script voiceover sebagai satu narasi mengalir (bukan bullet), cta wajib persis "Klik keranjang sekarang jangan sampai habis." (tidak boleh kosong/berbeda), caption siap posting, hashtags (8-12, pisah spasi), video_prompt bahasa Inggris untuk video vertikal 9:16 gaya model berjalan multi-scene: model yang sama berjalan santai natural di teras rooftop modern, banyak scene dengan angle kamera berganti-ganti dari depan, samping profil, dan tiga perempat (kamera tracking/panning mengikuti langkah, pakaian terlihat jelas dari depan dan samping), BERBICARA ke kamera sejak detik 0 sampai CTA selesai (mulut terlihat lip-sync), outfit berganti tiap varian warna/tipe, wajah tetap sama. DILARANG hanya berjalan lurus dari depan satu angle, full-body jauh, pose senyum mulut tertutup diam, dan membelakangi kamera sampai mulut tidak terlihat.'
                 : 'Setiap varian: hook menantang 1 kalimat (6-8 kata untuk 15 detik), script voiceover sebagai satu narasi mengalir (bukan bullet), cta wajib persis "Klik keranjang sekarang jangan sampai habis." (tidak boleh kosong/berbeda), caption siap posting, hashtags (8-12, pisah spasi), video_prompt bahasa Inggris untuk video vertikal 9:16: presenter MEDIUM SHOT pinggang ke atas (atau lebih dekat), wajah besar, SELALU menghadap kamera sambil memegang/menunjukkan produk di samping wajah/badan tanpa menutupi mulut, dan BERBICARA langsung ke kamera sejak detik 0 sampai CTA selesai dengan mulut bergerak jelas mengartikulasi narasi ( bukan adegan membelakangi/b-roll bisu/pose senyum mulut tertutup diam/full-body jauh wajah kecil).',
             'DILARANG membuat klaim produk di luar data di atas (manfaat, garansi, diskon, testimoni). Bahasa natural.',
-            `WAJIB BERBEDA ANTARVARIAN — sudut tiap varian PERSIS berurutan: ${daftarSudut}. Pola hook tiap varian PERSIS berurutan dari bank 24 pola: ${daftarPolaHook}. DILARANG hook/script antarvarian yang hanya berganti sinonim, membuka dengan kata atau kalimat pertama yang sama, atau memakai struktur kalimat yang sama; kata pertama hook DAN script tiap varian wajib berbeda satu sama lain; CTA semua varian wajib persis "Klik keranjang sekarang jangan sampai habis." sekali. Hook tiap varian wajib memancing penasaran secara spesifik tentang produk ini (pertanyaan/kejutan yang jawabannya ada di video), bukan pembuka generik.`,
+            `WAJIB BERBEDA ANTARVARIAN — sudut tiap varian PERSIS berurutan: ${daftarSudut}. Pola hook tiap varian PERSIS berurutan dari bank 24 pola: ${daftarPolaHook}. DILARANG hook/script antarvarian yang hanya berganti sinonim, membuka dengan kata atau kalimat pertama yang sama, atau memakai struktur kalimat yang sama; kata pertama hook DAN script tiap varian wajib berbeda satu sama lain; CTA semua varian wajib persis "Klik keranjang sekarang jangan sampai habis." sekali. Hook tiap varian wajib menantang dan memancing penasaran secara spesifik tentang produk ini (pertanyaan/tantangan yang jawabnya ada di video), bukan pembuka generik, dan semua kata script wajib kata mudah pendek (maksimal 10 huruf di luar nama varian/produk, tanpa -nya panjang dan tanpa kata sulit seperti perhatikan/diremehkan/dilewatkan/mengejutkan/menentukan).`,
             ...((hookLama.length || hookBaru.length) ? [`DILARANG mengulang atau meniru hook/script varian LAMA campaign ini yang sudah pernah dibuat: ${[...hookLama, ...hookBaru].slice(-24).map((h) => `“${h}”`).join('; ')}. Sudut, kata pertama, dan redaksi varian baru wajib berbeda dari daftar lama itu.`] : []),
           ].join('\n')
           const geminiBody = {
@@ -1023,8 +1023,13 @@ export default function AffiliateAutomationPage() {
             if (saved.narasi?.anomali) {
               anomaliFinal = `Audio masih anomali sesudah ${percobaan}x generate ulang (${saved.narasi.reason || 'cek suara videonya'}) — perlu generate ulang manual, hasil ini belum bersih.`
               toast(anomaliFinal, 'error')
-            } else if (saved.watermark && !saved.watermark.applied) {
-              anomaliFinal = 'Peringatan: watermark belum berhasil dibersihkan otomatis — periksa pojok kanan-bawah sebelum diunggah/diunduh.'
+            } else if (saved.watermark && (!saved.watermark.applied || saved.watermark.terverifikasi === false)) {
+              // Seam/blur/sisa dari remover khusus Gemini server: ditandai
+              // peringatan (tersimpan di varian, dikecualikan download
+              // massal, label unduh bukan "bersih") — bukan klaim bersih.
+              anomaliFinal = saved.watermark.peringatan?.startsWith('Peringatan: watermark')
+                ? saved.watermark.peringatan
+                : 'Peringatan: watermark belum berhasil dibersihkan otomatis — periksa pojok kanan-bawah sebelum diunggah/diunduh.'
               toast(anomaliFinal, 'error')
             } else if (saved.narasi && !saved.narasi.applied) {
               toast(`Video selesai, tapi narasi gagal ditangani (${saved.narasi.reason || 'tanpa keterangan'}) — cek suara videonya`, 'error')

@@ -85,8 +85,8 @@ test('p2-7: sudut pertama hook penasaran; anti-duplikat lawan varian lama campai
   const sudut = PAGE.slice(PAGE.indexOf('const SUDUT_VARIAN_SCRIPT'), PAGE.indexOf('const geserSudut'))
   const daftar = [...sudut.matchAll(/^\s+'([^']+)'/gm)].map((m) => m[1])
   assert.ok(daftar.length >= 5)
-  assert.match(daftar[0], /hook penasaran \(curiosity gap\)/)
-  assert.match(PAGE, /Hook tiap varian wajib memancing penasaran/)
+  assert.match(daftar[0], /hook menantang penasaran/)
+  assert.match(PAGE, /Hook tiap varian wajib menantang dan memancing penasaran/)
   // Tanda duplikat ditanam dari varian lama + hook lama disebut di prompt
   assert.match(PAGE, /const varianLama = variants\.filter\(\(v\) => v\.campaign_id === camp\.id\)/)
   assert.match(PAGE, /new Set<string>\(varianLama\.map/)

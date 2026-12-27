@@ -18,6 +18,18 @@
  * sudah dibayar: pemanggil menangkap error dan menyimpan video asli.
  * Sukses/gagalnya dibedakan lewat `via` di hasil supaya run bisa mencatat
  * mana video yang benar-benar bersih.
+ *
+ * Mode `geminiKhusus` (Affiliate Automation semua gaya, bulk + satuan —
+ * permintaan Alexander: remover khusus Gemini seperti bot-nya, bersih
+ * total, gagal ditandai): sampling rapat (~0,25 detik), reverse-alpha
+ * exact + contour repair per frame (shared/geminiContourRepair, sama
+ * dengan klien), plan katalog Gemini DIPAKSA bila deteksi miss (hasil
+ * generate affiliate memang selalu berwatermark Gemini — miss deteksi
+ * bukan bukti bersih), lintasan exact ulang bila verifikasi rapat masih
+ * menemukan sisa >= 1 sampel (maks MAKS_LINTASAN_GEMINI_KHUSUS), dan
+ * verifikasi akhir rapat. Hanya exact + 0 sisa yang boleh
+ * `terverifikasi: true`; seam/blur/sisa/gagal = `terverifikasi: false`
+ * + `peringatan` yang diteruskan pemanggil ke UI — bukan klaim bersih.
  */
 import { spawn, execFile } from 'node:child_process'
 import fs from 'node:fs'
@@ -30,6 +42,7 @@ import {
   calculateWatermarkPosition,
   WatermarkEngine,
 } from '@pilio/gemini-watermark-remover'
+import { repairDarkOutlineContourROI } from '../../shared/geminiContourRepair.js'
 
 const execFileAsync = promisify(execFile)
 
@@ -40,6 +53,22 @@ export interface CleanVideoResult {
   applied: boolean
   via: WatermarkVia
   reason?: string
+  /** Khusus mode geminiKhusus: true hanya bila exact Gemini selesai DAN
+   *  verifikasi akhir rapat menemukan 0 sisa. false = seam/blur/sisa/
+   *  gagal — hasil TIDAK boleh diklaim bersih. undefined = mode lain
+   *  (tidak diverifikasi rapat). */
+  terverifikasi?: boolean
+  /** Peringatan siap tampil (awalan 'Peringatan: watermark' — awalan ini
+   *  yang mengecualikan varian dari download massal & label bersih UI)
+   *  bila terverifikasi === false. */
+  peringatan?: string
+}
+
+/** Awalan peringatan watermark yang dikenali UI/download massal. */
+export const AWALAN_PERINGATAN_WATERMARK = 'Peringatan: watermark'
+
+export function peringatanWatermarkBelumBersih(detail?: string): string {
+  return `${AWALAN_PERINGATAN_WATERMARK} belum terverifikasi bersih total${detail ? ` (${detail})` : ''} — periksa pojok kanan-bawah sebelum diunggah/diunduh.`
 }
 
 export interface FramePlan {
@@ -125,6 +154,36 @@ export function applyReverseAlphaToFrame(
       }
     }
   }
+}
+
+/**
+ * Contour repair per frame (mode geminiKhusus): sesudah reverse-alpha,
+ * sisa garis kontur gelap di ROI plan dibersihkan dengan implementasi
+ * yang sama persis dengan klien (shared/geminiContourRepair). ROI
+ * diekstrak ke buffer persegi seukuran plan, direpair in-place, lalu
+ * ditulis balik. Self-gating di dalam repair: tanpa residu bermakna
+ * frame tidak diubah.
+ */
+export function repairContourPadaFrame(
+  frame: Uint8Array,
+  frameWidth: number,
+  plan: FramePlan,
+): boolean {
+  const { x, y, width, height, alphaMap } = plan
+  if (width !== height || alphaMap.length !== width * height) return false
+  const frameHeight = Math.floor(frame.length / 4 / frameWidth)
+  if (x < 0 || y < 0 || x + width > frameWidth || y + height > frameHeight) return false
+  const roi = new Uint8ClampedArray(width * height * 4)
+  for (let py = 0; py < height; py++) {
+    const src = ((y + py) * frameWidth + x) * 4
+    roi.set(frame.subarray(src, src + width * 4), py * width * 4)
+  }
+  if (!repairDarkOutlineContourROI({ width, height, data: roi }, alphaMap)) return false
+  for (let py = 0; py < height; py++) {
+    const dst = ((y + py) * frameWidth + x) * 4
+    frame.set(roi.subarray(py * width * 4, (py + 1) * width * 4), dst)
+  }
+  return true
 }
 
 let enginePromise: Promise<WatermarkEngine> | null = null
@@ -233,6 +292,24 @@ export async function buatPlanDariFrame(
     return { x, y, width: pw, height: ph, alphaMap, alphaGain }
   }
 
+  // Watermark Gemini selalu di kuadran kanan-bawah: deteksi pada crop
+  // setengah frame itu dulu (terbukti posisi/ukuran sama persis di
+  // 720x1280 & 1080x1920, ~3-6x lebih cepat — penting untuk sampling
+  // rapat geminiKhusus 61 titik agar tidak memblokir event loop
+  // bermenit-menit). Miss di crop -> deteksi frame penuh seperti lama.
+  if (width >= 320 && height >= 320) {
+    const cw = Math.floor(width / 2)
+    const ch = Math.floor(height / 2)
+    const ox = width - cw
+    const oy = height - ch
+    const crop = new Uint8ClampedArray(cw * ch * 4)
+    for (let y = 0; y < ch; y++) {
+      crop.set(rgba.subarray(((oy + y) * width + ox) * 4, ((oy + y) * width + ox + cw) * 4), y * cw * 4)
+    }
+    const planCrop = await cobaDeteksi(cw, ch, crop).catch(() => null)
+    if (planCrop) return { ...planCrop, x: planCrop.x + ox, y: planCrop.y + oy }
+  }
+
   const langsung = await cobaDeteksi(width, height, new Uint8ClampedArray(rgba))
   if (langsung) return langsung
 
@@ -264,6 +341,29 @@ export async function buatPlanDariFrame(
     } catch { /* deteksi skala turun hanya jalur tambahan */ }
   }
   return null
+}
+
+/**
+ * Plan katalog Gemini paksa (mode geminiKhusus bila deteksi miss di semua
+ * sampel rapat): posisi+ukuran+alpha katalog untuk resolusi frame ini,
+ * persis tempat watermark Gemini ditempel. Hasil generate affiliate
+ * memang selalu berwatermark, jadi miss deteksi diperlakukan sebagai
+ * detektor yang luput — bukan video bersih yang dibiarkan.
+ */
+export async function buatPlanKatalogGemini(
+  width: number,
+  height: number,
+): Promise<FramePlan | null> {
+  try {
+    const cfg = detectWatermarkConfig(width, height)
+    const pos = calculateWatermarkPosition(width, height, cfg)
+    const alphaMap = await resolveAlphaMap((cfg as any).logoSize, (cfg as any).alphaVariant)
+    if (!alphaMap || alphaMap.length !== pos.width * pos.height) return null
+    if (pos.x < 0 || pos.y < 0 || pos.x + pos.width > width || pos.y + pos.height > height) return null
+    return { x: pos.x, y: pos.y, width: pos.width, height: pos.height, alphaMap, alphaGain: 1 }
+  } catch {
+    return null
+  }
 }
 
 interface ProbeInfo {
@@ -347,6 +447,7 @@ async function prosesExact(
   info: ProbeInfo,
   plan: FramePlan | ((frameIndex: number, detik: number) => FramePlan | null),
   normalisasiAudio = false,
+  contourRepair = false,
 ): Promise<void> {
   const frameBytes = info.width * info.height * 4
   const decode = spawn('ffmpeg', [
@@ -402,7 +503,10 @@ async function prosesExact(
         const planFrame = typeof plan === 'function'
           ? plan(frameIndex, info.fps > 0 ? frameIndex / info.fps : 0)
           : plan
-        if (planFrame) applyReverseAlphaToFrame(frame, info.width, planFrame)
+        if (planFrame) {
+          applyReverseAlphaToFrame(frame, info.width, planFrame)
+          if (contourRepair) repairContourPadaFrame(frame, info.width, planFrame)
+        }
         frameIndex++
         const sisa = gabung.subarray(frameBytes)
         potongan = sisa.length ? [Buffer.from(sisa)] : []
@@ -471,18 +575,35 @@ export function planWatermarkPadaWaktu(
 }
 
 /**
- * Deteksi plan berkala (~1 detik sekali, maks 60 sampel, paralel 4) untuk
- * watermark yang bergerak mengikuti gambar scene (Shorts Studio: gambar
- * Gemini per scene di-zoom/pan/parallax, jadi sparkle kanan-bawah ikut
- * bergerak+berubah ukuran — satu plan tetap tidak pernah menutupinya).
+ * Jumlah titik sampel deteksi: mode biasa ~0,5 detik sekali; mode rapat
+ * (geminiKhusus) ~0,25 detik sekali supaya sisa watermark sesaat di satu
+ * scene pun tertangkap verifikasi, dibatasi maksSampel.
+ */
+export function jumlahSampelPlanWatermark(durasiDetik: number, maksSampel: number, rapat = false): number {
+  const durasi = Math.max(0, durasiDetik)
+  return Math.max(3, Math.min(maksSampel, Math.ceil(durasi * (rapat ? 4 : 2)) + 1))
+}
+
+/** Batas sampel rapat geminiKhusus (30 detik × 4/detik + 1). */
+export const MAKS_SAMPEL_RAPAT_GEMINI_KHUSUS = 121
+/** Maks lintasan exact geminiKhusus (1 awal + ulang selama sisa >= 1). */
+export const MAKS_LINTASAN_GEMINI_KHUSUS = 4
+
+/**
+ * Deteksi plan berkala (paralel 4) untuk watermark yang bergerak
+ * mengikuti gambar scene (Shorts Studio: gambar Gemini per scene
+ * di-zoom/pan/parallax, jadi sparkle kanan-bawah ikut bergerak+berubah
+ * ukuran — satu plan tetap tidak pernah menutupinya). `rapat` =
+ * geminiKhusus: ~0,25 detik sekali untuk deteksi + verifikasi akhir.
  */
 async function sampelPlanBergerak(
   inFile: string,
   info: ProbeInfo,
   maksSampel = 60,
+  rapat = false,
 ): Promise<SampelPlanWatermark[]> {
   const durasi = Math.max(0, info.duration)
-  const jumlah = Math.max(3, Math.min(maksSampel, Math.ceil(durasi * 2) + 1))
+  const jumlah = jumlahSampelPlanWatermark(durasi, maksSampel, rapat)
   const waktu: number[] = []
   for (let i = 0; i < jumlah; i++) {
     const t = durasi > 0 ? (durasi * i) / Math.max(1, jumlah - 1) : 0
@@ -498,10 +619,33 @@ async function sampelPlanBergerak(
       if (!frame) continue
       const plan = await buatPlanDariFrame(info.width, info.height, frame).catch(() => null)
       if (plan) hasil[i] = { detik: waktu[i], plan }
+      // Detektor sinkron memblokir event loop ratusan ms per sampel;
+      // beri giliran health/request lain di antara sampel rapat.
+      await new Promise<void>((r) => setImmediate(r))
     }
   }
   await Promise.all(Array.from({ length: Math.min(4, waktu.length) }, pekerja))
   return hasil.filter((s): s is SampelPlanWatermark => !!s)
+}
+
+/**
+ * Plan lintasan ulang geminiKhusus dari sampel SISA verifikasi: hanya
+ * diterapkan di jendela ±0,5 detik sekitar sampel sisa (plan sampel
+ * terdekat), bukan ke semua frame — satu sisa terisolasi (scene tertentu
+ * / false-positive outline) tidak boleh menggelapkan pojok sepanjang
+ * video. Sisa yang ternyata masih ada di luar jendela ditangkap lagi
+ * oleh verifikasi rapat lintasan berikutnya.
+ */
+export function planSisaPadaWaktu(
+  sampelSisa: SampelPlanWatermark[],
+  detik: number,
+): FramePlan | null {
+  let terdekat: SampelPlanWatermark | null = null
+  for (const s of sampelSisa) {
+    if (Math.abs(s.detik - detik) > 0.5) continue
+    if (!terdekat || Math.abs(s.detik - detik) < Math.abs(terdekat.detik - detik)) terdekat = s
+  }
+  return terdekat?.plan ?? null
 }
 
 /** Fallback seam-area: timpa region katalog kanan-bawah dengan blur. */
@@ -561,6 +705,12 @@ export interface OpsiBersihWatermark {
   /** Watermark bergerak mengikuti gambar (Shorts Studio): deteksi plan
    *  berkala + interpolasi, bukan satu plan tetap untuk semua frame. */
   bergerak?: boolean
+  /** Remover khusus Gemini Affiliate: sampling rapat, exact + contour
+   *  repair per frame, plan katalog paksa bila deteksi miss, lintasan
+   *  ulang bila sisa >= 1, verifikasi akhir rapat; seam/blur/sisa =
+   *  terverifikasi:false + peringatan (bukan klaim bersih). Mengimplikasikan
+   *  bergerak. */
+  geminiKhusus?: boolean
 }
 
 export async function cleanVideoIfVideo(
@@ -594,6 +744,78 @@ export async function cleanVideoWatermark(
   try {
     fs.writeFileSync(inFile, input)
     const info = await probeVideo(inFile)
+
+    if (opts?.geminiKhusus) {
+      // ── Remover khusus Gemini (Affiliate semua gaya) ─────────────────
+      // Deteksi rapat; miss total -> plan katalog Gemini dipaksa (hasil
+      // generate affiliate selalu berwatermark — miss bukan bukti bersih).
+      let sampel = await sampelPlanBergerak(inFile, info, MAKS_SAMPEL_RAPAT_GEMINI_KHUSUS, true)
+      let paksaKatalog = false
+      if (!sampel.length) {
+        const katalog = await buatPlanKatalogGemini(info.width, info.height)
+        if (katalog) {
+          sampel = [{ detik: 0, plan: katalog }]
+          paksaKatalog = true
+        }
+      }
+      if (!sampel.length) {
+        // Katalog pun tidak bisa dibuat: seam blur ditandai peringatan,
+        // tidak pernah diklaim bersih.
+        await prosesBlurRegion(inFile, outFile, info, !!opts?.normalisasiAudio, true)
+        const buffer = fs.readFileSync(outFile)
+        if (!buffer.length) throw new Error('Hasil pembersihan blur kosong')
+        const reason = 'deteksi exact dan plan katalog Gemini gagal, pojok ditutup blur lebar'
+        return {
+          buffer, applied: true, via: 'seam-area', reason,
+          terverifikasi: false, peringatan: peringatanWatermarkBelumBersih(reason),
+        }
+      }
+      let sumber = inFile
+      let totalSampel = 0
+      let sisa: SampelPlanWatermark[] = []
+      for (let lintasan = 1; lintasan <= MAKS_LINTASAN_GEMINI_KHUSUS; lintasan++) {
+        totalSampel += sampel.length
+        const tujuan = lintasan === 1 ? outFile : path.join(dir, `out-khusus${lintasan}.mp4`)
+        const sampelLintasan = sampel
+        await prosesExact(
+          sumber, tujuan, info,
+          lintasan === 1
+            ? (_i, detik) => planWatermarkPadaWaktu(sampelLintasan, detik)
+            : (_i, detik) => planSisaPadaWaktu(sampelLintasan, detik),
+          // Loudnorm hanya lintasan pertama; lintasan ulang menyalin audio
+          // yang sudah ternormalisasi (tidak ditumpuk berkali-kali).
+          !!opts?.normalisasiAudio && lintasan === 1,
+          true, // contour repair per frame
+        )
+        sumber = tujuan
+        // Verifikasi rapat sesudah TIAP lintasan: sisa >= 1 sampel saja
+        // sudah memicu lintasan exact ulang (bukan diabaikan seperti
+        // mode bergerak biasa), sampai maks lintasan.
+        sisa = await sampelPlanBergerak(sumber, info, MAKS_SAMPEL_RAPAT_GEMINI_KHUSUS, true)
+        if (!sisa.length) {
+          const buffer = fs.readFileSync(sumber)
+          if (!buffer.length) throw new Error('Hasil pembersihan exact khusus Gemini kosong')
+          return {
+            buffer, applied: true, via: 'gemini-exact',
+            reason: `${totalSampel} sampel plan${paksaKatalog ? ' (plan katalog Gemini dipaksa, deteksi awal miss)' : ''}, ${lintasan} lintasan exact+contour, verifikasi akhir rapat bersih (0 sisa)`,
+            terverifikasi: true,
+          }
+        }
+        sampel = sisa
+      }
+      // Sisa masih terdeteksi sesudah maks lintasan: pojok ditutup blur
+      // lebar supaya tidak tampil mentah, TAPI ditandai belum
+      // terverifikasi + peringatan — bukan klaim bersih.
+      const tujuanBlur = path.join(dir, 'out-khusus-blur.mp4')
+      await prosesBlurRegion(sumber, tujuanBlur, info, false, true)
+      const bufferBlur = fs.readFileSync(tujuanBlur)
+      if (!bufferBlur.length) throw new Error('Hasil pembersihan blur verifikasi kosong')
+      const reason = `sisa watermark masih terdeteksi di ${sisa.length} sampel verifikasi rapat sesudah ${MAKS_LINTASAN_GEMINI_KHUSUS} lintasan exact, pojok ditutup blur lebar`
+      return {
+        buffer: bufferBlur, applied: true, via: 'seam-area', reason,
+        terverifikasi: false, peringatan: peringatanWatermarkBelumBersih(reason),
+      }
+    }
 
     if (opts?.bergerak) {
       let sampel = await sampelPlanBergerak(inFile, info)
@@ -672,11 +894,15 @@ export async function cleanVideoWatermark(
     if (!buffer.length) throw new Error('Hasil pembersihan blur kosong')
     return { buffer, applied: true, via: 'seam-area' }
   } catch (e: any) {
+    const reason = String(e?.message || e).slice(0, 300)
     return {
       buffer: input,
       applied: false,
       via: 'none',
-      reason: String(e?.message || e).slice(0, 300),
+      reason,
+      ...(opts?.geminiKhusus
+        ? { terverifikasi: false, peringatan: peringatanWatermarkBelumBersih(`pembersih khusus Gemini gagal: ${reason.slice(0, 160)}`) }
+        : {}),
     }
   } finally {
     fs.rmSync(dir, { recursive: true, force: true })

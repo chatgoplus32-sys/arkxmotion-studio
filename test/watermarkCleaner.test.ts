@@ -8,10 +8,17 @@ import { execFileSync, spawn } from 'node:child_process'
 import {
   applyReverseAlphaToFrame,
   buatPlanDariFrame,
+  buatPlanKatalogGemini,
   cleanVideoWatermark,
   cleanVideoIfVideo,
+  jumlahSampelPlanWatermark,
+  peringatanWatermarkBelumBersih,
+  planSisaPadaWaktu,
   planWatermarkPadaWaktu,
+  repairContourPadaFrame,
   resampleAlphaBilinear,
+  MAKS_LINTASAN_GEMINI_KHUSUS,
+  MAKS_SAMPEL_RAPAT_GEMINI_KHUSUS,
 } from '../server/lib/watermarkCleaner.ts'
 
 after(() => bersihkanTempDb())
@@ -385,6 +392,125 @@ test('cleanVideoWatermark bergerak: watermark zoom/pan Shorts dibersihkan di awa
       // Ambang 0,5: ffmpeg 9 lokal MAE awal ~13 dari 31 bertanda (0,42);
       // baseline sebelum perbaikan lintasan-terisolasi ~21 (0,67) tetap gagal.
       assert.ok(maeFinal < maeBertanda * 0.5, `t=${t} hasil bersih MAE ${maeFinal} harus jauh lebih dekat ke asli daripada ${maeBertanda}`)
+    }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('geminiKhusus: sampling rapat 0,25 detik, maks lintasan wajar, plan sisa berjendela', () => {
+  // 15 detik affiliate: rapat 61 titik vs biasa 31; dibatasi maks rapat.
+  assert.equal(jumlahSampelPlanWatermark(15, MAKS_SAMPEL_RAPAT_GEMINI_KHUSUS, true), 61)
+  assert.equal(jumlahSampelPlanWatermark(15, 60), 31)
+  assert.equal(jumlahSampelPlanWatermark(120, MAKS_SAMPEL_RAPAT_GEMINI_KHUSUS, true), MAKS_SAMPEL_RAPAT_GEMINI_KHUSUS)
+  assert.ok(MAKS_LINTASAN_GEMINI_KHUSUS >= 3 && MAKS_LINTASAN_GEMINI_KHUSUS <= 5, 'lintasan ulang sisa>=1 dibatasi wajar')
+  const plan = { x: 640, y: 1200, width: 48, height: 48, alphaMap: new Float32Array(48 * 48), alphaGain: 1 }
+  const sisa = [{ detik: 7, plan }]
+  assert.equal(planSisaPadaWaktu(sisa, 7.4), plan, 'di dalam jendela sisa plan diterapkan')
+  assert.equal(planSisaPadaWaktu(sisa, 9), null, 'satu sisa terisolasi tidak diterapkan ke semua frame')
+  assert.match(peringatanWatermarkBelumBersih('sisa 1 sampel'), /^Peringatan: watermark belum terverifikasi bersih total/)
+})
+
+test('buatPlanKatalogGemini: plan paksa di posisi katalog untuk deteksi miss', async () => {
+  const plan = await buatPlanKatalogGemini(720, 1280)
+  assert.ok(plan, 'plan katalog 720p harus ada')
+  assert.deepEqual([plan.x, plan.y, plan.width, plan.height], [640, 1200, 48, 48])
+  assert.equal(plan.alphaMap.length, 48 * 48)
+  const plan1080 = await buatPlanKatalogGemini(1080, 1920)
+  assert.deepEqual([plan1080?.x, plan1080?.y, plan1080?.width], [920, 1760, 96])
+})
+
+test('contour repair shared: shim klien = implementasi shared, ukuran plan 48 ikut jalan', async () => {
+  const shared = await import('../shared/geminiContourRepair.ts')
+  const shim = await import('../src/lib/gemini-contour-repair.ts')
+  assert.equal(shim.repairDarkOutlineContourROI, shared.repairDarkOutlineContourROI, 'satu implementasi klien+server')
+  assert.equal(shim.CONTOUR_REPAIR_SIZE, 96)
+  // ROI 48 (katalog 720p) tidak lagi ditolak mentah seperti versi 96-tetap:
+  // frame polos -> self-gating false tanpa mengubah piksel.
+  const { WatermarkEngine } = await import('@pilio/gemini-watermark-remover')
+  const engine = await WatermarkEngine.create()
+  const alpha48 = await engine.getAlphaMap(48)
+  const W = 720
+  const H = 1280
+  const frame = new Uint8Array(W * H * 4).fill(180)
+  for (let i = 3; i < frame.length; i += 4) frame[i] = 255
+  const sebelum = new Uint8Array(frame)
+  const plan = { x: 640, y: 1200, width: 48, height: 48, alphaMap: alpha48, alphaGain: 1 }
+  assert.equal(repairContourPadaFrame(frame, W, plan), false)
+  assert.deepEqual(frame, sebelum, 'tanpa residu kontur frame tidak diubah')
+  // Plan tidak persegi / alpha tidak cocok ditolak aman.
+  assert.equal(repairContourPadaFrame(frame, W, { ...plan, width: 40 }), false)
+})
+
+test('geminiKhusus: input rusak = terverifikasi false + peringatan, bukan klaim bersih', async () => {
+  const sampah = Buffer.from('ini bukan video mp4 sama sekali')
+  const hasil = await cleanVideoWatermark(sampah, { bergerak: true, geminiKhusus: true })
+  assert.equal(hasil.applied, false)
+  assert.equal(hasil.terverifikasi, false)
+  assert.match(hasil.peringatan || '', /^Peringatan: watermark/)
+  assert.deepEqual(hasil.buffer, sampah)
+})
+
+test('geminiKhusus: watermark katalog sintetis bersih terverifikasi rapat (0 sisa)', { skip: !ADA_FFMPEG }, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'arkx-wm-khusus-'))
+  try {
+    const W = 720
+    const H = 1280
+    const FB = W * H * 4
+    const cleanFile = path.join(dir, 'clean.mp4')
+    execFileSync('ffmpeg', [
+      '-y', '-v', 'error', '-f', 'lavfi',
+      '-i', 'gradients=s=720x1280:d=1:r=12:c0=red:c1=blue:c2=green:c3=yellow',
+      '-c:v', 'libx264', '-pix_fmt', 'yuv420p', cleanFile,
+    ], { timeout: 60000 })
+    const { detectWatermarkConfig, calculateWatermarkPosition, WatermarkEngine } =
+      await import('@pilio/gemini-watermark-remover')
+    const cfg = detectWatermarkConfig(W, H)
+    const pos = calculateWatermarkPosition(W, H, cfg)
+    const engine = await WatermarkEngine.create()
+    const alphaMap = await engine.getAlphaMap((cfg as any).logoSize)
+    const markedFile = path.join(dir, 'marked.mp4')
+    const dec = spawn('ffmpeg', ['-v', 'error', '-i', cleanFile, '-an', '-f', 'rawvideo', '-pix_fmt', 'rgba', 'pipe:1'])
+    const enc = spawn('ffmpeg', [
+      '-v', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', `${W}x${H}`, '-r', '12', '-i', 'pipe:0',
+      '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '10', '-pix_fmt', 'yuv420p', markedFile,
+    ])
+    let chunks: Buffer[] = []
+    let tot = 0
+    for await (const chunk of dec.stdout as AsyncIterable<Buffer>) {
+      chunks.push(chunk)
+      tot += chunk.length
+      while (tot >= FB) {
+        const all = chunks.length === 1 ? chunks[0] : Buffer.concat(chunks, tot)
+        const f = all.subarray(0, FB)
+        for (let py = 0; py < pos.height; py++) {
+          for (let px = 0; px < pos.width; px++) {
+            const a = Math.abs(alphaMap[py * pos.width + px])
+            if (a < 0.01) continue
+            const idx = ((pos.y + py) * W + (pos.x + px)) * 4
+            for (let c = 0; c < 3; c++) f[idx + c] = Math.round(f[idx + c] * (1 - a) + 255 * a)
+          }
+        }
+        if (!enc.stdin.write(f)) await new Promise<void>((r) => enc.stdin.once('drain', () => r()))
+        const rest = all.subarray(FB)
+        chunks = rest.length ? [Buffer.from(rest)] : []
+        tot = rest.length
+      }
+    }
+    enc.stdin.end()
+    await new Promise<void>((r) => enc.on('close', () => r()))
+
+    const hasil = await cleanVideoWatermark(fs.readFileSync(markedFile), { bergerak: true, geminiKhusus: true })
+    assert.equal(hasil.applied, true)
+    // Kontrak jujur: exact hanya boleh terverifikasi; seam wajib peringatan.
+    if (hasil.via === 'gemini-exact') {
+      assert.equal(hasil.terverifikasi, true, `exact harus terverifikasi rapat: ${hasil.reason}`)
+      assert.equal(hasil.peringatan, undefined)
+      assert.match(hasil.reason || '', /verifikasi akhir rapat bersih/)
+    } else {
+      assert.equal(hasil.via, 'seam-area')
+      assert.equal(hasil.terverifikasi, false)
+      assert.match(hasil.peringatan || '', /^Peringatan: watermark/)
     }
   } finally {
     fs.rmSync(dir, { recursive: true, force: true })

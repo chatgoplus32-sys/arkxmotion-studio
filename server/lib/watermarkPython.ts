@@ -27,6 +27,10 @@ export interface HasilPembersihPython {
   applied: boolean
   via: string
   reason?: string
+  /** Selaras CleanVideoResult; pipeline python tidak mengisi verifikasi
+   *  rapat geminiKhusus (undefined = tidak diverifikasi rapat). */
+  terverifikasi?: boolean
+  peringatan?: string
 }
 
 export async function cleanVideoWithPython(input: Buffer): Promise<HasilPembersihPython> {

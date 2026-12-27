@@ -607,3 +607,31 @@ test('transkrip ketat menolak varian ASR sapaan hallo/helo/hello di posisi mana 
   }
   assert.equal(alasanTranskripAffiliate(dialog, dialog, { ketat: true }), null, 'dialog bersih tetap lolos')
 })
+
+test('transkrip ketat 27 Des 2026: cakupan/asing/ekor/CTA utuh/pengulangan diperketat, ASR wajar lolos', () => {
+  const dialog = 'Masih salah pilih Kaos Hitam buat harian? Bahan katun, adem saat dipakai. Terus nah Kaos Putih. Klik keranjang sekarang jangan sampai habis.'
+  const ketat = { ketat: true }
+  // Persis + toleransi ASR wajar: -nya/-mu, singkatan lisan, 1 kata
+  // CTA hilang, filler ekor pendek, 2 kata salah dengar.
+  assert.equal(alasanTranskripAffiliate(dialog, dialog, ketat), null)
+  assert.equal(alasanTranskripAffiliate(dialog.replace('Bahan katun', 'Bahannya katun'), dialog, ketat), null, 'ASR -nya ditoleransi')
+  assert.equal(alasanTranskripAffiliate(dialog.replace('jangan sampai habis', 'jangan habis'), dialog, ketat), null, '1 kata CTA hilang karena ASR ditoleransi')
+  assert.equal(alasanTranskripAffiliate(`${dialog} ya`, dialog, ketat), null, 'filler ekor pendek ditoleransi')
+  assert.equal(alasanTranskripAffiliate(dialog.replace('adem saat dipakai', 'adem banget dipakai'), dialog, ketat), null, '1 kata asing ASR ditoleransi')
+  // Cakupan: 4+ kata script hilang ditolak.
+  assert.match(alasanTranskripAffiliate(dialog.replace('Bahan katun, adem saat dipakai. ', ''), dialog, ketat)!, /tidak cocok/)
+  // Kata asing di tengah lebih dari 2 ditolak.
+  assert.match(alasanTranskripAffiliate(dialog.replace('Bahan katun', 'Bahan katun planet mars venus'), dialog, ketat)!, /asing|panjang/)
+  // Kata sulit/asing karangan ditolak walau cakupan cukup.
+  assert.match(alasanTranskripAffiliate(dialog.replace('adem saat dipakai', 'adem checkout dipakai'), dialog, ketat)!, /asing/)
+  assert.match(alasanTranskripAffiliate(dialog.replace('Bahan katun', 'Perhatikan katun'), dialog, ketat)!, /asing|tidak cocok/)
+  // Ekor 1 kata bukan filler ditolak.
+  assert.match(alasanTranskripAffiliate(`${dialog} planet`, dialog, ketat)!, /anomali ekor/)
+  // CTA tidak utuh: kata akhir CTA hilang / ajakan bukan klik-cek.
+  assert.match(alasanTranskripAffiliate(dialog.replace(' jangan sampai habis', ''), dialog, ketat)!, /CTA|tidak cocok/)
+  assert.match(alasanTranskripAffiliate(dialog.replace('Klik keranjang', 'Lihat keranjang'), dialog, ketat)!, /CTA/)
+  // Pengulangan kata isi melebihi script ditolak.
+  assert.match(alasanTranskripAffiliate(dialog.replace('Terus nah', 'Hitam terus nah'), dialog, ketat)!, /pengulangan/)
+  // Hook tidak di awal ditolak.
+  assert.match(alasanTranskripAffiliate(`Planet mars ${dialog}`, dialog, ketat)!, /hook|asing/)
+})

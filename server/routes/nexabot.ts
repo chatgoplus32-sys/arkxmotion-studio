@@ -2824,14 +2824,17 @@ async function simpanHasilJob(
     let bufferHasil: Buffer = bufferUnduhan
     let extHasil = sniffedHasil.ext
     let mimeHasil = sniffedHasil.mimeType
-    let watermark = { applied: false, via: 'none' as string }
+    let watermark: { applied: boolean; via: string; terverifikasi?: boolean; peringatan?: string } = { applied: false, via: 'none' }
     try {
       // NexaVids/HappyWAN/premium-web: pembersih pipeline Python yang sama
       // dengan jalur motion control RunningHub (lebih menyeluruh dari blur
       // region dan dari exact Gemini pada frame 480p). Bila pipeline tidak
       // bisa jalan, jatuh ke pembersih standar di bawah.
       const video = sniffedHasil.mimeType.startsWith('video/')
-      let bersih = opts.pembersih === 'python' && video
+      // Hasil Affiliate Automation selalu lewat remover khusus Gemini di
+      // bawah (bukan pipeline python), apa pun jalur simpan-nya.
+      const hasilAffiliateAwal = String(req.body?.filename || '').startsWith('affiliate-auto-')
+      let bersih = opts.pembersih === 'python' && video && !hasilAffiliateAwal
         ? await cleanVideoWithPython(bufferHasil)
         : null
       if (bersih?.applied) {
@@ -2845,13 +2848,21 @@ async function simpanHasilJob(
         const hasilAffiliate = String(req.body?.filename || '').startsWith('affiliate-auto-')
         bersih = await cleanVideoIfVideo(bufferHasil, sniffedHasil.mimeType, sniffedHasil.ext, {
           normalisasiAudio: hasilAffiliate,
-          // Affiliate semua gaya mode bergerak seperti Shorts/Drama Cina
-          // (deteksi berkala+interpolasi+verifikasi akhir); mode statis
-          // satu plan terbukti watermark masih muncul 27 Des 2026.
+          // Affiliate semua gaya: remover khusus Gemini (sampling rapat,
+          // exact+contour per frame, katalog paksa bila deteksi miss,
+          // lintasan ulang sisa>=1, verifikasi akhir rapat). Seam/blur/
+          // sisa diteruskan sebagai terverifikasi:false+peringatan ke UI
+          // satuan — bukan klaim bersih.
           bergerak: hasilAffiliate,
+          geminiKhusus: hasilAffiliate,
         })
       }
-      watermark = { applied: bersih.applied, via: bersih.via }
+      watermark = {
+        applied: bersih.applied,
+        via: bersih.via,
+        ...(bersih.terverifikasi !== undefined ? { terverifikasi: bersih.terverifikasi } : {}),
+        ...(bersih.peringatan ? { peringatan: bersih.peringatan } : {}),
+      }
       if (bersih.applied) {
         bufferHasil = bersih.buffer
         extHasil = 'mp4'
@@ -2859,7 +2870,11 @@ async function simpanHasilJob(
       }
       console.log(
         `[nexabot-local] save ${jobId} watermark: ${bersih.via}` +
-        (bersih.applied ? '' : ` (tidak dibersihkan${bersih.reason ? `: ${String(bersih.reason).slice(0, 120)}` : ''})`),
+        (!bersih.applied
+          ? ` (tidak dibersihkan${bersih.reason ? `: ${String(bersih.reason).slice(0, 120)}` : ''})`
+          : bersih.terverifikasi === false
+            ? ` (BELUM terverifikasi bersih${bersih.reason ? `: ${String(bersih.reason).slice(0, 120)}` : ''} — peringatan diteruskan ke UI)`
+            : bersih.terverifikasi === true ? ' (terverifikasi bersih, verifikasi rapat 0 sisa)' : ''),
       )
     } catch (e: any) {
       console.warn(`[nexabot-local] save ${jobId} pembersih watermark gagal — video asli disimpan:`, e?.message || e)

@@ -733,7 +733,7 @@ export function buatDepsDefault(): BulkDeps {
     submit: (payload) => submitNexabotOmniSession(payload),
     pollStatus: (taskId, accountId) => fetchNexabotOmniStatusSession(taskId, accountId),
     unduh: (taskId, accountId) => fetchNexabotOmniDownloadSession(taskId, accountId),
-    bersihkan: (buf) => cleanVideoWatermark(buf, { normalisasiAudio: true, bergerak: true }), // mode bergerak seperti Shorts/Drama Cina: deteksi berkala+interpolasi+verifikasi akhir (statis terbukti watermark lolos 27 Des 2026)
+    bersihkan: (buf) => cleanVideoWatermark(buf, { normalisasiAudio: true, bergerak: true, geminiKhusus: true }), // remover khusus Gemini semua gaya: sampling rapat, exact+contour per frame, katalog paksa bila deteksi miss, lintasan ulang sisa>=1, verifikasi akhir rapat; seam/blur/sisa ditandai peringatan, bukan klaim bersih
     narasi: (buf, userId, script, cta, style, durasiDetik, audioMode) => jaminNarasiAffiliate(buf, { userId, script, cta, style, durationSeconds: durasiDetik, audioMode }),
     simpan: simpanHasilDefault,
     ambilMedia: (url, label) => ambilMediaReferensi(url, label),
@@ -1519,12 +1519,20 @@ async function prosesSatuVarianBulkDalam(
         try {
           const bersih = await deps.bersihkan(buf)
           buf = bersih.buffer
-          if (!bersih.applied) peringatanWatermark = `Peringatan: watermark belum berhasil dibersihkan otomatis${bersih.reason ? ` (${String(bersih.reason).slice(0, 160)})` : ''} — periksa pojok kanan-bawah sebelum diunggah/diunduh.`
+          // Seam/blur/sisa (terverifikasi:false) sama-sama ditandai
+          // peringatan seperti gagal total: varian tidak diklaim bersih
+          // dan dikecualikan dari download massal (awalan peringatan).
+          if (!bersih.applied || bersih.terverifikasi === false) {
+            peringatanWatermark = bersih.peringatan
+              || `Peringatan: watermark belum berhasil dibersihkan otomatis${bersih.reason ? ` (${String(bersih.reason).slice(0, 160)})` : ''} — periksa pojok kanan-bawah sebelum diunggah/diunduh.`
+          }
           tambahLogBulkRun(
             runId,
-            bersih.applied
-              ? `Watermark dibersihkan (${bersih.via === 'gemini-exact' ? 'exact Gemini' : 'blur region'}): ${label}`
-              : `Watermark tidak dibersihkan (${bersih.reason || bersih.via}) — video asli disimpan: ${label}`,
+            bersih.applied && bersih.terverifikasi !== false
+              ? `Watermark dibersihkan${bersih.terverifikasi === true ? ' terverifikasi' : ''} (${bersih.via === 'gemini-exact' ? 'exact Gemini' : 'blur region'}): ${label}`
+              : bersih.applied
+                ? `Watermark belum terverifikasi bersih (${bersih.via}: ${String(bersih.reason || '').slice(0, 160)}) — ditandai peringatan, bukan klaim bersih: ${label}`
+                : `Watermark tidak dibersihkan (${bersih.reason || bersih.via}) — video asli disimpan: ${label}`,
           )
         } catch (e: any) {
           peringatanWatermark = `Peringatan: watermark belum berhasil dibersihkan otomatis (${String(e?.message || e).slice(0, 160)}) — periksa pojok kanan-bawah sebelum diunggah/diunduh.`

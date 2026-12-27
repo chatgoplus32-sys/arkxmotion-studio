@@ -2097,7 +2097,7 @@ export async function saveNexabotResult(
   /** Narasi affiliate: teks script+CTA + gaya campaign. Berorang =
    *  dialog asli Omni dipertahankan server; POV = voiceover native Omni dipertahankan. */
   opts?: { narasi?: string; narasiStyle?: string; narasiAudioMode?: string; narasiModel?: string; aspectRatio?: string }
-): Promise<{ ok: boolean; url?: string; error?: string; watermark?: { applied: boolean; via: string }; narasi?: { applied: boolean; sumber?: string; reason?: string; anomali?: boolean; tiketRetry?: number } }> {
+): Promise<{ ok: boolean; url?: string; error?: string; watermark?: { applied: boolean; via: string; terverifikasi?: boolean; peringatan?: string }; narasi?: { applied: boolean; sumber?: string; reason?: string; anomali?: boolean; tiketRetry?: number } }> {
   const auth = fillAuthFromStorage(normalizeAuth(authOverride))
   const { apiKey, cookies } = normalizeValues(auth)
   if (!apiKey && !cookies && !auth.master) return { ok: false, error: 'ARKX Nxbot: tidak ada API key / cookie session yang valid' }

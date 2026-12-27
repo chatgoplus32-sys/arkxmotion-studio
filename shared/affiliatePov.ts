@@ -372,11 +372,11 @@ export function bersihkanKutipanAffiliate(teks?: string | null): string {
  */
 export const POLA_HOOK_AFFILIATE = [
   'masih salah pilih', 'berani tebak beda', 'jangan pilih sebelum', 'kenapa bisa penasaran',
-  'salah warna tenggelam', 'tunggu belum tentu', 'yakin pilih harian', 'coba perhatikan dekat',
-  'yang ini beda', 'sabar ada saingan', 'pilih atau tunggu', 'sanggup lihat selesai',
-  'eits jangan remehkan', 'penasaran jawabannya dekat', 'awas salah ambil', 'nanti nyesel belakangan',
-  'belum selesai lihat', 'pilihanmu kalah saingan', 'ragu buktikan sendiri', 'satu detail menentukan',
-  'ternyata ada saingan', 'tahan pilihanmu dulu', 'akhirnya mengejutkan duluan', 'buktikan bedanya sendiri',
+  'salah warna kalah', 'tunggu belum tentu', 'yakin pilih harian', 'coba lihat dekat',
+  'yang ini beda', 'sabar ada saingan', 'pilih atau tunggu', 'kuat lihat akhir',
+  'eits jangan enteng', 'penasaran sama ini', 'awas salah ambil', 'nanti nyesel lewati',
+  'belum selesai mulai', 'pilihan kamu kalah', 'ragu buktikan sendiri', 'satu detail menang',
+  'eh ada saingan', 'tahan pilihan kamu', 'terakhir menang duluan', 'buktikan beda sendiri',
 ] as const
 
 /** Label produk pendek bersih untuk hook tanpa varian. */
@@ -411,50 +411,50 @@ export function hookPenasaranAffiliate(opts: {
   const pola: string[] = d === 5
     ? [
         `Masih salah pilih ${subjek}?`, `Berani tebak ${subjek}?`, `Jangan pilih ${subjek} dulu!`,
-        `Kenapa ${subjek} penasaran?`, `Salah warna, ${subjek} tenggelam?`, `Tunggu, ${subjek} belum tentu!`,
+        `Kenapa ${subjek} penasaran?`, `Salah warna, ${subjek} kalah?`, `Tunggu, ${subjek} belum tentu!`,
         `Yakin pilih ${subjek}?`, `Coba lihat ${subjek} dekat!`, `Yang beda ${subjek} ini!`,
-        `Sabar, ${subjek} ada saingan!`, `Pilih ${subjek} atau akhir?`, `Sanggup lihat ${subjek} selesai?`,
-        `Eits, ${subjek} jangan remehkan!`, `Penasaran ${subjek} ini?`, `Awas salah ${subjek}!`,
-        `Nanti nyesel, ${subjek}!`, `Belum selesai, ${subjek}!`, `Pilihanmu kalah ${subjek}?`,
-        `Ragu? Buktikan ${subjek}!`, `Satu detail ${subjek}!`, `Ternyata ada ${subjek}!`,
-        `Tahan pilihanmu, ${subjek}!`, `Akhirnya ${subjek} mengejutkan?`, `Buktikan bedanya ${subjek}!`,
+        `Sabar, ${subjek} ada saingan!`, `Pilih ${subjek} atau akhir?`, `Kuat lihat ${subjek} selesai?`,
+        `Eits, jangan enteng ${subjek}!`, `Penasaran sama ${subjek}?`, `Awas salah ${subjek}!`,
+        `Nanti nyesel, ${subjek}!`, `Belum selesai, ${subjek}!`, `Pilihan kamu kalah ${subjek}?`,
+        `Ragu? Buktikan ${subjek}!`, `Satu detail, ${subjek} menang!`, `Eh, ada saingan ${subjek}!`,
+        `Tahan pilihan kamu, ${subjek}!`, `Terakhir ${subjek} menang?`, `Buktikan beda ${subjek}!`,
       ]
     : d === 10
     ? [
         `Masih salah pilih ${subjek}?`, `Berani tebak beda ${subjek}?`, `Jangan pilih ${subjek} dulu!`,
-        `Kenapa ${subjek} bikin penasaran?`, `Salah warna, ${subjek} tenggelam?`, `Tunggu, ${subjek} belum tentu!`,
-        `Yakin pilih ${subjek} hari ini?`, `Coba perhatikan ${subjek} dekat!`, `Yang beda, ${subjek} awal!`,
-        `Sabar dulu, ${subjek} ada saingan!`, `Pilih ${subjek} atau akhir?`, `Sanggup lihat ${subjek} selesai?`,
-        `Eits, ${subjek} jangan remehkan!`, `Penasaran jawaban ${subjek}?`, `Awas salah ambil ${subjek}!`,
-        `Nanti nyesel lewatkan ${subjek}!`, `Belum selesai, ${subjek} pembuka!`, `Pilihanmu kalah ${subjek}?`,
-        `Ragu? Buktikan ${subjek} ini!`, `Satu detail menentukan ${subjek}!`, `Ternyata ada saingan ${subjek}!`,
-        `Tahan pilihanmu, lihat ${subjek}!`, `Akhirnya mengejutkan, ${subjek} awal!`, `Buktikan bedanya ${subjek} ini!`,
+        `Kenapa ${subjek} bikin penasaran?`, `Salah warna, ${subjek} kalah gaya?`, `Tunggu, ${subjek} belum tentu!`,
+        `Yakin pilih ${subjek} hari ini?`, `Coba lihat ${subjek} dari dekat!`, `Yang beda, ${subjek} awal!`,
+        `Sabar dulu, ${subjek} ada saingan!`, `Pilih ${subjek} atau akhir?`, `Kuat lihat ${subjek} selesai?`,
+        `Eits, ${subjek} jangan anggap enteng!`, `Penasaran sama ${subjek} ini?`, `Awas salah ambil ${subjek}!`,
+        `Nanti nyesel lewati ${subjek}!`, `Belum selesai, ${subjek} baru mulai!`, `Pilihan kamu kalah ${subjek}?`,
+        `Ragu? Buktikan ${subjek} ini!`, `Satu detail bikin ${subjek} menang!`, `Eh, ada saingan ${subjek}!`,
+        `Tahan pilihan kamu, ${subjek}!`, `Terakhir ${subjek} menang duluan!`, `Buktikan beda ${subjek} ini!`,
       ]
     : [
         `Masih salah pilih ${subjek} buat harian?`,
         `Berani tebak beda ${subjek} ini?`,
         `Jangan pilih ${subjek} sebelum lihat dekat!`,
         `Kenapa ${subjek} bisa bikin penasaran?`,
-        `Salah warna bisa bikin ${subjek} tenggelam?`,
+        `Salah warna bisa bikin ${subjek} kalah gaya?`,
         `Tunggu, ${subjek} belum tentu paling pas!`,
         `Yakin pilih ${subjek} buat harian ini?`,
-        `Coba perhatikan ${subjek} dari dekat dulu!`,
+        `Coba lihat ${subjek} dari dekat dulu!`,
         `Yang ini beda, ${subjek} cuma awal!`,
-        `Sabar dulu, ${subjek} ternyata ada saingan!`,
+        `Sabar dulu, ${subjek} punya saingan!`,
         `Pilih ${subjek} atau tunggu yang akhir?`,
-        `Sanggup lihat ${subjek} sampai selesai?`,
-        `Eits, ${subjek} jangan diremehkan dulu!`,
-        `Penasaran? Jawabannya ada di ${subjek}!`,
+        `Kuat lihat ${subjek} sampai akhir?`,
+        `Eits, ${subjek} jangan anggap enteng!`,
+        `Penasaran sama ${subjek} yang ini?`,
         `Awas salah ambil ${subjek} ini!`,
-        `Nanti nyesel kalau ${subjek} dilewatkan!`,
-        `Belum selesai, ${subjek} baru pembuka!`,
-        `Pilihanmu bisa kalah sama ${subjek}?`,
+        `Nanti nyesel kalau ${subjek} kamu lewati!`,
+        `Belum selesai, ${subjek} baru mulai!`,
+        `Pilihan kamu bisa kalah sama ${subjek}?`,
         `Ragu? Buktikan sendiri ${subjek} ini!`,
-        `Satu detail bisa menentukan ${subjek} ini!`,
-        `Ternyata ada saingan buat ${subjek} ini!`,
-        `Tahan pilihanmu dulu, lihat ${subjek} ini!`,
-        `Akhirnya mengejutkan, ${subjek} duluan!`,
-        `Buktikan bedanya ${subjek} ini sendiri!`,
+        `Satu detail bisa bikin ${subjek} menang!`,
+        `Eh, ada saingan buat ${subjek} ini!`,
+        `Tahan pilihan kamu, lihat ${subjek}!`,
+        `Terakhir ${subjek} bisa menang duluan!`,
+        `Buktikan beda ${subjek} ini sendiri!`,
       ]
   const seed = Math.abs(Math.floor(opts.seed || 0)) % pola.length
   return pola[seed]
@@ -546,7 +546,7 @@ export function hookGenerikAffiliate(hook: string, varianInput?: string | string
 const KLAUSA_NATURAL_AFFILIATE = [
   'enak dipakai tiap hari',
   'gampang cocok sama gaya kamu',
-  'terlihat rapi dan bersih',
+  'tampak rapi dan bersih',
   'cocok buat santai',
   'nyaman dipakai lama',
   'warna enak dilihat',
@@ -571,36 +571,36 @@ export function detailProdukAffiliate(opts: {
   const ada = (re: RegExp) => re.test(teks)
   const klausa: string[] = []
   // Bahan persis data.
-  if (ada(/semi\s*katun/)) klausa.push('bahannya semi katun')
-  else if (ada(/\bkatun\b|cotton/)) klausa.push('bahannya katun')
-  else if (ada(/\blinen\b/)) klausa.push('bahannya linen')
-  else if (ada(/\brayon\b/)) klausa.push('bahannya rayon')
-  else if (ada(/\bsatin\b/)) klausa.push('bahannya satin')
-  else if (ada(/\bdenim\b/)) klausa.push('bahannya denim')
-  else if (ada(/rajut|knit/)) klausa.push('bahannya rajut')
-  else if (ada(/\bkulit\b/)) klausa.push('bahannya kulit')
+  if (ada(/semi\s*katun/)) klausa.push('bahan semi katun')
+  else if (ada(/\bkatun\b|cotton/)) klausa.push('bahan katun')
+  else if (ada(/\blinen\b/)) klausa.push('bahan linen')
+  else if (ada(/\brayon\b/)) klausa.push('bahan rayon')
+  else if (ada(/\bsatin\b/)) klausa.push('bahan satin')
+  else if (ada(/\bdenim\b/)) klausa.push('bahan denim')
+  else if (ada(/rajut|knit/)) klausa.push('bahan rajut')
+  else if (ada(/\bkulit\b/)) klausa.push('bahan kulit')
   // Sifat/manfaat hanya bila tertulis.
   if (ada(/\badem\b|sejuk|dingin dipakai/)) klausa.push('terasa adem dipakai')
-  if (ada(/\blembut\b|halus/)) klausa.push('sentuhannya lembut')
+  if (ada(/\blembut\b|halus/)) klausa.push('lembut di kulit')
   if (ada(/\bringan\b/)) klausa.push('ringan dipakai lama')
-  if (ada(/\btebal\b/)) klausa.push('bahannya terasa tebal')
+  if (ada(/\btebal\b/)) klausa.push('bahan terasa tebal')
   if (ada(/tidak mudah kusut|anti kusut|tidak gampang kusut/)) klausa.push('tidak gampang kusut')
-  if (ada(/\bmelar\b|stretch|elastis/)) klausa.push('bahannya bisa melar')
+  if (ada(/\bmelar\b|stretch|elastis/)) klausa.push('bahan bisa melar')
   if (ada(/\bnyaman\b/)) klausa.push('nyaman buat harian')
   // Fit/potongan.
-  if (ada(/longgar|oversize|loose/)) klausa.push('potongannya longgar')
-  else if (ada(/slim|pas badan|fit body/)) klausa.push('potongannya pas badan')
-  else if (ada(/regular|reguler/)) klausa.push('potongannya pas rapi')
+  if (ada(/longgar|oversize|loose/)) klausa.push('potongan longgar')
+  else if (ada(/slim|pas badan|fit body/)) klausa.push('potongan pas badan')
+  else if (ada(/regular|reguler/)) klausa.push('potongan pas rapi')
   // Detail fungsi persis data.
-  if (ada(/\bsaku\b|pocket|kantong/)) klausa.push(ada(/saku depan|pocket.*depan/) ? 'ada saku depan' : 'ada sakunya')
-  if (ada(/\bkancing\b/)) klausa.push('kancing depannya rapi')
-  if (ada(/\bkerah\b/)) klausa.push('kerahnya terlihat rapi')
-  if (ada(/lengan panjang/)) klausa.push('lengannya panjang')
-  else if (ada(/lengan pendek/)) klausa.push('lengannya pendek')
-  if (ada(/resleting|ritsleting|zipper/)) klausa.push('ada resleting depannya')
-  if (ada(/tudung|hoodie/)) klausa.push('ada tudungnya')
-  if (ada(/karet pinggang/)) klausa.push('pinggangnya karet')
-  if (ada(/\btali\b/)) klausa.push('talinya bisa diatur')
+  if (ada(/\bsaku\b|pocket|kantong/)) klausa.push(ada(/saku depan|pocket.*depan/) ? 'ada saku depan' : 'ada saku')
+  if (ada(/\bkancing\b/)) klausa.push('kancing depan rapi')
+  if (ada(/\bkerah\b/)) klausa.push('kerah tampak rapi')
+  if (ada(/lengan panjang/)) klausa.push('lengan panjang')
+  else if (ada(/lengan pendek/)) klausa.push('lengan pendek')
+  if (ada(/resleting|ritsleting|zipper/)) klausa.push('resleting di depan')
+  if (ada(/tudung|hoodie/)) klausa.push('ada tudung')
+  if (ada(/karet pinggang/)) klausa.push('pinggang karet')
+  if (ada(/\btali\b/)) klausa.push('tali bisa diatur')
   // Fungsi pakai persis data/kategori.
   if (ada(/kantor|kerja/)) klausa.push('enak buat kerja')
   else if (ada(/olahraga|sport|lari|gym/)) klausa.push('enak buat olahraga')
@@ -611,17 +611,17 @@ export function detailProdukAffiliate(opts: {
   if (klausa.length < 2) {
     if (ada(/\bkaos\b/)) klausa.push('kerah bulat lengan pendek')
     else if (ada(/\bkemeja\b/)) klausa.push('kerah dan kancing depan')
-    else if (ada(/\bhoodie\b/)) klausa.push('tudung dan kantong depan')
-    else if (ada(/\bcelana\b/)) klausa.push('potongan kakinya rapi')
-    else if (ada(/gamis|dress|gaun/)) klausa.push('jatuhnya mengalir rapi')
-    else if (ada(/\btas\b/)) klausa.push('ruang simpannya rapi')
-    else if (ada(/sepatu|sandal/)) klausa.push('bentuknya rapi dipakai')
-    else klausa.push('detail produknya terlihat jelas')
+    else if (ada(/\bhoodie\b/)) klausa.push('tudung dan saku depan')
+    else if (ada(/\bcelana\b/)) klausa.push('potongan kaki rapi')
+    else if (ada(/gamis|dress|gaun/)) klausa.push('tampak jatuh rapi')
+    else if (ada(/\btas\b/)) klausa.push('ruang simpan rapi')
+    else if (ada(/sepatu|sandal/)) klausa.push('bentuk rapi dipakai')
+    else klausa.push('detail produk tampak jelas')
   }
   // Manfaat umum aman + rasa gaya, dirotasi seed supaya narasi beda.
   const manfaat = [
     'gampang cocok sama gaya kamu',
-    'terlihat rapi dan bersih',
+    'tampak rapi dan bersih',
     'enak dipakai tiap hari',
     'cocok buat santai',
     'warna enak dilihat',
@@ -629,13 +629,13 @@ export function detailProdukAffiliate(opts: {
   ]
   const gaya = String(opts.gaya || '')
   if (/POV/.test(gaya)) manfaat.unshift('lihat dekat saja biar yakin')
-  else if (/Demo/.test(gaya)) manfaat.unshift('cara pakainya gampang banget')
-  else if (/Review/.test(gaya)) manfaat.unshift('kesan pertamanya rapi')
+  else if (/Demo/.test(gaya)) manfaat.unshift('cara pakai gampang banget')
+  else if (/Review/.test(gaya)) manfaat.unshift('kesan awal rapi')
   else if (/Problem/.test(gaya)) manfaat.unshift('buat harian tidak ribet')
-  else if (/Listicle/.test(gaya)) manfaat.unshift('alasan pilihnya jelas')
-  else if (/Comparison/.test(gaya)) manfaat.unshift('bedanya terasa jelas')
-  else if (/Storytelling/.test(gaya)) manfaat.unshift('ceritanya enak diikuti')
-  else if (/Unboxing/.test(gaya)) manfaat.unshift('dibuka langsung terlihat rapi')
+  else if (/Listicle/.test(gaya)) manfaat.unshift('alasan pilih jelas')
+  else if (/Comparison/.test(gaya)) manfaat.unshift('beda terasa jelas')
+  else if (/Storytelling/.test(gaya)) manfaat.unshift('cerita enak diikuti')
+  else if (/Unboxing/.test(gaya)) manfaat.unshift('dibuka langsung tampak rapi')
   const seed = Math.abs(Math.floor(opts.seed || 0))
   const manfaatRotasi = manfaat.map((_, i) => manfaat[(i + seed) % manfaat.length])
   return [...new Set([...klausa, ...manfaatRotasi, 'detail jelas'])]
@@ -655,7 +655,7 @@ export function naturalisasiDialogAffiliate(
     || /\blihat detailnya dari dekat dulu ya\b/i.test(teks)
     || /\bcocok untuk santai maupun acara rapi\b/i.test(teks)
     || /\bgampang dipadukan untuk gaya harian\b/i.test(teks)
-    || /\b(kelihatan|simpan|kejutan|pasangan|pasangannya|bandingkan|kaget)\b/i.test(teks)
+    || /\b(kelihatan|simpan|kejutan|pasangan|pasangannya|bandingkan|kaget|perhatikan|diremehkan|remehkan|dilewatkan|lewatkan|mengejutkan|menentukan|sentuhannya|potongannya|resletingnya|jawabannya|pilihanmu|sanggup|tenggelam|ternyata|akhirnya|pembuka|bedanya|detailnya|bahannya|sakunya|kerahnya|lengannya|tudungnya|pinggangnya|talinya|jatuhnya|bentuknya|ceritanya|terlihat|favorit|checkout|outfit|styling)\b/i.test(teks)
     || (teks.toLowerCase().match(/\bterakhir\b/g) || []).length > 1
     || new RegExp(`\\b${POLA_SAPAAN_AFFILIATE}\\b`, 'i').test(teks)
   if (!kaku) return teks
@@ -791,7 +791,7 @@ export function templateDialogAffiliate(opts: {
     }
     if (hitungKataAffiliate(script) >= minScript) break
     // Masih kurang: klausa pendek penutup aman.
-    const pendek = ['lihat dekat', 'pilih favorit', 'cek dulu', 'santai saja', 'tampil rapi', 'enak dilihat']
+    const pendek = ['lihat dekat', 'lihat warna', 'cek dulu', 'santai saja', 'tampil rapi', 'enak dilihat']
     let maju = false
     for (const calon of pendek) {
       if (detail.includes(calon) || !amanKlausa(script, calon)) continue
@@ -898,14 +898,30 @@ export function validasiTemplateDialogAffiliate(opts: {
   let ucapanBebas = ` ${ucapan.toLowerCase()} `
   // Penanda unik per nama: membuang nama begitu saja membuat
   // "terus <varian>, terus <varian>" terbaca pengulangan "terus terus".
-  ;[...varian, String(opts.namaProduk || '')].forEach((nama, i) => {
-    const n = nama.trim().toLowerCase()
-    if (n) ucapanBebas = ucapanBebas.split(n).join(` produk${'abcdefghij'[i] || 'z'} `)
+  // Word-boundary + dedupe: nama produk satu kata = labelnya
+  // ("Produk") tidak boleh diganti dua kali secara substring sampai
+  // penandanya sendiri terbaca frasa berulang.
+  const namaUnik = [...new Set([...varian, String(opts.namaProduk || ''), labelProdukAffiliate(opts.namaProduk)]
+    .map((nama) => nama.trim().toLowerCase()).filter(Boolean))]
+  namaUnik.forEach((n, i) => {
+    const polaNama = new RegExp(`\\b${n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'g')
+    ucapanBebas = ucapanBebas.replace(polaNama, ` produk${'abcdefghij'[i] || 'z'} `)
+  })
+  // Token nama varian/produk yang disebut sendiri (mis. "oversize"
+  // dari varian "Kaos Oversize 3D", "dress" dari nama produk) ikut
+  // dikecualikan — yang dinilai ketat hanya kata di luar data produk.
+  const tokenProduk = new Set([...varian, String(opts.namaProduk || ''), labelProdukAffiliate(opts.namaProduk)]
+    .flatMap((nama) => nama.toLowerCase().split(/[^a-z0-9]+/).filter((k) => k.length >= 3)))
+  // Penanda unik per token: "semi katun" dari nama produk tidak
+  // terbaca pengulangan kata yang sama berurutan.
+  ;[...tokenProduk].forEach((token, i) => {
+    const penanda = `produk${'abcdefghijklmnopqrstuvwxyz'[i % 26]}${'abcdefghijklmnopqrstuvwxyz'[Math.floor(i / 26) % 26]}`
+    ucapanBebas = ucapanBebas.replace(new RegExp(`\\b${token}\\b`, 'g'), ` ${penanda} `)
   })
   if (/\d|%|#|@|https?:|www\.|[_=+*\\/|<>]/.test(ucapanBebas)) {
     salah.push('ucapan mengandung angka/simbol mentah rawan anomali (eja jadi kata)')
   }
-  const KATA_SULIT_ASING = /\b(bandingkan|kaget|simpan|kejutan|pasangan|pasangannya|kelihatan|checkout|pamungkasnya|pembandingnya|jagoannya|cocokkan|monoton|dipadukan|pembukanya|penutupnya|terakhirnya|nyeselnya|kagetnya|lawannya|pemanasan|juaranya|terakhirku|detailnya|milihnya|kelewatan|scrolling|swipe|tapping|link|bio|worth|must|ready|stock|limited|exclusive|eksklusif|essential|aesthetic|estetik|styling|outfit|look|vibe|recommended|recommend|trending|viral|best|seller|flash|sale|live|streaming|unboxing|review|oversize|premium|basic|casual|simple|simpel|aktivitas|merupakan|terdapat|dilakukan|menggunakan|berdasarkan|dikarenakan|sehubungan|adalah|ialah|yakni|yaitu|tersebut|berikut|selanjutnya|kemudian|sehingga|namun|tetapi|walaupun|meskipun|apabila|jikalau|bahwasanya|sesungguhnya|sebenarnya|pokoknya|intinya|ehm|emm|erm|anu)\b/i
+  const KATA_SULIT_ASING = /\b(perhatikan|diremehkan|remehkan|dilewatkan|lewatkan|mengejutkan|menentukan|sentuhannya|potongannya|resletingnya|jawabannya|pilihanmu|sanggup|tenggelam|ternyata|akhirnya|pembuka|bedanya|bahannya|sakunya|kerahnya|lengannya|tudungnya|pinggangnya|talinya|jatuhnya|bentuknya|ceritanya|terlihat|favorit|fashion|style|order|cart|shop|buy|wear|daily|cozy|trendy|bandingkan|kaget|simpan|kejutan|pasangan|pasangannya|kelihatan|checkout|pamungkasnya|pembandingnya|jagoannya|cocokkan|monoton|dipadukan|pembukanya|penutupnya|terakhirnya|nyeselnya|kagetnya|lawannya|pemanasan|juaranya|terakhirku|detailnya|milihnya|kelewatan|scrolling|swipe|tapping|link|bio|worth|must|ready|stock|limited|exclusive|eksklusif|essential|aesthetic|estetik|styling|outfit|look|vibe|recommended|recommend|trending|viral|best|seller|flash|sale|live|streaming|unboxing|review|oversize|premium|basic|casual|simple|simpel|aktivitas|merupakan|terdapat|dilakukan|menggunakan|berdasarkan|dikarenakan|sehubungan|adalah|ialah|yakni|yaitu|tersebut|berikut|selanjutnya|kemudian|sehingga|namun|tetapi|walaupun|meskipun|apabila|jikalau|bahwasanya|sesungguhnya|sebenarnya|pokoknya|intinya|ehm|emm|erm|anu)\b/i
   if (KATA_SULIT_ASING.test(ucapanBebas) || /\bsalah kunci\b/i.test(ucapanBebas)) {
     salah.push('ucapan mengandung kata sulit/asing/berbelit rawan anomali')
   }
@@ -913,10 +929,16 @@ export function validasiTemplateDialogAffiliate(opts: {
     salah.push('ucapan mengandung sapaan di tengah/akhir dialog, bukan hook menegangkan')
   }
   const tokenBebas = ucapanBebas.replace(/[^a-z\s-]/g, ' ').split(/[\s-]+/).filter(Boolean)
-  if (tokenBebas.some((k) => k.length >= 14)) {
-    salah.push('ucapan mengandung kata sangat panjang rawan anomali')
+  // Kata mudah saja (keluhan Alexander 27 Des 2026: kata-kata masih
+  // salah/kacau): di luar nama varian/produk, kata >=11 huruf,
+  // berimbuhan -nya/-mu/-ku panjang, atau >=5 suku kata ditolak dan
+  // dibangun ulang template kata mudah — bukan diteruskan ke Omni.
+  if (tokenBebas.some((k) => k.length >= 11
+    || (k.length >= 7 && /(nya|mu|ku)$/.test(k) && !/^(hanya|punya)$/.test(k))
+    || (k.match(/[aiueo]+/g) || []).length >= 5)) {
+    salah.push('ucapan mengandung kata panjang/sulit rawan anomali (pakai kata mudah)')
   }
-  if (tokenBebas.some((k) => k.length >= 3 && (!/[aiueo]/.test(k) || /[^aiueo]{4,}/.test(k.replace(/ng|ny|kh|sy/g, 'x'))))) {
+  if (tokenBebas.some((k) => k.length >= 3 && (!/[aiueo]/.test(k) || /[^aiueo]{3,}/.test(k.replace(/ng|ny|kh|sy/g, 'x'))))) {
     salah.push('ucapan mengandung bunyi karangan rawan anomali')
   }
   if (/(\b\w+\b)\s+\1\b/i.test(ucapanBebas)) {
@@ -924,7 +946,7 @@ export function validasiTemplateDialogAffiliate(opts: {
   }
   const hitungToken = new Map<string, number>()
   for (const k of tokenBebas) hitungToken.set(k, (hitungToken.get(k) || 0) + 1)
-  const STOP_ULANG = new Set(['yang', 'ini', 'itu', 'terus', 'nah', 'klik', 'cek', 'keranjang', 'sekarang', 'jangan', 'sampai', 'habis', 'pilih', 'lihat', 'buat', 'sama', 'dari', 'dengan', 'untuk', 'kamu', 'ya', 'dulu', 'lagi', 'saja', 'juga', 'ada', 'bisa', 'enak'])
+  const STOP_ULANG = new Set(['yang', 'ini', 'itu', 'terus', 'nah', 'klik', 'keranjang', 'sekarang', 'jangan', 'sampai', 'habis', 'buat', 'sama', 'dari', 'dengan', 'untuk', 'kamu', 'ya', 'dulu', 'lagi', 'saja', 'juga', 'ada', 'bisa'])
   if ([...hitungToken].some(([k, n]) => n >= 3 && k.length >= 4 && !STOP_ULANG.has(k))) {
     salah.push('ucapan mengulang kata isi tiga kali')
   }
@@ -948,10 +970,10 @@ export function validasiTemplateDialogAffiliate(opts: {
   if (durasi >= 10 && script) {
     const kalimat = script.match(/(?:[^.!?]|\.(?=\d))+[.!?…]?/g)?.map((x) => x.trim()).filter(Boolean) || []
     if (kalimat.length < 2) salah.push('struktur script wajib hook + detail/manfaat + varian, bukan satu kalimat pendek')
-    if (!/[?!]$/.test(kalimatPertama) || !/\b(masih|berani|jangan|kenapa|salah|tunggu|yakin|coba|yang|sabar|pilih|sanggup|eits|penasaran|awas|nanti|belum|pilihanmu|ragu|satu|ternyata|tahan|akhirnya|buktikan)\b/i.test(kalimatPertama)) {
+    if (!/[?!]$/.test(kalimatPertama) || !/\b(masih|berani|jangan|kenapa|salah|tunggu|yakin|coba|yang|sabar|pilih|kuat|eits|penasaran|awas|nanti|belum|pilihan|ragu|satu|eh|tahan|terakhir|buktikan)\b/i.test(kalimatPertama)) {
       salah.push('hook wajib menantang penasaran, bukan pembuka datar')
     }
-    if (!/\b(bahan|bahannya|katun|linen|rayon|satin|denim|rajut|kulit|adem|lembut|ringan|tebal|kusut|melar|nyaman|potongan|potongannya|longgar|saku|sakunya|kancing|kerah|kerahnya|lengan|resleting|tudung|pinggang|tali|rapi|bersih|enak|cocok|gampang|detail|detailnya|warna|jatuhnya|ruang|bentuknya|cara|kesan|alasan|bedanya|ceritanya)\b/i.test(script)) {
+    if (!/\b(bahan|katun|linen|rayon|satin|denim|rajut|kulit|adem|lembut|ringan|tebal|kusut|melar|nyaman|potongan|longgar|saku|kancing|kerah|lengan|resleting|tudung|pinggang|tali|rapi|bersih|enak|cocok|gampang|detail|warna|jatuh|ruang|bentuk|cara|kesan|alasan|beda|cerita|tampak)\b/i.test(script)) {
       salah.push('script wajib penjelasan detail bahan/fit/fungsi atau manfaat produk')
     }
   }
@@ -1079,9 +1101,10 @@ export function normalisasiTemplateDialogAffiliate(opts: {
 /**
  * Dialog retry anomali makin sederhana TAPI tetap terstruktur
  * (rombak 27 Des 2026): tingkat 1 template penuh hook menantang +
- * detail + varian + CTA kuat, tingkat 2 hook pendek + satu detail +
- * varian, tingkat 3 hook paling ringkas + satu manfaat + varian.
- * Tidak lagi dialog 5 kata tanpa isi.
+ * detail + varian + CTA kuat, tingkat 2 hook lebih pendek + dua
+ * klausa detail terpendek + varian, tingkat 3 hook 5 detik + satu
+ * klausa detail terpendek + varian. Kata makin mudah tiap tingkat,
+ * struktur tidak dibuang, tidak ultra pendek tanpa isi.
  */
 export function dialogSederhanaAffiliate(opts: {
   script: string
@@ -1112,16 +1135,49 @@ export function dialogSederhanaAffiliate(opts: {
     gaya: opts.gaya, varian, durasiDetik: durasi, seed: (opts.seed || 0) + tingkat * 7,
     namaProduk: opts.namaProduk, deskripsiProduk: opts.deskripsiProduk, kategoriProduk: opts.kategoriProduk,
   })
-  if (tingkat === 2) return { hook: tpl.hook, script: buangSapaanAffiliate(tpl.script), cta }
-  // Tingkat 3: hook versi pendek + kalimat detail pertama + ekor varian.
-  const hookPendek = hookPenasaranAffiliate({
-    varian, durasiDetik: 5, seed: (opts.seed || 0) + 21, namaProduk: opts.namaProduk,
-  })
+  if (durasi === 5) return { hook: tpl.hook, script: buangSapaanAffiliate(tpl.script), cta }
+  // Retry makin MUDAH kata-katanya tapi tetap terstruktur (keluhan
+  // Alexander 27 Des 2026: kata masih salah/kacau): tingkat 2 hook
+  // versi durasi di bawahnya + dua klausa detail terpendek, tingkat 3
+  // hook 5 detik + satu klausa detail terpendek. Ekor varian berurutan
+  // + CTA kuat tidak pernah dibuang, total tidak melebihi template
+  // penuh tingkat 1 dan tidak ultra pendek tanpa isi.
   const kalimat = tpl.script.match(/(?:[^.!?]|\.(?=\d))+[.!?…]?/g)?.map((x) => x.trim()).filter(Boolean) || []
-  const detail = kalimat[1] || 'Detailnya terlihat jelas.'
-  const ekor = kalimat.length > 2 ? kalimat[kalimat.length - 1] : ''
-  const script = buangSapaanAffiliate([hookPendek, detail, ekor].filter(Boolean).join(' '))
-  return { hook: hookPendek, script, cta }
+  const ekor = varian.length >= 2 && kalimat.length > 1 ? kalimat[kalimat.length - 1] : ''
+  const hook = hookPenasaranAffiliate({
+    varian, durasiDetik: tingkat === 2 ? durasi - 5 : 5,
+    seed: (opts.seed || 0) + (tingkat === 2 ? 14 : 21), namaProduk: opts.namaProduk,
+  })
+  const pool = detailProdukAffiliate({
+    namaProduk: opts.namaProduk, deskripsiProduk: opts.deskripsiProduk,
+    kategoriProduk: opts.kategoriProduk, varian, gaya: opts.gaya, seed: (opts.seed || 0) + tingkat,
+  }).filter((k) => k !== 'detail jelas')
+    .sort((a, b) => hitungKataAffiliate(a) - hitungKataAffiliate(b))
+  const tokenAda = new Set(`${hook} ${ekor} ${cta}`.toLowerCase().replace(/[^a-z\s-]/g, ' ').split(/[\s-]+/).filter(Boolean))
+  const detail: string[] = []
+  for (const calon of pool) {
+    if (detail.length >= (tingkat === 2 && durasi === 15 ? 2 : 1)) break
+    const tokenCalon = calon.toLowerCase().split(/[\s-]+/).filter(Boolean)
+    if (tokenCalon.some((k) => k.length >= 4 && tokenAda.has(k))) continue
+    detail.push(calon)
+    tokenCalon.forEach((k) => tokenAda.add(k))
+  }
+  if (!detail.length) detail.push('detail jelas')
+  const susunRetry = (d: string[]) => buangSapaanAffiliate([
+    hook,
+    `${d.join(', ').charAt(0).toUpperCase()}${d.join(', ').slice(1)}.`,
+    ekor,
+  ].filter(Boolean).join(' '))
+  let script = susunRetry(detail)
+  const totalPenuh = hitungKataAffiliate(`${tpl.script} ${cta}`)
+  while (detail.length > 1 && hitungKataAffiliate(`${script} ${cta}`) > totalPenuh) {
+    detail.pop()
+    script = susunRetry(detail)
+  }
+  if (tingkat === 3 && hitungKataAffiliate(`${script} ${cta}`) >= totalPenuh) {
+    script = susunRetry(['detail jelas'])
+  }
+  return { hook, script, cta }
 }
 
 /**

@@ -1181,7 +1181,7 @@ test('audit final: rapikan narasi AI, outfit tak tabrakan varian, berjalan tanpa
   assert.match(halaman, /CTA \(ikut diucapkan di akhir narasi\)/)
   assert.match(halaman, /Gaya model berjalan paling bagus dengan minimal 2 varian/)
   const worker = fs.readFileSync(new URL('../server/lib/affiliateBulkWorker.ts', import.meta.url), 'utf8')
-  assert.match(worker, /cleanVideoWatermark\(buf, \{ normalisasiAudio: true, bergerak: true \}\)/)
+  assert.match(worker, /cleanVideoWatermark\(buf, \{ normalisasiAudio: true, bergerak: true, geminiKhusus: true \}\)/)
   assert.match(worker, /!gayaPovAffiliate\(campaign\.style\)/)
   const cleaner = fs.readFileSync(new URL('../server/lib/watermarkCleaner.ts', import.meta.url), 'utf8')
   assert.match(cleaner, /loudnorm=I=-16:TP=-1\.5:LRA=11/)
@@ -2350,7 +2350,7 @@ test('regresi 27 Des 2026: script terstruktur hook menantang + detail produk + C
   // Contoh persis keluhan: hook masalah + bahan semi katun adem + varian + CTA kuat.
   const contoh = templateDialogAffiliate({ gaya: 'Pamer Varian Model Berjalan', varian, durasiDetik: 15, seed: 0, ...produk })
   assert.equal(`${contoh.script} ${contoh.cta}`,
-    'Masih salah pilih Kaos denim buat harian? Bahannya semi katun, terasa adem dipakai. Terus nah Kaos abu abu. Klik keranjang sekarang jangan sampai habis.')
+    'Masih salah pilih Kaos denim buat harian? Bahan semi katun, terasa adem dipakai. Terus nah Kaos abu abu. Klik keranjang sekarang jangan sampai habis.')
   assert.equal(hitungKataAffiliate(`${contoh.script} ${contoh.cta}`), 24)
 })
 
@@ -2360,10 +2360,112 @@ test('emosi greget + watermark bergerak affiliate semua jalur (27 Des 2026)', ()
   const nexabot = fsx.readFileSync(new URL('../server/routes/nexabot.ts', import.meta.url), 'utf8')
   assert.match(bulk, /bergerak: true/, 'bulk mode bergerak seperti Shorts/Drama Cina')
   assert.match(nexabot, /bergerak: hasilAffiliate/, 'satuan affiliate mode bergerak')
+  // Remover khusus Gemini semua gaya: bulk + relay satuan sama-sama
+  // geminiKhusus; seam/blur/sisa diteruskan peringatan, bukan klaim bersih.
+  assert.match(bulk, /geminiKhusus: true/, 'bulk remover khusus Gemini')
+  assert.match(nexabot, /geminiKhusus: hasilAffiliate/, 'satuan affiliate remover khusus Gemini')
+  assert.match(bulk, /bersih\.terverifikasi === false/, 'bulk seam/sisa ditandai peringatan')
+  assert.match(nexabot, /terverifikasi: bersih\.terverifikasi/, 'relay meneruskan status verifikasi ke UI satuan')
+  const halamanAff = fsx.readFileSync(new URL('../src/pages/AffiliateAutomation.tsx', import.meta.url), 'utf8')
+  assert.match(halamanAff, /saved\.watermark\.terverifikasi === false/, 'UI satuan seam/sisa jadi peringatan varian')
+  assert.match(halamanAff, /!String\(v\.error \|\| ''\)\.startsWith\('Peringatan: watermark'\)/, 'download massal mengecualikan peringatan watermark')
+  const cleanerAff = fsx.readFileSync(new URL('../server/lib/watermarkCleaner.ts', import.meta.url), 'utf8')
+  assert.match(cleanerAff, /buatPlanKatalogGemini/, 'deteksi miss -> plan katalog Gemini paksa')
+  assert.match(cleanerAff, /repairContourPadaFrame/, 'contour repair per frame')
+  assert.match(cleanerAff, /MAKS_SAMPEL_RAPAT_GEMINI_KHUSUS, true/, 'sampling + verifikasi rapat')
   const pov = fsx.readFileSync(new URL('../shared/affiliatePov.ts', import.meta.url), 'utf8')
   assert.match(pov, /EMOSI GREGET/)
   assert.match(pov, /hook menghentak/)
   assert.match(pov, /intonasi naik turun/)
   assert.match(pov, /CTA mendesak/)
   assert.match(pov, /wajah antusias bersemangat/)
+})
+
+test('regresi 27 Des 2026: kata script Affiliate mudah semua, validator ketat, retry makin mudah terstruktur', async () => {
+  const { templateDialogAffiliate, validasiTemplateDialogAffiliate, normalisasiTemplateDialogAffiliate, dialogSederhanaAffiliate, detailProdukAffiliate, hitungKataAffiliate } = await import('../shared/affiliatePov.ts')
+  const SULIT = /\b(perhatikan|diremehkan|remehkan|dilewatkan|lewatkan|mengejutkan|menentukan|sentuhannya|potongannya|resletingnya|jawabannya|pilihanmu|sanggup|tenggelam|ternyata|akhirnya|pembuka|bedanya|detailnya|bahannya|sakunya|kerahnya|lengannya|tudungnya|pinggangnya|talinya|jatuhnya|bentuknya|ceritanya|terlihat|favorit|halo|hallo|helo|hello)\b/i
+  const varian = ['Kaos Hitam', 'Kaos Putih']
+  // Bank 24 hook x 3 durasi: kata mudah, kata pertama beda semua,
+  // jatah kata hook dipertahankan (15 dtk 6-8 kata).
+  for (const durasiDetik of [5, 10, 15]) {
+    const hooks = Array.from({ length: 24 }, (_, seed) => hookPenasaranAffiliate({ varian, durasiDetik, seed }))
+    assert.equal(new Set(hooks.map((h) => h.split(/\s+/)[0])).size, 24, `${durasiDetik}dtk kata pertama hook beda semua`)
+    for (const h of hooks) {
+      assert.doesNotMatch(h, SULIT, `${durasiDetik}dtk hook kata mudah: ${h}`)
+      const kata = hitungKataAffiliate(h)
+      const jatah = jatahKataHookAffiliate(durasiDetik)
+      assert.ok(kata >= jatah.min - 1 && kata <= jatah.maks, `${durasiDetik}dtk hook ${kata} kata: ${h}`)
+    }
+  }
+  // Pool detail dari data produk kaya: tanpa kata sulit/-nya panjang.
+  const produkKaya = {
+    namaProduk: 'Kemeja katun lengan panjang kancing kerah saku depan',
+    deskripsiProduk: 'adem lembut ringan longgar tidak mudah kusut melar nyaman resleting tudung karet pinggang tali kantor',
+    kategoriProduk: 'fashion pria',
+  }
+  for (const gaya of AFFILIATE_STYLES) {
+    for (const klausa of detailProdukAffiliate({ ...produkKaya, varian, gaya, seed: 1 })) {
+      assert.doesNotMatch(klausa, SULIT, `${gaya} detail kata mudah: ${klausa}`)
+    }
+  }
+  // Template semua gaya tetap terstruktur 22-25 kata @15 dtk, kata
+  // mudah, lolos validator ketat, emosi greget di prompt ucapan.
+  for (const gaya of AFFILIATE_STYLES) {
+    for (let seed = 0; seed < 24; seed++) {
+      const t = templateDialogAffiliate({ gaya, varian, durasiDetik: 15, seed, ...produkKaya })
+      const total = hitungKataAffiliate(`${t.script} ${t.cta}`)
+      assert.ok(total >= 22 && total <= 25, `${gaya} seed${seed} total ${total}: ${t.script}`)
+      assert.doesNotMatch(`${t.script} ${t.cta}`, SULIT, `${gaya} seed${seed} kata mudah`)
+      assert.deepEqual(validasiTemplateDialogAffiliate({ ...t, gaya, varian, durasiDetik: 15, ...produkKaya }), [], `${gaya} seed${seed}`)
+      assert.equal(t.cta, 'Klik keranjang sekarang jangan sampai habis.')
+    }
+  }
+  // Validator menolak kata sulit/panjang/asing dari script AI, lalu
+  // normalisasi membangun ulang kata mudah (bukan diteruskan).
+  for (const jahat of [
+    'Coba perhatikan Kaos Hitam dari dekat dulu! Sentuhannya lembut, potongannya longgar. Terus nah Kaos Putih.',
+    'Eits, Kaos Hitam jangan diremehkan dulu! Bahannya katun, resletingnya rapi. Terus nah Kaos Putih.',
+    'Nanti nyesel kalau Kaos Hitam dilewatkan! Satu detail menentukan, akhirnya mengejutkan. Terus nah Kaos Putih.',
+    'Pilihanmu bisa kalah sama Kaos Hitam? Jawabannya ada di detailnya. Terus nah Kaos Putih.',
+    'Sanggup lihat Kaos Hitam sampai selesai? Warna favorit checkout sekarang. Terus nah Kaos Putih.',
+    'Masih salah pilih Kaos Hitam buat harian? Bahan katun memperhatikannya adem. Terus nah Kaos Putih.',
+  ]) {
+    const salah = validasiTemplateDialogAffiliate({ script: jahat, cta: 'Klik keranjang sekarang jangan sampai habis.', varian, durasiDetik: 15 })
+    assert.ok(salah.some((x) => /sulit|panjang|anomali/.test(x)), `${jahat} -> ${salah}`)
+    const n = normalisasiTemplateDialogAffiliate({ script: jahat, cta: 'Klik keranjang sekarang jangan sampai habis.', varian, durasiDetik: 15, seed: 2, ...produkKaya })
+    assert.deepEqual(n.salahAkhir, [])
+    assert.doesNotMatch(`${n.script} ${n.cta}`, SULIT)
+    assert.ok(hitungKataAffiliate(`${n.script} ${n.cta}`) >= 22, 'hasil normalisasi tetap terstruktur, bukan ultra pendek')
+  }
+  // Nama varian/produk asing dikecualikan validator kata mudah.
+  const varianAsing = ['Kaos Oversize Premium', 'Kaos Basic Putih']
+  const tAsing = templateDialogAffiliate({ varian: varianAsing, durasiDetik: 15, seed: 3, namaProduk: 'Kaos Oversize Premium' })
+  assert.deepEqual(validasiTemplateDialogAffiliate({ ...tAsing, varian: varianAsing, durasiDetik: 15, namaProduk: 'Kaos Oversize Premium' }), [])
+  // Nama produk satu kata (= labelnya) tidak terbaca frasa berulang.
+  for (let seed = 0; seed < 24; seed++) {
+    const tProduk = templateDialogAffiliate({ durasiDetik: 15, seed, namaProduk: 'Produk' })
+    assert.deepEqual(validasiTemplateDialogAffiliate({ ...tProduk, durasiDetik: 15, namaProduk: 'Produk' }), [], `Produk seed${seed}: ${tProduk.script}`)
+  }
+  // Panduan AI selaras: contoh hook kata mudah + aturan kata mudah.
+  const panduan = panduanNarasiAffiliate('Pamer Varian Model Berjalan', 15, varian, produkKaya)
+  assert.match(panduan, /KATA MUDAH SAJA/)
+  assert.match(panduan, /Coba lihat \[varian pertama\] dari dekat dulu/)
+  assert.doesNotMatch(panduan, /Coba perhatikan|tenggelam\?/)
+  // Retry tingkat 1-3: makin mudah/pendek tapi tetap hook menantang
+  // + detail + varian berurutan + CTA kuat, tanpa kata sulit/sapaan.
+  const lama = {
+    script: 'Coba perhatikan Kaos Hitam, sentuhannya lembut potongannya longgar. Terus nah Kaos Putih.',
+    cta: 'Klik keranjang sekarang jangan sampai habis.',
+  }
+  const tingkat = [1, 2, 3].map((t) => dialogSederhanaAffiliate({ ...lama, varian, durasiDetik: 15, seed: 3, tingkat: t, ...produkKaya }))
+  const kataTingkat = tingkat.map((d) => hitungKataAffiliate(`${d.script} ${d.cta}`))
+  assert.ok(kataTingkat[0] >= 22 && kataTingkat[0] <= 25, `retry 1 terstruktur ${kataTingkat[0]} kata`)
+  assert.ok(kataTingkat[1] <= kataTingkat[0], `retry 2 tidak lebih panjang: ${kataTingkat}`)
+  assert.ok(kataTingkat[2] >= 16 && kataTingkat[2] < kataTingkat[0], `retry 3 tetap terstruktur: ${kataTingkat}`)
+  for (const d of tingkat) {
+    assert.doesNotMatch(`${d.script} ${d.cta}`, SULIT, `retry kata mudah: ${d.script}`)
+    assert.match(d.hook, /[?!]$/, 'retry hook menantang')
+    assert.ok(d.script.indexOf('Kaos Hitam') < d.script.indexOf('Kaos Putih'), 'retry varian berurutan')
+    assert.equal(d.cta, 'Klik keranjang sekarang jangan sampai habis.')
+  }
 })
