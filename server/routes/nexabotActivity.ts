@@ -16,7 +16,17 @@ import { siapkanPayloadOmniR2v } from '../lib/nexabotOmniR2vTrim.js'
 const router = Router()
 
 function activityView(job: ReturnType<typeof listByUser>[number]) {
+  // Posisi antrean jujur untuk member: berapa job QUEUED di depannya.
+  let queuePosition: number | null = null
+  if (job.queueStatus === 'QUEUED') {
+    const row = db.prepare(
+      `SELECT COUNT(*) AS c FROM nexabot_global_job
+       WHERE queue_status = 'QUEUED' AND (created_at < ? OR (created_at = ? AND id < ?))`,
+    ).get(job.createdAt, job.createdAt, job.id) as { c: number }
+    queuePosition = Number(row?.c || 0) + 1
+  }
   return {
+    queuePosition,
     id: job.id,
     model: job.model,
     queueStatus: job.queueStatus,

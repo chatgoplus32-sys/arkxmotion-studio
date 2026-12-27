@@ -122,6 +122,21 @@ router.get('/health-summary', (_req, res: Response) => {
     },
     gagalTerbaru,
     refund24Jam: refund24,
+    rekonsiliasi: (() => {
+      // Saldo terpotong harus bisa dijelaskan: usage 'used' 24 jam vs
+      // job selesai + tiket reserved yatim. Selisih = bahan investigasi.
+      const used = db.prepare(
+        `SELECT COUNT(*) AS jumlah, COALESCE(SUM(cost),0) AS total FROM nexabot_usage
+         WHERE status = 'used' AND created_at >= datetime('now','-1 day')`,
+      ).get() as { jumlah: number; total: number }
+      const yatim = db.prepare(
+        `SELECT COUNT(*) AS jumlah FROM nexabot_charge_ticket t
+         JOIN nexabot_usage u ON u.id = t.usage_id
+         WHERE t.state = 'reserved' AND u.status = 'used'
+           AND t.updated_at < ?`,
+      ).get(Date.now() - 60 * 60 * 1000) as { jumlah: number }
+      return { usageUsed24Jam: used, tiketReservedYatimLebih1Jam: Number(yatim?.jumlah || 0) }
+    })(),
     sessions,
     orchestratorEnabled: orchestratorEnabled(),
     backup: getBackupStatus(),
