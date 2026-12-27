@@ -107,7 +107,7 @@ router.post('/', authenticateToken, async (req: AuthRequest, res: Response) => {
       // Permintaan identik SETELAH job lama selesai = generate baru, bukan duplikat.
       if (prior && ['COMPLETED', 'FAILED', 'CANCELLED'].includes(prior.queueStatus)) {
         key = `${key}-${Date.now()}`
-        ;({ jobId, created } = enqueue({ userId, model, payload, idempotencyKey: key }))
+        ;({ jobId, created } = enqueue({ userId, model, payload, idempotencyKey: key, chargeUsageId: chargeUsageId || undefined }))
       }
     }
     return res.status(created ? 201 : 200).json({ ok: true, jobId, created })

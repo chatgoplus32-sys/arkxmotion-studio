@@ -24,7 +24,7 @@ import {
   nexabotLaneBusy,
   nexabotSubmitLaneKey,
 } from '../../shared/nexabotProxy.js'
-import { consumeChargeTicket, nexabotExpectedModels, reserveChargeForJob } from './nexabotChargeTicket.js'
+import { consumeChargeTicket, nexabotExpectedModels, releaseChargeTicket, reserveChargeForJob } from './nexabotChargeTicket.js'
 import { recordProviderJobOwner } from './providerChargeTicket.js'
 import { isAdminUser } from './nexabotChargeTicket.js'
 import { potongSaldoNexabotServer, refundChargeForJob } from '../routes/nexabotWallet.js'
@@ -278,7 +278,10 @@ export async function routeNextJob(): Promise<boolean> {
     const adapter = session.authenticationType === 'cookie' ? browserAdapter : apiAdapter
     try {
       // Bisa berubah selama menunggu slot: relay sempat mengambil akun ini.
-      if (laneKey && nexabotLaneBusy(laneKey).busy) continue
+      if (laneKey && nexabotLaneBusy(laneKey).busy) {
+        releaseSessionLock(session.id, token)
+        continue
+      }
 
       markState(job.id, 'ASSIGNED', { sessionId: session.id })
       if (!isAdminUser(job.userId)) {
@@ -358,14 +361,14 @@ export async function routeNextJob(): Promise<boolean> {
         // Kredensial session ini tidak sah: hentikan session, coba yang lain.
         // Upstream menolak → saldo aman untuk dikembalikan.
         setHealth(session.id, 'UNHEALTHY', 'AUTH_FAILURE')
-        if (usageId) refundChargeForJob(usageId)
+        if (usageId) releaseChargeTicket(usageId)
         continue
       }
       if (err?.status === 429) {
         // Upstream sibuk, job tidak dibuat. Ruling: refund di sini (bukan
         // sekadar melepas reservasi) karena orchestrator tidak menyimpan
         // usage yang sama antar percobaan; refund mencegah saldo tertahan.
-        if (usageId) refundChargeForJob(usageId)
+        if (usageId) releaseChargeTicket(usageId)
         continue
       }
       if (err?.status === 402) {
@@ -373,7 +376,7 @@ export async function routeNextJob(): Promise<boolean> {
         // reauth, refund member, dan biarkan pool lain mencoba. Job tetap di
         // antrean bila semua pool bermasalah.
         setHealth(session.id, 'UNHEALTHY', 'NO_CREDIT')
-        if (usageId) refundChargeForJob(usageId)
+        if (usageId) releaseChargeTicket(usageId)
         continue
       }
       if (err && [400, 404, 422].includes(err.status)) {
