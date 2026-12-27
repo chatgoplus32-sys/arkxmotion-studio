@@ -4720,11 +4720,15 @@ export default function ImageToVideoPage() {
                     // Simpan berjalan sebagai job latar di server (anti
                     // HTTP 524): beri tanda hidup tiap 30 detik supaya
                     // pembersihan watermark yang lama tidak dikira macet.
-                    onProgress: (detik) => addLog(`⏳ Masih membersihkan & menyimpan di server (${detik}s) — job sehat, jangan generate ulang...`, 'debug', 'nexabot'),
+                    onProgress: (detik, stage) => addLog(`⏳ Masih ${stage === 'antre' ? 'antre simpan di server' : stage === 'unduh' ? 'mengunduh hasil dari upstream' : stage === 'simpan-cdn' ? 'menyimpan ke CDN' : 'membersihkan watermark'} (${detik}s) — job sehat, jangan generate ulang...`, 'debug', 'nexabot'),
                   })
                 if (saved.ok && saved.url) {
                   setStatus((s) => ({ ...s, pct: 100, text: '✅ Selesai!' }))
                   addLog(`[3/3] 📤 Hasil tersimpan permanen ✓`, 'success', 'nexabot')
+                  if (saved.timingMs) {
+                    const t = saved.timingMs
+                    addLog(`[3/3] ⏱️ Rincian simpan server: unduh ${(t.unduh / 1000).toFixed(1)}s${t.potongan_unduh ? ` (${t.potongan_unduh} potongan paralel)` : ''} · bersih watermark ${(t.bersih / 1000).toFixed(1)}s · simpan CDN ${(t.simpan_cdn / 1000).toFixed(1)}s · total ${(t.total / 1000).toFixed(1)}s`, 'debug', 'nexabot')
+                  }
                   if (saved.watermark?.applied) {
                     addLog(`[3/3] 🧽 Watermark sudah dibersihkan (${saved.watermark.via === 'gemini-exact' ? 'exact Gemini' : saved.watermark.via})`, 'success', 'nexabot')
                   }

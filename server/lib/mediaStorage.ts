@@ -209,12 +209,15 @@ export async function storeMedia(
   const r2 = await getR2Client()
   if (r2) {
     try {
+      // Timeout keras: PutObject yang menggantung tanpa batas pernah
+      // membuat tahap simpan terlihat macet menit-menitan; lewat batas
+      // ini jatuh ke disk VPS (catch di bawah), hasil tidak hilang.
       await r2.client.send(new r2.PutObjectCommand({
         Bucket: R2_BUCKET_NAME,
         Key: key,
         Body: buffer,
         ContentType: opts.mimeType,
-      }))
+      }), { abortSignal: AbortSignal.timeout(120_000) })
       return { key, storage: 'r2', cdnUrl: r2ObjectUrl(key) }
     } catch (err: any) {
       console.error('[media-storage] R2 error:', err?.message || err)

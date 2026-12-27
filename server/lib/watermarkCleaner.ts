@@ -93,6 +93,21 @@ const MAX_ALPHA = 0.99
 const BATAS_PROSES_MS = 10 * 60 * 1000
 
 /**
+ * Preset/CRF encode hasil bersih. Ultrafast CRF 18 dipilih dari benchmark
+ * 27 Des 2026 (video sintetis 720x1280 15 detik 30fps): 3,2 detik vs
+ * 5,1 detik superfast CRF 17, PSNR terhadap sumber lebih tinggi
+ * (54,8 vs 52,6 dB), harga file ~30% lebih besar. Encode adalah tahap
+ * CPU terberat pembersihan; preset lambat hanya membakar menit di VPS
+ * bersama tanpa kualitas yang terlihat. Bisa ditimpa env bila perlu.
+ */
+const PRESET_ENCODE = ['ultrafast', 'superfast', 'veryfast', 'faster', 'fast', 'medium']
+  .includes(String(process.env.WM_X264_PRESET || '')) ? String(process.env.WM_X264_PRESET) : 'ultrafast'
+const CRF_ENCODE = (() => {
+  const n = Number(process.env.WM_X264_CRF)
+  return Number.isFinite(n) && n >= 10 && n <= 30 ? String(Math.round(n)) : '18'
+})()
+
+/**
  * Terapkan reverse-alpha ke ROI satu frame penuh (RGBA) secara in-place.
  * `frame` adalah buffer satu frame selebar `frameWidth` piksel.
  * Paritas dengan applyReverseAlphaToRegion di frontend — dijaga test.
@@ -464,7 +479,7 @@ async function prosesExact(
     ...(info.width % 2 || info.height % 2
       ? ['-vf', 'pad=ceil(iw/2)*2:ceil(ih/2)*2']
       : []),
-    '-c:v', 'libx264', '-preset', 'superfast', '-crf', '17', '-pix_fmt', 'yuv420p',
+    '-c:v', 'libx264', '-preset', PRESET_ENCODE, '-crf', CRF_ENCODE, '-pix_fmt', 'yuv420p',
     ...(info.hasAudio
       ? normalisasiAudio
         ? ['-af', FILTER_NORMALISASI_AUDIO_AFFILIATE, '-c:a', 'aac', '-b:a', '160k']
@@ -491,15 +506,36 @@ async function prosesExact(
   try {
     // Async iterator menjamin urutan frame: tidak ada dua handler `data`
     // yang bisa tumpang tindih memotong buffer yang sama.
+    // Perakit frame tanpa salinan sisa: offset berjalan di buffer yang
+    // sama, Buffer.concat hanya bila frame terpotong antar-chunk pipe.
+    // Jalur lama menyalin sisa frame (megabyte) di event loop untuk
+    // SETIAP frame — ikut memblokir API lain di proses yang sama.
     let potongan: Buffer[] = []
+    let offsetPotongan = 0
     let totalPotongan = 0
     let frameIndex = 0
     for await (const chunk of decode.stdout as AsyncIterable<Buffer>) {
       potongan.push(chunk)
       totalPotongan += chunk.length
       while (totalPotongan >= frameBytes) {
-        const gabung = potongan.length === 1 ? potongan[0] : Buffer.concat(potongan, totalPotongan)
-        const frame = gabung.subarray(0, frameBytes)
+        let frame: Buffer
+        if (potongan.length === 1 && offsetPotongan + frameBytes <= potongan[0].length) {
+          frame = potongan[0].subarray(offsetPotongan, offsetPotongan + frameBytes)
+          offsetPotongan += frameBytes
+          if (offsetPotongan >= potongan[0].length) {
+            potongan = []
+            offsetPotongan = 0
+          }
+        } else {
+          const gabung = Buffer.concat(
+            [potongan[0].subarray(offsetPotongan), ...potongan.slice(1)],
+            totalPotongan,
+          )
+          frame = gabung.subarray(0, frameBytes)
+          potongan = [gabung]
+          offsetPotongan = frameBytes
+        }
+        totalPotongan -= frameBytes
         const planFrame = typeof plan === 'function'
           ? plan(frameIndex, info.fps > 0 ? frameIndex / info.fps : 0)
           : plan
@@ -508,9 +544,6 @@ async function prosesExact(
           if (contourRepair) repairContourPadaFrame(frame, info.width, planFrame)
         }
         frameIndex++
-        const sisa = gabung.subarray(frameBytes)
-        potongan = sisa.length ? [Buffer.from(sisa)] : []
-        totalPotongan = sisa.length
         if (!encode.stdin.write(frame)) {
           await new Promise<void>((r) => encode.stdin.once('drain', () => r()))
         }
@@ -683,7 +716,7 @@ async function prosesBlurRegion(
     '-filter_complex', filter,
     '-map', '[v]',
     ...(info.hasAudio ? ['-map', '0:a?'] : []),
-    '-c:v', 'libx264', '-preset', 'superfast', '-crf', '17', '-pix_fmt', 'yuv420p',
+    '-c:v', 'libx264', '-preset', PRESET_ENCODE, '-crf', CRF_ENCODE, '-pix_fmt', 'yuv420p',
     ...(info.hasAudio
       ? normalisasiAudio
         ? ['-af', FILTER_NORMALISASI_AUDIO_AFFILIATE, '-c:a', 'aac', '-b:a', '160k']

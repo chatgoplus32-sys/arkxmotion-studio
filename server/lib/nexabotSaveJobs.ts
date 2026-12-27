@@ -40,6 +40,8 @@ export interface JobSimpanSnapshot {
   status: StatusJobSimpan
   createdAt: number
   updatedAt: number
+  /** Tahap berjalan (antre/unduh/bersih-watermark/simpan-cdn) untuk UI. */
+  stage?: string
   result?: HasilJobSimpan
 }
 
@@ -67,6 +69,8 @@ export interface RegistryJobSimpan {
     run: () => Promise<HasilJobSimpan>
   }): { job: JobSimpanSnapshot; created: boolean }
   get(id: string, userId: number): JobSimpanSnapshot | null
+  /** Catat tahap berjalan job dengan key idempoten ini (untuk polling UI). */
+  setStageByKey(key: string, stage: string): void
 }
 
 const TTL_DEFAULT_MS = 30 * 60 * 1000
@@ -91,6 +95,7 @@ export function createNexabotSaveJobRegistry(
     status: e.status,
     createdAt: e.createdAt,
     updatedAt: e.updatedAt,
+    ...(e.stage ? { stage: e.stage } : {}),
     ...(e.result ? { result: e.result } : {}),
   })
 
@@ -159,6 +164,7 @@ export function createNexabotSaveJobRegistry(
         key,
         userId,
         status: 'queued',
+        stage: 'antre',
         createdAt: now(),
         updatedAt: now(),
         run,
@@ -176,6 +182,14 @@ export function createNexabotSaveJobRegistry(
       // Pemilik lain = tidak ditemukan: keberadaan job orang lain tidak bocor.
       if (!entri || entri.userId !== userId) return null
       return snapshot(entri)
+    },
+
+    setStageByKey(key, stage) {
+      const id = byKey.get(key)
+      const entri = id ? byId.get(id) : undefined
+      if (!entri || entri.status === 'done' || entri.status === 'failed') return
+      entri.stage = stage
+      entri.updatedAt = now()
     },
   }
 }

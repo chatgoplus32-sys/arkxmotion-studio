@@ -2118,7 +2118,7 @@ export async function pollNexabotSaveStatus(
     sleep?: (ms: number) => Promise<void>
     now?: () => number
     deadlineMs?: number
-    onProgress?: (detikBerjalan: number) => void
+    onProgress?: (detikBerjalan: number, stage?: string) => void
   },
 ): Promise<HasilPollSimpanNexabot> {
   const fetchImpl = deps?.fetchImpl ?? fetch
@@ -2127,6 +2127,7 @@ export async function pollNexabotSaveStatus(
   const deadlineMs = deps?.deadlineMs ?? 45 * 60 * 1000
   const mulai = now()
   let progressTerakhir = 0
+  let stageTerakhir: string | undefined
   for (;;) {
     const berjalanMs = now() - mulai
     if (berjalanMs >= deadlineMs) {
@@ -2147,6 +2148,7 @@ export async function pollNexabotSaveStatus(
       if (data?.save_status === 'failed' || (data?.ok === false && res.status < 500)) {
         return { kind: 'failed', error: data?.error || `Simpan gagal: HTTP ${res.status}` }
       }
+      if (typeof data?.stage === 'string') stageTerakhir = data.stage
       // processing / antre, atau gangguan sesaat (5xx/524): tunggu lalu poll lagi.
     } catch {
       // Jaringan sesaat putus: job di server tidak terpengaruh, poll lagi.
@@ -2154,7 +2156,7 @@ export async function pollNexabotSaveStatus(
     const detik = Math.floor((now() - mulai) / 1000)
     if (deps?.onProgress && detik >= 30 && detik - progressTerakhir >= 30) {
       progressTerakhir = detik
-      deps.onProgress(detik)
+      deps.onProgress(detik, stageTerakhir)
     }
     await sleep(now() - mulai < 60_000 ? 2000 : 5000)
   }
@@ -2168,8 +2170,8 @@ export async function saveNexabotResult(
   path?: string,
   /** Narasi affiliate: teks script+CTA + gaya campaign. Berorang =
    *  dialog asli Omni dipertahankan server; POV = voiceover native Omni dipertahankan. */
-  opts?: { narasi?: string; narasiStyle?: string; narasiAudioMode?: string; narasiModel?: string; aspectRatio?: string; onProgress?: (detikBerjalan: number) => void }
-): Promise<{ ok: boolean; url?: string; error?: string; watermark?: { applied: boolean; via: string; terverifikasi?: boolean; peringatan?: string }; narasi?: { applied: boolean; sumber?: string; reason?: string; anomali?: boolean; tiketRetry?: number } }> {
+  opts?: { narasi?: string; narasiStyle?: string; narasiAudioMode?: string; narasiModel?: string; aspectRatio?: string; onProgress?: (detikBerjalan: number, stage?: string) => void }
+): Promise<{ ok: boolean; url?: string; error?: string; timingMs?: { unduh: number; bersih: number; narasi_rasio: number; simpan_cdn: number; total: number; potongan_unduh: number }; watermark?: { applied: boolean; via: string; terverifikasi?: boolean; peringatan?: string }; narasi?: { applied: boolean; sumber?: string; reason?: string; anomali?: boolean; tiketRetry?: number } }> {
   const auth = fillAuthFromStorage(normalizeAuth(authOverride))
   const { apiKey, cookies } = normalizeValues(auth)
   if (!apiKey && !cookies && !auth.master) return { ok: false, error: 'ARKX Nxbot: tidak ada API key / cookie session yang valid' }
@@ -2245,6 +2247,7 @@ export async function saveNexabotResult(
     return {
       ok: true,
       url: finalUrl,
+      timingMs: data.timing_ms && typeof data.timing_ms === 'object' ? data.timing_ms : undefined,
       watermark,
       narasi: data.narasi && typeof data.narasi === 'object' ? data.narasi : undefined,
     }

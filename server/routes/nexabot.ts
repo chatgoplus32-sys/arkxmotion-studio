@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto'
 import fs from 'fs'
 import path from 'path'
 import { nexabotSaveJobs, type HasilJobSimpan } from '../lib/nexabotSaveJobs.js'
+import { unduhParalelBilaBisa } from '../lib/nexabotDownload.js'
 import { authenticateToken, AuthRequest } from '../middleware/auth.js'
 import { MAX_UPLOAD_BYTES, resolveMediaType, sniffMediaType, takeUploadSlot } from '../lib/uploadGuards.js'
 import { diskPublicUrl, storeMedia } from '../lib/mediaStorage.js'
@@ -2747,20 +2748,59 @@ async function prosesSimpanHasilJob(
   jobId: string,
   upstreamUrl: string,
   opts: { kunciSaja?: boolean; cookieSaja?: boolean; pembersih?: 'standar' | 'python' | 'tidak' } = {},
+  onStage: (stage: string) => void = () => {},
 ): Promise<HasilJobSimpan> {
   if (!takeUploadSlot(userId)) {
     return { status: 429, body: { ok: false, error: 'Terlalu banyak penyimpanan — coba lagi beberapa menit lagi' } }
   }
 
+  const tMulaiSimpan = Date.now()
+  let tUnduhSelesai = tMulaiSimpan
+  let tBersihSelesai = tMulaiSimpan
+  let tRasioSelesai = tMulaiSimpan
+  let potonganUnduh = 0
+  let bytesUnduhan = 0
   try {
+    onStage('unduh')
     console.log(`[nexabot-local] POST save ${jobId} → unduh & simpan di server`)
-    const { response: upstreamRes } = await fetchNexabotUpstream(upstreamUrl, {
-      method: 'GET',
-      headers: { ...auth.headers, 'Accept': '*/*' },
-      redirect: 'follow',
-    }, { action: 'download' })
+    // Unduh Range paralel bila upstream mendukung (satu koneksi dari
+    // upstream sering jadi bottleneck tahap simpan); gagal/kecil/tidak
+    // didukung -> unduhan penuh jalur lama di bawah.
+    let bufferParalel: Buffer | null = null
+    let upstreamRes: Awaited<ReturnType<typeof fetch>> | null = null
+    try {
+      const hasilUnduh = await unduhParalelBilaBisa({
+        maksBytes: MAX_UPLOAD_BYTES,
+        fetchRange: async (awal, akhir) => {
+          const { response } = await fetchNexabotUpstream(upstreamUrl, {
+            method: 'GET',
+            headers: { ...auth.headers, 'Accept': '*/*', 'Range': `bytes=${awal}-${akhir}` },
+            redirect: 'follow',
+          }, { action: 'download' })
+          return response
+        },
+      })
+      bufferParalel = hasilUnduh.buffer
+      upstreamRes = hasilUnduh.response
+      potonganUnduh = hasilUnduh.potongan
+    } catch { /* probe gagal: unduhan penuh jalur lama */ }
+    if (!bufferParalel && !upstreamRes) {
+      const { response } = await fetchNexabotUpstream(upstreamUrl, {
+        method: 'GET',
+        headers: { ...auth.headers, 'Accept': '*/*' },
+        redirect: 'follow',
+      }, { action: 'download' })
+      upstreamRes = response
+    }
+    if (bufferParalel) {
+      bytesUnduhan = bufferParalel.length
+      tUnduhSelesai = Date.now()
+      console.log(`[nexabot-local] save ${jobId} unduh paralel ${potonganUnduh} potongan ${(bytesUnduhan / 1048576).toFixed(1)} MB dalam ${tUnduhSelesai - tMulaiSimpan}ms`)
+    } else if (!upstreamRes) {
+      throw new Error('ARKX Nxbot tidak mengirim data')
+    }
 
-    if (!upstreamRes.ok) {
+    if (!bufferParalel && upstreamRes && !upstreamRes.ok) {
       const errText = await upstreamRes.text().catch(() => '')
       if (upstreamRes.status === 404) {
         if (markNexabotJobFinished(jobId)) {
@@ -2780,8 +2820,8 @@ async function prosesSimpanHasilJob(
       }
     }
 
-    const contentType = upstreamRes.headers.get('content-type') || ''
-    if (contentType.includes('application/json')) {
+    const contentType = upstreamRes?.headers.get('content-type') || ''
+    if (!bufferParalel && upstreamRes && contentType.includes('application/json')) {
       const errText = await upstreamRes.text().catch(() => '')
       const ringkas = errText.trim().startsWith('<') ? '(respons HTML upstream)' : errText.slice(0, 200)
       return { status: 502, body: { ok: false, error: `ARKX Nxbot tidak mengirim file: ${ringkas}` } }
@@ -2789,27 +2829,33 @@ async function prosesSimpanHasilJob(
 
     // Gerbang klaim awal; tipe simpan final dari magic bytes di bawah.
     resolveMediaType(contentType, String(req.body?.filename || ''))
-    if (!upstreamRes.body) throw new Error('ARKX Nxbot tidak mengirim data')
-
-    const reader = upstreamRes.body.getReader()
-    const chunks: Buffer[] = []
-    let total = 0
-    while (true) {
-      const { done, value } = await reader.read()
-      if (done) break
-      total += value.byteLength
-      if (total > MAX_UPLOAD_BYTES) {
-        await reader.cancel().catch(() => {})
-        return { status: 413, body: { ok: false, error: 'Hasil terlalu besar untuk disimpan (maks 200 MB)' } }
+    let bufferUnduhan: Buffer
+    if (bufferParalel) {
+      bufferUnduhan = bufferParalel
+    } else {
+      if (!upstreamRes?.body) throw new Error('ARKX Nxbot tidak mengirim data')
+      const reader = upstreamRes.body.getReader()
+      const chunks: Buffer[] = []
+      let total = 0
+      while (true) {
+        const { done, value } = await reader.read()
+        if (done) break
+        total += value.byteLength
+        if (total > MAX_UPLOAD_BYTES) {
+          await reader.cancel().catch(() => {})
+          return { status: 413, body: { ok: false, error: 'Hasil terlalu besar untuk disimpan (maks 200 MB)' } }
+        }
+        chunks.push(Buffer.from(value))
       }
-      chunks.push(Buffer.from(value))
+      if (total === 0) return { status: 502, body: { ok: false, error: 'Hasil kosong' } }
+      bytesUnduhan = total
+      tUnduhSelesai = Date.now()
+      bufferUnduhan = Buffer.concat(chunks)
     }
-    if (total === 0) return { status: 502, body: { ok: false, error: 'Hasil kosong' } }
 
     // Magic bytes: Content-Type upstream tidak dipercaya untuk penyimpanan
     // permanen (halaman error HTML berlabel video/mp4 tidak boleh tersimpan
     // sebagai .mp4). Tipe kanonis dari isi file.
-    const bufferUnduhan = Buffer.concat(chunks)
     const sniffedHasil = sniffMediaType(bufferUnduhan)
     if (!sniffedHasil) {
       return { status: 502, body: { ok: false, error: 'Hasil upstream bukan media yang dikenal' } }
@@ -2828,6 +2874,7 @@ async function prosesSimpanHasilJob(
     // ARKXVids/NexaVids: hasil upstream TIDAK ber-watermark (terbukti di web
     // Nexabot, 27 Des 2026) — pembersihan hanya membuang menit dan memicu
     // HTTP 524 saat simpan video 30 detik. Simpan langsung apa adanya.
+    onStage('bersih-watermark')
     if (opts.pembersih !== 'tidak' || String(req.body?.filename || '').startsWith('affiliate-auto-')) try {
       // NexaVids/HappyWAN/premium-web: pembersih pipeline Python yang sama
       // dengan jalur motion control RunningHub (lebih menyeluruh dari blur
@@ -2883,6 +2930,7 @@ async function prosesSimpanHasilJob(
       console.warn(`[nexabot-local] save ${jobId} pembersih watermark gagal — video asli disimpan:`, e?.message || e)
     }
 
+    tBersihSelesai = Date.now()
     // Narasi Affiliate Automation (jalur satuan): klien mengirim teks
     // script+CTA + gaya campaign. Berorang: dialog audio native Omni 1.2
     // dipertahankan apa adanya (tanpa TTS overlay/ducking, lip-sync
@@ -2944,7 +2992,20 @@ async function prosesSimpanHasilJob(
       }
     }
 
+    tRasioSelesai = Date.now()
+    onStage('simpan-cdn')
     const stored = await storeMedia(bufferHasil, { ext: extHasil, mimeType: mimeHasil })
+    const tSimpanSelesai = Date.now()
+    const timingMs = {
+      unduh: tUnduhSelesai - tMulaiSimpan,
+      bersih: tBersihSelesai - tUnduhSelesai,
+      narasi_rasio: tRasioSelesai - tBersihSelesai,
+      simpan_cdn: tSimpanSelesai - tRasioSelesai,
+      total: tSimpanSelesai - tMulaiSimpan,
+      potongan_unduh: potonganUnduh,
+      bytes_unduhan: bytesUnduhan,
+    }
+    console.log(`[nexabot-local] save ${jobId} timing unduh=${timingMs.unduh}ms bersih=${timingMs.bersih}ms narasi/rasio=${timingMs.narasi_rasio}ms cdn=${timingMs.simpan_cdn}ms total=${timingMs.total}ms`)
     const url = stored.cdnUrl || diskPublicUrl(req, stored.key)
     try {
       const u = db.prepare('SELECT id, cost FROM nexabot_usage WHERE batch_id = ? ORDER BY id DESC LIMIT 1').get(jobId) as { id: number; cost: number } | undefined
@@ -2957,7 +3018,7 @@ async function prosesSimpanHasilJob(
     } catch { /* notifikasi tidak boleh menggagalkan simpan */ }
     if (markNexabotJobFinished(jobId)) console.log(`[nexabot-local] simpan ${jobId} sukses — kunci lane dilepas`)
     console.log(`[nexabot-local] save ${jobId} → ${stored.storage} ${(bufferHasil.length / 1024 / 1024).toFixed(1)} MB`)
-    return { status: 200, body: { ok: true, url, key: stored.key, storage: stored.storage, bytes: bufferHasil.length, watermark, ...(narasi ? { narasi } : {}) } }
+    return { status: 200, body: { ok: true, url, key: stored.key, storage: stored.storage, bytes: bufferHasil.length, watermark, timing_ms: timingMs, ...(narasi ? { narasi } : {}) } }
   } catch (err: any) {
     const cause = nexabotErrorCause(err)
     console.error(`[nexabot-local] save error:`, err.message, cause ? `(cause: ${cause})` : '')
@@ -3031,7 +3092,7 @@ async function simpanHasilJob(
     ;({ job, created } = nexabotSaveJobs.start({
       key: kunciIdempoten,
       userId,
-      run: () => prosesSimpanHasilJob(snapshotReq, auth, userId, jobId, upstreamUrl, opts),
+      run: () => prosesSimpanHasilJob(snapshotReq, auth, userId, jobId, upstreamUrl, opts, (stage) => nexabotSaveJobs.setStageByKey(kunciIdempoten, stage)),
     }))
   } catch (err: any) {
     return res.status(429).json({ ok: false, error: err?.message || 'Antrean simpan hasil sedang penuh' })
@@ -3071,6 +3132,7 @@ router.get('/save-status/:id', authenticateToken, (req: AuthRequest, res: Respon
       processing: true,
       save_id: job.id,
       save_status: job.status,
+      stage: job.stage || (job.status === 'queued' ? 'antre' : 'proses'),
       created_at: job.createdAt,
       updated_at: job.updatedAt,
     })
