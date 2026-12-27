@@ -11,6 +11,7 @@ import { refundNexabotWallet, fetchNexabotWallet, nexabotFreeForModel, NEXABOT_P
 import { rememberPendingCharge } from '@/lib/pendingCharges'
 import { uploadBlobToCdn } from '@/lib/cdn'
 import { promptKonsistensiAffiliate, urutanMediaAffiliate, varianAntrean, sanitasiNamaFile, namaFileVideoAffiliate, varianScriptTidakLengkap, DURASI_VIDEO_AFFILIATE, durasiVideoAffiliate, maksKataScriptAffiliate, targetKataNarasiAffiliate, panduanNarasiAffiliate, aturanAntiOverclaim, deteksiOverclaim, deteksiOverclaimDenganProduk, narasiKepanjangan, rapikanNarasiAffiliate, sanitasiCaptionVarianAffiliate, tampilanKuotaAffiliate, type KuotaAiStudioAffiliate, estimasiDetikBaca, outfitUntukUrutan, gayaPovAffiliate, gayaBerjalanAffiliate, gayaHangerAffiliate, parseVarianProdukAffiliate, MAKS_VARIAN_PRODUK_AFFILIATE, parseFotoProdukAffiliate, MAKS_FOTO_PRODUK_AFFILIATE, tandaDuplikatScriptAffiliate, scriptMiripAffiliate, POLA_HOOK_AFFILIATE, validasiTemplateDialogAffiliate, templateDialogAffiliate, normalisasiTemplateDialogAffiliate, dialogSederhanaAffiliate, kataMinimumWajibAffiliate } from '@/lib/affiliateAuto'
+import { buatMasterPromptAffiliate } from '../../shared/masterPromptAffiliate'
 import { startGenerationTask, removeActiveTask, throwIfGenerationStopped, GenerationStoppedError } from '@/lib/backgroundTasks'
 import { putarGemini, kunciGeminiPribadi } from '@/lib/geminiRotation'
 import { runNexabotJobWithSessionFallback } from '@/pages/image-to-video/nexabotSessionFallback'
@@ -36,7 +37,7 @@ const VARIAN_PER_PANGGILAN_SCRIPT = 5
  *  generate lagi, tidak ada batas per hari. */
 const MAKS_VARIAN_PER_GENERATE = 500
 
-const STYLES = ['UGC Product', 'Product Demo', 'Product Review', 'Unboxing', 'Unboxing POV', 'Review POV', 'Pamer Varian Model Berjalan', 'Pamer Varian Pegang Hanger', 'Listicle', 'Comparison', 'Problem Solution', 'Storytelling']
+const STYLES = ['UGC Product', 'Product Demo', 'Product Review', 'Unboxing', 'Unboxing POV', 'Review POV', 'Pamer Varian Model Berjalan', 'Pamer Varian Pegang Hanger', 'Listicle', 'Comparison', 'Problem Solution', 'Storytelling', 'Produk Saja Tanpa Tangan']
 /** Label ramah pemula (Bahasa Indonesia): nilai gaya ke server tetap sama,
  *  yang diterjemahkan hanya tampilannya — bedakan ada-orang vs POV. */
 const LABEL_GAYA: Record<string, string> = {
@@ -52,6 +53,7 @@ const LABEL_GAYA: Record<string, string> = {
   'Comparison': 'Perbandingan (sebelum vs sesudah / vs pilihan lain)',
   'Problem Solution': 'Masalah & Solusi',
   'Storytelling': 'Bercerita (pengalaman memakai produk)',
+  'Produk Saja Tanpa Tangan': 'Produk Saja (tanpa tangan, tanpa orang)',
 }
 /** Penjelasan singkat tiap gaya, ditampilkan di bawah pilihan gaya. */
 const PENJELASAN_GAYA: Record<string, string> = {
@@ -67,6 +69,7 @@ const PENJELASAN_GAYA: Record<string, string> = {
   'Comparison': 'Presenter membandingkan keadaan sebelum/sesudah memakai produk, atau produk ini dengan pilihan lain, supaya bedanya terasa.',
   'Problem Solution': 'Dibuka dengan masalah sehari-hari penonton, lalu produk ditunjukkan sebagai solusinya.',
   'Storytelling': 'Presenter bercerita pengalaman memakai produk dari awal sampai hasil akhirnya, seperti testimoni yang mengalir.',
+  'Produk Saja Tanpa Tangan': 'Hanya produk dari foto referensi tampil besar, kamera bergerak mengelilingi produk, varian berganti satu per satu. Tanpa tangan, tanpa orang, voiceover Omni 1.2. Foto karakter tidak dipakai.',
 }
 const labelGaya = (style: string | undefined | null) => LABEL_GAYA[String(style || '')] || String(style || '-')
 const formatRp = (n: number) => `Rp${Math.round(n).toLocaleString('id-ID')}`
@@ -527,220 +530,76 @@ export default function AffiliateAutomationPage() {
   // rawan JSON terpotong/timeout dan satu varian tidak lengkap menggagalkan
   // seluruh batch. Varian tidak lengkap per chunk dilewati (dilaporkan),
   // chunk yang valid tetap tersimpan.
+  // Master Prompt Affiliate (rombak total 27 Des 2026): kerangka script
+  // lama Gemini-menulis-bebas DIHAPUS. Otaknya master prompt JSON Omni
+  // 1.2 (shared/masterPromptAffiliate): isi produk + foto referensi +
+  // pilih campaign/gaya -> script 10/20 varian otomatis terkunci hook
+  // menantang/detail/CTA/anti overclaim-glitch-anomali/durasi/lip sync/
+  // emosi greget, 20 hook-narasi-background beda. API Gemini hanya
+  // penghubung caption/hashtag; gagal pun script tetap jadi.
   const generateScript = async () => {
     const camp = campaigns.find((c) => c.id === campaignId)
     const prod = products.find((p) => p.id === camp?.product_id)
     if (!camp || !prod || !token || busyRef.current) return
-    if (summary?.aiStudio?.tercapai && kunciGeminiPribadi().length === 0) {
-      toast(`Batas AI Studio hari ini tercapai (${summary.aiStudio.terpakai}/${summary.aiStudio.batas}). Coba lagi besok.`, 'error')
-      return
-    }
     const jumlah = Math.min(MAKS_VARIAN_PER_GENERATE, Math.max(1, Math.floor(Number(countText)) || 1))
-    const schema = {
-      type: 'OBJECT',
-      properties: {
-        variants: {
-          type: 'ARRAY',
-          items: {
-            type: 'OBJECT',
-            properties: {
-              hook: { type: 'STRING' }, script: { type: 'STRING' }, cta: { type: 'STRING' },
-              caption: { type: 'STRING' }, hashtags: { type: 'STRING' }, video_prompt: { type: 'STRING' },
-            },
-            required: ['hook', 'script', 'cta', 'caption', 'hashtags', 'video_prompt'],
-          },
-        },
-      },
-      required: ['variants'],
-    }
     aturBusy('script')
-    let tersimpan = 0
-    let dilewati = 0
-    // Anti-duplikat lawan varian LAMA campaign ini (bukan hanya sesama
-    // batch baru): tanda pembuka script lama ditanam sejak awal, dan hook
-    // lama disebut di prompt supaya Gemini tidak mengulang sudut/redaksi
-    // yang sudah pernah dibuat untuk campaign yang sama.
-    const varianLama = variants.filter((v) => v.campaign_id === camp.id)
-    const tandaTerpakai = new Set<string>(varianLama.map((v) => tandaDuplikatScriptAffiliate(v.script || '', v.hook || '')))
-    const scriptTerpakai: string[] = varianLama.map((v) => v.script || '').filter(Boolean)
-    const hookLama = varianLama.map((v) => String(v.hook || '').trim()).filter(Boolean).slice(-24)
-    const hookBaru: string[] = []
     try {
-      // Retry parsial sampai jumlah tercapai (perbaikan 26 Des 2026:
-      // generate 5 script gagal total karena satu chunk duplikat/tidak
-      // lengkap langsung menyerah). Chunk kecil 5 per panggilan, yang
-      // kurang diminta lagi dengan seed/sudut digeser, yang sudah
-      // tersimpan tidak diulang. Maks percobaan dibatasi supaya AI
-      // yang benar-benar down tidak menggantung halaman.
       const durasiScript = durasiVideoAffiliate(camp.video_duration)
-      const SUDUT_VARIAN_SCRIPT = [
-        'hook menantang penasaran: buka dengan pertanyaan/tantangan spesifik tentang produk yang membuat penonton penasaran dan berhenti scroll, jawabnya baru tampak lewat produknya — bukan clickbait kosong, kata mudah saja',
-        'pembuka masalah atau keluhan sehari-hari yang diselesaikan produk',
-        'keunggulan bahan dan kenyamanan saat dipakai',
-        'cara pakai dan padu-padankan dengan outfit lain',
-        'perbandingan antarwarna atau antarvarian produk',
-        'detail jahitan dan kualitas dari dekat',
-        'momen gaya hidup: bekerja, jalan santai, atau acara santai',
-        'ajakan promo dengan urgensi halus',
-        'pertanyaan langsung ke penonton',
-        'kesalahan umum saat memilih produk seperti ini',
-        'reaksi pertama saat melihat/mencoba produk',
-        'untuk siapa produk ini paling cocok dan kenapa',
-      ]
-      const geserSudut = varianLama.length
-      const maksPercobaan = Math.max(4, Math.ceil(jumlah / VARIAN_PER_PANGGILAN_SCRIPT) * 4)
-      let percobaan = 0
-      let kesalahanTerakhir = ''
-      while (tersimpan < jumlah && percobaan < maksPercobaan) {
-        percobaan++
-        const sisa = jumlah - tersimpan
-        const ukuranChunk = Math.min(VARIAN_PER_PANGGILAN_SCRIPT, sisa)
-        const mulai = tersimpan
-        const geserSeed = (percobaan - 1) * 7
-        setStatus(`Membuat varian script ${mulai + 1}-${mulai + ukuranChunk} dari ${jumlah}${tersimpan ? ` (${tersimpan} sudah tersimpan)` : ''}…`)
-        try {
-          const daftarSudut = Array.from({ length: ukuranChunk }, (_, i) => `${mulai + i + 1}) ${SUDUT_VARIAN_SCRIPT[(geserSudut + mulai + geserSeed + i) % SUDUT_VARIAN_SCRIPT.length]}`).join('; ')
-          const daftarPolaHook = Array.from({ length: ukuranChunk }, (_, i) => `${mulai + i + 1}) pola ${POLA_HOOK_AFFILIATE[(geserSudut + mulai + geserSeed + i) % POLA_HOOK_AFFILIATE.length]}`).join('; ')
-          const prompt = [
-            `Buat ${ukuranChunk} variasi konten affiliate gaya "${camp.style}" dalam bahasa ${camp.language}, untuk video vertikal ${durasiScript} detik.`,
-            `Produk: ${prod.name}. Deskripsi: ${prod.description || '-'}. Harga: ${prod.price || '-'}. Kategori: ${prod.category || '-'}.`,
-            `Target audiens: ${camp.audience || 'umum'}. Catatan karakter: ${camp.character_note || '-'}.`,
-            panduanNarasiAffiliate(camp.style, durasiScript, camp.product_variants, { antiOverclaim, harga: prod.price || undefined, namaProduk: prod.name, deskripsiProduk: prod.description, kategoriProduk: prod.category }),
-            gayaHangerAffiliate(camp.style)
-              ? 'Setiap varian: hook menantang 1 kalimat (6-8 kata untuk 15 detik), script voiceover sebagai satu narasi mengalir (bukan bullet), cta wajib persis "Klik keranjang sekarang jangan sampai habis." (tidak boleh kosong/berbeda), caption siap posting, hashtags (8-12, pisah spasi), video_prompt bahasa Inggris singkat untuk video vertikal 9:16 gaya pegang hanger: presenter yang sama wajah besar menghadap kamera dan BERBICARA langsung ke kamera sejak detik 0 sampai CTA selesai (mulut bergerak jelas lip-sync) sambil mengangkat pakaian tiap varian di hanger kayu ke depan dada, menukar hanger per varian, dan fase terakhir memegang dua hanger sekaligus kiri-kanan membandingkan dua varian terakhir; outfit presenter sendiri tetap sama sepanjang video, latar sama atau berubah ringan saja. DILARANG outfit presenter ikut berganti, pose senyum mulut tertutup diam, dan pakaian di hanger menutupi wajah/mulut.'
-              : gayaPovAffiliate(camp.style)
-              ? 'Setiap varian: hook menantang 1 kalimat (6-8 kata untuk 15 detik), script voiceover sebagai satu narasi mengalir (bukan bullet), cta wajib persis "Klik keranjang sekarang jangan sampai habis." (tidak boleh kosong/berbeda), caption siap posting, hashtags (8-12, pisah spasi), video_prompt bahasa Inggris untuk video vertikal 9:16 gaya POV: kamera sudut pandang orang pertama, HANYA tangan yang membuka/memegang/menunjukkan produk, tanpa wajah/orang/cermin, narasi voiceover.'
-              : gayaBerjalanAffiliate(camp.style)
-                ? 'Setiap varian: hook menantang 1 kalimat (6-8 kata untuk 15 detik), script voiceover sebagai satu narasi mengalir (bukan bullet), cta wajib persis "Klik keranjang sekarang jangan sampai habis." (tidak boleh kosong/berbeda), caption siap posting, hashtags (8-12, pisah spasi), video_prompt bahasa Inggris untuk video vertikal 9:16 gaya model berjalan multi-scene: model yang sama berjalan santai natural di teras rooftop modern, banyak scene dengan angle kamera berganti-ganti dari depan, samping profil, dan tiga perempat (kamera tracking/panning mengikuti langkah, pakaian terlihat jelas dari depan dan samping), BERBICARA ke kamera sejak detik 0 sampai CTA selesai (mulut terlihat lip-sync), outfit berganti tiap varian warna/tipe, wajah tetap sama. DILARANG hanya berjalan lurus dari depan satu angle, full-body jauh, pose senyum mulut tertutup diam, dan membelakangi kamera sampai mulut tidak terlihat.'
-                : 'Setiap varian: hook menantang 1 kalimat (6-8 kata untuk 15 detik), script voiceover sebagai satu narasi mengalir (bukan bullet), cta wajib persis "Klik keranjang sekarang jangan sampai habis." (tidak boleh kosong/berbeda), caption siap posting, hashtags (8-12, pisah spasi), video_prompt bahasa Inggris untuk video vertikal 9:16: presenter MEDIUM SHOT pinggang ke atas (atau lebih dekat), wajah besar, SELALU menghadap kamera sambil memegang/menunjukkan produk di samping wajah/badan tanpa menutupi mulut, dan BERBICARA langsung ke kamera sejak detik 0 sampai CTA selesai dengan mulut bergerak jelas mengartikulasi narasi ( bukan adegan membelakangi/b-roll bisu/pose senyum mulut tertutup diam/full-body jauh wajah kecil).',
-            'DILARANG membuat klaim produk di luar data di atas (manfaat, garansi, diskon, testimoni). Bahasa natural.',
-            `WAJIB BERBEDA ANTARVARIAN — sudut tiap varian PERSIS berurutan: ${daftarSudut}. Pola hook tiap varian PERSIS berurutan dari bank 24 pola: ${daftarPolaHook}. DILARANG hook/script antarvarian yang hanya berganti sinonim, membuka dengan kata atau kalimat pertama yang sama, atau memakai struktur kalimat yang sama; kata pertama hook DAN script tiap varian wajib berbeda satu sama lain; CTA semua varian wajib persis "Klik keranjang sekarang jangan sampai habis." sekali. Hook tiap varian wajib menantang dan memancing penasaran secara spesifik tentang produk ini (pertanyaan/tantangan yang jawabnya ada di video), bukan pembuka generik, dan semua kata script wajib kata mudah pendek (maksimal 10 huruf di luar nama varian/produk, tanpa -nya panjang dan tanpa kata sulit seperti perhatikan/diremehkan/dilewatkan/mengejutkan/menentukan).`,
-            ...((hookLama.length || hookBaru.length) ? [`DILARANG mengulang atau meniru hook/script varian LAMA campaign ini yang sudah pernah dibuat: ${[...hookLama, ...hookBaru].slice(-24).map((h) => `“${h}”`).join('; ')}. Sudut, kata pertama, dan redaksi varian baru wajib berbeda dari daftar lama itu.`] : []),
-          ].join('\n')
-          const geminiBody = {
-            contents: [{ parts: [{ text: prompt }] }],
-            systemInstruction: { parts: [{ text: 'Kamu penulis konten affiliate. Output JSON sesuai skema.' }] },
-            generationConfig: { responseMimeType: 'application/json', responseSchema: schema, temperature: percobaan > 1 ? 1.1 : 1.0 },
-          }
-          let hasil: any = null
-          const kunciPribadi = kunciGeminiPribadi()
-          if (kunciPribadi.length > 0) {
-            setStatus(`Membuat script dengan Gemini pribadi (${kunciPribadi.length} key)…`)
-            const rotasi = await putarGemini({
-              body: geminiBody,
-              onSwitch: (from, to, alasan) => setStatus(`Key Gemini ${from.name || from.id} gagal (${alasan.slice(0, 60)}) → pindah ke ${to.name || to.id}…`),
-            })
-            if (rotasi.ok) hasil = rotasi.data
-            else toast(`Semua API Gemini pribadi gagal: ${rotasi.error} — memakai AI ARKX`, 'error')
-          }
-          if (!hasil) {
-            const res = await fetch('/api/public/studio-ai/v1beta/models/gemini-3.1-flash-lite:generateContent', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-              body: JSON.stringify(geminiBody),
-              signal: AbortSignal.timeout(90000),
-            })
-            hasil = await res.json().catch(() => null)
-            if (!res.ok) throw new Error(hasil?.error?.message || `Gemini HTTP ${res.status}`)
-          }
-          const teks = (hasil.candidates?.[0]?.content?.parts || []).filter((p: any) => !p.thought).map((p: any) => p.text || '').join('')
-          let parsed: any = null
-          try { parsed = JSON.parse(teks) } catch {
-            const cocok = teks.match(/\{[\s\S]*\}/)
-            if (cocok) { try { parsed = JSON.parse(cocok[0]) } catch { parsed = null } }
-          }
-          if (!parsed) throw new Error('AI mengembalikan format yang tidak terbaca')
-          const mentah = (Array.isArray(parsed.variants) ? parsed.variants : []).slice(0, ukuranChunk + 2)
-          const varianProduk = parseVarianProdukAffiliate(camp.product_variants)
-          const videoPromptBawaan = gayaHangerAffiliate(camp.style)
-            ? 'Vertical 9:16 video, presenter faces camera speaking lip-sync while holding each clothing variant on a wooden hanger, swapping hangers per variant, final phase holding two hangers left and right.'
-            : gayaPovAffiliate(camp.style)
-              ? 'Vertical 9:16 POV video, first-person camera looking down, only hands opening and showing the product on a clean table, no face or person.'
-              : gayaBerjalanAffiliate(camp.style)
-                ? 'Vertical 9:16 video, same model walking naturally on a modern rooftop terrace, multi-scene front/side/three-quarter tracking angles, speaking to camera lip-sync, outfit changes per variant.'
-                : 'Vertical 9:16 video, presenter medium shot facing camera speaking lip-sync while showing the product beside the face without covering the mouth.'
-          const hookTerpakai = [...hookLama, ...hookBaru]
-          let daftar = mentah
-            .map((v: any, i: number) => {
-              const seed = varianLama.length + mulai + geserSeed + i
-              // Field kosong dilengkapi, bukan dibuang: script/hook/cta
-              // campaign bervarian dibangun template deterministik oleh
-              // rapikanNarasiAffiliate, video_prompt/caption/hashtag ada
-              // bawaan aman per gaya. Satu field kosong AI tidak lagi
-              // menggagalkan varian (apalagi seluruh batch).
-              const scriptMentah = String(v?.script || v?.hook || '')
-              const rapi = rapikanNarasiAffiliate(scriptMentah, String(v?.cta || ''), durasiScript, camp.product_variants, { harga: prod?.price, namaProduk: prod?.name, deskripsiProduk: prod?.description, kategoriProduk: prod?.category, gaya: camp.style, seed, hookTerpakai })
-              let hook = rapi.hook || String(v?.hook || '').trim()
-              let script = rapi.script
-              let cta = rapi.cta
-              if (!script && hook) script = hook
-              if (!hook && script) hook = script.split(/(?<=[.!?…])\s+/)[0]
-              if (!cta) cta = 'Klik keranjang sekarang jangan sampai habis.'
-              // Anti Overclaim ON: klaim berlebihan di script/CTA diganti
-              // template aman, di caption diganti caption netral — bukan
-              // varian dibuang/generate gagal.
-              if (antiOverclaim && deteksiOverclaimDenganProduk([script, cta], `${prod.name} ${prod.description || ''}`).length) {
-                const tpl = templateDialogAffiliate({ gaya: camp.style, varian: varianProduk, durasiDetik: durasiScript, seed, harga: prod?.price, namaProduk: prod?.name, deskripsiProduk: prod?.description, kategoriProduk: prod?.category })
-                hook = tpl.hook; script = tpl.script; cta = tpl.cta
-              }
-              if (hook) hookTerpakai.push(hook)
-              let captionMentah = String(v?.caption || '')
-              let hashtagMentah = String(v?.hashtags || '')
-              if (antiOverclaim && deteksiOverclaimDenganProduk([captionMentah, hashtagMentah], `${prod.name} ${prod.description || ''}`).length) {
-                captionMentah = `${prod.name} — ${hook}`
-                hashtagMentah = '#affiliate #fyp #racunbelanja'
-              }
-              if (!captionMentah.trim()) captionMentah = `${prod.name} — ${hook}`
-              if (!hashtagMentah.trim()) hashtagMentah = '#affiliate #fyp #racunbelanja'
-              const cap = sanitasiCaptionVarianAffiliate(captionMentah, hashtagMentah, camp.product_variants)
-              return {
-                ...v, hook, script, cta,
-                caption: cap.caption, hashtags: cap.hashtags,
-                video_prompt: String(v?.video_prompt || '').trim() || videoPromptBawaan,
-              }
-            })
-            .filter((v: any) => !varianScriptTidakLengkap(v || {}))
-          // Dedupe cerdas: hanya duplikat persis/parafrase pola sama yang
-          // dibuang. Hook beda pola dengan badan template bersama (kaos
-          // 2 warna) BUKAN duplikat. Yang terbuang diminta lagi di
-          // percobaan berikutnya dengan seed digeser.
-          daftar = daftar.filter((v: any) => {
-            const tanda = tandaDuplikatScriptAffiliate(String(v.script || ''), String(v.hook || ''))
-            const duplikat = scriptTerpakai.some((lama: string) => scriptMiripAffiliate(lama, String(v.script || ''), camp.product_variants))
-            if (duplikat) return false
-            tandaTerpakai.add(tanda)
-            scriptTerpakai.push(String(v.script || ''))
-            return true
-          }).slice(0, sisa)
-          dilewati += Math.max(0, mentah.length - daftar.length)
-          if (!daftar.length) {
-            kesalahanTerakhir = 'AI mengembalikan varian duplikat/tidak lengkap'
-            continue
-          }
-          const data = await api(`/campaigns/${camp.id}/scripts`, { method: 'POST', body: JSON.stringify({ count: daftar.length, style: camp.style, variants: daftar }) })
-          const masuk = Array.isArray(data.variants) ? data.variants.length : daftar.length
-          tersimpan += masuk
-          for (const v of daftar.slice(0, masuk)) if (v.hook) hookBaru.push(String(v.hook))
-        } catch (e: any) {
-          kesalahanTerakhir = String(e?.message || 'Generate script gagal')
-          // Batas AI server/auth tidak akan sembuh dengan retry — berhenti.
-          if (/kuota|quota|batas .*tercapai|tercapai|401|403|429|unauthorized|forbidden/i.test(kesalahanTerakhir)) break
+      const varianLama = variants.filter((v) => v.campaign_id === camp.id)
+      setStatus(`Master prompt menyusun ${jumlah} varian gaya ${camp.style}…`)
+      const hasil = buatMasterPromptAffiliate({
+        gaya: camp.style, jumlah, durasiDetik: durasiScript,
+        varian: camp.product_variants, namaProduk: prod.name,
+        deskripsiProduk: prod.description, kategoriProduk: prod.category,
+        seed: varianLama.length,
+        hookTerpakai: varianLama.map((v) => String(v.hook || '')).filter(Boolean),
+      })
+      // Gemini hanya penghubung caption/hashtag (opsional, fallback aman).
+      let captionAi: Array<{ caption?: string; hashtags?: string }> = []
+      try {
+        const promptCaption = `Buat ${jumlah} caption affiliate bahasa ${camp.language} untuk produk ${prod.name} (${prod.description || '-'}), tiap caption beda sudut, tanpa klaim di luar data, plus 8-12 hashtag. Output JSON {"items":[{"caption":"...","hashtags":"..."}]}`
+        const geminiBody = { contents: [{ parts: [{ text: promptCaption }] }], generationConfig: { responseMimeType: 'application/json', temperature: 1.0 } }
+        let dataAi: any = null
+        const kunciPribadi = kunciGeminiPribadi()
+        if (kunciPribadi.length > 0) {
+          const rotasi = await putarGemini({ body: geminiBody })
+          if (rotasi.ok) dataAi = rotasi.data
         }
-      }
-      if (!tersimpan) throw new Error(kesalahanTerakhir ? `Generate script gagal: ${kesalahanTerakhir}. Coba lagi sebentar.` : 'Generate script gagal. Coba lagi sebentar.')
-      if (tersimpan < jumlah) toast(`${tersimpan} dari ${jumlah} varian script tersimpan — sisanya belum berhasil dibuat, klik Generate script AI lagi untuk menambah.`, 'error')
-      if (tersimpan >= jumlah) toast(`${tersimpan} varian script tersimpan${dilewati ? ` (${dilewati} duplikat diganti variasi lain)` : ''}`, 'success')
+        if (!dataAi && !(summary?.aiStudio?.tercapai)) {
+          const res = await fetch('/api/public/studio-ai/v1beta/models/gemini-3.1-flash-lite:generateContent', {
+            method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+            body: JSON.stringify(geminiBody), signal: AbortSignal.timeout(60000),
+          })
+          if (res.ok) dataAi = await res.json().catch(() => null)
+        }
+        const teks = (dataAi?.candidates?.[0]?.content?.parts || []).filter((x: any) => !x.thought).map((x: any) => x.text || '').join('')
+        const parsed = JSON.parse(teks.match(/\{[\s\S]*\}/)?.[0] || '{}')
+        if (Array.isArray(parsed.items)) captionAi = parsed.items
+      } catch { captionAi = [] }
+      const daftar = hasil.prompts.map((mp, i) => {
+        let caption = String(captionAi[i]?.caption || `${prod.name} — ${mp.hook}`)
+        let hashtags = String(captionAi[i]?.hashtags || '#affiliate #fyp #racunbelanja')
+        if (antiOverclaim && deteksiOverclaimDenganProduk([caption, hashtags], `${prod.name} ${prod.description || ''}`).length) {
+          caption = `${prod.name} — ${mp.hook}`; hashtags = '#affiliate #fyp #racunbelanja'
+        }
+        const cap = sanitasiCaptionVarianAffiliate(caption, hashtags, camp.product_variants)
+        return {
+          hook: mp.hook, script: mp.script, cta: mp.cta,
+          caption: cap.caption, hashtags: cap.hashtags,
+          // video_prompt = master prompt JSON Omni 1.2 utuh (jembatan bulk).
+          video_prompt: mp.prompt,
+          master_prompt: mp,
+        }
+      })
+      const data = await api(`/campaigns/${camp.id}/scripts`, { method: 'POST', body: JSON.stringify({ count: daftar.length, style: camp.style, variants: daftar }) })
+      const masuk = Array.isArray(data.variants) ? data.variants.length : daftar.length
+      toast(`${masuk} varian script master prompt tersimpan (${hasil.ringkasan.hookUnik} hook unik, ${hasil.ringkasan.backgroundBeda} background beda)`, 'success')
       await muat(); await muatVarian(camp.id)
     } catch (e: any) {
-      const pesanAsli = String(e.message || 'Generate script gagal')
-      const pesan = /high demand|overload|UNAVAILABLE|temporar/i.test(pesanAsli)
-        ? 'AI sedang sibuk (high demand). Coba lagi sebentar, atau tambah API key Gemini lain di menu Gemini API Keys supaya otomatis pindah key.'
-        : pesanAsli
-      toast(`${pesan}${tersimpan ? ` — ${tersimpan} varian yang sudah jadi tetap tersimpan.` : ''}`, 'error')
+      toast(String(e.message || 'Generate script gagal'), 'error')
       await muat()
       if (campaignId) { try { await muatVarian(campaignId) } catch { /* abaikan */ } }
-    }
-    finally { aturBusy(''); setStatus('') }
+    } finally { aturBusy(''); setStatus('') }
   }
 
   const patchVarian = async (v: Variant, patch: Partial<Variant>) => {

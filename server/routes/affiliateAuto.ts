@@ -50,7 +50,7 @@ export const MARKETPLACES = ['shopee', 'tokopedia', 'tiktok', 'lazada', 'lainnya
 /** Gaya konten yang diizinkan — cermin STYLES di src/pages/AffiliateAutomation.tsx. */
 export const AFFILIATE_STYLES = [
   'UGC Product', 'Product Demo', 'Product Review', 'Unboxing', 'Unboxing POV', 'Review POV',
-  'Pamer Varian Model Berjalan', 'Pamer Varian Pegang Hanger', 'Listicle', 'Comparison', 'Problem Solution', 'Storytelling',
+  'Pamer Varian Model Berjalan', 'Pamer Varian Pegang Hanger', 'Listicle', 'Comparison', 'Problem Solution', 'Storytelling', 'Produk Saja Tanpa Tangan',
 ] as const
 
 /** Cek domain dengan endsWith (bukan includes) supaya shopee.evil.com atau

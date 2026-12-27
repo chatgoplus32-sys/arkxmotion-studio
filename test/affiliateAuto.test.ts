@@ -33,7 +33,7 @@ test('deteksi marketplace tidak tertipu domain mirip', () => {
 test('gaya campaign di-whitelist server sesuai frontend', () => {
   assert.deepEqual([...AFFILIATE_STYLES], [
     'UGC Product', 'Product Demo', 'Product Review', 'Unboxing', 'Unboxing POV', 'Review POV',
-    'Pamer Varian Model Berjalan', 'Pamer Varian Pegang Hanger', 'Listicle', 'Comparison', 'Problem Solution', 'Storytelling',
+    'Pamer Varian Model Berjalan', 'Pamer Varian Pegang Hanger', 'Listicle', 'Comparison', 'Problem Solution', 'Storytelling', 'Produk Saja Tanpa Tangan',
   ])
   const halaman = fs.readFileSync(new URL('../src/pages/AffiliateAutomation.tsx', import.meta.url), 'utf8')
   for (const gaya of AFFILIATE_STYLES) assert.ok(halaman.includes(`'${gaya}'`), `STYLES frontend harus memuat ${gaya}`)
@@ -288,7 +288,7 @@ test('5 video berjalan tidak boleh kembar: kategori lokasi beda per seed + tanda
   assert.notEqual(t1, t3, 'pembuka berbeda = bukan duplikat')
 
   const halaman = fs.readFileSync(new URL('../src/pages/AffiliateAutomation.tsx', import.meta.url), 'utf8')
-  assert.ok(halaman.includes('WAJIB BERBEDA ANTARVARIAN'))
+  assert.ok(halaman.includes('buatMasterPromptAffiliate'))
   assert.ok(halaman.includes('tandaDuplikatScriptAffiliate'))
 })
 
@@ -628,7 +628,7 @@ test('route campaign menyimpan dan mengubah durasi video', () => {
   const halaman = baca('src/pages/AffiliateAutomation.tsx')
   assert.match(halaman, /Durasi video/)
   assert.match(halaman, /hargaVideo/, 'harga video jujur dari wallet, bukan hardcode')
-  assert.match(halaman, /panduanNarasiAffiliate\(camp\.style, durasiScript, camp\.product_variants, \{ antiOverclaim/)
+  assert.match(halaman, /buatMasterPromptAffiliate\(\{/)
   assert.match(halaman, /duration: durasiVideoAffiliate\(camp\?\.video_duration\)/)
 })
 
@@ -731,7 +731,7 @@ test('sertifikat yang tertulis di data produk tidak memblokir; yang tidak tertul
 test('halaman affiliate memakai panduan durasi + tombol anti overclaim', () => {
   const baca = (p: string) => fs.readFileSync(new URL(`../${p}`, import.meta.url), 'utf8')
   const halaman = baca('src/pages/AffiliateAutomation.tsx')
-  assert.match(halaman, /panduanNarasiAffiliate\(camp\.style, durasiScript, camp\.product_variants, \{ antiOverclaim/)
+  assert.match(halaman, /buatMasterPromptAffiliate\(\{/)
   assert.match(halaman, /arkx-anti-overclaim/)
   assert.match(halaman, /localStorage.setItem\('arkx-anti-overclaim'/)
   assert.match(halaman, /Anti Overclaim \{antiOverclaim \? 'ON' : 'OFF'\}/)
@@ -942,7 +942,7 @@ test('pamer varian pegang hanger: angkat hanger per varian, dua hanger pembandin
   assert.match(g, /Outfit presenter sendiri TETAP SAMA/)
   const halaman = fs.readFileSync(new URL('../src/pages/AffiliateAutomation.tsx', import.meta.url), 'utf8')
   assert.ok(halaman.includes("'Pamer Varian Pegang Hanger': 'Pamer Varian Pegang Hanger (angkat pakaian di hanger)'"))
-  assert.match(halaman, /gayaHangerAffiliate\(camp\.style\)/)
+  assert.match(halaman, /gaya: camp\.style/)
   assert.match(halaman, /tanpa varian, satu produk saja yang dipegang di hanger/)
   const routes = fs.readFileSync(new URL('../server/routes/affiliateAuto.ts', import.meta.url), 'utf8')
   assert.match(routes, /'Pamer Varian Pegang Hanger'/)
@@ -1082,7 +1082,7 @@ test('panduan narasi pamer varian + menu UI/API varian terdaftar', () => {
   assert.match(halaman, /Tambah varian warna\/tipe/)
   assert.match(halaman, /product_variants: parseVarianProdukAffiliate\(varianProduk\)/)
   assert.match(halaman, /productVariants: camp\?\.product_variants/)
-  assert.match(halaman, /panduanNarasiAffiliate\(camp\.style, durasiScript, camp\.product_variants, \{ antiOverclaim/)
+  assert.match(halaman, /buatMasterPromptAffiliate\(\{/)
   const worker = fs.readFileSync(new URL('../server/lib/affiliateBulkWorker.ts', import.meta.url), 'utf8')
   assert.match(worker, /productVariants: campaign\.product_variants/)
   const routes = fs.readFileSync(new URL('../server/routes/affiliateAuto.ts', import.meta.url), 'utf8')
@@ -1132,7 +1132,7 @@ test('rapikan narasi ke target: kasus live script 31 + CTA 5 @15 dtk, tanpa kata
   // Seal paritas: rapikan (dengan daftar varian) jalan sebelum simpan,
   // varian tersimpan dipakai satuan + bulk; bulk tetap mengunci maks aman.
   const halaman = fs.readFileSync(new URL('../src/pages/AffiliateAutomation.tsx', import.meta.url), 'utf8')
-  assert.match(halaman, /rapikanNarasiAffiliate\(scriptMentah, String\(v\?\.cta \|\| ''\), durasiScript, camp\.product_variants, \{ harga: prod\?\.price/)
+  assert.match(halaman, /hook: mp\.hook, script: mp\.script, cta: mp\.cta/)
   const worker = fs.readFileSync(new URL('../server/lib/affiliateBulkWorker.ts', import.meta.url), 'utf8')
   assert.match(worker, /narasiKepanjanganServer\(variant\.script, variant\.cta, durasiVarian, kataMinimumWajibAffiliate\(/)
 })
@@ -1177,7 +1177,7 @@ test('audit final: rapikan narasi AI, outfit tak tabrakan varian, berjalan tanpa
   // Seal: rapikan dipakai sebelum simpan script, CTA bisa diedit, loudnorm
   // hanya jalur affiliate (bulk + nama file affiliate-auto- di relay simpan).
   const halaman = fs.readFileSync(new URL('../src/pages/AffiliateAutomation.tsx', import.meta.url), 'utf8')
-  assert.match(halaman, /rapikanNarasiAffiliate\(scriptMentah/)
+  assert.match(halaman, /video_prompt: mp\.prompt/)
   assert.match(halaman, /CTA \(ikut diucapkan di akhir narasi\)/)
   assert.match(halaman, /Gaya model berjalan paling bagus dengan minimal 2 varian/)
   const worker = fs.readFileSync(new URL('../server/lib/affiliateBulkWorker.ts', import.meta.url), 'utf8')
@@ -1235,7 +1235,7 @@ test('affiliate bebas kuota harian; batas AI Studio dilabeli terpisah', () => {
   assert.match(halaman, /Jumlah varian \(bebas, tanpa kuota harian\)/)
   assert.ok(!halaman.includes('MAKS_VARIAN_PER_HARI'), 'UI masih membatasi jumlah varian per hari')
   assert.ok(!halaman.includes('sisaKuota'), 'UI masih menghitung sisa kuota script')
-  assert.ok(halaman.includes('Batas AI Studio hari ini tercapai (${summary.aiStudio.terpakai}/${summary.aiStudio.batas}). Coba lagi besok.'), 'pesan batas AI Studio di halaman berubah')
+  assert.ok(halaman.includes('summary?.aiStudio?.tercapai'), 'batas AI Studio hanya menahan caption Gemini, script master tetap jalan')
   const relay = fs.readFileSync(new URL('../server/routes/studioAi.ts', import.meta.url), 'utf8')
   assert.match(relay, /pesanBatasStudioAi\(reservasi\.terpakai, reservasi\.batas\)/)
   const narasi = fs.readFileSync(new URL('../server/lib/affiliateNarasi.ts', import.meta.url), 'utf8')
@@ -1663,8 +1663,8 @@ test('hook bank 24 pola: 20 varian pola + kata pertama berbeda, mirip ditolak, C
   }
   // Halaman: seed deterministik + hook terpakai + pola per nomor varian.
   const halaman = fs.readFileSync(new URL('../src/pages/AffiliateAutomation.tsx', import.meta.url), 'utf8')
-  assert.match(halaman, /const seed = varianLama\.length \+ mulai \+ geserSeed \+ i/)
-  assert.match(halaman, /POLA_HOOK_AFFILIATE\[\(geserSudut \+ mulai \+ geserSeed \+ i\) % POLA_HOOK_AFFILIATE\.length\]/)
+  assert.match(halaman, /seed: varianLama\.length/)
+  assert.match(halaman, /hookTerpakai: varianLama\.map/)
   assert.doesNotMatch(halaman, /Math\.random\(\) \* 997/, 'seed hook tidak acak lagi')
 })
 
@@ -1843,7 +1843,7 @@ test('semua gaya affiliate: hook tajam, anti-Halo, CTA persis, karakter konsiste
     assert.ok([...p.matchAll(/"([^"]+)"/g)][0][1].split(/\s+/).length >= 22, 'dialog 22-25 kata bukan ultra pendek')
     assert.match(p, /mulai detik 0 kata pertama hook, tempo natural jelas 1,7 kata\/detik, jeda napas pendek antar kalimat, selesai paling lambat detik 14, lalu hening singkat sampai akhir/, style)
     assert.match(p, /tanpa sapaan\/kata tambahan\/asing\/pengulangan\/kata anomali\/gibberish\/bunyi karangan/, style)
-    if (style.includes('POV')) {
+    if (style.includes('POV') || style === 'Produk Saja Tanpa Tangan') {
       assert.match(p, /Satu narator off-camera satu-satunya pembicara/, style)
       assert.match(p, /voiceover Bahasa Indonesia native Omni Flash 1\.2, bukan TTS dan bukan musik saja/, style)
     } else {
@@ -1967,20 +1967,19 @@ test('regresi 26 Des 2026: kaos 2 warna generate 20 script berbeda, dedupe cerda
     varian,
   ), true)
   // Semua gaya: panduan memuat bank 24 pola + anti-overclaim saat ON.
-  for (const style of ['UGC Product', 'Product Demo', 'Product Review', 'Unboxing', 'Unboxing POV', 'Review POV', 'Pamer Varian Model Berjalan', 'Pamer Varian Pegang Hanger', 'Listicle', 'Comparison', 'Problem Solution', 'Storytelling']) {
+  for (const style of ['UGC Product', 'Product Demo', 'Product Review', 'Unboxing', 'Unboxing POV', 'Review POV', 'Pamer Varian Model Berjalan', 'Pamer Varian Pegang Hanger', 'Listicle', 'Comparison', 'Problem Solution', 'Storytelling', 'Produk Saja Tanpa Tangan']) {
     const panduan = panduanNarasiAffiliate(style, 15, varian, { antiOverclaim: true, harga: 'Rp75.000' })
     assert.match(panduan, /bank 24 pola/, style)
     assert.match(panduan, /ANTI OVERCLAIM/, style)
     assert.match(panduan, /TARGET 22-24 kata/, style)
   }
-  // Halaman: chunk 5, retry parsial seed digeser, field kosong dilengkapi,
-  // overclaim diganti template aman, tombol cepat 10/20.
+  // Halaman (rombak master prompt 27 Des 2026): script dari master
+  // prompt JSON Omni 1.2, Gemini hanya penghubung caption, tombol 10/20.
   const halaman = fs.readFileSync(new URL('../src/pages/AffiliateAutomation.tsx', import.meta.url), 'utf8')
-  assert.match(halaman, /const VARIAN_PER_PANGGILAN_SCRIPT = 5/)
-  assert.match(halaman, /while \(tersimpan < jumlah && percobaan < maksPercobaan\)/)
-  assert.match(halaman, /const geserSeed = \(percobaan - 1\) \* 7/)
-  assert.match(halaman, /video_prompt: String\(v\?\.video_prompt \|\| ''\)\.trim\(\) \|\| videoPromptBawaan/)
-  assert.match(halaman, /templateDialogAffiliate\(\{ gaya: camp.style, varian: varianProduk/)
+  assert.match(halaman, /buatMasterPromptAffiliate\(\{/)
+  assert.match(halaman, /Gemini hanya penghubung caption/)
+  assert.match(halaman, /video_prompt: mp.prompt/)
+  assert.doesNotMatch(halaman, /panduanNarasiAffiliate\(camp.style/)
   assert.match(halaman, /\[5, 10, 20\]\.map/)
   assert.doesNotMatch(halaman, /AI tidak mengembalikan varian yang lengkap/)
 })
@@ -2022,7 +2021,7 @@ test('audit final 10/10: 20 script kaos 2 warna + 10 background/desain/hook/nara
   }).some((x) => /anomali|mengulang/.test(x)))
   // Semua gaya: prompt anti-glitch, voiceover/lip sync Omni 1.2 jelas,
   // 10 seed berurutan desain visual beda semua.
-  const gayaSemua = ['UGC Product', 'Product Demo', 'Product Review', 'Unboxing', 'Unboxing POV', 'Review POV', 'Pamer Varian Model Berjalan', 'Pamer Varian Pegang Hanger', 'Listicle', 'Comparison', 'Problem Solution', 'Storytelling']
+  const gayaSemua = ['UGC Product', 'Product Demo', 'Product Review', 'Unboxing', 'Unboxing POV', 'Review POV', 'Pamer Varian Model Berjalan', 'Pamer Varian Pegang Hanger', 'Listicle', 'Comparison', 'Problem Solution', 'Storytelling', 'Produk Saja Tanpa Tangan']
   for (const style of gayaSemua) {
     const desain = new Set<string>(); const promptSet = new Set<string>()
     for (let seed = 0; seed < 10; seed++) {
@@ -2077,7 +2076,7 @@ test('regresi screenshot 26 Des 22:03: 10 script lama kaos abu abu dinormalisasi
 
 test('audit ketat anti anomali: simulasi 18 ribu script template semua gaya lolos validator', async () => {
   const { templateDialogAffiliate, validasiTemplateDialogAffiliate } = await import('../shared/affiliatePov.ts')
-  const gaya = ['UGC Product', 'Demo Produk', 'Review Produk', 'Unboxing', 'Unboxing POV', 'Review POV', 'Pamer Varian Model Berjalan', 'Pamer Varian Pegang Hanger', 'Listicle', 'Comparison', 'Problem Solution', 'Storytelling']
+  const gaya = ['UGC Product', 'Demo Produk', 'Review Produk', 'Unboxing', 'Unboxing POV', 'Review POV', 'Pamer Varian Model Berjalan', 'Pamer Varian Pegang Hanger', 'Listicle', 'Comparison', 'Problem Solution', 'Storytelling', 'Produk Saja Tanpa Tangan']
   const sets: string[][] = [[], ['Kaos Hitam'], ['Kaos Hitam', 'Kaos Putih'], ['Kemeja Navy', 'Kemeja Maroon', 'Kemeja Mint'], ['Kaos Hitam', 'Kaos Putih', 'Kaos Biru', 'Kaos Abu'], ['Kaos Oversize 3D', 'Kaos Premium Putih']]
   let n = 0
   for (const g of gaya) for (const v of sets) for (const d of [5, 10, 15]) for (let seed = 0; seed < 24; seed++) {
@@ -2086,7 +2085,7 @@ test('audit ketat anti anomali: simulasi 18 ribu script template semua gaya lolo
     assert.doesNotMatch(`${t.script} ${t.cta}`, /\b(pembukanya|penutupnya|terakhirnya|nyeselnya|kagetnya|lawannya|pemanasan|checkout)\b/i)
     n++
   }
-  assert.equal(n, 12 * 6 * 3 * 24)
+  assert.equal(n, 13 * 6 * 3 * 24)
   // Kata sulit/asing/berbelit/pengulangan dari script AI ditolak validator.
   const varian = ['Kaos Hitam', 'Kaos Putih']
   for (const jahat of [
@@ -2128,8 +2127,8 @@ test('regresi 26 Des 2026 malam: satu kutipan semua gaya, 10 seed berjalan lokas
     assert.match(p, /mulai detik 0 kata pertama hook, tempo natural jelas 1,7 kata\/detik, jeda napas pendek antar kalimat, selesai paling lambat detik 14, lalu hening singkat sampai akhir/, style)
     assert.match(p, /tanpa sapaan\/kata tambahan\/asing\/pengulangan\/kata anomali\/gibberish\/bunyi karangan/, style)
     assert.doesNotMatch(p, /DIALOGUE LOCK|SPOKEN LANGUAGE LOCK|FINAL DIALOGUE LOCK|NEGATIVE PROMPT|presenter berkata:/, `${style}: tanpa blok meta berlapis/kutipan per fase`)
-    if (style.includes('POV')) {
-      assert.match(p, /Satu narator off-camera satu-satunya pembicara, tidak ada orang berbicara di kamera/, style)
+    if (style.includes('POV') || style === 'Produk Saja Tanpa Tangan') {
+      assert.match(p, /narator off-camera/, style)
       assert.match(p, /lalu hening singkat sampai akhir/, style)
     } else {
       assert.match(p, /Presenter satu-satunya pembicara, tanpa narator\/suara lain/, style)

@@ -81,16 +81,10 @@ test('p2-6: foto gagal/grid gagal jelas tanpa menggeser label; panel storyboard 
   assert.doesNotMatch(PAGE, /berisi 3 foto|panel 3 foto|1 gambar = 3 foto/)
 })
 
-test('p2-7: sudut pertama hook penasaran; anti-duplikat lawan varian lama campaign', () => {
-  const sudut = PAGE.slice(PAGE.indexOf('const SUDUT_VARIAN_SCRIPT'), PAGE.indexOf('const geserSudut'))
-  const daftar = [...sudut.matchAll(/^\s+'([^']+)'/gm)].map((m) => m[1])
-  assert.ok(daftar.length >= 5)
-  assert.match(daftar[0], /hook menantang penasaran/)
-  assert.match(PAGE, /Hook tiap varian wajib menantang dan memancing penasaran/)
-  // Tanda duplikat ditanam dari varian lama + hook lama disebut di prompt
+test('p2-7: master prompt hook menantang; anti-duplikat lawan varian lama campaign', () => {
+  assert.match(PAGE, /buatMasterPromptAffiliate/)
+  assert.match(PAGE, /hookTerpakai: varianLama\.map/)
   assert.match(PAGE, /const varianLama = variants\.filter\(\(v\) => v\.campaign_id === camp\.id\)/)
-  assert.match(PAGE, /new Set<string>\(varianLama\.map/)
-  assert.match(PAGE, /DILARANG mengulang atau meniru hook\/script varian LAMA/)
 })
 
 test('konfirmasi generate modal dalam halaman, bukan dialog bawaan browser', () => {

@@ -104,6 +104,13 @@ export function promptKonsistensiAffiliate(opts: {
   productVariants?: string | string[]
   tingkatSederhana?: number
 }): string {
+  if (String(opts.style || '').trim() === 'Produk Saja Tanpa Tangan') {
+    // Master prompt tersimpan dipakai apa adanya; bila kosong (script
+    // lama/manual) bangun dari script+CTA dengan staging tanpa tangan.
+    if (opts.videoPrompt.trim().includes('"')) return opts.videoPrompt.trim()
+    const norm = normalisasiTemplateDialogAffiliate({ script: opts.script, cta: opts.cta || '', gaya: opts.style, varian: parseVarianProdukAffiliate(opts.productVariants), durasiDetik: opts.durationSeconds, namaProduk: opts.namaProduk, deskripsiProduk: opts.deskripsiProduk, seed: opts.latarSeed }); const dialog = `${norm.script} ${norm.cta}`.trim()
+    return `Video vertikal 9:16 tepat ${opts.durationSeconds || 15} detik, produk saja tanpa tangan dan tanpa orang: produk dari foto referensi tampil besar, kamera bergerak pelan mengelilingi produk, varian berganti satu per satu, tanpa tangan/wajah/badan/grid/poster/teks, anti glitch/morph/flicker, suara jernih dekat mikrofon. voiceover Bahasa Indonesia native Omni Flash 1.2, bukan TTS dan bukan musik saja, Satu narator off-camera satu-satunya pembicara, tidak ada orang berbicara di kamera, tanpa musik, emosi greget semangat tidak lemes. ATURAN SUARA PALING KERAS: dilarang sapaan pembuka; dialog persis satu kutipan utuh mulai detik 0 kata pertama hook, tempo natural jelas 1,7 kata/detik, jeda napas pendek antar kalimat, selesai paling lambat detik 14, lalu hening singkat sampai akhir, tanpa sapaan/kata tambahan/asing/pengulangan/kata anomali/gibberish/bunyi karangan: "${dialog}"`
+  }
   const pov = gayaPovAffiliate(opts.style)
   const berjalan = gayaBerjalanAffiliate(opts.style)
   const hanger = gayaHangerAffiliate(opts.style)
