@@ -4720,7 +4720,7 @@ export default function ImageToVideoPage() {
                     // Simpan berjalan sebagai job latar di server (anti
                     // HTTP 524): beri tanda hidup tiap 30 detik supaya
                     // pembersihan watermark yang lama tidak dikira macet.
-                    onProgress: (detik, stage) => addLog(`⏳ Masih ${stage === 'antre' ? 'antre simpan di server' : stage === 'unduh' ? 'mengunduh hasil dari upstream' : stage === 'simpan-cdn' ? 'menyimpan ke CDN' : 'membersihkan watermark'} (${detik}s) — job sehat, jangan generate ulang...`, 'debug', 'nexabot'),
+                    onProgress: (detik, stage) => addLog(`⏳ Masih ${stage === 'antre' ? 'antre simpan di server' : stage === 'unduh' ? 'mengunduh hasil dari upstream' : stage === 'simpan-cdn' ? 'menyimpan ke CDN' : stage === 'proses-hasil' ? 'memproses hasil di server' : 'membersihkan watermark'} (${detik}s) — job sehat, jangan generate ulang...`, 'debug', 'nexabot'),
                   })
                 if (saved.ok && saved.url) {
                   setStatus((s) => ({ ...s, pct: 100, text: '✅ Selesai!' }))

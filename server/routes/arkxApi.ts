@@ -1684,7 +1684,11 @@ async function kirimHasilNexabotBersih(res: ExpressResponse, refreshed: ArkxTask
   let ext = extDariContentType(contentType)
   let mime = contentType.split(';')[0].trim() || 'video/mp4'
   try {
-    const bersih = await cleanVideoIfVideo(buf, mime, ext)
+    // Hanya Omni Flash 1.2 yang ber-watermark (remover khusus Gemini);
+    // model lain bersih dari upstream, kirim langsung tanpa pembersihan.
+    const bersih = /omni/i.test(String(refreshed.model || ''))
+      ? await cleanVideoIfVideo(buf, mime, ext, { bergerak: true, geminiKhusus: true })
+      : { applied: false, buffer: buf }
     if (bersih.applied) {
       buf = bersih.buffer
       ext = 'mp4'

@@ -6,10 +6,11 @@
 //  1. Buffer hasil benar-benar lewat pipeline; output pipeline yang dipakai.
 //  2. Pipeline gagal (exit ≠ 0 / tidak ada output) → buffer ASLI kembali,
 //     applied=false + alasan — simpan tidak pernah menggantung.
-//  3. Kebijakan 27 Des 2026: yang ber-watermark hanya Omni Flash 1.2
-//     (pembersih standar) dan premium-web (pipeline python); Veo/NexaVids/
-//     HappyWAN/Seedance bersih dari upstream dan disimpan langsung
-//     (pembersih: 'tidak') — membersihkannya hanya memicu HTTP 524.
+//  3. Kebijakan 27 Des 2026 (ditegaskan pemilik): yang ber-watermark
+//     HANYA Omni Flash 1.2 provider ARKX Nxbot (pembersih standar);
+//     Veo/NexaVids/HappyWAN/Seedance/premium-web bersih dari upstream
+//     dan disimpan langsung (pembersih: 'tidak', via 'tidak-perlu'
+//     supaya klien tidak membersihkan ulang di browser).
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, readFileSync, writeFileSync, existsSync } from 'node:fs'
@@ -54,19 +55,22 @@ test('pipeline gagal: buffer asli kembali dengan alasan, bukan throw', async () 
   }
 })
 
-test('segel sumber: hanya Omni + premium-web dibersihkan, model lain simpan langsung', () => {
+test('segel sumber: hanya Omni Flash 1.2 dibersihkan, model lain simpan langsung', () => {
   const route = readFileSync(new URL('../server/routes/nexabot.ts', import.meta.url), 'utf8')
-  // Fallback pembersih standar tetap ada untuk jalur yang membersihkan.
-  assert.match(route, /cleanVideoWithPython\(bufferHasil\)/)
-  assert.match(route, /bersih = await cleanVideoIfVideo\(bufferHasil, sniffedHasil\.mimeType, sniffedHasil\.ext, \{/, 'fallback pembersih standar tetap ada')
-  // Premium-web (HappyWan 45s/Seedance jalur web) tetap pipeline python:
-  // pembersih standar tercatat gemini-exact pada frame 480p tapi logo
-  // masih terlihat (kasus nyata 20 Des 2026).
-  assert.ok(route.includes("/api/premium/jobs/${jobId}/download`, { cookieSaja: true, pembersih: 'python' }"), 'simpan premium-web harus meminta pembersih python')
-  assert.equal((route.match(/pembersih: 'python'/g) || []).length, 1)
-  // Veo, NexaVids, HappyWAN, Seedance 2.5 Flash: bersih dari upstream,
-  // simpan langsung tanpa pembersihan (anti HTTP 524, 27 Des 2026).
-  assert.equal((route.match(/pembersih: 'tidak'/g) || []).length, 4)
+  assert.match(route, /const bersih = await cleanVideoIfVideo\(bufferHasil, sniffedHasil\.mimeType, sniffedHasil\.ext, \{/, 'pembersih standar Omni tetap ada')
+  // Tidak ada lagi jalur pembersih python / pengecualian affiliate-auto:
+  // yang ber-watermark hanya Omni Flash 1.2 (27 Des 2026).
+  assert.equal((route.match(/pembersih: 'python'/g) || []).length, 0)
+  assert.ok(!route.includes("opts.pembersih !== 'tidak' ||"), 'tidak ada pengecualian pembersihan di luar Omni')
+  // Veo, NexaVids, HappyWAN, Seedance 2.5 Flash, premium-web: bersih
+  // dari upstream, simpan langsung tanpa pembersihan.
+  assert.equal((route.match(/pembersih: 'tidak'/g) || []).length, 5)
+  assert.ok(route.includes("/api/premium/jobs/${jobId}/download`, { cookieSaja: true, pembersih: 'tidak' }"), 'simpan premium-web langsung tanpa pembersih')
   assert.ok(route.includes("/seedance25flash/save/:id"), 'route simpan Seedance 2.5 Flash ada')
+  // via 'tidak-perlu' diteruskan ke klien, dan klien menghormatinya:
+  // model tanpa watermark tidak dibersihkan ulang di browser.
+  assert.ok(route.includes("via: 'tidak-perlu'"), 'server menandai tidak-perlu')
+  const klien = readFileSync(new URL('../src/lib/nexabot.ts', import.meta.url), 'utf8')
+  assert.ok(klien.includes("watermarkServer?.via !== 'tidak-perlu'"), 'klien melewati pembersihan browser untuk model tanpa watermark')
   assert.ok(existsSync(new URL('../server/lib/watermarkPython.ts', import.meta.url)))
 })

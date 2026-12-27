@@ -181,7 +181,11 @@ async function finalizeCompletedJob(
   let finalExt = ext
   let finalMime = mimeType
   try {
-    const bersih = await cleanVideoIfVideo(buffer, mimeType, ext)
+    // Hanya Omni Flash 1.2 yang ber-watermark (remover khusus Gemini);
+    // model lain (Veo dll) bersih dari upstream, simpan langsung.
+    const bersih = /omni/i.test(String(row.model || ''))
+      ? await cleanVideoIfVideo(buffer, mimeType, ext, { bergerak: true, geminiKhusus: true })
+      : { applied: false, buffer }
     if (bersih.applied) {
       finalBuffer = bersih.buffer
       finalExt = 'mp4'

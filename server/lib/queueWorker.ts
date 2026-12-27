@@ -477,7 +477,7 @@ export interface FinalizeDeps {
   unduhOmni: (jobId: string) => Promise<Response | null>
   /** Unduh hasil Veo 3.1 (session cookie); null bila upstream menolak. */
   unduhVeo: (jobId: string) => Promise<Response | null>
-  bersihkan: (buf: Buffer, contentType: string) => Promise<CleanVideoResult>
+  bersihkan: (buf: Buffer, contentType: string, sumber: 'omni' | 'veo') => Promise<CleanVideoResult>
   simpan: (buf: Buffer, ext: string, mimeType: string) => Promise<string>
 }
 
@@ -512,7 +512,11 @@ export const finalizeDepsDefault: FinalizeDeps = {
   // mencoba kandidat cookie pool secara berurutan sampai satu diterima.
   unduhOmni: (jobId) => fetchNexabotOmniDownloadSession(jobId, ''),
   unduhVeo: (jobId) => fetchNexabotVeoDownloadSession(jobId, ''),
-  bersihkan: (buf, contentType) => cleanVideoIfVideo(buf, contentType, 'mp4'),
+  // Hanya Omni Flash 1.2 yang ber-watermark: remover khusus Gemini.
+  // Veo bersih dari upstream — simpan langsung tanpa pembersihan.
+  bersihkan: (buf, contentType, sumber) => sumber === 'omni'
+    ? cleanVideoIfVideo(buf, contentType, 'mp4', { bergerak: true, geminiKhusus: true })
+    : Promise.resolve({ buffer: buf, applied: false, via: 'none' as const, reason: 'tidak-perlu: model tanpa watermark' }),
   simpan: simpanHasilDefault,
 }
 
@@ -528,11 +532,12 @@ export async function finalisasiHasilNexabot(
   jobId: string,
   deps: FinalizeDeps = finalizeDepsDefault,
 ): Promise<string | null> {
-  const res = (await deps.unduhOmni(jobId)) ?? (await deps.unduhVeo(jobId))
+  const resOmni = await deps.unduhOmni(jobId)
+  const res = resOmni ?? (await deps.unduhVeo(jobId))
   if (!res) return null
   const contentType = res.headers.get('content-type') || 'video/mp4'
   const mentah = await bacaHasilTerbatas(res)
-  const bersih = await deps.bersihkan(mentah, contentType)
+  const bersih = await deps.bersihkan(mentah, contentType, resOmni ? 'omni' : 'veo')
   const ext = bersih.applied ? 'mp4' : contentType.includes('webm') ? 'webm' : 'mp4'
   const mime = bersih.applied ? 'video/mp4' : contentType.split(';')[0].trim() || 'video/mp4'
   const url = await deps.simpan(bersih.buffer, ext, mime)

@@ -181,7 +181,7 @@ test('segel: route memotong wallet yt_short, worker API resmi + bersih watermark
   const worker = fs.readFileSync('server/lib/shortsWorker.ts', 'utf8')
   assert.match(worker, /autoRefundUsage\('nexabot_usage', 'nexabot_balance'/)
   assert.match(worker, /\/api\/v1\/yt-short/, 'worker memakai API resmi YT Short')
-  assert.match(worker, /cleanVideoIfVideo\(mentah, 'video\/mp4', 'mp4', \{ bergerak: true \}\)/, 'hasil dibersihkan watermark bergerak sebelum disimpan sebagai download utama')
+  assert.match(worker, /cleanVideoIfVideo\(mentah, 'video\/mp4', 'mp4', \{ bergerak: true, geminiKhusus: true \}\)/, 'hasil dibersihkan remover khusus Gemini sebelum disimpan sebagai download utama')
   assert.match(worker, /upstream_job_id/, 'upstream id tersimpan untuk resume pasca-restart')
   const halaman = fs.readFileSync('src/pages/ShortsStudio.tsx', 'utf8')
   for (const needle of ['Script saya sendiri', 'Jumlah gambar / scene', 'Gaya subtitle', 'Kecepatan voice', 'Musik latar', 'Kualitas', 'SubSample', 'Hapus semua', 'deleteShortsJob', 'deleteAllShortsJobs']) {

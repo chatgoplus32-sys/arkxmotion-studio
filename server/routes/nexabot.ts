@@ -9,7 +9,6 @@ import { MAX_UPLOAD_BYTES, resolveMediaType, sniffMediaType, takeUploadSlot } fr
 import { diskPublicUrl, storeMedia } from '../lib/mediaStorage.js'
 import { cleanVideoIfVideo } from '../lib/watermarkCleaner.js'
 import { jaminNarasiAffiliate } from '../lib/affiliateNarasi.js'
-import { cleanVideoWithPython } from '../lib/watermarkPython.js'
 import db from '../db.js'
 import { alertGenerateBerhasil } from '../lib/alerts.js'
 import {
@@ -2747,7 +2746,7 @@ async function prosesSimpanHasilJob(
   userId: number,
   jobId: string,
   upstreamUrl: string,
-  opts: { kunciSaja?: boolean; cookieSaja?: boolean; pembersih?: 'standar' | 'python' | 'tidak' } = {},
+  opts: { kunciSaja?: boolean; cookieSaja?: boolean; pembersih?: 'standar' | 'tidak' } = {},
   onStage: (stage: string) => void = () => {},
 ): Promise<HasilJobSimpan> {
   if (!takeUploadSlot(userId)) {
@@ -2862,7 +2861,7 @@ async function prosesSimpanHasilJob(
     }
 
     // Jalur server ARKX Animasi (sama seperti bulk Affiliate Automation):
-    // hasil video Omni/Veo dibersihkan dari watermark SEBELUM disimpan
+    // hasil video Omni Flash 1.2 dibersihkan dari watermark SEBELUM disimpan
     // permanen — exact Gemini per frame, fallback blur region katalog.
     // Non-video (musik/gambar) dilewati apa adanya oleh cleanVideoIfVideo.
     // Pembersih gagal tidak menggagalkan simpan: video asli tetap disimpan
@@ -2870,43 +2869,32 @@ async function prosesSimpanHasilJob(
     let bufferHasil: Buffer = bufferUnduhan
     let extHasil = sniffedHasil.ext
     let mimeHasil = sniffedHasil.mimeType
-    let watermark: { applied: boolean; via: string; terverifikasi?: boolean; peringatan?: string } = { applied: false, via: 'none' }
-    // ARKXVids/NexaVids: hasil upstream TIDAK ber-watermark (terbukti di web
-    // Nexabot, 27 Des 2026) — pembersihan hanya membuang menit dan memicu
-    // HTTP 524 saat simpan video 30 detik. Simpan langsung apa adanya.
-    onStage('bersih-watermark')
-    if (opts.pembersih !== 'tidak' || String(req.body?.filename || '').startsWith('affiliate-auto-')) try {
-      // NexaVids/HappyWAN/premium-web: pembersih pipeline Python yang sama
-      // dengan jalur motion control RunningHub (lebih menyeluruh dari blur
-      // region dan dari exact Gemini pada frame 480p). Bila pipeline tidak
-      // bisa jalan, jatuh ke pembersih standar di bawah.
-      const video = sniffedHasil.mimeType.startsWith('video/')
-      // Hasil Affiliate Automation selalu lewat remover khusus Gemini di
-      // bawah (bukan pipeline python), apa pun jalur simpan-nya.
-      const hasilAffiliateAwal = String(req.body?.filename || '').startsWith('affiliate-auto-')
-      let bersih = opts.pembersih === 'python' && video && !hasilAffiliateAwal
-        ? await cleanVideoWithPython(bufferHasil)
-        : null
-      if (bersih?.applied) {
-        console.log(`[nexabot-local] save ${jobId} watermark python: bersih (${bersih.buffer.length} bytes)`)
-      } else {
-        if (bersih && !bersih.applied && bersih.reason) {
-          console.warn(`[nexabot-local] save ${jobId} pipeline python tidak membersihkan (${bersih.reason}) — pakai pembersih standar`)
-        }
-        // Hasil Affiliate Automation (nama file affiliate-auto-*) sekalian
-        // dinormalisasi volumenya supaya narasi voiceover jelas terdengar.
+    // Kebijakan watermark (ditegaskan pemilik 27 Des 2026): yang
+    // ber-watermark HANYA Omni Flash 1.2 provider ARKX Nxbot (route
+    // /save standar). Model lain — Veo, NexaVids 2.0/ARKXVids, HappyWAN,
+    // Seedance, premium-web — bersih dari upstream: simpan langsung
+    // apa adanya, tanpa pembersihan di server maupun browser.
+    // via 'tidak-perlu' membedakan ini dari pembersih yang gagal,
+    // supaya klien tidak membersihkan ulang di browser.
+    let watermark: { applied: boolean; via: string; terverifikasi?: boolean; peringatan?: string } =
+      opts.pembersih === 'tidak' ? { applied: false, via: 'tidak-perlu' } : { applied: false, via: 'none' }
+    onStage(opts.pembersih === 'tidak' ? 'proses-hasil' : 'bersih-watermark')
+    if (opts.pembersih !== 'tidak') try {
+        // Hasil Affiliate Automation (nama file affiliate-auto-*, jalur
+        // Omni) sekalian dinormalisasi volumenya supaya narasi
+        // voiceover jelas terdengar.
         const hasilAffiliate = String(req.body?.filename || '').startsWith('affiliate-auto-')
-        bersih = await cleanVideoIfVideo(bufferHasil, sniffedHasil.mimeType, sniffedHasil.ext, {
+        // SEMUA hasil Omni Flash 1.2 (ImageToVideo, Affiliate satuan,
+        // fitur lain yang menyimpan lewat /save) memakai remover khusus
+        // Gemini: sampling rapat, exact+contour per frame, katalog
+        // paksa bila deteksi miss, lintasan ulang sisa>=1, verifikasi
+        // akhir rapat. Seam/blur/sisa = terverifikasi:false+peringatan,
+        // bukan klaim bersih.
+        const bersih = await cleanVideoIfVideo(bufferHasil, sniffedHasil.mimeType, sniffedHasil.ext, {
           normalisasiAudio: hasilAffiliate,
-          // Affiliate semua gaya: remover khusus Gemini (sampling rapat,
-          // exact+contour per frame, katalog paksa bila deteksi miss,
-          // lintasan ulang sisa>=1, verifikasi akhir rapat). Seam/blur/
-          // sisa diteruskan sebagai terverifikasi:false+peringatan ke UI
-          // satuan — bukan klaim bersih.
-          bergerak: hasilAffiliate,
-          geminiKhusus: hasilAffiliate,
+          bergerak: true,
+          geminiKhusus: true,
         })
-      }
       watermark = {
         applied: bersih.applied,
         via: bersih.via,
@@ -3039,7 +3027,7 @@ async function simpanHasilJob(
   res: Response,
   jobId: string,
   upstreamUrl: string,
-  opts: { kunciSaja?: boolean; cookieSaja?: boolean; pembersih?: 'standar' | 'python' | 'tidak' } = {},
+  opts: { kunciSaja?: boolean; cookieSaja?: boolean; pembersih?: 'standar' | 'tidak' } = {},
 ): Promise<Response | void> {
   const userId = req.user?.id
   if (!userId) {
@@ -4357,10 +4345,9 @@ router.get('/premium-web/download/:id', async (req: Request, res: Response) => {
 
 router.post('/premium-web/save/:id', authenticateToken, async (req: AuthRequest, res: Response) => {
   const jobId = String(req.params.id || '')
-  // Pembersih Python yang sama dengan HappyWAN 15 dtk/NexaVids: pembersih
-  // standar tercatat gemini-exact pada frame 480p jalur premium-web, tapi
-  // logo masih terlihat (kasus nyata HappyWAN 45s, 20 Des 2026).
-  await simpanHasilJob(req, res, jobId, `${NEXABOT_BASE}/api/premium/jobs/${jobId}/download`, { cookieSaja: true, pembersih: 'python' })
+  // Model premium-web bukan Omni Flash 1.2: tidak ber-watermark,
+  // simpan langsung tanpa pembersihan (kebijakan 27 Des 2026).
+  await simpanHasilJob(req, res, jobId, `${NEXABOT_BASE}/api/premium/jobs/${jobId}/download`, { cookieSaja: true, pembersih: 'tidak' })
 })
 
 router.get('/premium-web/access', async (req: Request, res: Response) => {

@@ -713,31 +713,26 @@ async function prosesScene(
       return
     }
 
-    // ── Bersihkan watermark upstream (pola Affiliate Automation) ──
-    // Hasil mentah dari ARKX Nxbot berwatermark — tanpa langkah ini tombol
-    // Unduh per scene menyerahkan video berwatermark. Drama Cina memakai
-    // mode bergerak seperti Shorts Studio (deteksi plan berkala +
-    // interpolasi + verifikasi akhir): watermark statis maupun yang
-    // bergeser/berubah ukuran antar-frame sama-sama dibersihkan, dan
-    // hasil bersih inilah yang disimpan sebagai final_url/download utama
-    // serta bahan merge gabungan. Gagal bersih BUKAN gagal scene: video
-    // sudah dibayar, simpan apa adanya — tetapi DITANDAI jujur sebagai
-    // peringatan scene (cleanVideoWatermark tidak throw, ia mengembalikan
-    // applied=false; dulu hasil itu diabaikan diam-diam).
+    // ── Bersihkan watermark upstream: remover khusus Gemini ──
+    // ARKX Animasi & Drama Cina memakai Omni Flash 1.2 ARKX Nxbot, jadi
+    // hasil mentahnya berwatermark Gemini — tanpa langkah ini tombol
+    // Unduh per scene menyerahkan video berwatermark. Remover khusus
+    // Gemini (sampling rapat + exact/contour + katalog paksa +
+    // verifikasi akhir rapat) sama seperti Affiliate Automation.
+    // Gagal/seam/sisa BUKAN gagal scene: video sudah dibayar, simpan
+    // apa adanya — tetapi DITANDAI jujur sebagai peringatan scene.
     let peringatanWatermark = ''
     try {
-      const bersih = await cleanVideoWatermark(
-        videoBuf,
-        input.mode === 'dracin' ? { bergerak: true } : undefined,
-      )
+      const bersih = await cleanVideoWatermark(videoBuf, { bergerak: true, geminiKhusus: true })
       videoBuf = bersih.buffer
       console.log(
         `[animasi-worker] scene ${scene.idx + 1} batch ${batch.id} watermark: ${bersih.via}` +
         (bersih.applied ? '' : ' (TIDAK dibersihkan)') +
         (bersih.reason ? ` — ${String(bersih.reason).slice(0, 160)}` : ''),
       )
-      if (!bersih.applied) {
-        peringatanWatermark = `Peringatan: watermark scene ini belum berhasil dibersihkan otomatis${bersih.reason ? ` (${String(bersih.reason).slice(0, 160)})` : ''}. Video tetap disimpan apa adanya — periksa pojok kanan-bawah sebelum diunggah.`
+      if (!bersih.applied || bersih.terverifikasi === false) {
+        peringatanWatermark = bersih.peringatan
+          || `Peringatan: watermark scene ini belum berhasil dibersihkan otomatis${bersih.reason ? ` (${String(bersih.reason).slice(0, 160)})` : ''}. Video tetap disimpan apa adanya — periksa pojok kanan-bawah sebelum diunggah.`
       }
     } catch (e: any) {
       peringatanWatermark = `Peringatan: watermark scene ini belum berhasil dibersihkan otomatis (${String(e?.message || e).slice(0, 160)}). Video tetap disimpan apa adanya — periksa pojok kanan-bawah sebelum diunggah.`

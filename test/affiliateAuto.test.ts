@@ -2358,11 +2358,11 @@ test('emosi greget + watermark bergerak affiliate semua jalur (27 Des 2026)', ()
   const bulk = fsx.readFileSync(new URL('../server/lib/affiliateBulkWorker.ts', import.meta.url), 'utf8')
   const nexabot = fsx.readFileSync(new URL('../server/routes/nexabot.ts', import.meta.url), 'utf8')
   assert.match(bulk, /bergerak: true/, 'bulk mode bergerak seperti Shorts/Drama Cina')
-  assert.match(nexabot, /bergerak: hasilAffiliate/, 'satuan affiliate mode bergerak')
+  assert.match(nexabot, /bergerak: true/, 'semua Omni mode bergerak remover khusus Gemini')
   // Remover khusus Gemini semua gaya: bulk + relay satuan sama-sama
   // geminiKhusus; seam/blur/sisa diteruskan peringatan, bukan klaim bersih.
   assert.match(bulk, /geminiKhusus: true/, 'bulk remover khusus Gemini')
-  assert.match(nexabot, /geminiKhusus: hasilAffiliate/, 'satuan affiliate remover khusus Gemini')
+  assert.match(nexabot, /geminiKhusus: true/, 'semua Omni termasuk satuan affiliate remover khusus Gemini')
   assert.match(bulk, /bersih\.terverifikasi === false/, 'bulk seam/sisa ditandai peringatan')
   assert.match(nexabot, /terverifikasi: bersih\.terverifikasi/, 'relay meneruskan status verifikasi ke UI satuan')
   const halamanAff = fsx.readFileSync(new URL('../src/pages/AffiliateAutomation.tsx', import.meta.url), 'utf8')

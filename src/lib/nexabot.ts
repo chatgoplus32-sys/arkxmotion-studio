@@ -2226,7 +2226,9 @@ export async function saveNexabotResult(
     const watermarkServer = data.watermark && typeof data.watermark === 'object' ? data.watermark : undefined
     let finalUrl = data.url
     let watermark = watermarkServer
-    if (!watermarkServer?.applied && typeof window !== 'undefined') {
+    // via 'tidak-perlu' = model tanpa watermark (bukan Omni Flash 1.2):
+    // jangan bersihkan di browser, hasil server apa adanya yang final.
+    if (!watermarkServer?.applied && watermarkServer?.via !== 'tidak-perlu' && typeof window !== 'undefined') {
       const outcome = await bersihkanHasilNexabotDiKlien({
         url: data.url,
         jobId,

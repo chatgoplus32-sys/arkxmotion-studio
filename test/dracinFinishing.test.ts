@@ -150,11 +150,11 @@ test('integrasi ffmpeg kecil: 2 scene 720Ã—1280 (satu mono, satu tanpa audio) â†
   }
 })
 
-test('watermark dracin: mode bergerak seperti Shorts, gagal remover ditandai jujur', () => {
+test('watermark dracin: remover khusus Gemini, gagal/seam/sisa ditandai jujur', () => {
   // Scene dracin dibersihkan mode bergerak (statis+bergerak), bukan plan tetap.
-  assert.match(workerSource, /input\.mode === 'dracin' \? \{ bergerak: true \} : undefined/)
+  assert.match(workerSource, /cleanVideoWatermark\(videoBuf, \{ bergerak: true, geminiKhusus: true \}\)/, 'Animasi + Drama Cina remover khusus Gemini')
   // applied=false tidak diabaikan: jadi peringatan scene yang tampil ke member.
-  assert.match(workerSource, /if \(!bersih\.applied\) \{/)
+  assert.match(workerSource, /if \(!bersih\.applied \|\| bersih\.terverifikasi === false\) \{/)
   assert.match(workerSource, /watermark scene ini belum berhasil dibersihkan otomatis/)
   // Peringatan watermark + dialog digabung, tidak saling menimpa.
   assert.match(workerSource, /\[peringatanWatermark, peringatanDialog\]\.filter\(Boolean\)\.join\(' '\)/)

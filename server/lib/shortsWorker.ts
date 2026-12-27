@@ -527,13 +527,14 @@ async function proses(id: number, opts?: { rescue?: boolean }): Promise<void> {
     }
     if (!mentah) throw unduhErr || new Error('Hasil YT Short tidak bisa diunduh dari ARKX Nxbot')
     let bufferHasil = mentah
-    // Watermark gambar scene ikut bergerak kena Ken Burns/parallax, jadi
-    // pembersih mode bergerak (deteksi berkala + interpolasi) — bukan satu
-    // plan tetap. Hasil bersih inilah yang disimpan sebagai download utama;
-    // remover gagal total -> video asli tetap disimpan dan ditandai.
+    // Watermark Gemini gambar scene ikut bergerak kena Ken Burns/parallax:
+    // remover khusus Gemini (sampling rapat + exact/contour + verifikasi
+    // akhir rapat), sama seperti fitur Omni lain. Hasil bersih inilah
+    // yang disimpan sebagai download utama; remover gagal/seam/sisa ->
+    // video asli/seam tetap disimpan dan ditandai peringatan.
     let watermark = { applied: false, via: 'none', reason: '' }
     try {
-      const bersih = await cleanVideoIfVideo(mentah, 'video/mp4', 'mp4', { bergerak: true })
+      const bersih = await cleanVideoIfVideo(mentah, 'video/mp4', 'mp4', { bergerak: true, geminiKhusus: true })
       bufferHasil = bersih.buffer
       watermark = {
         applied: bersih.applied,
