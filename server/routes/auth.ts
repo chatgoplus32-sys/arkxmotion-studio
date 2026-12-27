@@ -349,6 +349,33 @@ router.post('/login', async (req, res: Response) => {
     // password dan cek status juga bekerja setelah login pertama ini.
     normalizeStoredEmail(user)
 
+    // Audit login sukses + alert admin bila mencurigakan (keputusan pemilik:
+    // tanpa batas perangkat). Mencurigakan = >=5 IP berbeda atau >=10 login
+    // dalam 24 jam. Alert didedupe 24 jam per member.
+    try {
+      db.exec(`CREATE TABLE IF NOT EXISTS login_success (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL,
+        ip TEXT, user_agent TEXT, created_at DATETIME DEFAULT CURRENT_TIMESTAMP)`)
+      db.prepare('INSERT INTO login_success (user_id, ip, user_agent) VALUES (?, ?, ?)')
+        .run(user.id, ip, String(req.headers['user-agent'] || '').slice(0, 300))
+      db.prepare("DELETE FROM login_success WHERE created_at < datetime('now', '-30 day')").run()
+      const stat = db.prepare(
+        `SELECT COUNT(*) AS login24, COUNT(DISTINCT ip) AS ip24 FROM login_success
+         WHERE user_id = ? AND created_at >= datetime('now', '-1 day')`,
+      ).get(user.id) as { login24: number; ip24: number }
+      if (user.role !== 'admin' && (stat.ip24 >= 5 || stat.login24 >= 10)) {
+        const sudah = db.prepare(
+          `SELECT id FROM notifications WHERE target = 'admins' AND title = 'Login mencurigakan'
+             AND message LIKE ? AND created_at >= datetime('now', '-1 day') LIMIT 1`,
+        ).get(`%${user.email}%`)
+        if (!sudah) {
+          db.prepare(
+            `INSERT INTO notifications (title, message, type, target) VALUES ('Login mencurigakan', ?, 'info', 'admins')`,
+          ).run(`Member ${user.email}: ${stat.login24} login dari ${stat.ip24} IP berbeda dalam 24 jam. Cek kemungkinan account sharing.`)
+        }
+      }
+    } catch { /* audit tidak boleh menggagalkan login */ }
+
     const token = signAccessToken(user as any)
     const refreshToken = signRefreshToken(user as any)
     storeRefreshSession(user.id, refreshToken, null, true)
