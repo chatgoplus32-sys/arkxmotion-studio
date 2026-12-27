@@ -292,15 +292,42 @@ test('status kuota AI Studio per member: tercapai vs belum, pesan sama dengan 42
   // Member lain tidak ikut terhitung.
   ins.run(ADMIN_ID, 'gemini-3-flash-preview', 'generateContent', 200, 10, now)
 
-  assert.deepEqual(studioQuotaStatus(PRO_ID), { terpakai: 1, batas: 2, sisa: 1, tercapai: false })
+  assert.deepEqual(studioQuotaStatus(PRO_ID), { terpakai: 1, batas: 2, sisa: 1, tercapai: false, resetAt: null })
   ins.run(PRO_ID, 'gemini-tts', 'tts', 200, 10, now)
-  assert.deepEqual(studioQuotaStatus(PRO_ID), { terpakai: 2, batas: 2, sisa: 0, tercapai: true })
+  const penuh = studioQuotaStatus(PRO_ID)
+  assert.equal(penuh.terpakai, 2)
+  assert.equal(penuh.tercapai, true)
+  assert.ok(penuh.resetAt && penuh.resetAt > now, 'resetAt = pemakaian tertua + 24 jam')
   assert.equal(pesanBatasStudioAi(2, 2), 'Batas AI Studio hari ini tercapai (2/2). Coba lagi besok.')
+  assert.match(pesanBatasStudioAi(2, 2, penuh.resetAt), /Kuota bebas lagi mulai .* WIB \(jendela bergulir 24 jam\)/)
 
   const res = await post('gemini-3-flash-preview:generateContent', proToken)
   const json = (await res.json()) as any
   assert.equal(res.status, 429)
-  assert.equal(json.error.message, pesanBatasStudioAi(2, 2))
+  assert.equal(json.error.message, pesanBatasStudioAi(2, 2, penuh.resetAt))
+})
+
+test('TERKUNCI live 27Des: admin bebas cap harian AI Studio, pemakaian tetap tercatat', async () => {
+  db.prepare(
+    "INSERT INTO app_settings (key, value, updated_at) VALUES ('studio_ai_daily_cap', '2', CURRENT_TIMESTAMP)",
+  ).run()
+  const now = Date.now()
+  const ins = db.prepare(
+    'INSERT INTO studio_ai_usage (user_id, model, method, status, ms, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+  )
+  // Admin sudah jauh melewati cap member (live: mentok 500/500).
+  for (let i = 0; i < 5; i++) ins.run(ADMIN_ID, 'gemini-3-flash-preview', 'generateContent', 200, 10, now)
+  const status = studioQuotaStatus(ADMIN_ID)
+  assert.equal(status.bebas, true)
+  assert.equal(status.tercapai, false)
+  assert.equal(status.terpakai, 5, 'pemakaian admin tetap tercatat untuk audit')
+
+  const reservasi = reserveStudioUsage(ADMIN_ID, 'gemini-3-flash-preview', 'generateContent')
+  assert.equal(reservasi.ok, true, 'reservasi admin tidak boleh ditolak cap member')
+
+  const res = await post('gemini-3-flash-preview:generateContent', adminToken)
+  assert.equal(res.status, 200, 'relay admin tetap jalan melewati cap member')
+  await res.text()
 })
 
 // ─── Refund reservasi: job gagal tidak memakan kuota harian ─────────────────

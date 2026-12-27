@@ -484,7 +484,7 @@ export async function buatVoiceoverAffiliate(userId: number, text: string): Prom
   // generate paralel tidak bisa sama-sama lolos melewati cap harian.
   const reservasi = reserveStudioUsage(userId, TTS_MODEL, 'tts')
   if (reservasi.ok === false) {
-    throw new Error(`${pesanBatasStudioAi(reservasi.terpakai, reservasi.batas)} Narasi voiceover dilewati hari ini.`)
+    throw new Error(`${pesanBatasStudioAi(reservasi.terpakai, reservasi.batas, reservasi.resetAt)} Narasi voiceover dilewati hari ini.`)
   }
   const mulai = Date.now()
   let res: globalThis.Response | null = null

@@ -154,6 +154,34 @@ export interface StudioQuotaStatus {
   batas: number
   sisa: number
   tercapai: boolean
+  /** Admin bebas batas harian (kunci server milik operator sendiri);
+   *  pemakaiannya tetap tercatat untuk audit biaya. */
+  bebas?: boolean
+  /** Epoch ms kapan slot tertua keluar dari jendela rolling 24 jam. */
+  resetAt?: number | null
+}
+
+/** Admin memakai kunci server miliknya sendiri — cap harian member tidak
+ *  boleh mengunci operator (bukti live 2026-12-27: admin mentok 500/500
+ *  di tengah uji Drama Cina, semua fallback ikut berhenti). */
+export function studioBebasKuota(userId: number): boolean {
+  try {
+    const row = db.prepare('SELECT role FROM users WHERE id = ?').get(userId) as
+      | { role?: string }
+      | undefined
+    return row?.role === 'admin'
+  } catch {
+    return false
+  }
+}
+
+/** Kapan satu slot kuota bebas lagi: pemakaian tertua dalam jendela + 24 jam. */
+export function studioKuotaResetAt(userId: number): number | null {
+  const dayAgo = Date.now() - 24 * 60 * 60 * 1000
+  const row = db
+    .prepare('SELECT MIN(created_at) AS tertua FROM studio_ai_usage WHERE user_id = ? AND created_at >= ?')
+    .get(userId, dayAgo) as { tertua: number | null } | undefined
+  return row?.tertua ? Number(row.tertua) + 24 * 60 * 60 * 1000 : null
 }
 
 /**
@@ -166,17 +194,33 @@ export interface StudioQuotaStatus {
 export function studioQuotaStatus(userId: number): StudioQuotaStatus {
   const batas = studioDailyCap()
   const terpakai = studioUsageToday(userId)
-  return { terpakai, batas, sisa: Math.max(0, batas - terpakai), tercapai: terpakai >= batas }
+  if (studioBebasKuota(userId)) {
+    return { terpakai, batas, sisa: batas, tercapai: false, bebas: true, resetAt: null }
+  }
+  return {
+    terpakai, batas,
+    sisa: Math.max(0, batas - terpakai),
+    tercapai: terpakai >= batas,
+    resetAt: terpakai >= batas ? studioKuotaResetAt(userId) : null,
+  }
 }
 
-/** Pesan batas tercapai yang sama di semua jalur (relay, narasi, UI). */
-export function pesanBatasStudioAi(terpakai: number, batas: number): string {
-  return `Batas AI Studio hari ini tercapai (${terpakai}/${batas}). Coba lagi besok.`
+/** Pesan batas tercapai yang sama di semua jalur (relay, narasi, UI).
+ *  Jendela kuota rolling 24 jam, bukan reset tengah malam — sebut jam
+ *  bebasnya (WIB) supaya member tidak menebak "besok". */
+export function pesanBatasStudioAi(terpakai: number, batas: number, resetAt?: number | null): string {
+  const dasar = `Batas AI Studio hari ini tercapai (${terpakai}/${batas}).`
+  if (!resetAt) return `${dasar} Coba lagi besok.`
+  const jam = new Intl.DateTimeFormat('id-ID', {
+    timeZone: 'Asia/Jakarta', day: 'numeric', month: 'short',
+    hour: '2-digit', minute: '2-digit', hour12: false,
+  }).format(new Date(resetAt))
+  return `${dasar} Kuota bebas lagi mulai ${jam} WIB (jendela bergulir 24 jam).`
 }
 
 export type ReservasiStudio =
-  | { ok: true; id: number; terpakai: number; batas: number }
-  | { ok: false; terpakai: number; batas: number }
+  | { ok: true; id: number; terpakai: number; batas: number; resetAt?: undefined }
+  | { ok: false; terpakai: number; batas: number; resetAt: number | null }
 
 /**
  * Reservasi satu slot kuota harian SEBELUM memanggil upstream, atomik:
@@ -191,9 +235,12 @@ export type ReservasiStudio =
  */
 export function reserveStudioUsage(userId: number, model: string, method: string): ReservasiStudio {
   const batas = studioDailyCap()
+  const bebas = studioBebasKuota(userId)
   const reservasi = db.transaction((): ReservasiStudio => {
     const terpakai = studioUsageToday(userId)
-    if (terpakai >= batas) return { ok: false, terpakai, batas }
+    if (!bebas && terpakai >= batas) {
+      return { ok: false, terpakai, batas, resetAt: studioKuotaResetAt(userId) }
+    }
     const info = db.prepare(
       'INSERT INTO studio_ai_usage (user_id, model, method, status, ms, created_at) VALUES (?, ?, ?, 0, 0, ?)',
     ).run(userId, model, method, Date.now())

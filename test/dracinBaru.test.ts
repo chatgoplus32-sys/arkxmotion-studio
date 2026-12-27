@@ -621,6 +621,46 @@ test('normalisasi: output Gemini berantakan Scene 1-2 jadi valid (fixture kegaga
   assert.equal(scene.beats[scene.beats.length - 1].end, 15)
 })
 
+test('TERKUNCI live UJI Dracin Lock 27Des: pembicara sah di luar cast scene auto-masuk cast, bukan menolak prompt', () => {
+  // Bukti live: rencana Scene 2 cast [c1,c2], Gemini menulis baris 1
+  // pembicara c3 (sah di cast episode) — validator menolak seluruh
+  // prompt 3x dan tiap repair membakar kuota AI Studio.
+  const scene = bangunSceneDracin({
+    no: 2,
+    beats: [
+      { start: 0, end: 7, en: '{c3} steps between {c1} and {c2}, raising a hand.' },
+      { start: 7, end: 15, en: '{c1} clutches the letter, {c2} backing away.' },
+    ],
+    lines: [
+      { who: 'c3', start: 1, end: 4, text: 'Berhenti, jangan paksa dia membuka surat itu!', delivery_en: 'firm' },
+      { who: 'c1', start: 5, end: 8, text: 'Saya berhak tahu isi surat ini.', delivery_en: 'trembling' },
+    ],
+    narasi: [{ start: 9, end: 12, text: 'Tekanan memuncak di ruangan itu.' }],
+    emosi: 'terpojok', aksi: 'menahan tangan dan menunjukkan surat', turn: 'tokoh ketiga menengahi',
+  }, RENCANA.scenes[1], TOKOH)
+  assert.ok(scene)
+  assert.deepEqual(scene.cast, ['c1', 'c2', 'c3'], 'c3 harus auto-ditambahkan ke cast scene')
+  assert.deepEqual(validasiSceneDracin(scene), [], 'scene harus valid tanpa repair Gemini')
+
+  // Pembicara yang benar-benar tidak dikenal tetap ditolak.
+  const asing = bangunSceneDracin({
+    no: 2,
+    beats: [
+      { start: 0, end: 7, en: '{c1} points at {c2} across the table.' },
+      { start: 7, end: 15, en: '{c2} stands and pushes the chair back.' },
+    ],
+    lines: [
+      { who: 'c9', start: 1, end: 4, text: 'Saya datang membawa kabar penting!', delivery_en: 'loud' },
+      { who: 'c1', start: 5, end: 8, text: 'Siapa kamu sebenarnya?', delivery_en: 'shocked' },
+    ],
+    narasi: [{ start: 9, end: 12, text: 'Ruangan mendadak senyap.' }],
+    emosi: 'kaget', aksi: 'berdiri dan menunjuk pintu', turn: 'orang asing masuk',
+  }, RENCANA.scenes[1], TOKOH)
+  assert.ok(asing)
+  assert.ok(!asing.cast.includes('c9'), 'pembicara asing tidak boleh masuk cast')
+  assert.ok(validasiSceneDracin(asing).some((m) => /bukan anggota cast/.test(m)), 'pembicara asing harus tetap ditolak')
+})
+
 test('repair scene: hanya yang gagal, 5 percobaan internal, alasan spesifik', () => {
   const page = readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '../src/pages/DracinPage.tsx'), 'utf8')
   assert.ok(page.includes('percobaan < 5'), 'repair internal sampai 5 percobaan')

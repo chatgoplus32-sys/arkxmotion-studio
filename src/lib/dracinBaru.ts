@@ -1040,10 +1040,26 @@ export function bangunSceneDracin(
     text: String(l?.text || ''),
     deliveryEn: String(l?.delivery_en || ''),
   }))
+  // Pembicara/tokoh disebut yang SAH di cast episode tetapi belum masuk
+  // cast scene rencana (bukti live "UJI Dracin Lock 27Des": Scene 2
+  // baris 1 pembicara c3 ditolak 3x, seluruh prompt gagal + kuota AI
+  // Studio terbakar tiap repair) ditambahkan otomatis ke cast scene —
+  // sheet-nya ikut terkirim sebagai referensi. Hanya pembicara yang
+  // benar-benar tidak dikenal yang tetap ditolak validasi.
+  const idSah: Set<string> | null = tokoh?.length ? new Set(tokoh.map((t) => t.id)) : null
+  const dikenal = (id: string) => (idSah ? idSah.has(id) : /^c\d+$/.test(id))
+  const cast = [...rencanaScene.cast]
+  const tambahCast = (id: string) => {
+    if (id && dikenal(id) && !cast.includes(id)) cast.push(id)
+  }
+  lines.forEach((l) => tambahCast(l.who))
+  const teksVisual = [mentah.shot_en, mentah.blocking_en, mentah.end_state_en]
+    .concat(beats.map((b) => b.en)).join(' ')
+  ;(teksVisual.match(/\{(c\d+)\}/g) || []).forEach((x) => tambahCast(x.slice(1, -1)))
   const scene: DracinScene = {
     no: Number(mentah.no) || rencanaScene.no,
     locationId: rencanaScene.locationId,
-    cast: [...rencanaScene.cast],
+    cast,
     beat: rencanaScene.beat,
     purpose: rencanaScene.purpose,
     emosi: String(mentah.emosi || rencanaScene.emosi || ''),
@@ -1056,7 +1072,7 @@ export function bangunSceneDracin(
     infoBaru: rencanaScene.infoBaru,
     keluar: rencanaScene.keluar,
     shotEn: String(mentah.shot_en || 'Medium close-up at eye level, vertical composition, static camera, faces close to camera.'),
-    blockingEn: String(mentah.blocking_en || rencanaScene.cast.map((id, i) => `{${id}} stands ${i === 0 ? 'left of frame' : 'right of frame'} facing the other character, eyes on the speaker`).join('; ') + '.'),
+    blockingEn: String(mentah.blocking_en || cast.map((id, i) => `{${id}} stands ${i === 0 ? 'left of frame' : 'right of frame'} facing the other character, eyes on the speaker`).join('; ') + '.'),
     beats: beats.length ? beats : [
       { start: 0, end: 5, en: rencanaScene.aksi || rencanaScene.beat },
       { start: 5, end: 10, en: rencanaScene.turn || rencanaScene.beat },

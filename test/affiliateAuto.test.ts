@@ -1238,9 +1238,9 @@ test('affiliate bebas kuota harian; batas AI Studio dilabeli terpisah', () => {
   assert.ok(!halaman.includes('sisaKuota'), 'UI masih menghitung sisa kuota script')
   assert.ok(halaman.includes('summary?.aiStudio?.tercapai'), 'batas AI Studio hanya menahan caption Gemini, script master tetap jalan')
   const relay = fs.readFileSync(new URL('../server/routes/studioAi.ts', import.meta.url), 'utf8')
-  assert.match(relay, /pesanBatasStudioAi\(reservasi\.terpakai, reservasi\.batas\)/)
+  assert.match(relay, /pesanBatasStudioAi\(reservasi\.terpakai, reservasi\.batas, reservasi\.resetAt\)/)
   const narasi = fs.readFileSync(new URL('../server/lib/affiliateNarasi.ts', import.meta.url), 'utf8')
-  assert.match(narasi, /pesanBatasStudioAi\(reservasi\.terpakai, reservasi\.batas\)/)
+  assert.match(narasi, /pesanBatasStudioAi\(reservasi\.terpakai, reservasi\.batas, reservasi\.resetAt\)/)
 })
 
 // retrigger deploy kuota display

@@ -55,6 +55,8 @@ router.get('/usage', authenticateToken, (req: AuthRequest, res: Response) => {
     used,
     remaining: kuota.sisa,
     tercapai: kuota.tercapai,
+    bebas: !!kuota.bebas,
+    resetAt: kuota.resetAt ?? null,
   })
 })
 
@@ -100,7 +102,7 @@ router.post('/v1beta/models/:target', authenticateToken, async (req: AuthRequest
   if (!reservasi.ok) {
     return res
       .status(429)
-      .json(geminiError(429, pesanBatasStudioAi(reservasi.terpakai, reservasi.batas), 'RESOURCE_EXHAUSTED'))
+      .json(geminiError(429, pesanBatasStudioAi(reservasi.terpakai, reservasi.batas, reservasi.resetAt), 'RESOURCE_EXHAUSTED'))
   }
 
   const queryIndex = req.originalUrl.indexOf('?')
