@@ -767,7 +767,7 @@ export async function cleanVideoIfVideo(
  * katalog. Selalu mengembalikan buffer yang bisa diputar; `applied=false`
  * hanya bila kedua jalur gagal menyiapkan output (buffer asli utuh).
  */
-export async function cleanVideoWatermark(
+async function cleanVideoWatermarkInternal(
   input: Buffer,
   opts?: OpsiBersihWatermark,
 ): Promise<CleanVideoResult> {
@@ -940,4 +940,143 @@ export async function cleanVideoWatermark(
   } finally {
     fs.rmSync(dir, { recursive: true, force: true })
   }
+}
+
+/**
+ * Pembersih berjalan di CHILD PROCESS, bukan di proses API.
+ *
+ * Alasan (insiden 27 Des 2026): detektor sinkron + pipe rawvideo per frame
+ * + buffer video utuh di proses API membuat event loop terblokir —
+ * /api/health/live yang trivial butuh 3-15 detik dan tahap simpan Omni
+ * molor sampai >6 menit, padahal encode-nya sendiri hitungan detik.
+ * Child process memisahkan CPU, memori (PM2 max_memory_restart 512M
+ * hanya menghitung proses API), dan GC dari jalur request.
+ *
+ * Kontrak gagal tetap sama: child gagal/timeout -> buffer asli dengan
+ * applied=false, video yang sudah dibayar tidak pernah hilang.
+ * Matikan dengan WM_CHILD_PROCESS=0 (mis. debugging lokal).
+ */
+const WM_CHILD_AKTIF = process.env.WM_CHILD_PROCESS !== '0' && process.env.WM_IN_CHILD !== '1'
+const WM_CHILD_MAKS = (() => {
+  const n = Number(process.env.WM_CHILD_CONCURRENCY)
+  return Number.isFinite(n) && n > 0 ? Math.min(4, Math.max(1, Math.floor(n))) : 2
+})()
+let wmChildBerjalan = 0
+const wmChildAntre: (() => void)[] = []
+
+async function ambilSlotChild(): Promise<void> {
+  if (wmChildBerjalan < WM_CHILD_MAKS) {
+    wmChildBerjalan++
+    return
+  }
+  await new Promise<void>((r) => wmChildAntre.push(r))
+  wmChildBerjalan++
+}
+
+function lepasSlotChild(): void {
+  wmChildBerjalan--
+  wmChildAntre.shift()?.()
+}
+
+interface HasilChildWatermark {
+  applied: boolean
+  via: WatermarkVia
+  reason?: string
+  terverifikasi?: boolean
+  peringatan?: string
+}
+
+async function cleanVideoWatermarkChild(
+  input: Buffer,
+  opts?: OpsiBersihWatermark,
+): Promise<CleanVideoResult> {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'arkx-wm-child-'))
+  const inFile = path.join(dir, 'in.mp4')
+  const outFile = path.join(dir, 'out.mp4')
+  try {
+    fs.writeFileSync(inFile, input)
+    const childScript = path.join(path.dirname(new URL(import.meta.url).pathname), 'watermarkCleanerChild.ts')
+    if (!fs.existsSync(childScript)) throw new Error('script child pembersih tidak ditemukan')
+    const meta = await new Promise<HasilChildWatermark>((resolve, reject) => {
+      const child = spawn(
+        process.execPath,
+        ['--import', 'tsx', childScript, inFile, outFile, JSON.stringify(opts ?? {})],
+        {
+          stdio: ['ignore', 'pipe', 'pipe'],
+          env: { ...process.env, WM_IN_CHILD: '1' },
+        },
+      )
+      let stdout = ''
+      let stderr = ''
+      // Batas proses FFmpeg di dalam child 10 menit per tahap; beri
+      // margin untuk sampling + lintasan ulang geminiKhusus.
+      const timer = setTimeout(() => child.kill('SIGKILL'), BATAS_PROSES_MS * 3)
+      child.stdout.on('data', (d) => { stdout += d.toString() })
+      child.stderr.on('data', (d) => { stderr = (stderr + d.toString()).slice(-2000) })
+      child.on('error', (e) => { clearTimeout(timer); reject(e) })
+      child.on('close', (code) => {
+        clearTimeout(timer)
+        const barisTerakhir = stdout.trim().split('\n').filter(Boolean).pop() || ''
+        try {
+          resolve(JSON.parse(barisTerakhir) as HasilChildWatermark)
+        } catch {
+          reject(new Error(`child pembersih keluar ${code}: ${stderr.slice(-300) || barisTerakhir.slice(-200)}`))
+        }
+      })
+    })
+    if (!meta.applied) {
+      return {
+        buffer: input,
+        applied: false,
+        via: meta.via || 'none',
+        reason: meta.reason,
+        ...(meta.terverifikasi !== undefined ? { terverifikasi: meta.terverifikasi } : {}),
+        ...(meta.peringatan ? { peringatan: meta.peringatan } : {}),
+      }
+    }
+    const buffer = fs.readFileSync(outFile)
+    if (!buffer.length) throw new Error('Hasil pembersihan child kosong')
+    return {
+      buffer,
+      applied: true,
+      via: meta.via,
+      reason: meta.reason,
+      ...(meta.terverifikasi !== undefined ? { terverifikasi: meta.terverifikasi } : {}),
+      ...(meta.peringatan ? { peringatan: meta.peringatan } : {}),
+    }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+}
+
+export async function cleanVideoWatermark(
+  input: Buffer,
+  opts?: OpsiBersihWatermark,
+): Promise<CleanVideoResult> {
+  if (!WM_CHILD_AKTIF) return cleanVideoWatermarkInternal(input, opts)
+  await ambilSlotChild()
+  try {
+    return await cleanVideoWatermarkChild(input, opts)
+  } catch (e: any) {
+    const reason = `child pembersih gagal: ${String(e?.message || e).slice(0, 240)}`
+    return {
+      buffer: input,
+      applied: false,
+      via: 'none',
+      reason,
+      ...(opts?.geminiKhusus
+        ? { terverifikasi: false, peringatan: peringatanWatermarkBelumBersih(reason.slice(0, 160)) }
+        : {}),
+    }
+  } finally {
+    lepasSlotChild()
+  }
+}
+
+/** Dipakai entry child process (watermarkCleanerChild.ts) saja. */
+export async function cleanVideoWatermarkDiChild(
+  input: Buffer,
+  opts?: OpsiBersihWatermark,
+): Promise<CleanVideoResult> {
+  return cleanVideoWatermarkInternal(input, opts)
 }
