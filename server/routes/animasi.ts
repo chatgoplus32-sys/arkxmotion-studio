@@ -12,7 +12,7 @@ import { Router, Response, NextFunction } from 'express'
 import db from '../db.js'
 import { authenticateToken, AuthRequest } from '../middleware/auth.js'
 import { getLicenseState } from '../lib/license.js'
-import { antrekanFinishingUlangScene, antrekanUlangSceneBatch, kickAnimasiBatch, type AnimasiInput } from '../lib/animasiWorker.js'
+import { antrekanFinishingUlangScene, antrekanUlangSceneBatch, batchAktifUntukMode, kickAnimasiBatch, type AnimasiInput } from '../lib/animasiWorker.js'
 import { ALLOWED_VOICES, DELIVERY } from '../lib/geminiTts.js'
 import { SHORTS_SUB_COLORS } from '../lib/shortsWorker.js'
 
@@ -92,8 +92,9 @@ function batchMilik(id: number, userId: number): any | null {
 router.post('/batches', authenticateToken, requireProAnimasi, (req: AuthRequest, res: Response) => {
   try {
     const userId = req.user!.id
-    const aktif = db.prepare("SELECT id FROM animasi_batch WHERE user_id = ? AND status IN ('queued','running','stopping') LIMIT 1").get(userId)
-    if (aktif) return res.status(429).json({ error: 'Masih ada batch ARKX Animasi yang sedang diproses — tunggu selesai atau hentikan dulu.' })
+    // Satu batch Animasi aktif per user; episode Drama Cina yang berjalan
+    // tidak memblokir Animasi (lane kosong harus terisi, bukan menunggu).
+    if (batchAktifUntukMode(userId, 'animasi')) return res.status(429).json({ error: 'Masih ada batch ARKX Animasi yang sedang diproses — tunggu selesai atau hentikan dulu.' })
 
     const scenesRaw = Array.isArray(req.body?.scenes) ? req.body.scenes : []
     if (!scenesRaw.length || scenesRaw.length > MAKS_SCENE) {

@@ -765,9 +765,14 @@ async function prosesScene(
           refund(usageId)
           throw new Error('Semua jalur ARKX Nxbot sibuk lebih dari 10 menit — saldo direfund, coba lagi nanti.')
         }
+        // Tidur retry DIBATASI 5 detik: submit berikutnya memeriksa latch
+        // lane secara lokal dulu (tanpa menembak upstream bila semua lane
+        // sibuk), jadi retry rapat aman dan lane yang baru bebas langsung
+        // terisi scene berikutnya (selesai-ganti), bukan menunggu sampai
+        // 60 detik sementara lane kosong terlihat di admin.
         const cek = nexabotOmniSessionAvailability()
-        if (cek.ok === false) await tidur(Math.min(Math.max((cek.retryAfterSeconds ?? 15) * 1000, 5_000), 60_000))
-        else await tidur(5_000)
+        if (cek.ok === false) await tidur(Math.min(Math.max((cek.retryAfterSeconds ?? 5) * 1000, 2_000), 5_000))
+        else await tidur(2_000)
         if (batchBerhenti(batch.id)) {
           refund(usageId)
           simpanScene(scene.id, { status: 'stopped', error: 'Dihentikan operator; saldo direfund.' })
@@ -1254,6 +1259,31 @@ export async function gabungBatchSelesai(batchId: number): Promise<string> {
     throw new Error('Batch berubah selama penggabungan (ada scene yang diantrekan ulang) — tunggu scene selesai lalu gabungkan lagi.')
   }
   return mergedUrl
+}
+
+/**
+ * Batch aktif milik user UNTUK MODE INI saja. Tabel animasi_batch dipakai
+ * bersama ARKX Animasi dan Drama Cina; cek aktif tanpa mode membuat
+ * Animasi menunggu giliran selama episode dracin berjalan walau lane
+ * cookie kosong (live 28 Des 2026: dracin memakai 2 lane, Animasi
+ * terblokir, 4 lane terlihat kosong di admin). Satu batch aktif per mode
+ * tetap dijaga (anti dobel belanja mode yang sama); mode lain boleh
+ * jalan bersamaan dan scene keduanya bersaing lane sehat lewat latch
+ * lane + retry submit, jadi lane kosong langsung terisi.
+ */
+export function batchAktifUntukMode(userId: number, mode: 'animasi' | 'dracin'): boolean {
+  const row = mode === 'dracin'
+    ? db.prepare(
+      `SELECT id FROM animasi_batch
+       WHERE user_id = ? AND status IN ('queued','running','stopping')
+         AND json_extract(input_json, '$.mode') = 'dracin' LIMIT 1`,
+    ).get(userId)
+    : db.prepare(
+      `SELECT id FROM animasi_batch
+       WHERE user_id = ? AND status IN ('queued','running','stopping')
+         AND COALESCE(json_extract(input_json, '$.mode'), 'animasi') <> 'dracin' LIMIT 1`,
+    ).get(userId)
+  return !!row
 }
 
 /** Picu pemrosesan segera setelah batch dibuat/di-retry. */

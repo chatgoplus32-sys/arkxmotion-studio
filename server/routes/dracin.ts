@@ -13,7 +13,7 @@ import { Router, Response } from 'express'
 import db from '../db.js'
 import { authenticateToken, AuthRequest } from '../middleware/auth.js'
 import { getLicenseState } from '../lib/license.js'
-import { antrekanFinishingUlangScene, antrekanUlangSceneBatch, gabungBatchSelesai, kickAnimasiBatch, type AnimasiInput, type MediaTokoh } from '../lib/animasiWorker.js'
+import { antrekanFinishingUlangScene, antrekanUlangSceneBatch, batchAktifUntukMode, gabungBatchSelesai, kickAnimasiBatch, type AnimasiInput, type MediaTokoh } from '../lib/animasiWorker.js'
 import { SHORTS_SUB_COLORS } from '../lib/shortsWorker.js'
 import { cekSaldoUntukGenerate } from './nexabotWallet.js'
 import { bolehRetrySceneDracin, batchMasihMemprosesDracin, MAKS_PROMPT_SCENE_DRACIN } from '../../shared/dracinSafety.js'
@@ -180,8 +180,9 @@ function batchMilik(id: number, userId: number): any | null {
 router.post('/batches', authenticateToken, requireProDracin, (req: AuthRequest, res: Response) => {
   try {
     const userId = req.user!.id
-    const aktif = db.prepare("SELECT id FROM animasi_batch WHERE user_id = ? AND status IN ('queued','running','stopping') LIMIT 1").get(userId)
-    if (aktif) return res.status(429).json({ error: 'Masih ada batch yang sedang diproses — tunggu selesai atau hentikan dulu.' })
+    // Satu episode Drama Cina aktif per user; batch ARKX Animasi yang
+    // berjalan tidak memblokir Drama Cina (lane kosong harus terisi).
+    if (batchAktifUntukMode(userId, 'dracin')) return res.status(429).json({ error: 'Masih ada episode Drama Cina yang sedang diproses — tunggu selesai atau hentikan dulu.' })
 
     const scenesRaw = Array.isArray(req.body?.scenes) ? req.body.scenes : []
     if (scenesRaw.length !== JUMLAH_SCENE) {
