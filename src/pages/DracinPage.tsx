@@ -479,6 +479,12 @@ export default function DracinPage() {
   // reload); 'lokal' = blob di perangkat ini saja, wajib diunduh sekarang.
   const [omniMerged, setOmniMerged] = useState<{ url: string; scenes: number; lengkap: boolean; sumber: 'server' | 'lokal' } | null>(null);
   const dracinBatchIdRef = useRef<number | null>(null);
+  // Semua fetch batch server WAJIB bertimeout: satu request status
+  // yang menggantung pernah membekukan panel Affiliate selamanya
+  // (guard poll tidak pernah lepas). Pola sama dicegah di sini.
+  const fetchBatchDracin = (url: string, init: RequestInit = {}, timeoutMs = 30_000) =>
+    fetch(url, { ...init, signal: AbortSignal.timeout(timeoutMs) });
+  const dracinPollJalanRef = useRef(false);
   const dracinPollRef = useRef<ReturnType<typeof setInterval> | null>(null);
   /** Lupakan batch episode lama saat cerita/tokoh/episode direset, supaya
    *  reload tidak menghidupkan gabungan+Lanjut milik episode sebelumnya.
@@ -1116,7 +1122,7 @@ export default function DracinPage() {
         // persisten; blob mentah tidak pernah disimpan ke localStorage.
         for (let coba = 0; coba < 2 && !urlSheetPersistenDracin(finalUrl); coba++) {
           try {
-            const dl = await fetch(url);
+            const dl = await fetch(url, { signal: AbortSignal.timeout(60_000) });
             if (!dl.ok) break;
             const blob = await dl.blob();
             const up = await uploadBlobToCdn(new File([blob], `dracin-sheet-${tokoh.id}.png`, { type: blob.type || 'image/png' }), `dracin-sheet-${tokoh.id}.png`);
@@ -1594,10 +1600,10 @@ export default function DracinPage() {
       setOmniBatchStatus(`Menggabungkan scene + finishing ${labelFinishingDracin} (kompres tajam, audio native tanpa subtitle) di server…`);
       let catatanServer = '';
       try {
-        const res = await fetch(`/api/dracin/batches/${batchId}/merge`, {
+        const res = await fetchBatchDracin(`/api/dracin/batches/${batchId}/merge`, {
           method: 'POST',
           headers: { Authorization: `Bearer ${authToken}` },
-        });
+        }, 120_000);
         const data = await res.json().catch(() => null);
         if (!res.ok || !data?.merged_url) throw new Error(data?.error || 'Gagal menggabung di server');
         const jumlahDone = data.batch?.scenes?.filter((x: any) => x.status === 'done').length ?? doneUrls.length;
@@ -1637,10 +1643,12 @@ export default function DracinPage() {
   const pantauBatchServerDracin = (batchId: number) => {
     if (dracinPollRef.current) clearInterval(dracinPollRef.current);
     const tick = async () => {
+      if (dracinPollJalanRef.current) return;
+      dracinPollJalanRef.current = true;
       try {
-        const res = await fetch(`/api/dracin/batches/${batchId}`, {
+        const res = await fetchBatchDracin(`/api/dracin/batches/${batchId}`, {
           headers: { Authorization: `Bearer ${authToken}` },
-        });
+        }, 10_000);
         const data = await res.json().catch(() => null);
         const batch = data?.batch;
         if (!res.ok || !batch) throw new Error(data?.error || `HTTP ${res.status}`);
@@ -1680,6 +1688,8 @@ export default function DracinPage() {
         // tidak ditagih ulang.
         const pesanToken = pesanTokenKedaluwarsaDracin(e);
         setOmniBatchStatus(pesanToken || `Memantau server… (${e?.message || 'jaringan'})`);
+      } finally {
+        dracinPollJalanRef.current = false;
       }
     };
     void tick();
@@ -1691,7 +1701,7 @@ export default function DracinPage() {
     if (!batchId || !authToken) return;
     setOmniBatchStatus('Menghentikan batch di server…');
     try {
-      await fetch(`/api/dracin/batches/${batchId}/stop`, {
+      await fetchBatchDracin(`/api/dracin/batches/${batchId}/stop`, {
         method: 'POST',
         headers: { Authorization: `Bearer ${authToken}` },
       });
@@ -1745,7 +1755,7 @@ export default function DracinPage() {
       // terpasang" di modal, jadi yang diperingatkan = yang dikirim.
       const { mediaByScene } = hitungMediaDracin(dracinScenes, fotoPerTokoh);
       setOmniBatchStatus('Membuat batch di server…');
-      const res = await fetch('/api/dracin/batches', {
+      const res = await fetchBatchDracin('/api/dracin/batches', {
         method: 'POST',
         headers: { Authorization: `Bearer ${authToken}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -1807,7 +1817,7 @@ export default function DracinPage() {
     setAppError('');
     try {
       for (const idx of failedIdx) {
-        const res = await fetch(`/api/dracin/batches/${batchId}/retry-scene`, {
+        const res = await fetchBatchDracin(`/api/dracin/batches/${batchId}/retry-scene`, {
           method: 'POST',
           headers: { Authorization: `Bearer ${authToken}`, 'Content-Type': 'application/json' },
           body: JSON.stringify({ idx }),

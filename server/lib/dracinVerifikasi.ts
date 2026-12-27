@@ -22,7 +22,11 @@
  */
 import {
   alasanTranskripAffiliate,
+  anomaliEkorSajaAffiliate,
+  bisukanEkorAudioAffiliate,
+  estimasiTitikPotongEkor,
   kataNormalAffiliate,
+  probeAudioAsliAffiliate,
   transkripAudioAsliAffiliate,
 } from './affiliateNarasi.js'
 
@@ -160,4 +164,60 @@ export async function verifikasiAudioSceneDracin(
   }
   const nilai = nilaiTranskripDracin(transkrip, diharapkan)
   return { ok: nilai.ok, transkrip, alasan: nilai.alasan }
+}
+
+export interface HasilBersihEkorDracin {
+  ok: boolean
+  buffer: Buffer
+  catatan: string
+}
+
+export interface DepsBersihEkorDracin {
+  transkripAudioAsli?: (video: Buffer, userId: number) => Promise<string>
+  bisukanEkor?: (video: Buffer, titikDetik: number) => Promise<Buffer>
+  durasiDetik?: number
+}
+
+/**
+ * Anomali HANYA ekor sesudah dialog terakhir (dialog+narasi utuh,
+ * lalu pengulangan/gibberish mengisi sisa durasi — pola terbukti
+ * Affiliate 27 Des 2026): bisukan ekornya di finishing dan buktikan
+ * dengan transkrip ulang audit dracin, selesai TANPA generate ulang
+ * scene berbayar. Anomali lain (sapaan, improvisasi, loop tengah,
+ * dialog tidak utuh) bukan kandidat: ok=false, pemanggil lanjut ke
+ * retry dialog seperti sebelumnya. Gagal verifikasi = gagal aman,
+ * buffer asli dipertahankan.
+ */
+export async function bersihkanEkorSceneDracin(
+  video: Buffer,
+  userId: number,
+  teksDiharapkan: string,
+  transkrip: string,
+  deps: DepsBersihEkorDracin = {},
+): Promise<HasilBersihEkorDracin> {
+  const gagal = (catatan: string): HasilBersihEkorDracin => ({ ok: false, buffer: video, catatan })
+  const ekorSaja = anomaliEkorSajaAffiliate(transkrip || '', teksDiharapkan || '')
+  if (!ekorSaja) return gagal('bukan anomali ekor-saja')
+  try {
+    const durasi = deps.durasiDetik ?? (await probeAudioAsliAffiliate(video)).durasiDetik
+    if (!(durasi > 1)) return gagal('durasi scene tidak terbaca')
+    const titikAwal = estimasiTitikPotongEkor(ekorSaja.kataDialog, ekorSaja.kataTotal, [], durasi)
+    if (titikAwal === null) return gagal('titik potong ekor tidak aman')
+    for (const geser of [0, 0.35, 0.7]) {
+      const titik = titikAwal + geser
+      if (titik > durasi - 0.2) break
+      const dibisukan = await (deps.bisukanEkor || bisukanEkorAudioAffiliate)(video, titik)
+      const transkripUlang = await (deps.transkripAudioAsli || transkripAudioAsliAffiliate)(dibisukan, userId)
+      if (nilaiTranskripDracin(transkripUlang, teksDiharapkan).ok) {
+        return {
+          ok: true,
+          buffer: dibisukan,
+          catatan: `ekor sesudah dialog terakhir dibisukan di finishing pada detik ${titik.toFixed(2)} (ekor: ${ekorSaja.ekor.slice(0, 60)}) — transkrip ulang cocok dialog/narasi, tanpa generate ulang`,
+        }
+      }
+    }
+    return gagal('verifikasi transkrip ulang sesudah bisukan ekor belum cocok')
+  } catch (e: any) {
+    return gagal(`bisukan ekor gagal (${String(e?.message || e).slice(0, 140)})`)
+  }
 }

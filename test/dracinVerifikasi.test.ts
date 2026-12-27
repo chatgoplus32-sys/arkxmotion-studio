@@ -128,3 +128,50 @@ test('teks diharapkan dari voiceover: label pembicara dibuang, kutipan persis di
   )
   assert.equal(teksDiharapkanDariVoiceoverDracin(''), '')
 })
+
+test('bersihkan ekor dracin: ekor sesudah dialog utuh dibisukan + verifikasi, tanpa generate ulang', async () => {
+  const { bersihkanEkorSceneDracin } = await import('../server/lib/dracinVerifikasi.ts')
+  const hasil = await bersihkanEkorSceneDracin(
+    Buffer.from('video'), 1, DIALOG,
+    `${DIALOG} Sini yang pertama gibberish ekor`,
+    {
+      durasiDetik: 15,
+      bisukanEkor: async (v: Buffer) => Buffer.concat([v, Buffer.from('-mute')]),
+      transkripAudioAsli: async () => DIALOG,
+    },
+  )
+  assert.equal(hasil.ok, true)
+  assert.match(hasil.catatan, /dibisukan di finishing/)
+  assert.equal(hasil.buffer.toString(), 'video-mute')
+})
+
+test('bersihkan ekor dracin: improvisasi/loop tengah bukan kandidat, buffer asli utuh', async () => {
+  const { bersihkanEkorSceneDracin } = await import('../server/lib/dracinVerifikasi.ts')
+  for (const transkrip of [
+    'Halo semuanya selamat datang di drama ini saksikan terus ya',
+    'Kamu pikir aku masih istri miskin yang bisa kamu hina hina hina lihat siapa pemilik perusahaan ini sebenarnya',
+  ]) {
+    const hasil = await bersihkanEkorSceneDracin(Buffer.from('video'), 1, DIALOG, transkrip, {
+      durasiDetik: 15,
+      bisukanEkor: async () => { throw new Error('tidak boleh dipanggil') },
+      transkripAudioAsli: async () => DIALOG,
+    })
+    assert.equal(hasil.ok, false)
+    assert.equal(hasil.buffer.toString(), 'video')
+  }
+})
+
+test('bersihkan ekor dracin: verifikasi ulang gagal = gagal aman buffer asli', async () => {
+  const { bersihkanEkorSceneDracin } = await import('../server/lib/dracinVerifikasi.ts')
+  const hasil = await bersihkanEkorSceneDracin(
+    Buffer.from('video'), 1, DIALOG,
+    `${DIALOG} ekor gibberish panjang sekali`,
+    {
+      durasiDetik: 15,
+      bisukanEkor: async (v: Buffer) => v,
+      transkripAudioAsli: async () => 'transkrip rusak total tidak cocok',
+    },
+  )
+  assert.equal(hasil.ok, false)
+  assert.equal(hasil.buffer.toString(), 'video')
+})

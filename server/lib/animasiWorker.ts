@@ -59,7 +59,7 @@ import { cleanVideoWatermark } from './watermarkCleaner.js'
 import { isAdminUser } from './nexabotChargeTicket.js'
 import { amankanPromptAwalDracin, catatanRetrySafetyDracin, ditolakSafetyFilterDracin, lembutkanPromptSafetyDracin, MAKS_PROMPT_PAYLOAD_DRACIN, MAKS_RETRY_SAFETY_DRACIN, PESAN_SAFETY_FINAL_DRACIN } from '../../shared/dracinSafety.js'
 import { fetchAman } from './unduhAman.js'
-import { teksDiharapkanDariVoiceoverDracin, verifikasiAudioSceneDracin } from './dracinVerifikasi.js'
+import { bersihkanEkorSceneDracin, teksDiharapkanDariVoiceoverDracin, verifikasiAudioSceneDracin } from './dracinVerifikasi.js'
 
 const APP_URL = (process.env.APP_URL || 'https://arkxmotion-studio.win').replace(/\/+$/, '')
 const TICK_MS = 5_000
@@ -749,6 +749,18 @@ async function prosesScene(
     if (input.mode === 'dracin') {
       const diharapkan = teksDiharapkanDariVoiceoverDracin(input.scenes[scene.idx]?.voiceover || '')
       const verifikasi = await verifikasiAudioSceneDracin(videoBuf, batch.user_id, diharapkan)
+      // Anomali hanya ekor sesudah dialog terakhir: bisukan di
+      // finishing + verifikasi transkrip ulang, selesai tanpa
+      // generate ulang scene berbayar (pola terbukti Affiliate).
+      if (!verifikasi.ok && verifikasi.transkrip) {
+        const bersihEkor = await bersihkanEkorSceneDracin(videoBuf, batch.user_id, diharapkan, verifikasi.transkrip)
+        if (bersihEkor.ok) {
+          videoBuf = bersihEkor.buffer
+          console.log(`[dracin] scene ${scene.idx + 1} batch ${batch.id}: ${bersihEkor.catatan}`)
+          verifikasi.ok = true
+          verifikasi.alasan = null
+        }
+      }
       if (!verifikasi.ok && upayaDialog < 1 && !batchBerhenti(batch.id)) {
         refund(usageId)
         simpanScene(scene.id, { status: 'generating', usage_id: null, upstream_job_id: '', upstream_account_id: '', error: `Dialog scene belum cocok (${verifikasi.alasan || 'transkrip menyimpang'}) — mengulang otomatis sekali dengan kunci dialog persis…` })

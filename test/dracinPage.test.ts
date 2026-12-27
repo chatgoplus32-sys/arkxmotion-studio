@@ -353,3 +353,11 @@ test('dracin UI: error dekat aksi, scene tidak dobel, fallback merge lokal, simp
   assert.ok(PAGE.includes('tersimpan lokal di browser ini (bukan di server)'), 'simpanan cerita/prompt lokal harus jujur')
   assert.ok(PAGE.includes('jangan tutup tab sampai selesai'), 'progres merge lokal tidak boleh bilang tab boleh ditutup')
 })
+
+test('panel batch dracin: poll + fetch batch bertimeout, guard in-flight', () => {
+  assert.match(PAGE, /fetchBatchDracin/)
+  assert.match(PAGE, /AbortSignal\.timeout\(timeoutMs\)/)
+  assert.match(PAGE, /dracinPollJalanRef/)
+  assert.doesNotMatch(PAGE, /await fetch\(`\/api\/dracin\/batches/)
+  assert.doesNotMatch(PAGE, /await fetch\('\/api\/dracin\/batches'/)
+})
