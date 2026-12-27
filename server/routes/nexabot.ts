@@ -2735,7 +2735,7 @@ async function simpanHasilJob(
   res: Response,
   jobId: string,
   upstreamUrl: string,
-  opts: { kunciSaja?: boolean; cookieSaja?: boolean; pembersih?: 'standar' | 'python' } = {},
+  opts: { kunciSaja?: boolean; cookieSaja?: boolean; pembersih?: 'standar' | 'python' | 'tidak' } = {},
 ): Promise<Response | void> {
   const auth = resolveUpstreamAuth(req, { bacaSaja: true, jobId, kunciSaja: opts.kunciSaja, cookieSaja: opts.cookieSaja })
   if (jobId && !jobServerBolehDiakses(req, auth, jobId)) {
@@ -2825,7 +2825,10 @@ async function simpanHasilJob(
     let extHasil = sniffedHasil.ext
     let mimeHasil = sniffedHasil.mimeType
     let watermark: { applied: boolean; via: string; terverifikasi?: boolean; peringatan?: string } = { applied: false, via: 'none' }
-    try {
+    // ARKXVids/NexaVids: hasil upstream TIDAK ber-watermark (terbukti di web
+    // Nexabot, 27 Des 2026) — pembersihan hanya membuang menit dan memicu
+    // HTTP 524 saat simpan video 30 detik. Simpan langsung apa adanya.
+    if (opts.pembersih !== 'tidak') try {
       // NexaVids/HappyWAN/premium-web: pembersih pipeline Python yang sama
       // dengan jalur motion control RunningHub (lebih menyeluruh dari blur
       // region dan dari exact Gemini pada frame 480p). Bila pipeline tidak
@@ -3345,7 +3348,7 @@ router.get('/nexavids/download/:id', async (req: Request, res: Response) => {
 
 router.post('/nexavids/save/:id', authenticateToken, async (req: AuthRequest, res: Response) => {
   const jobId = String(req.params.id || '')
-  await simpanHasilJob(req, res, jobId, `${NEXABOT_BASE}/api/v1/premium/${jobId}/download`, { kunciSaja: true, pembersih: 'python' })
+  await simpanHasilJob(req, res, jobId, `${NEXABOT_BASE}/api/v1/premium/${jobId}/download`, { kunciSaja: true, pembersih: 'tidak' })
 })
 
 // ── HappyWAN 2.0 (model "happywan" di POST /api/v1/premium) ─────────────

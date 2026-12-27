@@ -4712,8 +4712,8 @@ export default function ImageToVideoPage() {
                   },
                 })
 
-                setStatus((s) => ({ ...s, pct: 90, text: 'Membersihkan watermark & menyimpan hasil...' }))
-                addLog(`[3/3] 📤 Menyimpan hasil permanen ke CDN (termasuk pembersihan watermark di server)...`, 'info', 'nexabot')
+                setStatus((s) => ({ ...s, pct: 90, text: isNexavidsModel ? 'Menyimpan hasil...' : 'Membersihkan watermark & menyimpan hasil...' }))
+                addLog(isNexavidsModel ? `[3/3] 📤 Menyimpan hasil permanen ke CDN (ARKXVids tanpa watermark, simpan langsung)...` : `[3/3] 📤 Menyimpan hasil permanen ke CDN (termasuk pembersihan watermark di server)...`, 'info', 'nexabot')
                 const saved = await saveNexabotResult(jobId, auth, hasilName, isVeo ? `/veo/save/${jobId}` : isPremiumWebModel ? `/premium-web/save/${jobId}` : isHappywanModel ? `/happywan/save/${jobId}` : isSeedance25FlashModel ? `/seedance25flash/save/${jobId}` : isNexavidsModel ? `/nexavids/save/${jobId}` : undefined,
                   isNexavidsModel ? { aspectRatio: ratio } : undefined)
                 if (saved.ok && saved.url) {
@@ -4731,6 +4731,13 @@ export default function ImageToVideoPage() {
                 if (!dl.ok || !dl.url) throw new NexabotResultError(dl.error || 'ARKX Nxbot download gagal')
 
                 let finalUrl = dl.url
+                if (isNexavidsModel) {
+                  // Hasil Nexabot tidak ber-watermark: jangan bersihkan,
+                  // langsung selesai (pembersihan memicu HTTP 524).
+                  setStatus((s) => ({ ...s, pct: 100, text: '✅ Selesai!' }))
+                  addLog(`[3/3] ✅ Selesai ✓ ${finalUrl.slice(0, 60)}...`, 'success', 'nexabot')
+                  return finalUrl
+                }
                 if (isNexavidsModel && nvMode === 'img') {
                   // Hasil gambar: tidak ada watermark video yang dibersihkan.
                   setStatus((s) => ({ ...s, pct: 100, text: '✅ Selesai!' }))
