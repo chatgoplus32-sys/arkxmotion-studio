@@ -635,3 +635,33 @@ test('transkrip ketat 27 Des 2026: cakupan/asing/ekor/CTA utuh/pengulangan diper
   // Hook tidak di awal ditolak.
   assert.match(alasanTranskripAffiliate(`Planet mars ${dialog}`, dialog, ketat)!, /hook|asing/)
 })
+
+test('regresi live Varian44: transkrip mentah terbawa hasil narasi untuk log antrean per attempt', async () => {
+  const fsx = await import('node:fs')
+  const script = 'Belum selesai, Kaos denim baru mulai! Gampang cocok sama gaya kamu, bahan semi katun. Lanjut nah Kaos abu abu.'
+  const cta = 'Klik keranjang sekarang jangan sampai habis.'
+  const probeOk = async () => ({ adaAudio: true, durasiDetik: 15, meanDb: -20, maxDb: -3, heningDetik: 1 })
+  // Cakupan runtuh ala live: anomali + transkrip mentah ikut terbawa
+  // supaya log antrean bisa membedakan ASR gagal vs audio beda dialog.
+  const runtuh = await jaminNarasiAffiliate(Buffer.from([1]), {
+    userId: 1, script, cta, style: 'Review Santai ala Pengguna', durationSeconds: 15,
+  }, {
+    probeAudioAsli: probeOk,
+    transkripAudioAsli: async () => 'belum selesai kaos denim klik keranjang sekarang jangan sampai habis',
+  })
+  assert.equal(runtuh.anomali, true)
+  assert.match(runtuh.reason || '', /cakupan urutan/)
+  assert.equal(runtuh.transkrip, 'belum selesai kaos denim klik keranjang sekarang jangan sampai habis')
+  // Cocok pun transkrip terbawa (bukti attempt bersih di log).
+  const bersih = await jaminNarasiAffiliate(Buffer.from([1]), {
+    userId: 1, script, cta, style: 'Review Santai ala Pengguna', durationSeconds: 15,
+  }, {
+    probeAudioAsli: probeOk,
+    transkripAudioAsli: async () => `${script} ${cta}`,
+  })
+  assert.equal(bersih.anomali, undefined)
+  assert.equal(bersih.transkrip, `${script} ${cta}`)
+  // Worker melog transkrip ringkas per attempt ke antrean.
+  const worker = fsx.readFileSync(new URL('../server/lib/affiliateBulkWorker.ts', import.meta.url), 'utf8')
+  assert.match(worker, /Transkrip audio attempt ke-\$\{jumlahUlangAnomali \+ 1\}/)
+})

@@ -959,7 +959,7 @@ test('prompt natural berorang: adegan mengalir, transisi outfit, dialog persis, 
   // bicara, wajah besar, transisi outfit di detiknya, dialog persis.
   const jalan = promptKonsistensiAffiliate({ ...dasar, style: 'Pamer Varian Model Berjalan', productVariants: varian })
   assert.ok(jalan.includes('Video vertikal 9:16 selama 15 detik, satu klip utuh.'), 'adegan natural membuka prompt')
-  assert.match(jalan, /berjalan santai natural di taman kota hijau cahaya pagi cerah di antara pepohonan rindang, berbicara ke kamera sejak detik 0 sampai CTA selesai, banyak scene/)
+  assert.match(jalan, /berjalan santai natural di taman kota hijau cahaya pagi cerah di antara pepohonan rindang, berbicara ke kamera sejak detik 0 sampai kalimat terakhir selesai, banyak scene/)
   assert.match(jalan, /medium shot pinggang-lutut ke atas, wajah besar jelas/)
   assert.match(jalan, /Tepat di detik ke-5, tanpa berhenti berjalan, tetap berbicara ke kamera, pakaiannya berubah menjadi Kaos Putih/)
   assert.match(jalan, /Tepat di detik ke-10, tanpa berhenti berjalan, tetap berbicara ke kamera, pakaiannya berubah menjadi Kemeja Biru/)
@@ -2378,7 +2378,7 @@ test('emosi greget + watermark bergerak affiliate semua jalur (27 Des 2026)', ()
   assert.match(pov, /EMOSI GREGET/)
   assert.match(pov, /hook menghentak/)
   assert.match(pov, /intonasi naik turun/)
-  assert.match(pov, /CTA mendesak/)
+  assert.match(pov, /kalimat penutup mendesak/)
   assert.match(pov, /wajah antusias bersemangat/)
 })
 
@@ -2527,9 +2527,9 @@ test('regresi live 27 Des 2026 Varian43: dialog lock baris pertama, jadwal CTA, 
   assert.equal([...p0.matchAll(/"([^"]+)"/g)].length, 1, 'tepat satu kutipan dialog')
   assert.ok([...p0.matchAll(/"([^"]+)"/g)][0][1].endsWith(cta), 'CTA utuh kalimat terakhir')
   assert.match(p0, /tempo natural jelas 2,0 kata\/detik/)
-  assert.match(p0, /CTA detik 10-13,5/, 'jendela CTA eksplisit selesai sebelum akhir')
+  assert.match(p0, /kalimat terakhir detik 10-13,5/, 'jendela kalimat terakhir eksplisit selesai sebelum akhir')
   assert.match(kunciDialogAffiliate(`${script} ${cta}`, 15, 0), /selesai paling lambat detik 13,5/)
-  assert.match(jadwalUcapAffiliate(`${script} ${cta}`, 15, 0), /kalimat 1 detik 0-4.*CTA detik 10-13,5/)
+  assert.match(jadwalUcapAffiliate(`${script} ${cta}`, 15, 0), /kalimat 1 detik 0-4.*kalimat terakhir detik 10-13,5/)
   // Retry menyusut nyata dari 24 kata attempt awal (dulu 22/22/16).
   const kataRetry = [1, 2, 3].map((tingkat) => {
     const d = dialogSederhanaAffiliate({
@@ -2547,4 +2547,39 @@ test('regresi live 27 Des 2026 Varian43: dialog lock baris pertama, jadwal CTA, 
   assert.match(worker, /Dialog retry ke-\$\{tingkatBerikut\} yang dikirim/)
   const halaman = fs.readFileSync(new URL('../src/pages/AffiliateAutomation.tsx', import.meta.url), 'utf8')
   assert.match(halaman, /needs_retry'.*Download video hasil anomali \(belum dibersihkan watermark/)
+})
+
+
+test('regresi live 27 Des 2026 Varian44: frasa CTA sekali di kutipan, label CTA nol di instruksi, audit loop + cakupan runtuh', async () => {
+  const { susunPromptBerorangAffiliate, dialogSederhanaAffiliate } = await import('../shared/affiliatePov.ts')
+  const { alasanTranskripAffiliate } = await import('../server/lib/affiliateNarasi.ts')
+  const script = 'Belum selesai, Kaos denim baru mulai! Gampang cocok sama gaya kamu, bahan semi katun. Lanjut nah Kaos abu abu.'
+  const cta = 'Klik keranjang sekarang jangan sampai habis.'
+  const dasar = {
+    videoPrompt: '', cta, durationSeconds: 15,
+    namaProduk: 'Kaos pocket saku MBN pria semi katun premium',
+    outfit: '', background: 'butik pakaian terang',
+    adaKarakter: true, adaProduk: true, jumlahFotoProduk: 1, fotoStoryboard: true,
+    latarSeed: 44, varianProduk: ['Kaos denim', 'Kaos abu abu'], gaya: 'Review Santai ala Pengguna',
+  }
+  for (const tingkat of [0, 1, 2, 3]) {
+    const sAktif = tingkat === 0 ? script : dialogSederhanaAffiliate({
+      script, cta, varian: dasar.varianProduk, gaya: dasar.gaya,
+      namaProduk: dasar.namaProduk, durasiDetik: 15, seed: 44, tingkat,
+    }).script
+    const p = susunPromptBerorangAffiliate({ ...dasar, script: sAktif, tingkatSederhana: tingkat })
+    // Frasa persis hanya hidup sekali, di dalam kutipan dialog;
+    // label "CTA" tidak disebut sama sekali di instruksi (priming
+    // label penutup berulang terbukti berganti jadi loop CTA live).
+    assert.equal((p.match(/klik keranjang/gi) || []).length, 1, `tingkat ${tingkat} frasa CTA tepat sekali`)
+    assert.doesNotMatch(p, /\bCTA\b/, `tingkat ${tingkat} tanpa label CTA di instruksi`)
+    assert.ok(p.startsWith('DIALOG LOCK'), `tingkat ${tingkat} dialog lock dipertahankan`)
+    assert.doesNotMatch(p, /\b(halo|hallo|helo|hello|hai)\b/i, `tingkat ${tingkat} tanpa pemicu sapaan`)
+  }
+  // Audit tidak dilemahkan: loop CTA dan cakupan runtuh ala live
+  // (26-28%, 13-14 kata hilang) tetap ditolak; transkrip persis lolos.
+  const dialog = `${script} ${cta}`
+  assert.match(alasanTranskripAffiliate(`${dialog} Klik keranjang sekarang jangan sampai habis`, dialog, { ketat: true })!, /loop CTA/)
+  assert.match(alasanTranskripAffiliate('belum selesai kaos denim klik keranjang sekarang jangan sampai habis', dialog, { ketat: true })!, /cakupan urutan/)
+  assert.equal(alasanTranskripAffiliate(dialog, dialog, { ketat: true }), null)
 })

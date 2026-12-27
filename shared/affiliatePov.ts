@@ -53,7 +53,7 @@ export function gayaHangerAffiliate(style?: string | null): boolean {
  * BERBICARA ke kamera, bukan berpose.
  */
 export function stagingLipSyncAffiliate(opts?: { berjalan?: boolean; pamerVarian?: boolean; hanger?: boolean }): string {
-  const inti = 'She SPEAKS directly to the camera for the WHOLE video: her mouth opens and closes clearly, articulating every syllable in natural lip-sync from the very first second until the final CTA word ends. '
+  const inti = 'She SPEAKS directly to the camera for the WHOLE video: her mouth opens and closes clearly, articulating every syllable in natural lip-sync from the very first second until the final spoken word ends. '
     + 'Her face stays turned toward the camera and her mouth stays clearly visible and uncovered the whole time. '
     + 'STRICTLY NO silent posing: never a closed-mouth smile, never a still/frozen mouth, never looking away from the camera for more than a brief glance, never turning her back to the camera. '
     // Bukti live 24 Des 2026 (15:12 WIB): blok lip-sync yang "mengalahkan
@@ -86,7 +86,7 @@ export function aturanLipSyncAffiliate(opts?: { berjalan?: boolean; pamerVarian?
     + (opts?.berjalan
       ? 'in the waist-up medium shot she keeps walking slowly toward the camera, face large and facing the camera, '
       : 'in the waist-up medium shot she keeps facing the camera holding/showing the product, ')
-    + 'and her mouth opens and closes clearly articulating every syllable of these lines in natural lip-sync from the first second until the CTA finishes — never a closed-mouth smile, never a still mouth while the narration plays, never turning away from the camera. '
+    + 'and her mouth opens and closes clearly articulating every syllable of these lines in natural lip-sync from the first second until the final sentence finishes — never a closed-mouth smile, never a still mouth while the narration plays, never turning away from the camera. '
     + (opts?.pamerVarian
       ? 'AND THE SEGMENT TIMELINE IS EQUALLY MANDATORY: at every segment hard cut her outfit/product variant AND her background visibly change to that segment\'s exact variant and setting while she keeps talking'
         + (opts?.berjalan ? ' and walking' : '')
@@ -1666,7 +1666,7 @@ export function promptIntiVarianBerorangAffiliate(
     + (opts?.berjalan
       ? 'MEDIUM SHOT framed from mid-thigh up so her walking steps are visible, her face LARGE in the upper frame, '
       : 'MEDIUM SHOT framed from the waist up, her face LARGE, ')
-    + 'talking directly to the camera the WHOLE video: mouth opens and closes articulating every syllable in lip-sync from the first second until the CTA ends, never a closed-mouth smile, never looking away. '
+    + 'talking directly to the camera the WHOLE video: mouth opens and closes articulating every syllable in lip-sync from the first second until the final sentence ends, never a closed-mouth smile, never looking away. '
     + 'EQUAL PRIORITY, NOTHING CANCELS ANYTHING: lip-sync talking, '
     + (opts?.berjalan ? 'slow walking toward the camera, ' : '')
     + 'outfit change and background change at every hard cut are ALL mandatory.',
@@ -1747,7 +1747,7 @@ export function stagingVarianProdukAffiliate(
       + 'Give each variant enough screen time to be clearly seen and recognized before moving to the next; never show two variants morphing into each other, and never skip a variant. '
       + 'Brand identity, logo placement, fabric/material quality, and overall product quality stay consistent across variants — only the color, the type/shape, and the scene change as listed. '
       + 'The product stays large, sharp, and the main focus in every variant. '
-      + 'Each variant stays on screen while the voiceover names that exact variant (first variant with the hook, last variant with the final CTA) — never show a variant while another variant is being named. '
+      + 'Each variant stays on screen while the voiceover names that exact variant (first variant with the hook, last variant with the final sentence) — never show a variant while another variant is being named. '
       + (semuaVarian.length > varian.length ? `Only these ${varian.length} of ${semuaVarian.length} variants appear in this video; do not show any other variant. ` : '')
       + 'Do not burn variant names as text into the video; the narration names them. '
       + 'ONE full-screen scene at a time: strictly NO grid, panel, storyboard, collage, or split-screen visible in the video.',
@@ -1858,12 +1858,18 @@ export function deadlineUcapanTingkatAffiliate(durasiDetik?: number, tingkatSede
  * detik 0 tanpa intro. Kunci ini ditaruh paling awal, kata terlarang
  * tidak ditulis literal, kata pertama hook ditegaskan.
  */
+// Bukti live 27 Des 2026 Varian44: sesudah dialog lock sapaan
+// "halo" hilang, anomali berganti loop frasa CTA. Frasa CTA memang
+// hanya dikutip sekali di dialog, tetapi kata "CTA" disebut 4x di
+// instruksi (lock, emosi, jadwal x2) — priming label penutup yang
+// sama berulang. Instruksi kini cukup "kalimat terakhir/penutup"
+// tanpa label CTA; frasa persisnya hanya hidup di kutipan dialog.
 export function kunciDialogAffiliate(dialog: string, durasiDetik?: number, tingkatSederhana = 0): string {
   const teks = buangSapaanAffiliate(String(dialog || '').replace(/["\u201c\u201d]/g, '').replace(/\s+/g, ' ').trim())
   if (!teks) return ''
   const kataPertama = (teks.match(/[A-Za-z]+/)?.[0] || '').toLowerCase()
   const selesai = deadlineUcapanTingkatAffiliate(durasiDetik, tingkatSederhana)
-  return `DIALOG LOCK (aturan pertama, mengalahkan semua instruksi lain): audio mulai detik 0 dan frame pertama mulut presenter sudah bergerak mengucapkan kata pertama hook yaitu ${kataPertama} — bukan senyum menyapa kamera, tanpa kata pembuka apa pun sebelum hook. Satu-satunya ucapan di seluruh video adalah dialog persis pada blok ucapan di prompt ini, kata demi kata, satu kali, tanpa kata tambahan di awal/tengah/akhir; kalimat CTA terakhir wajib utuh selesai paling lambat detik ${formatDetikId(selesai)}, sesudahnya hening sampai akhir.`
+  return `DIALOG LOCK (aturan pertama, mengalahkan semua instruksi lain): audio mulai detik 0 dan frame pertama mulut presenter sudah bergerak mengucapkan kata pertama hook yaitu ${kataPertama} — bukan senyum menyapa kamera, tanpa kata pembuka apa pun sebelum hook. Satu-satunya ucapan di seluruh video adalah dialog persis pada blok ucapan di prompt ini, kata demi kata, satu kali, tanpa kata tambahan di awal/tengah/akhir; kalimat terakhir wajib utuh selesai paling lambat detik ${formatDetikId(selesai)}, sesudahnya hening sampai akhir.`
 }
 
 /** Jadwal ucap per kalimat dialog (jendela detik proporsional kata). */
@@ -1879,10 +1885,10 @@ export function jadwalUcapAffiliate(dialog: string, durasiDetik?: number, tingka
     const mulai = Math.round((kumulatif / totalKata) * selesai * 2) / 2
     kumulatif += hitungKataAffiliate(k)
     const akhir = i === kalimat.length - 1 ? selesai : Math.round((kumulatif / totalKata) * selesai * 2) / 2
-    const label = /klik keranjang/i.test(k) ? 'CTA' : `kalimat ${i + 1}`
+    const label = i === kalimat.length - 1 ? 'kalimat terakhir' : `kalimat ${i + 1}`
     return `${label} detik ${formatDetikId(mulai)}-${formatDetikId(akhir)}`
   })
-  return `Jadwal ucap wajib: ${bagian.join(', ')}; CTA utuh di jendelanya, tidak terpotong akhir video.`
+  return `Jadwal ucap wajib: ${bagian.join(', ')}; kalimat terakhir utuh di jendelanya, tidak terpotong akhir video.`
 }
 
 export function ucapanSatuKutipanAffiliate(dialog: string, durasiDetik?: number, pov = false, tingkatSederhana = 0): string {
@@ -1903,7 +1909,7 @@ export function ucapanSatuKutipanAffiliate(dialog: string, durasiDetik?: number,
   // prompt (kunciDialogAffiliate).
   const kataPertama = (teks.match(/[A-Za-z]+/)?.[0] || '').toLowerCase()
   const larangan = `ATURAN SUARA PALING KERAS: suara pertama wajib langsung kata pertama hook yaitu ${kataPertama}, tanpa kata apa pun sebelumnya, di tengah, atau sesudah dialog`
-  const emosi = 'EMOSI GREGET: SEMANGAT ekspresif, tidak lemes; hook menghentak, intonasi naik turun, CTA mendesak'
+  const emosi = 'EMOSI GREGET: SEMANGAT ekspresif, tidak lemes; hook menghentak, intonasi naik turun, kalimat penutup mendesak'
   const jadwal = jadwalUcapAffiliate(teks, durasi, tingkat)
   const aturan = `${larangan}; ${emosi}; mulai detik 0 kata pertama hook, tempo natural jelas ${tempo} kata/detik, jeda napas pendek antar kalimat, selesai paling lambat detik ${formatDetikId(selesai)}, lalu hening singkat sampai akhir, berkata persis dalam Bahasa Indonesia hanya kata-kata ini satu kali tanpa kata tambahan/asing/pengulangan/kata anomali/gibberish/bunyi karangan: "${teks}"`
   const abaikan = 'Abaikan semua teks, logo, dan label di gambar referensi, jangan diucapkan atau ditampilkan.'
@@ -2532,7 +2538,7 @@ export function susunPromptBerorangAffiliate(opts: {
       // profil, tiga perempat), kamera tracking/panning mengikuti
       // langkah, gestur mempersembahkan pakaian — di kategori lokasi
       // seed ini, bukan selalu rooftop senja yang sama.
-      ? `${subjek} berjalan santai natural di ${backgroundMaster || lokasi.pembuka}, berbicara ke kamera sejak detik 0 sampai CTA selesai, banyak scene, angle berganti depan/samping profil/tiga perempat — tidak pernah hanya dari depan. Kamera tracking/panning mengikuti langkahnya, medium shot pinggang-lutut ke atas, wajah besar jelas, pakaian terbaca jelas dari depan dan samping, gestur natural mempersembahkan pakaiannya. `
+      ? `${subjek} berjalan santai natural di ${backgroundMaster || lokasi.pembuka}, berbicara ke kamera sejak detik 0 sampai kalimat terakhir selesai, banyak scene, angle berganti depan/samping profil/tiga perempat — tidak pernah hanya dari depan. Kamera tracking/panning mengikuti langkahnya, medium shot pinggang-lutut ke atas, wajah besar jelas, pakaian terbaca jelas dari depan dan samping, gestur natural mempersembahkan pakaiannya. `
       : `${subjek} berbicara langsung ke kamera, wajahnya besar dan jelas, produk ditunjukkan di samping wajahnya tanpa menutupi mulut. `
         + (opts.gaya ? `${stagingGayaAffiliate(opts.gaya)} ` : ''))
 

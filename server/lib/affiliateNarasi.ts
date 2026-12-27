@@ -351,6 +351,12 @@ export interface HasilNarasiAffiliate {
    *  wajib generate ulang otomatis sekali, BUKAN menimpa TTS. Gagal
    *  transkripsi infrastruktur tidak mengisi ini (fail-open). */
   anomali?: boolean
+  /** Transkrip mentah audio asli (bila verifikasi transkrip jalan):
+   *  pemanggil melog ringkas per attempt supaya anomali cakupan
+   *  rendah bisa dibedakan ASR gagal vs audio memang beda dialog
+   *  (bukti live 27 Des 2026 Varian44 cakupan 26-28% tanpa transkrip
+   *  tersimpan = tidak bisa didiagnosis). */
+  transkrip?: string
 }
 
 /** Mode narasi dari gaya campaign: POV = voiceover native Omni 1.2
@@ -949,10 +955,10 @@ export async function jaminNarasiAffiliate(
         const transkrip = await (deps.transkripAudioAsli || transkripAudioAsliAffiliate)(video, opts.userId)
         const alasanTranskrip = alasanTranskripAffiliate(transkrip, teksNarasiAffiliate(rapi.script, rapi.cta, opts.durationSeconds || undefined), { ketat: true })
         if (!alasanTranskrip) {
-          return { buffer: video, applied: true, sumber: 'omni', reason: [catatanPangkas, 'transkrip audio asli cocok script+CTA (verifikasi ketat)'].filter(Boolean).join('; ') }
+          return { buffer: video, applied: true, sumber: 'omni', transkrip, reason: [catatanPangkas, 'transkrip audio asli cocok script+CTA (verifikasi ketat)'].filter(Boolean).join('; ') }
         }
         return {
-          buffer: video, applied: true, sumber: 'omni', anomali: true,
+          buffer: video, applied: true, sumber: 'omni', anomali: true, transkrip,
           reason: [catatanPangkas, `audio Omni 1.2 bermasalah (${alasanTranskrip}) — TANPA TTS overlay, generate ulang otomatis`].filter(Boolean).join('; '),
         }
       } catch (e: any) {

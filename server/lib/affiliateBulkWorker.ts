@@ -1500,6 +1500,9 @@ async function prosesSatuVarianBulkDalam(
             buf, userId, scriptAktif, ctaAktif, campaign.style, durasiVarian, campaign.audio_mode,
           )
           buf = hasilNarasi.buffer
+          if (hasilNarasi.transkrip !== undefined) {
+            tambahLogBulkRun(runId, `Transkrip audio attempt ke-${jumlahUlangAnomali + 1}: "${hasilNarasi.transkrip.replace(/\s+/g, ' ').trim().slice(0, 220)}" — ${label}`)
+          }
           tambahLogBulkRun(
             runId,
             !hasilNarasi.applied
