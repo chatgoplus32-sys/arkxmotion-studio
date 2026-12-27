@@ -131,13 +131,48 @@ export const BULK_MAKS_RUN_MS = 12 * 60 * 60 * 1000
  *  peran api tidak menendang loop, jadi tick ini adalah latensi mulai bulk
  *  (rata-rata 15 dtk -> 2,5 dtk). Query tick hanya membaca id run aktif. */
 export const BULK_TICK_MS = 5_000
-/** Batas finishing pembersihan watermark per varian. Child cleaner punya
- *  timeout internal sampai 30 menit (BATAS_PROSES_MS x3) — tanpa batas di
- *  sini run bisa menggantung belasan menit sesudah log terakhir tanpa
- *  kemajuan (bukti live 27 Des 2026: anomali final 11:35, panel masih
- *  0/1 pada 11:47). Lewat batas: video asli disimpan + peringatan,
- *  run tetap terminal. */
-export const BULK_MAKS_BERSIH_MS = 4 * 60 * 1000
+/** Batas finishing pembersihan watermark per varian, disamakan dengan
+ *  Generate/Animasi/Drama Cina (5b2a5d8 + ee44e7f): cleaner geminiKhusus
+ *  yang sama (slot child 5s + child 40s + engine 30s, satu geometri),
+ *  jadi batas bersih 45 detik, bukan 4 menit. Lewat batas: video asli
+ *  disimpan + peringatan jujur (bukan klaim bersih), run tetap terminal. */
+export const BULK_MAKS_BERSIH_MS = 45_000
+/** Batas keras total finalisasi per varian (unduh + narasi + bersihkan
+ *  watermark + simpan), sama seperti Generate/Animasi/Drama Cina.
+ *  Mulai dihitung saat slot finishing didapat; generate ulang anomali
+ *  adalah render baru dengan jendela finalisasi baru. */
+export const BULK_FINALISASI_DEADLINE_MS = 60_000
+export const BULK_UNDUH_TIMEOUT_MS = 15_000
+export const BULK_SIMPAN_TIMEOUT_MS = 15_000
+
+export function buatBatasFinalisasiBulk(
+  deadlineMs: number = BULK_FINALISASI_DEADLINE_MS,
+  mulaiMs: number = Date.now(),
+): <T>(janji: Promise<T>, tahap: string) => Promise<T> {
+  return async <T>(janji: Promise<T>, tahap: string): Promise<T> => {
+    const sisaMs = deadlineMs - (Date.now() - mulaiMs)
+    const galat = (): Error & { nonRetryable?: boolean } => {
+      const e = new Error(
+        `Finalisasi varian melewati batas ${Math.round(deadlineMs / 1000)} detik di tahap ${tahap} (unduh/narasi/bersihkan watermark/simpan)`,
+      ) as Error & { nonRetryable?: boolean }
+      e.nonRetryable = true
+      return e
+    }
+    if (sisaMs <= 0) throw galat()
+    let timer: ReturnType<typeof setTimeout> | undefined
+    try {
+      return await Promise.race([
+        janji,
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(galat()), sisaMs)
+          timer.unref?.()
+        }),
+      ])
+    } finally {
+      if (timer) clearTimeout(timer)
+    }
+  }
+}
 /** Foto referensi diambil server; tanpa kompres canvas, jadi dibatasi 3 MB
  *  per gambar (dua gambar -> ~8 juta karakter base64, masih di bawah batas
  *  total 10 juta karakter validasi Omni Flash). */
@@ -757,7 +792,7 @@ export interface BulkDeps {
 }
 
 async function simpanHasilDefault(buf: Buffer, _nama: string): Promise<string> {
-  const stored = await storeMedia(buf, { ext: 'mp4', mimeType: 'video/mp4', prefix: 'affiliate-auto' })
+  const stored = await storeMedia(buf, { ext: 'mp4', mimeType: 'video/mp4', prefix: 'affiliate-auto', timeoutMs: BULK_SIMPAN_TIMEOUT_MS })
   return stored.cdnUrl ?? `${DISK_FILE_BASE}/${stored.key}`
 }
 
@@ -956,9 +991,11 @@ function ringkasUrlHasil(url: string): string {
 }
 
 /** Baca body Response jadi Buffer dengan batas ukuran (cermin relay /save). */
-async function bacaBufferTerbatas(res: Response, maksBytes = BULK_MAKS_HASIL_BYTES): Promise<Buffer> {
+async function bacaBufferTerbatas(res: Response, maksBytes = BULK_MAKS_HASIL_BYTES, timeoutMs = BULK_UNDUH_TIMEOUT_MS): Promise<Buffer> {
   if (!res.body) throw new Error('ARKX Nxbot tidak mengirim data')
   const reader = res.body.getReader()
+  const timerUnduh = setTimeout(() => { reader.cancel().catch(() => {}) }, timeoutMs)
+  timerUnduh.unref?.()
   const chunks: Buffer[] = []
   let total = 0
   while (true) {
@@ -971,6 +1008,7 @@ async function bacaBufferTerbatas(res: Response, maksBytes = BULK_MAKS_HASIL_BYT
     }
     chunks.push(Buffer.from(value))
   }
+  clearTimeout(timerUnduh)
   if (total === 0) throw new Error('Hasil video kosong')
   return Buffer.concat(chunks)
 }
@@ -1547,11 +1585,15 @@ async function prosesSatuVarianBulkDalam(
       const cekBerhentiFinishing = () => {
         if (runHarusBerhenti(runId)) throw new BulkBerhentiError('Antrean dihentikan')
       }
+      const tMulaiFinalisasiBulk = Date.now()
+      const denganBatasFinalisasi = buatBatasFinalisasiBulk(BULK_FINALISASI_DEADLINE_MS, tMulaiFinalisasiBulk)
       try {
         cekBerhentiFinishing()
-        const res = await deps.unduh(jobId, accountId)
-        if (!res) throw new Error('Hasil video tidak bisa diunduh dari ARKX Nxbot.')
-        const bufMentah = await bacaBufferTerbatas(res)
+        const bufMentah = await denganBatasFinalisasi((async () => {
+          const res = await deps.unduh(jobId, accountId)
+          if (!res) throw new Error('Hasil video tidak bisa diunduh dari ARKX Nxbot.')
+          return bacaBufferTerbatas(res)
+        })(), 'unduh hasil')
         cekBerhentiFinishing()
         // Narasi SEBELUM pembersih watermark: cleaner menjalankan
         // loudnorm -16 LUFS yang mengangkat audio nyaris bisu melewati
@@ -1560,10 +1602,10 @@ async function prosesSatuVarianBulkDalam(
         let buf = bufMentah
         let hasilNarasi: HasilNarasiAffiliate | null = null
         try {
-          hasilNarasi = await (deps.narasi
+          hasilNarasi = await denganBatasFinalisasi((deps.narasi
             || ((b: Buffer, u: number, sc: string, c: string, st?: string, d?: number, am?: string) => jaminNarasiAffiliate(b, { userId: u, script: sc, cta: c, style: st, durationSeconds: d, audioMode: am })))(
             buf, userId, scriptAktif, ctaAktif, campaign.style, durasiVarian, campaign.audio_mode,
-          )
+          ), 'narasi')
           buf = hasilNarasi.buffer
           if (hasilNarasi.transkrip !== undefined) {
             tambahLogBulkRun(runId, `Transkrip audio attempt ke-${jumlahUlangAnomali + 1}: "${hasilNarasi.transkrip.replace(/\s+/g, ' ').trim().slice(0, 220)}" — ${label}`)
@@ -1579,6 +1621,7 @@ async function prosesSatuVarianBulkDalam(
                   : `Narasi voiceover POV native Omni dipertahankan: ${label}`,
           )
         } catch (e: any) {
+          if (e?.nonRetryable) throw e // deadline finalisasi: terminal jujur, bukan simpan apa adanya
           tambahLogBulkRun(runId, `Penanganan narasi gagal (${String(e?.message || e).slice(0, 120)}) — video disimpan apa adanya: ${label}`)
         }
         // Anomali audio terbukti: generate ulang sampai 3x, tiap kali
@@ -1645,13 +1688,13 @@ async function prosesSatuVarianBulkDalam(
         } else try {
           tambahLogBulkRun(runId, `Finishing: membersihkan watermark lalu menyimpan hasil: ${label}`)
           const maksBersihMs = deps.maksBersihMs ?? BULK_MAKS_BERSIH_MS
-          const bersih = await Promise.race([
+          const bersih = await denganBatasFinalisasi(Promise.race([
             deps.bersihkan(buf),
             new Promise<never>((_, reject) => {
               const t = setTimeout(() => reject(new Error(`pembersihan watermark melewati batas ${Math.round(maksBersihMs / 1000)} detik`)), maksBersihMs)
               t.unref?.()
             }),
-          ])
+          ]), 'bersihkan watermark')
           buf = bersih.buffer
           // Seam/blur/sisa (terverifikasi:false) sama-sama ditandai
           // peringatan seperti gagal total: varian tidak diklaim bersih
@@ -1673,7 +1716,8 @@ async function prosesSatuVarianBulkDalam(
           tambahLogBulkRun(runId, `Pembersih watermark gagal (${String(e?.message || e).slice(0, 120)}) — video asli disimpan: ${label}`)
         }
         cekBerhentiFinishing()
-        const url = await deps.simpan(buf, `affiliate-auto-${jobId}.mp4`)
+        const url = await denganBatasFinalisasi(deps.simpan(buf, `affiliate-auto-${jobId}.mp4`), 'simpan hasil')
+        tambahLogBulkRun(runId, `Timing finalisasi varian ${Math.round((Date.now() - tMulaiFinalisasiBulk) / 100) / 10} dtk: ${label}`)
         cekBerhentiFinishing()
         if (anomaliFinal) {
           const pesan = `Audio masih anomali sesudah ${jumlahUlangAnomali}x generate ulang (${hasilNarasi?.reason || 'cek suara videonya'}) — perlu generate ulang manual, hasil ini belum bersih. Saldo direfund.`
