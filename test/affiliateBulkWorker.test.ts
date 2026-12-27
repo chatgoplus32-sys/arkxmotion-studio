@@ -1275,3 +1275,69 @@ test('run pilihan satu varian: hanya varian itu diproses, tick mulai cepat', asy
   assert.equal(varianDb(ids[0]).status, 'draft', 'varian lain tidak ikut antrean satuan')
   assert.equal(varianDb(ids[2]).status, 'draft')
 })
+
+test('regresi live bulk 10 27 Des 2026: 10 varian konkurensi 4 semua terminal + log tahap per varian', async () => {
+  const { userId, campaignId, ids } = seedCampaign(10)
+  const run = buatBulkRun(userId, campaignId, 10)
+  const { deps, calls } = depsStub({ konkurensi: 4 })
+  await prosesBulkRun(run.id, deps)
+  const akhir = ambilBulkRun(run.id) as BulkRunRow
+  assert.equal(akhir.status, 'done')
+  assert.equal(akhir.selesai, 10, 'semua 10 terminal, tidak macet di batch pertama')
+  assert.equal(akhir.berhasil, 10)
+  assert.equal(calls.submit, 10)
+  for (const id of ids) assert.equal(varianDb(id).status, 'done')
+  const log = bacaBulkRunUntukKlien(akhir).log_lines.join('\n')
+  assert.equal((log.match(/Memproses varian:/g) || []).length, 10, 'log mulai tiap varian')
+  assert.equal((log.match(/Mengirim generate ke ARKX Nxbot:/g) || []).length, 10, 'log submit tiap varian')
+})
+
+test('regresi live bulk 27 Des 2026: retry anomali lane sibuk menunggu tenggat segar, bukan langsung final', async () => {
+  const { userId, campaignId, ids } = seedCampaign(1)
+  const run = buatBulkRun(userId, campaignId, 1)
+  let submitKe = 0
+  let narasiKe = 0
+  const { deps } = depsStub({
+    submit: async () => {
+      submitKe += 1
+      // Submit retry pertama kena lane sibuk (varian lain mengambil
+      // lane), berikutnya bebas — retry wajib menunggu, bukan final.
+      if (submitKe === 2) return { ok: false, status: 429, code: 'MODEL_BUSY', error: 'Semua jalur ARKX Nxbot sedang menjalankan generate lain' } as any
+      return { ok: true, upstreamTaskId: `job-${submitKe}`, accountId: 'acc-1', upstreamKind: 'job' as const }
+    },
+    cekKetersediaan: () => ({ ok: true }),
+    narasi: async (buf: Buffer) => {
+      narasiKe += 1
+      return narasiKe === 1
+        ? { buffer: buf, applied: true, sumber: 'omni' as const, anomali: true, reason: 'ekor sesudah CTA', transkrip: 'dialog benar klik keranjang sekarang jangan sampai habis sini yang pertama' }
+        : { buffer: buf, applied: true, sumber: 'omni' as const, transkrip: 'dialog bersih' }
+    },
+  })
+  await prosesBulkRun(run.id, deps)
+  const akhir = ambilBulkRun(run.id) as BulkRunRow
+  assert.equal(akhir.status, 'done')
+  assert.equal(akhir.berhasil, 1, 'retry sesudah lane sibuk tetap jalan sampai bersih')
+  assert.equal(submitKe, 3)
+  assert.equal(varianDb(ids[0]).status, 'done')
+})
+
+test('regresi live bulk 27 Des 2026: dialog mengisi durasi penuh + baris hening, panel poll bertimeout', async () => {
+  const { susunPromptBerorangAffiliate } = await import('../shared/affiliatePov.ts')
+  const dasar = {
+    videoPrompt: '', cta: 'Klik keranjang sekarang jangan sampai habis.', durationSeconds: 15,
+    namaProduk: 'Kaos pocket saku MBN pria semi katun premium', background: 'toko pakaian modern',
+    adaKarakter: false, adaProduk: true, jumlahFotoProduk: 1, fotoStoryboard: true,
+    latarSeed: 5, varianProduk: ['Kaos denim', 'Kaos abu abu'], gaya: 'Review Santai ala Pengguna',
+    script: 'Masih salah pilih Kaos denim buat harian? Saku jelas, bahan semi katun. Terus Kaos abu abu.',
+  }
+  for (const tingkat of [0, 1, 2, 3]) {
+    const p = susunPromptBerorangAffiliate({ ...dasar, tingkatSederhana: tingkat })
+    assert.match(p, /last line ends at second 14,5, then silence, mouth closed, until second 15/, `tingkat ${tingkat} dialog isi durasi`)
+    assert.match(p, /14,5-15s: silence — mouth closed, smile at camera, point down at the cart, NO words\./, `tingkat ${tingkat} baris hening eksplisit`)
+    assert.match(p, /words after the last line, filler closing phrases/, `tingkat ${tingkat} negative anti-ekor`)
+    assert.doesNotMatch(p, /ends at second 1[23]/, `tingkat ${tingkat} tidak selesai awal menyisakan ekor`)
+  }
+  const halaman = fs.readFileSync(new URL('../src/pages/AffiliateAutomation.tsx', import.meta.url), 'utf8')
+  assert.match(halaman, /AbortController\(\)[\s\S]*kontrol\.abort\(\), 10_000/, 'poll panel bulk timeout 10 dtk')
+  assert.match(halaman, /signal: init\?\.signal \?\? AbortSignal\.timeout\(30_000\)/, 'api halaman bertimeout bawaan')
+})

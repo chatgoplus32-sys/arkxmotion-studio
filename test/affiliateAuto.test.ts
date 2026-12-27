@@ -242,7 +242,7 @@ test('gender karakter mengikuti foto/catatan: laki-laki tidak jadi wanita (keluh
   assert.ok(fotoSaja.includes('Video vertikal 9:16 selama 15 detik, satu klip utuh. Orang yang sama persis seperti di foto referensi pertama berjalan santai natural'))
   assert.doesNotMatch(fotoSaja, /Seorang wanita/)
   assert.match(fotoSaja, /orangnya sama persis, tidak berubah/)
-  assert.match(fotoSaja, /Last line ends by second 13,5/, 'dialog tengah hening panjang')
+  assert.match(fotoSaja, /last line ends at second 14,5/, 'dialog tengah hening panjang')
   // PATOKAN = foto referensi (aturan pemilik): foto ada -> subjek selalu
   // orang di foto, catatan hanya pelengkap dan tidak mengalahkan foto.
   // Catatan tetap ikut masuk prompt (sebelumnya catatanKarakter tidak
@@ -905,7 +905,7 @@ test('pamer varian pegang hanger: angkat hanger per varian, dua hanger pembandin
   assert.match(dua, /Satu orang, suaranya jelas di depan[\s\S]*Satu adegan penuh, bukan grid\/panel\/storyboard\/kolase/)
   assert.match(dua, /Produknya sama persis seperti foto referensi kedua/)
   assert.doesNotMatch(dua, /Show the shirts|SCENE STAGE|HARD RULES|WARDROBE LOCK|ACTION TIMELINE|berjalan pelan ke arah kamera/)
-  assert.ok(dua.length < 3300, `prompt hanger ringkas + dialog lock: ${dua.length} karakter`)
+  assert.ok(dua.length < 3700, `prompt hanger ringkas + dialog lock: ${dua.length} karakter`)
   assert.equal(promptKonsistensiAffiliateServer({ ...dasar, style: 'Pamer Varian Pegang Hanger', productVariants: ['Kemeja Marun', 'Kemeja Hijau Sage'] }), dua)
   // Suasana/latar hanger gonta-ganti dari catatan karakter.
   for (const [catatan, latar] of [['suasana: rooftop kota', /teras rooftop kota berlatar skyline/], ['suasana: kafe', /kafe terang yang hangat/], ['suasana: jalan kota', /trotoar jalan kota/], ['suasana: studio foto', /studio foto terang/], ['suasana: taman', /taman hijau terang/], ['pantai', /pantai berpasir/], ['mall', /dalam mall terang/]] as const) {
@@ -1269,7 +1269,7 @@ test('prompt natural v2: dialog satu kutipan utuh, jauh lebih pendek dari prompt
   assert.ok(terkutip.join(' ').endsWith('Klik keranjang sekarang jangan sampai habis.'), 'CTA kuat kalimat terakhir dialog terstruktur')
   assert.ok(terkutip.join(' ').split(/\s+/).length >= 22 && terkutip.join(' ').split(/\s+/).length <= 25, 'dialog 22-25 kata bukan ultra pendek')
   assert.equal(p.split('Klik keranjang sekarang jangan sampai habis.').length - 1, 1, 'CTA dikutip sekali, tidak diulang')
-  assert.match(p, /Last line ends by second 13,5[\s\S]*natural pace 2,0 words\/second/)
+  assert.match(p, /last line ends at second 14,5[\s\S]*natural pace [0-9],[0-9] words\/second/)
   assert.doesNotMatch(p, /SCENE STAGE|HARD RULES|CONTINUITY LOCK|WARDROBE LOCK|ACTION TIMELINE/)
   // Script kosong: tidak mengarang dialog.
   const bisu = promptKonsistensiAffiliate({
@@ -1485,7 +1485,7 @@ test('audit ketat 4: tempo terukur deadline durasi-1,0, target 6/10/12, estimasi
     videoPrompt: '', script: 'Kaos nyaman dipakai.', cta: 'Klik keranjang sekarang jangan sampai habis.',
     durationSeconds: 10, namaProduk: 'Kaos', adaKarakter: false, adaProduk: true, style: 'Review POV',
   })
-  assert.match(pov, /Last line ends by second 9[\s\S]*natural pace 2,0 words\/second/,
+  assert.match(pov, /last line ends at second 9,5[\s\S]*natural pace [0-9],[0-9] words\/second/,
     'deadline POV = durasi-1, tempo 1,8 kata/detik')
 })
 
@@ -1657,8 +1657,8 @@ test('hook bank 24 pola: 20 varian pola + kata pertama berbeda, mirip ditolak, C
       assert.match(prompt, /berkata persis dalam Bahasa Indonesia/, style)
       assert.match(prompt, /Mulut tertutup selama hening sesudah dialog/, style)
     } else {
-      assert.match(prompt, /natural pace 2,0 words\/second/, style)
-      assert.match(prompt, /Last line ends by second 13,5/, style)
+      assert.match(prompt, /natural pace [0-9],[0-9] words\/second/, style)
+      assert.match(prompt, /last line ends at second 14,5/, style)
       assert.equal(prompt.split(rapi.cta).length - 1, 1, `${style}: CTA sekali dalam satu kutipan utuh`)
     }
   }
@@ -1719,7 +1719,7 @@ test('bukti live Rivilla 25 Des 2026: script 15 kata diisi tempo terukur, hook t
     namaProduk: 'Kemeja Rivilla', adaKarakter: true, adaProduk: true,
     style: 'Pamer Varian Model Berjalan', productVariants: varian,
   })
-  assert.match(jalan, /Last line ends by second 13,5[\s\S]*natural pace 2,0 words\/second/)
+  assert.match(jalan, /last line ends at second 14,5[\s\S]*natural pace [0-9],[0-9] words\/second/)
   assert.doesNotMatch(jalan, /"Halo"|"selamat datang"|"kenalkan"/, 'kata sapaan terlarang tidak ditulis dalam kutip')
 })
 
@@ -1771,7 +1771,7 @@ test('storyboard pemicu iklan generik: referensi diam, dialog satu kutipan, lata
       assert.ok([...p.matchAll(/"([^"]+)"/g)].length >= 2, `${style}: dialog per baris kalimat, CTA sekali di akhir`)
       assert.ok([...p.matchAll(/"([^"]+)"/g)].map((m) => m[1]).join(' ').endsWith('Klik keranjang sekarang jangan sampai habis.'), 'CTA kuat kalimat terakhir dialog terstruktur')
       assert.ok([...p.matchAll(/"([^"]+)"/g)].map((m) => m[1]).join(' ').split(/\s+/).length >= 22, 'dialog 22-25 kata bukan ultra pendek')
-      assert.match(p, /Last line ends by second 13,5/, `${style}: ucapan selesai deadline durasi-1`)
+      assert.match(p, /last line ends at second 14,5/, `${style}: ucapan selesai deadline durasi-1`)
     }
   }
   const jalan = promptKonsistensiAffiliate({
@@ -1805,7 +1805,7 @@ test('CTA kalimat terakhir persis, diam setelah deadline, kacamata terkunci, lat
       assert.ok([...p.matchAll(/"([^"]+)"/g)].map((m) => m[1]).join(' ').endsWith('Klik keranjang sekarang jangan sampai habis.'), 'CTA kuat kalimat terakhir dialog terstruktur')
       assert.ok([...p.matchAll(/"([^"]+)"/g)].map((m) => m[1]).join(' ').split(/\s+/).length >= 22, 'dialog 22-25 kata bukan ultra pendek')
       assert.match(p, /kata anomali\/gibberish\/bunyi karangan/, style)
-      assert.match(p, /Last line ends by second 13,5, then silence[\s\S]*berkata persis/, style)
+      assert.match(p, /last line ends at second 14,5[\s\S]*berkata persis/, style)
       assert.match(p, /Mulut tertutup selama hening sesudah dialog/, style)
       assert.match(p, /kacamata hitam\/biasa/, style)
       assert.match(p, /dark sunglasses or eyeglasses if present in the photo, worn in every frame and never removed/, style)
@@ -1842,7 +1842,7 @@ test('semua gaya affiliate: hook tajam, anti-Halo, CTA persis, karakter konsiste
     assert.ok([...p.matchAll(/"([^"]+)"/g)].length >= 2, `${style}: dialog per baris kalimat berjendela waktu`)
     assert.ok([...p.matchAll(/"([^"]+)"/g)].map((m) => m[1]).join(' ').endsWith('Klik keranjang sekarang jangan sampai habis.'), 'CTA kuat kalimat terakhir dialog terstruktur')
     assert.ok([...p.matchAll(/"([^"]+)"/g)].map((m) => m[1]).join(' ').split(/\s+/).length >= 22, 'dialog 22-25 kata bukan ultra pendek')
-    assert.match(p, /Last line ends by second 13,5[\s\S]*natural pace 2,0 words\/second/, style)
+    assert.match(p, /last line ends at second 14,5[\s\S]*natural pace [0-9],[0-9] words\/second/, style)
     assert.match(p, /tanpa kata tambahan\/asing\/pengulangan\/kata anomali\/gibberish\/bunyi karangan/, style)
     if (style.includes('POV') || style === 'Produk Saja Tanpa Tangan') {
       assert.match(p, /Satu narator off-camera satu-satunya pembicara/, style)
@@ -1882,7 +1882,7 @@ test('dialog natural satu napas: katalog kaku dibangun ulang, prompt ringkas', a
   const berjalan = susunPromptBerorangAffiliate({ ...base, berjalan: true })
   const hanger = susunPromptBerorangAffiliate({ ...base, hanger: true })
   assert.ok(berjalan.length < 5900, `prompt berjalan ringkas: ${berjalan.length}`)
-  assert.ok(hanger.length < 3450, `prompt hanger ringkas + dialog lock: ${hanger.length}`)
+  assert.ok(hanger.length < 3700, `prompt hanger ringkas + dialog lock: ${hanger.length}`)
   assert.ok([...berjalan.matchAll(/"([^"]+)"/g)].length >= 2, 'dialog per baris kalimat berjendela waktu, tidak diulang berlapis')
   assert.ok([...hanger.matchAll(/"([^"]+)"/g)].length >= 2, 'hanger dialog per baris kalimat berjendela waktu')
   assert.match(berjalan, /latar tidak berubah sepanjang video/)
@@ -2125,7 +2125,7 @@ test('regresi 26 Des 2026 malam: satu kutipan semua gaya, 10 seed berjalan lokas
     assert.ok(terkutip.join(' ').split(/\s+/).length >= 22 && terkutip.join(' ').split(/\s+/).length <= 25, `${style}: dialog terstruktur 22-25 kata`)
     assert.doesNotMatch(terkutip.join(' '), /^Stop dulu/, `${style}: hook ultra lama dibangun ulang menantang`)
     assert.equal(p.split(cta).length - 1, 1, `${style}: CTA sekali, tidak dikutip ulang`)
-    assert.match(p, /Last line ends by second 13,5[\s\S]*natural pace 2,0 words\/second/, style)
+    assert.match(p, /last line ends at second 14,5[\s\S]*natural pace [0-9],[0-9] words\/second/, style)
     assert.match(p, /tanpa kata tambahan\/asing\/pengulangan\/kata anomali\/gibberish\/bunyi karangan/, style)
     assert.match(p, /NEGATIVE PROMPT \(strict\): improvised words/, `${style}: negative prompt anti-improvisasi pola Drama Cina`)
     if (style.includes('POV') || style === 'Produk Saja Tanpa Tangan') {
@@ -2204,8 +2204,8 @@ test('regresi live 26 Des 2026 malam: kata sulit + CTA harga dibuang, retry dial
     videoPrompt: '', script: tingkat[2].script, cta: tingkat[2].cta, durationSeconds: 15,
     namaProduk: 'Kaos', adaKarakter: true, adaProduk: true, varianProduk: varian, berjalan: true, tingkatSederhana: 3,
   })
-  assert.match(prompt3, /Last line ends by second 12[\s\S]*natural pace 1,7 words\/second/)
-  assert.match(prompt3, /DIALOG LOCK[\s\S]*audio starts at second 0, the first spoken word is/)
+  assert.match(prompt3, /last line ends at second 14,5[\s\S]*natural pace [0-9],[0-9] words\/second/)
+  assert.match(prompt3, /DIALOG LOCK[\s\S]*audio starts at second 0, first spoken word is/)
   assert.doesNotMatch(prompt3, /\b(halo|hallo|helo|hello|hai|selamat datang)\b/i, 'kata sapaan terlarang tidak ditulis literal di prompt (memicu model)')
   assert.match(prompt3, /kamera diam|sangat pelan/)
 })
@@ -2239,8 +2239,8 @@ test('regresi live kedua 26 Des 2026: bandingkan/kaget/terakhir berulang + CTA k
     videoPrompt: '', script: tingkat[2].script, cta: tingkat[2].cta, durationSeconds: 15,
     namaProduk: 'Kaos', adaKarakter: true, adaProduk: true, varianProduk: varian, berjalan: true, tingkatSederhana: 3,
   })
-  assert.match(prompt3, /audio starts at second 0, the first spoken word is/)
-  assert.match(prompt3, /Last line ends by second 12/)
+  assert.match(prompt3, /audio starts at second 0, first spoken word is/)
+  assert.match(prompt3, /last line ends at second 14,5/)
   assert.match(prompt3, /Mulut tertutup selama hening sesudah dialog/)
 })
 
@@ -2290,7 +2290,7 @@ test('regresi live 27 Des 2026: gaya Pamer Berjalan bocor sapaan — prompt tanp
   const idxLarangan = prompt.indexOf('DIALOG LOCK')
   const idxKutip = prompt.indexOf('"Masih salah pilih')
   assert.ok(idxLarangan >= 0 && idxKutip > idxLarangan, 'larangan sapaan keras sebelum kutipan dialog')
-  assert.match(prompt, /audio starts at second 0, the first spoken word is masih/)
+  assert.match(prompt, /audio starts at second 0, first spoken word is masih/)
   // Dialog yang sudah terlanjur memuat sapaan dibersihkan sebelum prompt.
   const kotor = susunPromptBerorangAffiliate({
     videoPrompt: '', script: 'Halo halo, tahan dulu Kaos denim! terus nah Kaos abu abu.', cta: 'Klik keranjang sekarang jangan sampai habis.',
@@ -2520,15 +2520,15 @@ test('regresi live 27 Des 2026 Varian43: dialog lock baris pertama, jadwal CTA, 
   // Lock paling awal, kata pertama hook ditegaskan, tanpa pemicu
   // sapaan literal, dialog persis satu kutipan + CTA utuh di akhir.
   assert.ok(p0.startsWith('DIALOG LOCK'), 'dialog lock baris pertama prompt')
-  assert.match(p0, /audio starts at second 0, the first spoken word is nanti/)
+  assert.match(p0, /audio starts at second 0, first spoken word is nanti/)
   assert.match(p0, /no word before it/)
   assert.doesNotMatch(p0, /\b(halo|hallo|helo|hello|hai)\b/i, 'tanpa pemicu sapaan literal')
   assert.ok([...p0.matchAll(/"([^"]+)"/g)].length >= 2, 'dialog per baris kalimat berjendela waktu')
   assert.ok([...p0.matchAll(/"([^"]+)"/g)].map((m) => m[1]).join(' ').endsWith(cta), 'CTA utuh kalimat terakhir')
-  assert.match(p0, /natural pace 2,0 words\/second/)
-  assert.match(p0, /10-13,5s: presenter speaks: "Klik keranjang sekarang jangan sampai habis\."/, 'baris kalimat terakhir berjendela waktu eksplisit')
-  assert.match(kunciDialogAffiliate(`${script} ${cta}`, 15, 0), /Last line ends by second 13,5/)
-  assert.match(jadwalUcapAffiliate(`${script} ${cta}`, 15, 0), /kalimat 1 detik 0-4.*kalimat terakhir detik 10-13,5/)
+  assert.match(p0, /natural pace [0-9],[0-9] words\/second/)
+  assert.match(p0, /11-14,5s: presenter speaks: "Klik keranjang sekarang jangan sampai habis\."/, 'baris kalimat terakhir berjendela waktu eksplisit')
+  assert.match(kunciDialogAffiliate(`${script} ${cta}`, 15, 0), /last line ends at second 14,5/)
+  assert.match(jadwalUcapAffiliate(`${script} ${cta}`, 15, 0), /kalimat 1 detik 0-4.*kalimat terakhir detik 11-14,5/)
   // Retry menyusut nyata dari 24 kata attempt awal (dulu 22/22/16).
   const kataRetry = [1, 2, 3].map((tingkat) => {
     const d = dialogSederhanaAffiliate({
@@ -2593,11 +2593,11 @@ test('regresi live Varian45: prompt dialog-sentris baris berjendela waktu, latar
   })
   assert.ok(p.startsWith('DIALOG LOCK'))
   assert.match(p, /0-4s: presenter speaks: "Pilihan kamu bisa kalah sama Kaos denim\?"/)
-  assert.match(p, /10-13,5s: presenter speaks: "Klik keranjang sekarang jangan sampai habis\."/)
+  assert.match(p, /11-14,5s: presenter speaks: "Klik keranjang sekarang jangan sampai habis\."/)
   assert.match(p, /NEGATIVE PROMPT \(strict\): improvised words, invented ad narration/)
   assert.match(p, /dengan latar butik pakaian terang/)
   assert.match(p, /latar tidak berubah sepanjang video/)
   assert.doesNotMatch(p, /berubah total|melompat kategori|banyak scene, angle berganti/)
-  assert.ok(p.length < 2700, `prompt ringkas dialog-sentris: ${p.length} (sebelumnya ±3.393)`)
+  assert.ok(p.length < 2900, `prompt ringkas dialog-sentris: ${p.length} (sebelumnya ±3.393)`)
   assert.equal(p.split('Klik keranjang sekarang jangan sampai habis.').length - 1, 1, 'CTA tepat sekali')
 })

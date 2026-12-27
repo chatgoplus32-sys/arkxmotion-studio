@@ -1834,14 +1834,18 @@ export function panduanVarianProdukAffiliate(
 export function deadlineUcapanTingkatAffiliate(durasiDetik?: number, tingkatSederhana = 0): number {
   const durasi = [5, 10, 15].includes(Number(durasiDetik)) ? Number(durasiDetik) : 15
   const tingkat = Math.max(0, Math.min(3, Math.floor(tingkatSederhana || 0)))
-  // Selesai lebih awal dari deadline lama (15 dtk: 14 -> 13,5): bukti
-  // live 27 Des 2026 CTA terpotong/tidak utuh di akhir pada dialog
-  // 24 kata deadline 14 — tidak ada ruang untuk jeda napas antar
-  // kalimat. Retry makin pendek selesai makin awal.
+  // Dialog MENGISI durasi hampir penuh (selesai 0,5 dtk sebelum akhir):
+  // bukti live bulk 27 Des 2026 deadline 13,5/13/12,5/12 menyisakan
+  // 1,5-3 dtk ekor yang diisi Omni frasa penutup generik/gibberish
+  // sesudah CTA ("Sini yang pertama.") di hampir semua attempt —
+  // instruksi hening tidak dipatuhi bila sisa durasinya panjang.
+  // Retry dialog lebih pendek TIDAK selesai lebih awal; jendela
+  // kalimatnya direntangkan proporsional + tempo diturunkan supaya
+  // kalimat terakhir tetap berakhir dekat akhir video.
   const peta: Record<number, number[]> = {
     5: [4.5, 4.5, 4.5, 4.5],
-    10: [9, 8.5, 8.5, 8],
-    15: [13.5, 13, 12.5, 12],
+    10: [9.5, 9.5, 9.5, 9.5],
+    15: [14.5, 14.5, 14.5, 14.5],
   }
   return peta[durasi][tingkat]
 }
@@ -1875,7 +1879,8 @@ export function kunciDialogAffiliate(dialog: string, durasiDetik?: number, tingk
   // Cina yang dialognya patuh: instruksi Inggris berlabel seksi,
   // dialog per baris berjendela waktu, negative prompt eksplisit.
   // Kunci ini pendek; baris dialognya di blok DIALOGUE.
-  return `DIALOG LOCK (first rule, overrides everything): audio starts at second 0, the first spoken word is ${kataPertama}, no word before it. The ONLY speech in the whole video is the DIALOGUE lines below, exact words, once. Last line ends by second ${formatDetikId(selesai)}, then silence.`
+  const durasi = [5, 10, 15].includes(Number(durasiDetik)) ? Number(durasiDetik) : 15
+  return `DIALOG LOCK (first rule, overrides everything): audio starts at second 0, first spoken word is ${kataPertama}, no word before it. The ONLY speech is the DIALOGUE lines below, exact words, once, paced to fill the video: last line ends at second ${formatDetikId(selesai)}, then silence, mouth closed, until second ${durasi} — no filler words after it.`
 }
 
 /** Jadwal ucap per kalimat dialog (jendela detik proporsional kata). */
@@ -1918,15 +1923,22 @@ export function ucapanSatuKutipanAffiliate(dialog: string, durasiDetik?: number,
     const akhir = i === kalimat.length - 1 ? selesai : Math.round((kumulatif / totalKata) * selesai * 2) / 2
     return `${formatDetikId(mulai)}-${formatDetikId(akhir)}s: ${pembicara}: "${k}"`
   })
-  const tempo = ['2,0', '1,9', '1,8', '1,7'][tingkat]
+  // Tempo dihitung dari kata/dialog ÷ jendela ucap penuh supaya
+  // dialog retry yang lebih pendek diucapkan lebih lambat mengisi
+  // durasi, bukan selesai awal menyisakan ekor gibberish.
+  const tempo = (totalKata / selesai).toFixed(1).replace('.', ',')
+  const barisHening = pov
+    ? `${formatDetikId(selesai)}-${durasi}s: silence — no voice, no words at all.`
+    : `${formatDetikId(selesai)}-${durasi}s: silence — mouth closed, smile at camera, point down at the cart, NO words.`
   const aturanPembicara = pov
     ? 'SPEAKER LOCK: Satu narator off-camera satu-satunya pembicara, voiceover Bahasa Indonesia native Omni Flash 1.2, bukan TTS dan bukan musik saja, nobody on camera speaks, no music under the voice.'
     : 'SPEAKER LOCK: Presenter satu-satunya pembicara, tanpa narator/suara lain: wajah antusias bersemangat menghadap kamera, gestur ekspresif; bibir bergerak sinkron lip-sync mengartikulasikan tiap suku kata, mulut terlihat jelas tidak tertutup dan tidak membelakangi kamera. Mulut tertutup selama hening sesudah dialog.'
   return [
     `DIALOGUE (native Bahasa Indonesia, NO subtitles, energetic delivery, natural pace ${tempo} words/second): berkata persis dalam Bahasa Indonesia hanya kata-kata ini satu kali tanpa kata tambahan/asing/pengulangan/kata anomali/gibberish/bunyi karangan: exact words inside the quotes, word for word, once — nothing added, improvised or repeated:`,
     ...baris,
+    barisHening,
     aturanPembicara + ' EMOSI GREGET: semangat ekspresif, hook menghentak, intonasi naik turun, kalimat penutup mendesak. Abaikan semua teks, logo, dan label di gambar referensi, jangan diucapkan atau ditampilkan.',
-    'NEGATIVE PROMPT (strict): improvised words, invented ad narration, greeting before the first line, extra sentences, repeated phrases, foreign words, gibberish, singing, loud music, silent intro, text, subtitles, logos, watermarks, readable reference labels.',
+    'NEGATIVE PROMPT (strict): improvised words, invented ad narration, greeting before the first line, extra sentences, words after the last line, filler closing phrases, repeated phrases, foreign words, gibberish, singing, loud music, silent intro, text, subtitles, logos, watermarks, readable reference labels.',
   ].join('\n')
 }
 

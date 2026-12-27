@@ -192,6 +192,9 @@ export default function AffiliateAutomationPage() {
   const api = useCallback(async (path: string, init?: RequestInit) => {
     const res = await fetch(`/api/affiliate-auto${path}`, {
       ...init,
+      // Tanpa timeout satu request menggantung menahan UI/polling
+      // selamanya; pemanggil boleh memberi signal sendiri.
+      signal: init?.signal ?? AbortSignal.timeout(30_000),
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}`, ...(init?.headers || {}) },
     })
     const data = await res.json().catch(() => ({}))
@@ -285,8 +288,14 @@ export default function AffiliateAutomationPage() {
     const cek = async () => {
       if (bulkCekJalan.current) return
       bulkCekJalan.current = true
+      // Timeout keras per cek: satu request status yang menggantung
+      // TIDAK boleh membekukan panel selamanya — guard bulkCekJalan
+      // membuat semua tick berikutnya pulang dini (bukti live bulk
+      // 27 Des 2026 panel tertinggal 4/10 padahal run terminal 10/10).
+      const kontrol = new AbortController()
+      const batas = window.setTimeout(() => kontrol.abort(), 10_000)
       try {
-        const data = await api(`/campaigns/${id}/bulk`)
+        const data = await api(`/campaigns/${id}/bulk`, { signal: kontrol.signal })
         const run = (data.run ?? null) as BulkRun | null
         if (!run) { hentikanPollBulk(); setBulkRun(null); return }
         setBulkRun(run)
@@ -302,7 +311,7 @@ export default function AffiliateAutomationPage() {
           try { setVariants((await api(`/campaigns/${id}/variants`)).variants) } catch { /* abaikan */ }
         }
       } catch { /* coba lagi tick berikut */ }
-      finally { bulkCekJalan.current = false }
+      finally { window.clearTimeout(batas); bulkCekJalan.current = false }
     }
     void cek()
     bulkPollRef.current = window.setInterval(() => { void cek() }, 3000)

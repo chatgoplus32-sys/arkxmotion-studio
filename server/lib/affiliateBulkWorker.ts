@@ -1155,12 +1155,23 @@ type HasilTungguLane = 'bebas' | 'tenggat' | 'berhenti'
  * di kedua titik varian menunggu, bukan gagal. Kembalikan 'berhenti' bila
  * run diminta berhenti di tengah menunggu.
  */
-async function tungguLaneBebas(deps: BulkDeps, runId: number, tenggat: number): Promise<HasilTungguLane> {
+async function tungguLaneBebas(
+  deps: BulkDeps, runId: number, tenggat: number,
+  label?: string,
+): Promise<HasilTungguLane> {
+  let sudahLog = false
   for (;;) {
     const cek = deps.cekKetersediaan()
     if (cek.ok) return 'bebas'
     if (runHarusBerhenti(runId)) return 'berhenti'
     if (Date.now() >= tenggat) return 'tenggat'
+    // Panel tidak boleh diam tanpa keterangan: tunggu lane dilog sekali
+    // per tahap menunggu (bukti live bulk 27 Des 2026 panel tampak
+    // macet padahal varian menunggu lane/poll tanpa log apa pun).
+    if (label && !sudahLog) {
+      sudahLog = true
+      tambahLogBulkRun(runId, `Menunggu jalur ARKX Nxbot bebas: ${label}`)
+    }
     const jedaMs = Math.min(Math.max((cek.retryAfterSeconds ?? 15) * 1000, 3000), 20000)
     await deps.tidur(jedaMs)
   }
@@ -1360,7 +1371,7 @@ async function prosesSatuVarianBulkDalam(
     //    -> tunggu (bukan gagal): varian belum ditagih, jadi menunggu
     //    tidak merugikan user. Tenggat lewat -> gagal TANPA refund
     //    (belum ada yang dipotong).
-    const tungguAwal = await tungguLaneBebas(deps, runId, tenggatLane)
+    const tungguAwal = await tungguLaneBebas(deps, runId, tenggatLane, label)
     if (tungguAwal === 'berhenti') {
       pulihkanStatistik()
       gagalkanVarian(variant.id, userId, 'Antrean dihentikan — generate varian ini dibatalkan.')
@@ -1411,9 +1422,10 @@ async function prosesSatuVarianBulkDalam(
     // MODEL_BUSY (semua lane sibuk) -> tunggu lane lalu coba lagi, tanpa
     // refund dan tanpa klaim ulang. Submit yang sudah ditagih tidak
     // diulang dari klaim; tenggat yang sama dengan pre-check di atas.
+    tambahLogBulkRun(runId, `Mengirim generate ke ARKX Nxbot: ${label}`)
     let submit = await deps.submit(validasi.payload)
     while (submit.ok === false && submit.code === 'MODEL_BUSY') {
-      const tunggu = await tungguLaneBebas(deps, runId, tenggatLane)
+      const tunggu = await tungguLaneBebas(deps, runId, tenggatLane, label)
       if (tunggu === 'berhenti') {
         pulihkanStatistik()
         deps.refund(usageId)
@@ -1453,6 +1465,7 @@ async function prosesSatuVarianBulkDalam(
 
   // ── Poll sampai selesai/gagal/timeout (juga dipakai jalur resume).
   let mulaiPoll = Date.now()
+  let logPollTerakhir = Date.now()
   while (true) {
     if (runHarusBerhenti(runId)) {
       deps.refund(usageId)
@@ -1541,8 +1554,9 @@ async function prosesSatuVarianBulkDalam(
               tambahLogBulkRun(runId, `Generate ulang anomali ke-${tingkatBerikut} batal (${validasiUlang.error}) — status perlu generate ulang: ${label}`)
             } else {
               let submitUlang = await deps.submit(validasiUlang.payload)
+              const tenggatLaneRetry = Date.now() + BULK_MAKS_TUNGGU_LANE_MS
               while (submitUlang.ok === false && submitUlang.code === 'MODEL_BUSY') {
-                const tunggu = await tungguLaneBebas(deps, runId, tenggatLane)
+                const tunggu = await tungguLaneBebas(deps, runId, tenggatLaneRetry, label)
                 if (tunggu !== 'bebas') break
                 submitUlang = await deps.submit(validasiUlang.payload)
               }
@@ -1636,6 +1650,7 @@ async function prosesSatuVarianBulkDalam(
           simpanCurrent(runId, { current_upstream_job_id: jobId, current_upstream_account_id: accountId })
           catatJobBulk(runId, variant.id, { upstream_job_id: jobId, upstream_account_id: accountId })
           mulaiPoll = Date.now()
+          logPollTerakhir = Date.now()
           continue
         }
         deps.refund(usageId)
@@ -1666,6 +1681,12 @@ async function prosesSatuVarianBulkDalam(
     }
     sentuhBulkRun(runId)
     sentuhVarianGenerating(variant.id, userId)
+    // Heartbeat log maks 1x/menit per varian: panel tidak boleh diam
+    // >1 menit tanpa keterangan tahap (poll upstream bisa belasan menit).
+    if (Date.now() - logPollTerakhir >= 60_000) {
+      logPollTerakhir = Date.now()
+      tambahLogBulkRun(runId, `Masih render di ARKX Nxbot (${Math.round((Date.now() - mulaiPoll) / 1000)} dtk): ${label}`)
+    }
     await deps.tidur(jedaPollBulkBerikutnya(Date.now() - mulaiPoll, deps.jedaPollMs))
   }
 }
@@ -1872,6 +1893,7 @@ export async function prosesBulkRun(runId: number, deps: BulkDeps): Promise<void
         hitungBulkRun(runId, 'dilewati')
         continue
       }
+      tambahLogBulkRun(runId, `Memproses varian: ${segar.hook || `#${segar.id}`}`)
       const hasil = await prosesVarianDenganAkhir(runId, segar, media, campaign, product, deps)
       if (hasil === 'berhenti') {
         berhenti = true
