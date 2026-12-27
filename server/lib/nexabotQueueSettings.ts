@@ -79,7 +79,11 @@ export function nexabotSessionParallelism(): number {
 // Urutan prioritas sama: app_settings → env → default.
 
 export const BULK_CONCURRENCY_SETTING = 'nexabot_bulk_concurrency'
-export const BULK_CONCURRENCY_DEFAULT = 4
+/** Default bulk mengikuti pool cookie; 1 bila pool kosong (cek ketersediaan yang menggagalkan). */
+export function bulkConcurrencyDefault(): number {
+  return Math.max(1, nexabotSessionParallelism() || nexabotRealParallelism() || 1)
+}
+export const BULK_CONCURRENCY_DEFAULT = 4 // kompatibilitas lama; jangan pakai untuk logika baru
 const BULK_MIN_CONCURRENCY = 1
 const BULK_MAKS_CONCURRENCY = 20
 
@@ -96,7 +100,7 @@ export function getNexabotBulkConcurrency(env: NodeJS.ProcessEnv = process.env):
   if (Number.isFinite(dariEnv)) {
     return Math.max(BULK_MIN_CONCURRENCY, Math.min(BULK_MAKS_CONCURRENCY, Math.floor(dariEnv)))
   }
-  return BULK_CONCURRENCY_DEFAULT
+  return bulkConcurrencyDefault()
 }
 
 /**

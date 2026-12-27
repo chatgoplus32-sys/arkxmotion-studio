@@ -1,12 +1,22 @@
-// Empat session Nexabot milik operator. Satu session = satu akun upstream.
-// Kredensial dienkripsi di DB; tampilan admin tidak pernah membawa rahasia.
+// Session Nexabot milik operator. Satu session = satu akun upstream, jumlahnya
+// DINAMIS mengikuti pool akun yang dikonfigurasi admin (4 sekarang, ~7 nanti,
+// maks 20 = batas pool). Kredensial dienkripsi di DB; tampilan admin tidak
+// pernah membawa rahasia.
 import db from '../db.js'
 import { decryptCredential, credentialFingerprint, encryptCredential } from './sessionCrypto.js'
 import { serverAccounts } from './nexabotAccounts.js'
 
-export const SESSION_IDS = [
-  'NEXABOT_SESSION_1', 'NEXABOT_SESSION_2', 'NEXABOT_SESSION_3', 'NEXABOT_SESSION_4',
-] as const
+export const MAKS_SESSION = 20
+/** Id session ke-n (1-based): NEXABOT_SESSION_1, _2, … tanpa batas 4. */
+export function sessionIdForIndex(index: number): string {
+  return `NEXABOT_SESSION_${index + 1}`
+}
+export function isValidSessionId(id: string): boolean {
+  const m = /^NEXABOT_SESSION_(\d+)$/.exec(id)
+  return !!m && Number(m[1]) >= 1 && Number(m[1]) <= MAKS_SESSION
+}
+/** Empat id pertama (kompatibilitas lama); pool nyata dibaca dari DB. */
+export const SESSION_IDS = [0, 1, 2, 3].map(sessionIdForIndex) as readonly string[]
 
 export interface StoredSession {
   id: string
@@ -102,6 +112,7 @@ export function getSession(id: string): StoredSession | null {
 }
 
 export function listSessions(): SessionView[] {
+  syncSessionsFromPool()
   const rows = db.prepare('SELECT * FROM nexabot_session ORDER BY id').all() as any[]
   return rows.map((row) => {
     const credentials = decode(row)
@@ -142,27 +153,47 @@ export function setAvailability(id: string, enabled: boolean, paused: boolean): 
     .run(enabled ? 1 : 0, paused ? 1 : 0, Date.now(), id)
 }
 
-/** Migrasi sekali dari pool lama ke empat session. Tidak menghapus plaintext. */
-export function migrateFromLegacyPool(): number {
-  const accounts = serverAccounts()
-  if (accounts.length < 4) throw new Error('Migrasi butuh empat akun Nexabot yang sudah terdaftar')
-  accounts.slice(0, 4).forEach((account, index) => {
-    const id = SESSION_IDS[index]
-    // Jangan menimpa session yang sudah ada: admin mungkin sudah melakukan
-    // reauth setelah migrasi pertama. Migrasi hanya mengisi yang kosong.
-    const existing = db.prepare('SELECT id FROM nexabot_session WHERE id = ?').get(id)
-    if (existing) return
-    upsertSession({
-      id,
-      label: account.label || `Akun ${index + 1}`,
-      authenticationType: account.cookie ? 'cookie' : 'api_key',
-      secret: account.cookie || account.apiKey || '',
-      apiKey: account.apiKey || undefined,
-    })
+/**
+ * Sinkronkan session dari pool akun: setiap akun yang ditambah admin di pool
+ * otomatis punya session/lane sendiri tanpa ubah kode (4 → 7 → maks 20).
+ * Hanya MEMBUAT yang belum ada; session lama tidak ditimpa (reauth admin di
+ * halaman session tidak boleh dibatalkan sync), dan akun yang dihapus dari
+ * pool tidak menghapus session (riwayat job tetap utuh; admin bisa pause).
+ * Mengembalikan jumlah session yang baru dibuat.
+ */
+export function syncSessionsFromPool(): number {
+  let accounts: ReturnType<typeof serverAccounts>
+  try { accounts = serverAccounts() } catch { return 0 }
+  if (accounts.length === 0) return 0
+  const existing = new Set(
+    (db.prepare('SELECT id FROM nexabot_session').all() as any[]).map((r) => r.id),
+  )
+  if (accounts.length <= existing.size && accounts.every((_, i) => existing.has(sessionIdForIndex(i)))) return 0
+  let dibuat = 0
+  accounts.slice(0, MAKS_SESSION).forEach((account, index) => {
+    const id = sessionIdForIndex(index)
+    if (existing.has(id)) return
+    try {
+      upsertSession({
+        id,
+        label: account.label || `Akun ${index + 1}`,
+        authenticationType: account.cookie ? 'cookie' : 'api_key',
+        secret: account.cookie || '',
+        apiKey: account.apiKey || '',
+      })
+      dibuat++
+    } catch { /* kunci enkripsi belum siap: jangan jatuhkan pembaca session */ }
   })
-  db.prepare(
-    `INSERT INTO app_settings (key, value) VALUES ('nexabot_sessions_migrated_at', ?)
-     ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
-  ).run(String(Date.now()))
-  return 4
+  if (dibuat > 0) {
+    db.prepare(
+      `INSERT INTO app_settings (key, value) VALUES ('nexabot_sessions_migrated_at', ?)
+       ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+    ).run(String(Date.now()))
+  }
+  return dibuat
+}
+
+/** Alias lama: migrasi awal kini sama dengan sync dinamis dari pool. */
+export function migrateFromLegacyPool(): number {
+  return syncSessionsFromPool()
 }

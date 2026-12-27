@@ -491,3 +491,49 @@ test('1 admin + 3 member berbarengan mengisi 4 lane, admin tanpa tiket', async (
   assert.equal(queue.getJob(jobIds[0])!.chargeUsageId, null)
   for (const id of jobIds.slice(1)) assert.ok(queue.getJob(id)!.chargeUsageId)
 })
+
+test('pool dinamis 7 akun: sync dari pool, 7 job 7 lane, job ke-8 selesai-ganti', async () => {
+  await freshState()
+  // Admin menambah akun sampai 7 di pool: session/lane harus muncul sendiri
+  // lewat sync, tanpa ubah kode dan tanpa hardcode 4.
+  const akun = Array.from({ length: 7 }, (_, i) => ({
+    id: `acc_pool${i + 1}`, label: `Akun ${i + 1}`, cookie: `session=pool${i + 1}; theme=dark`,
+  }))
+  db.prepare(`INSERT INTO app_settings (key, value) VALUES ('nexabot_master_accounts', ?)
+    ON CONFLICT(key) DO UPDATE SET value = excluded.value`).run(JSON.stringify(akun))
+  try {
+    const { listSessions, sessionIdForIndex, setHealth: sh, setAvailability: sa } =
+      await import('../server/lib/nexabotSessionManager.js')
+    const sessions = listSessions()
+    assert.equal(sessions.length, 7, 'pool 7 akun -> 7 session otomatis')
+    for (const s of sessions) { sh(s.id, 'VALID'); sa(s.id, true, false) }
+    db.prepare("DELETE FROM app_settings WHERE key = 'last_assigned_pool'").run()
+    db.prepare('INSERT OR IGNORE INTO users (id, email, password, name, role, approved) VALUES (308, ?, ?, ?, ?, 1)').run('pool7@test.local', 'x', 'Pool7', 'user')
+    db.prepare('INSERT OR IGNORE INTO nexabot_balance (user_id, balance) VALUES (308, 100000)').run()
+    let seq = 0
+    respond = () => new Response(JSON.stringify({ job_id: `up-pool7-${++seq}` }), { status: 200 })
+    const jobIds = Array.from({ length: 8 }, (_, i) =>
+      queue.enqueue({ userId: 308, model: 'omni_flash', idempotencyKey: `pool7-${i}`, payload: { prompt: `p7-${i}` } }).jobId)
+    for (let i = 0; i < 7; i++) assert.equal(await router.routeNextJob(), true, `job ke-${i + 1} jalan`)
+    assert.deepEqual(
+      new Set(jobIds.slice(0, 7).map((id) => queue.getJob(id)!.sessionId)),
+      new Set(Array.from({ length: 7 }, (_, i) => sessionIdForIndex(i))),
+      '7 job menempati 7 lane berbeda',
+    )
+    assert.equal(queue.getJob(jobIds[7])!.queueStatus, 'QUEUED', 'job ke-8 antre, semua lane penuh')
+    assert.equal(await router.routeNextJob(), false, 'tidak ada lane kosong: tidak memaksa')
+    // Selesai-ganti: bebaskan lane job pertama, job ke-8 langsung mengisi.
+    const { releaseSessionLock, lockForJob } = await import('../server/lib/nexabotSessionLock.js')
+    const { markNexabotJobFinished } = await import('../shared/nexabotProxy.js')
+    const bebas = queue.getJob(jobIds[0])!
+    queue.markState(jobIds[0], 'COMPLETED')
+    const held = lockForJob(jobIds[0])
+    if (held?.lockToken) releaseSessionLock(held.sessionId, held.lockToken)
+    markNexabotJobFinished(bebas.providerJobId)
+    assert.equal(await router.routeNextJob(), true, 'job ke-8 selesai-ganti seketika')
+    assert.equal(queue.getJob(jobIds[7])!.sessionId, bebas.sessionId)
+  } finally {
+    db.prepare("DELETE FROM app_settings WHERE key = 'nexabot_master_accounts'").run()
+    db.prepare("DELETE FROM nexabot_session WHERE id IN ('NEXABOT_SESSION_5','NEXABOT_SESSION_6','NEXABOT_SESSION_7')").run()
+  }
+})

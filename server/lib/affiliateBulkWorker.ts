@@ -1826,7 +1826,7 @@ function akhiriBulkRun(id: number, status: 'done' | 'stopped' | 'failed', error:
 
 /**
  * Satu putaran penuh run: siapkan media sekali, lalu proses varian dengan
- * konkurensi N (deps.konkurensi, default 4 — setelan admin dibatasi akun
+ * konkurensi N (deps.konkurensi, default dinamis pool — setelan admin dibatasi akun
  * pool). Dipanggil dari loop terdaftar (jalankanBulkRun) atau langsung di
  * test. Idempoten terhadap restart: varian `done` dilewati, varian
  * `generating` milik run ini dilanjutkan polling-nya (lihat
@@ -1906,7 +1906,7 @@ export async function prosesBulkRun(runId: number, deps: BulkDeps): Promise<void
     if (!idResume.has(v.id)) tugas.push(v)
   }
 
-  const konkurensi = Math.max(1, Math.floor(deps.konkurensi ?? 2))
+  const konkurensi = Math.max(1, Math.floor(deps.konkurensi ?? bulkConcurrencyEfektifSession()))
   let indeks = 0
   let berhenti = false
   let melebihiUmur = false

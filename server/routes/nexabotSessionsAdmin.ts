@@ -3,7 +3,7 @@
 import { Router, type Response } from 'express'
 import { authenticateToken, requireAdmin, type AuthRequest } from '../middleware/auth.js'
 import {
-  SESSION_IDS,
+  isValidSessionId,
   getSession,
   listSessions,
   setAvailability,
@@ -23,7 +23,7 @@ router.use(authenticateToken, requireAdmin)
 const ACTIONS = new Set(['test', 'reauthenticate', 'enable', 'disable', 'pause', 'resume'])
 
 function isSessionId(id: string): boolean {
-  return (SESSION_IDS as readonly string[]).includes(id)
+  return isValidSessionId(id)
 }
 
 /** Angka operasional per session untuk kartu admin (tanpa kredensial). */

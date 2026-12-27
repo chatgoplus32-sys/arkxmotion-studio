@@ -20,11 +20,11 @@ function hapusSetelan(): void {
   db.prepare('DELETE FROM app_settings WHERE key = ?').run(BULK_CONCURRENCY_SETTING)
 }
 
-test('bulk concurrency: default 4 (semua lane pool), simpan + baca kembali, batas 1..20 ditolak', () => {
+test('bulk concurrency: default dinamis mengikuti pool, simpan + baca kembali, batas 1..20 ditolak', () => {
   hapusSetelan()
   delete process.env.NEXABOT_BULK_CONCURRENCY
-  assert.equal(getNexabotBulkConcurrency(), BULK_CONCURRENCY_DEFAULT)
-  assert.equal(getNexabotBulkConcurrency(), 4)
+  // Pool kosong di DB uji: default 1 (bukan hardcode 4).
+  assert.equal(getNexabotBulkConcurrency(), 1)
 
   assert.equal(setNexabotBulkConcurrency(3), 3)
   assert.equal(getNexabotBulkConcurrency(), 3)
@@ -46,7 +46,7 @@ test('bulk concurrency: env dipakai bila app_settings kosong', () => {
     process.env.NEXABOT_BULK_CONCURRENCY = '99'
     assert.equal(getNexabotBulkConcurrency(), 20, 'env ikut di-clamp 1..20')
     process.env.NEXABOT_BULK_CONCURRENCY = 'bukan-angka'
-    assert.equal(getNexabotBulkConcurrency(), 4, 'env tak valid -> default')
+    assert.equal(getNexabotBulkConcurrency(), 1, 'env tak valid -> default dinamis pool kosong')
   } finally {
     if (semula === undefined) delete process.env.NEXABOT_BULK_CONCURRENCY
     else process.env.NEXABOT_BULK_CONCURRENCY = semula
@@ -60,8 +60,8 @@ test('bulk concurrency efektif: setelan dibatasi jumlah akun pool', () => {
   const pool = nexabotRealParallelism()
   assert.equal(
     bulkConcurrencyEfektif(),
-    Math.min(4, Math.max(1, pool)),
-    'default 4 dibatasi pool (paling sedikit 1 supaya varian tetap diproses dan gagal lewat cek ketersediaan)',
+    Math.max(1, pool),
+    'default dinamis = pool (paling sedikit 1 supaya varian tetap diproses dan gagal lewat cek ketersediaan)',
   )
   setNexabotBulkConcurrency(20)
   assert.equal(
@@ -70,4 +70,21 @@ test('bulk concurrency efektif: setelan dibatasi jumlah akun pool', () => {
     'setelan 20 tetap tidak melewati pool',
   )
   hapusSetelan()
+})
+
+test('bulk concurrency: pool 7 akun -> default dan efektif 7 tanpa ubah kode', () => {
+  hapusSetelan()
+  delete process.env.NEXABOT_BULK_CONCURRENCY
+  const akun = Array.from({ length: 7 }, (_, i) => ({
+    id: `acc_bulk${i + 1}`, label: `Akun ${i + 1}`, cookie: `session=bulk${i + 1}; theme=dark`,
+  }))
+  db.prepare(`INSERT INTO app_settings (key, value) VALUES ('nexabot_master_accounts', ?)
+    ON CONFLICT(key) DO UPDATE SET value = excluded.value`).run(JSON.stringify(akun))
+  try {
+    assert.equal(nexabotRealParallelism(), 7)
+    assert.equal(getNexabotBulkConcurrency(), 7, 'default bulk mengikuti pool 7')
+    assert.equal(bulkConcurrencyEfektif(), 7)
+  } finally {
+    db.prepare("DELETE FROM app_settings WHERE key = 'nexabot_master_accounts'").run()
+  }
 })

@@ -106,6 +106,10 @@ test('flag mati: dispatch tidak dipanggil; flag nyala: batch paralel 4 lane', as
   process.env.NEXABOT_ORCHESTRATOR_ENABLED = '1'
   assert.equal(await worker.dispatchTick({ routeNextJob: route }), 4)
   assert.equal(maksBersamaan, 4, 'mengisi 4 lane paralel, bukan serial satu-satu')
+  // Pool dinamis: 7 akun -> batch dispatch 7, tanpa ubah kode.
+  calls = 0; bersamaan = 0; maksBersamaan = 0
+  assert.equal(await worker.dispatchTick({ routeNextJob: route, poolSize: () => 7 }), 4)
+  assert.equal(maksBersamaan, 7, 'batch dispatch mengikuti pool 7')
   process.env.NEXABOT_ORCHESTRATOR_ENABLED = '0'
 })
 

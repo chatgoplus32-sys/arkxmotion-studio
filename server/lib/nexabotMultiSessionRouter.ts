@@ -144,7 +144,7 @@ export function payloadForNexabotEndpoint(model: string, payload: unknown, endpo
 function readPoolPointer(): number {
   const row = db.prepare('SELECT value FROM app_settings WHERE key = ?').get(POOL_SETTING) as { value: string } | undefined
   const n = Number(row?.value)
-  return Number.isInteger(n) && n >= 1 && n <= 4 ? n : 0
+  return Number.isInteger(n) && n >= 1 && n <= 20 ? n : 0 // 20 = maks pool, bukan jumlah lane
 }
 
 function advancePoolPointer(poolNumber: number): void {

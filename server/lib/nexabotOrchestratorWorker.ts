@@ -6,7 +6,7 @@ import { markState, queueMaxWaitMs, type GlobalJob } from './nexabotGlobalQueue.
 import { laneKeyForCredential, routeNextJob } from './nexabotMultiSessionRouter.js'
 import { markNexabotJobFinished, touchNexabotJob } from '../../shared/nexabotProxy.js'
 import { runHealthChecks } from './nexabotSessionHealth.js'
-import { getSession, setHealth } from './nexabotSessionManager.js'
+import { getSession, listSessions, setHealth } from './nexabotSessionManager.js'
 import { lockForJob, recoverStaleLocks, releaseSessionLock, renewSessionLock } from './nexabotSessionLock.js'
 import { browserAdapter } from './nexabotBrowserAdapter.js'
 import { apiAdapter } from './nexabotApiAdapter.js'
@@ -23,8 +23,11 @@ export function orchestratorEnabled(env: NodeJS.ProcessEnv = process.env): boole
   return ['1', 'true'].includes(String(env.NEXABOT_ORCHESTRATOR_ENABLED || '').toLowerCase())
 }
 
-const MAX_DISPATCH_PER_TICK = 4
 const MAX_POLL_PER_TICK = 20
+/** Batch dispatch = jumlah lane terkonfigurasi (pool 4 → 4, pool 7 → 7). */
+export function dispatchBatchSize(): number {
+  try { return Math.max(1, listSessions().length) } catch { return 1 }
+}
 /** Submit yang terputus (worker mati) tidak boleh diulang buta setelah ini. */
 const SUBMITTING_STALE_MS = 10 * 60 * 1000
 /** Job provider yang tidak kunjung terminal dipindah ke FAILED agar terlihat admin. */
@@ -33,9 +36,9 @@ const PROCESSING_MAX_AGE_MS = 45 * 60 * 1000
 const ASSIGNED_ORPHAN_MS = 5 * 60 * 1000
 
 
-export async function dispatchTick(deps = { routeNextJob }): Promise<number> {
+export async function dispatchTick(deps: { routeNextJob: typeof routeNextJob; poolSize?: () => number } = { routeNextJob }): Promise<number> {
   if (!orchestratorEnabled()) return 0
-  // Batch paralel sebesar jumlah lane: mengisi 4 cookies tidak boleh
+  // Batch paralel sebesar jumlah lane pool (dinamis): mengisi cookies tidak boleh
   // serial menunggu submit upstream satu per satu (submit bisa detik-an
   // per job, lane terakhir baru terisi belasan detik kemudian). Claim
   // atomik + lock session di DB menjadi arbiter balapan antar panggilan
@@ -46,7 +49,7 @@ export async function dispatchTick(deps = { routeNextJob }): Promise<number> {
   let dispatched = 0
   for (let batch = 0; batch < 25; batch++) {
     const hasil = await Promise.all(
-      Array.from({ length: MAX_DISPATCH_PER_TICK }, () => deps.routeNextJob()),
+      Array.from({ length: Math.max(1, deps.poolSize ? deps.poolSize() : dispatchBatchSize()) }, () => deps.routeNextJob()),
     )
     const sukses = hasil.filter(Boolean).length
     dispatched += sukses

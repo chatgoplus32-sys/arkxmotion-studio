@@ -115,15 +115,16 @@ async function runScenario(members: number, opts: { unhealthy?: string; midRunUn
     }
     await worker.dispatchTick()
     assertConcurrencyNeverExceeded(`putaran ${rounds} setelah dispatch`)
-    // Keempat cookies selalu terisi selama antrean berisi: sesudah
-    // dispatch, job aktif = min(4 lane, job yang belum terminal).
+    // Semua cookies pool selalu terisi selama antrean berisi: sesudah
+    // dispatch, job aktif = min(jumlah lane, job yang belum terminal).
     const aktif = (db.prepare(
       "SELECT COUNT(DISTINCT session_id) AS n FROM nexabot_global_job WHERE queue_status = 'PROCESSING' AND upstream_done_at IS NULL",
     ).get() as { n: number }).n
     const sisa = (db.prepare(
       "SELECT COUNT(*) AS n FROM nexabot_global_job WHERE queue_status IN ('QUEUED','ASSIGNED','SUBMITTING','PROCESSING')",
     ).get() as { n: number }).n
-    const laneSehat = opts.unhealthy || (opts.midRunUnhealthy && killed) ? 3 : 4
+    const totalLane = (db.prepare('SELECT COUNT(*) AS n FROM nexabot_session').get() as { n: number }).n
+    const laneSehat = opts.unhealthy || (opts.midRunUnhealthy && killed) ? totalLane - 1 : totalLane
     assert.ok(aktif >= Math.min(laneSehat, sisa), `putaran ${rounds}: lane sehat harus penuh selama antrean berisi (aktif ${aktif})`)
     await worker.drainTick()
     assertConcurrencyNeverExceeded(`putaran ${rounds} setelah drain`)
@@ -210,4 +211,19 @@ test('bulk satu member tidak memonopoli lane saat 49 member lain menunggu', asyn
   assert.equal(new Set(jobs.map((j) => j.provider_job_id)).size, 59, 'provider job id unik, tidak ada submit dobel')
   const usage1 = db.prepare('SELECT COUNT(*) AS n FROM nexabot_usage WHERE user_id = 1').get() as { n: number }
   assert.equal(usage1.n, 10, 'member bulk terpotong tepat 10x')
+})
+
+test('pool 7 akun: 50 member, 7 lane selalu penuh selama antrean berisi', async () => {
+  const { sessionIdForIndex } = await import('../server/lib/nexabotSessionManager.js')
+  for (let i = 4; i < 7; i++) {
+    const id = sessionIdForIndex(i)
+    upsertSession({ id, label: id, authenticationType: 'cookie', secret: `session=${id}; theme=dark` })
+  }
+  try {
+    await runScenario(50)
+    const lanes = db.prepare('SELECT COUNT(DISTINCT session_id) AS n FROM nexabot_global_job').get() as { n: number }
+    assert.equal(lanes.n, 7, 'ketujuh lane pool terpakai')
+  } finally {
+    db.prepare("DELETE FROM nexabot_session WHERE id IN ('NEXABOT_SESSION_5','NEXABOT_SESSION_6','NEXABOT_SESSION_7')").run()
+  }
 })
