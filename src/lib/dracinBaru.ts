@@ -498,7 +498,7 @@ export function gantiPlaceholderTokoh(teks: string, tokoh: DracinTokoh[]): strin
 }
 
 const NEGATIVE_PROMPT_DRACIN = (setting: string, antiKafe: boolean): string =>
-  `NEGATIVE PROMPT (strict): loud music over dialogue, singing, lyrics, silent intro; Mandarin or Chinese speech, foreign dialogue, improvised words, off-screen voices; text, subtitles, captions, logos, watermarks, timecode, frame numbers, name labels, lower thirds, HUD, camera overlay, readable shop signs/glass/paper, letters or numbers in frame, stamp or seal on skin/hand/body; extra/background people, crowds, unlisted characters; wrong speaker, listener lips moving, lips moving during narrator voiceover, two talking at once, speaking while crying or sobbing; face/hairstyle/outfit changing, swapped faces, non-Indonesian people, East Asian costumes or Chinese sets; location change, objects appearing/vanishing; one continuous shot, morphing, dissolving, crossfade, fade in/out, black frames, face warp in push-in; looping, freezing, glitches; distorted faces, deformed hands, extra fingers, blurry, cartoon, anime, CGI; anything not belonging to ${setting}.${antiKafe ? ' NO cafe, NO coffee shop, NO warung kopi, NO calm cafe conversation, NO smiling relaxed chat, NO coffee cups — a staged confrontation, not a friendly chat.' : ''}`
+  `NEGATIVE PROMPT (strict): loud music over dialogue, singing, lyrics, silent intro; Mandarin or Chinese speech, foreign dialogue, improvised words, off-screen voices; text, subtitles, captions, logos, watermarks, timecode, frame numbers, name labels, lower thirds, HUD, camera overlay, readable shop signs/glass/paper, letters or numbers in frame, stamp or seal on skin/hand/body; extra/background people, crowds, unlisted characters; wrong speaker, listener lips moving, lips moving during narrator voiceover, two talking at once, speaking while crying or sobbing; face/hairstyle/outfit changing, swapped faces, non-Indonesian people, East Asian costumes or Chinese sets; location change, objects appearing/vanishing; one continuous shot, morphing, dissolving, crossfade, fade in/out, black frames, face warp in push-in; looping, freezing, glitches; distorted faces, deformed hands, extra fingers, blurry, cartoon, anime, CGI; anything not belonging to ${setting}.${antiKafe ? ' NO cafe, NO coffee shop, NO warung kopi, NO calm cafe conversation, NO smiling relaxed chat, NO coffee cups — a staged tense formal scene, not a friendly chat.' : ''}`
 
 /**
  * Susun prompt video Dracin dari data scene yang sudah tervalidasi.
@@ -551,36 +551,53 @@ export function susunPromptVideoDracinBaru(
       : 'in every scene (no reference image uploaded)'
   const namaCast = castTokoh.map((t) => t.nama)
   const ganti = (teks: string) => gantiPlaceholderTokoh(teks, tokoh)
+  // Dialog/narasi WAJIB ikut substitusi placeholder: Gemini menulis
+  // "{c3}" di dalam teks dialog (live 2026-12-27 scene 2/5), dan dulu
+  // hanya staging/beat yang diganti — placeholder mentah terkirim ke
+  // model dan tampil di panel.
   const dialog = scene.lines.length
     ? `DIALOGUE (native Bahasa Indonesia, NO subtitles; maximum ${DRACIN_MAKS_BARIS_DIALOG} lines). Say ONLY the exact words inside the quotes, word for word — nothing added, improvised or repeated:\n` +
       scene.lines
         .map((l) => {
           const pembicara = tokoh.find((t) => t.id === l.who)
-          return `${formatDetik(l.start)}–${formatDetik(l.end)} s: ${pembicara ? pembicara.nama : l.who} speaks${l.deliveryEn ? ` (${l.deliveryEn})` : ''}: "${l.text}"`
+          return `${formatDetik(l.start)}–${formatDetik(l.end)} s: ${pembicara ? pembicara.nama : l.who} speaks${l.deliveryEn ? ` (${ganti(l.deliveryEn)})` : ''}: "${ganti(l.text)}"`
         })
         .join('\n') +
       `\nSPEAKER RULE / SPEAKER LOCK: during each line only that speaker's lips move and only that voice is heard; every other character keeps the mouth closed and looks at the speaker. NO off-screen voices. Nobody speaks while crying or sobbing — steady the breath first, speak clearly only after sobbing stops.`
     : `DIALOGUE: none. All characters keep their mouths closed. No character voices and no off-screen voices.`
   const narasi = (scene.narasi || []).length
     ? `NARRATOR VOICEOVER (maximum ${DRACIN_MAKS_NARASI} lines; native Bahasa Indonesia narrator voice, NOT a character/off-screen voice; ONLY the exact words in quotes):\n` +
-      (scene.narasi || []).map((n) => `${formatDetik(n.start)}–${formatDetik(n.end)} s: narrator says: "${n.text}"`).join('\n') +
+      (scene.narasi || []).map((n) => `${formatDetik(n.start)}–${formatDetik(n.end)} s: narrator says: "${ganti(n.text)}"`).join('\n') +
       `\nDuring narration every character's mouth stays closed and NOBODY lip-syncs the voiceover.`
     : `NARRATOR VOICEOVER: none in this scene.`
-  const deskripsiLokasi = lokasi ? lokasi.descriptionEn : ''
-  const namaLokasi = lokasi?.nama || 'the locked location'
+  // DIALOG LOCK baris pertama (pola terbukti Affiliate 2026-12-27):
+  // dialog di ekor prompt raksasa membuat cakupan transkrip scene
+  // done cuma 12–21% — model mengimprovisasi/menghilangkan dialog.
+  // Kunci di depan + baris berjendela waktu tepat sesudahnya.
+  const semuaSuara = [
+    ...(scene.narasi || []).map((n) => ({ start: n.start, end: n.end, text: ganti(n.text) })),
+    ...scene.lines.map((l) => ({ start: l.start, end: l.end, text: ganti(l.text) })),
+  ].sort((a, b) => a.start - b.start)
+  const kataPertama = semuaSuara[0]?.text.trim().split(/\s+/)[0] || ''
+  const akhirSuara = semuaSuara.length ? Math.max(...semuaSuara.map((x) => x.end)) : 0
+  const kunciDialog = semuaSuara.length
+    ? `DIALOG LOCK (first rule, overrides everything): audio starts at second 0, first spoken word is "${kataPertama}", no greeting or word before it. The ONLY speech is the DIALOGUE/NARRATOR lines below, exact words, once each, in their windows, one voice at a time. Last line ends at second ${formatDetik(akhirSuara)}, then silence, mouths closed, until second ${durasi} — no filler, repeat or improvised words after it.`
+    : `DIALOG LOCK (first rule, overrides everything): no speech at all in this scene — every mouth stays closed for the full ${durasi} seconds.`
+  const deskripsiLokasi = lokasi ? ganti(lokasi.descriptionEn) : ''
+  const namaLokasi = ganti(lokasi?.nama || 'the locked location')
   // Kafe hanya boleh bila rencana memang di kafe/warung kopi; selain itu
   // dilarang eksplisit — live 2026-12-24 ballroom hotel berubah jadi
   // pasangan ngobrol santai di kafe tiap scene.
   const rencanaDiKafe = /cafe|coffee shop|warung kopi|kedai kopi|kafe/i.test(`${namaLokasi} ${deskripsiLokasi}`)
-  const aksiFisik = scene.aksi || 'characters act, react and move with purpose'
-  const emosiScene = scene.emosi || 'intense'
+  const aksiFisik = ganti(scene.aksi || 'characters act, react and move with purpose')
+  const emosiScene = ganti(scene.emosi || 'intense')
   // Pencegahan hulu safety filter: prompt sejak awal dibersihkan dari
   // frasa pemicu kekerasan fisik paling keras (tampar/pukul/siram air/
   // senjata) dan diganti staging konfrontasi verbal — emosi, dialog,
   // arc, dan turn tidak dilemahkan. Live 2026-12-24 scene ditolak
   // filter berulang kali; retry progresif di worker jadi jaring kedua.
   const pembukaJelas = scene.no === 1
-    ? `OPENING CLARITY (scene 1 only, first 5 seconds): while the humiliation hook is already happening, make the situation instantly readable — who these people are to each other, where they are, and what is at stake must be clear from the staging, props, expressions and the planned dialogue/narration. Audience-only secret clue: ${ganti(scene.petunjukRahasia || 'a visual clue only the audience notices hints at the hidden truth; the other characters do not see or understand it')}. Introduction context: ${ganti(scene.perkenalan || 'the relationship, location and stakes are unmistakable in the first frame')}. Do NOT start as a random argument with no context, and do NOT reveal the full secret to the characters yet.`
+    ? `OPENING CLARITY (scene 1 only, first 5 seconds): while the opening accusation is already happening, make the situation instantly readable — who these people are to each other, where they are, and what is at stake must be clear from the staging, props, expressions and the planned dialogue/narration. Audience-only secret clue: ${ganti(scene.petunjukRahasia || 'a visual clue only the audience notices hints at the hidden truth; the other characters do not see or understand it')}. Introduction context: ${ganti(scene.perkenalan || 'the relationship, location and stakes are unmistakable in the first frame')}. Do NOT start as a random dispute with no context, and do NOT reveal the full secret to the characters yet.`
     : ''
   // Framing deterministik per frame: visual tiap frame WAJIB sangat
   // berbeda dari frame sebelumnya (ukuran shot/sudut/fokus), bukan satu
@@ -599,25 +616,28 @@ export function susunPromptVideoDracinBaru(
   const closingScene6 = scene.no === DRACIN_JUMLAH_SCENE
     ? ` CLOSING EXPRESSION (scene 6, Frame 6): the character holding the final decision ends FIRM and in control — chin raised level, dry eyes, absolutely no tears, no sobbing, steady stare, held to the last frame.`
     : ''
-  return amankanPromptAwalDracin([
-    // Kalimat pertama = PANGGUNG: lokasi + aksi fisik + emosi — model
-    // membaca awal prompt paling kuat. Deskripsi lokasi verbatim ada di
-    // bagian LOCATION (tidak diduplikasi supaya prompt muat 10.000).
-    `SCENE STAGE (Frame 1, non-negotiable): inside ${namaLokasi}, ${namaCast.join(' and ') || 'the cast'} are ALL on screen together in ${namaLokasi} in Frame 1, mid-action: ${aksiFisik}. Raw emotion: ${emosiScene}. A staged short-drama confrontation in ${namaLokasi}, NOT a calm conversation${rencanaDiKafe ? '' : ' and NOT a cafe or coffee-shop chat'}. Action and audio already running at second 0; nobody sits smiling and chatting.`,
+  // Dialog-sentris (pola Affiliate terbukti): DIALOG LOCK + baris
+  // dialog/narasi berjendela waktu di DEPAN, visual sesudahnya.
+  // Jaring terakhir placeholder: ganti() atas prompt utuh sebelum
+  // pelembutan, supaya {c1}/{c2}/{c3} tidak pernah terkirim mentah
+  // dari field mana pun (dialog, narasi, aksi, lokasi, sheet).
+  return amankanPromptAwalDracin(ganti([
+    kunciDialog,
+    dialog,
+    narasi,
+    `SCENE STAGE (Frame 1, non-negotiable): inside ${namaLokasi}, ${namaCast.join(' and ') || 'the cast'} are ALL on screen together in ${namaLokasi} in Frame 1, mid-action: ${aksiFisik}. Emotion: ${emosiScene}. A staged short-drama scene with a tense formal dialogue in ${namaLokasi}, NOT a calm conversation${rencanaDiKafe ? '' : ' and NOT a cafe or coffee-shop chat'}. Action and audio already running at second 0; nobody sits smiling and chatting.`,
     ...(pembukaJelas ? [pembukaJelas] : []),
     `MASTER STORYBOARD (strict): exactly ${DRACIN_JUMLAH_FRAME} clean storyboard frames in ${durasi} seconds, aspect ratio ${rasio}. Follow ONLY the numbered frame list below; frame numbers are NEVER rendered. Every frame is visually VERY different from the previous (shot size, angle, focus change) with NO text or caption — NO burned-in text, timecode, timestamp, name labels, lower thirds, HUD, fps counter, camera overlay, watermark or subtitles in any frame. Instant HARD CUT between frames at the exact second listed — NEVER morph, dissolve, crossfade, fade in/out, or one continuous shot. Camera stable inside a frame; any push-in slow and steady, face geometry unchanged (no morph, warp or stretch). No looping action; location never changes.${closingScene6}`,
     `CONTINUITY LOCK (every scene): each character keeps the EXACT same face, hairstyle, hair color, body and outfit ${kunciSheet}, unless the story plan explicitly says the character changes clothes and the action shows it; do not move to a different place, room or background without a story reason in the frame list.`,
-    `SPOKEN LANGUAGE LOCK + STYLE: every spoken word is native Bahasa Indonesia, NO subtitles; all characters are Indonesian. Photorealistic live-action Indonesian vertical short drama (TikTok/Reels), big readable emotions, expressive close-ups, cinematic natural light, 24 fps; crisis hook in the first 3 seconds, one plot turn (${scene.turn || scene.purpose}), held cliffhanger ending.`,
+    `SPOKEN LANGUAGE LOCK + STYLE: every spoken word is native Bahasa Indonesia, NO subtitles; all characters are Indonesian. Photorealistic live-action Indonesian vertical short drama (TikTok/Reels), big readable emotions, expressive close-ups, cinematic natural light, 24 fps; dramatic hook in the first 3 seconds, one plot turn (${ganti(scene.turn || scene.purpose || '')}), held cliffhanger ending.`,
     bagianReferensi,
     `LOCATION (locked, identical in every scene here; same layout, objects, colors, lighting): ${namaLokasi} — ${deskripsiLokasi} Keep ${namaLokasi} visible in every frame background; never a cafe/living room/generic interior instead. Shop signs and glass lettering stay blurred and completely unreadable. REALISTIC PROPS: natural hands; a stamp or seal ONLY pressed on a paper document — never on skin, a hand or any body part; documents blank, folded or face-down, no readable writing.`,
     `ON SCREEN: only ${namaCast.join(' and ') || 'the cast'} — ALL of them must appear together in Frame 1 within the first 3 seconds; later frames may isolate speaker, listener or prop. No other people, nobody replaced.`,
     `SHOT PLAN (Frame 1): ${ganti(scene.shotEn)} Later frames hard-cut to their listed, clearly different framings. STAGING: ${ganti(scene.blockingEn)}`,
     `STORYBOARD FRAMES + CUT LIST (${durasi} seconds, ${DRACIN_JUMLAH_FRAME} frames, mid-action at second 0, held ending):\n${cutList}\nEnd state (Frame ${DRACIN_JUMLAH_FRAME}): ${ganti(scene.endStateEn)}`,
-    dialog,
-    narasi,
-    `AUDIO: sound starts at second 0, already audible in Frame 1 — NO silent intro, no fade-in from silence. Dialogue/narration above + soft natural sounds + a soft dramatic Indonesian short-drama background score (tense piano/strings, swell at the turn) ducked FAR below the voices and ducked further under every spoken line. No singing, no lyrics.`,
+    `AUDIO: sound starts at second 0, already audible in Frame 1 — NO silent intro, no fade-in from silence. The dialogue/narration lines above + soft natural sounds + a soft dramatic Indonesian short-drama background score (tense piano/strings, swell at the turn) ducked FAR below the voices and ducked further under every spoken line. No singing, no lyrics.`,
     NEGATIVE_PROMPT_DRACIN('modern Indonesia', !rencanaDiKafe),
-  ].join('\n\n'))
+  ].join('\n\n')))
 }
 
 /** Validasi rencana: tepat 6 scene, lokasi ada, cast valid, semua tokoh dipakai. */

@@ -926,6 +926,19 @@ db.exec(`
 `)
 db.exec(`CREATE INDEX IF NOT EXISTS idx_animasi_batch_user ON animasi_batch(user_id)`)
 db.exec(`CREATE INDEX IF NOT EXISTS idx_animasi_batch_scene_batch ON animasi_batch_scene(batch_id)`)
+// State retry otomatis scene (safety/dialog) dipersist: dulu hanya di
+// memori rekursi worker, jadi restart di tengah retry safety membuat
+// scene 'generating' tanpa job/usage dan divonis "tidak bisa dilacak"
+// (live 2026-12-27 scene 5). Dengan kolom ini resume melanjutkan
+// tingkat pelembutan + prompt persisnya.
+const sceneColumns = db.prepare('PRAGMA table_info(animasi_batch_scene)').all() as { name: string }[]
+for (const [col, ddl] of [
+  ['upaya_safety', "ALTER TABLE animasi_batch_scene ADD COLUMN upaya_safety INTEGER NOT NULL DEFAULT 0"],
+  ['upaya_dialog', "ALTER TABLE animasi_batch_scene ADD COLUMN upaya_dialog INTEGER NOT NULL DEFAULT 0"],
+  ['prompt_override', "ALTER TABLE animasi_batch_scene ADD COLUMN prompt_override TEXT NOT NULL DEFAULT ''"],
+] as const) {
+  if (!sceneColumns.some((c) => c.name === col)) db.exec(ddl)
+}
 
 db.exec(`
   CREATE TABLE IF NOT EXISTS muller_usage (

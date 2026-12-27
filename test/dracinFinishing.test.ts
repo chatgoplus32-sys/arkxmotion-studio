@@ -150,14 +150,15 @@ test('integrasi ffmpeg kecil: 2 scene 720Ã—1280 (satu mono, satu tanpa audio) â†
   }
 })
 
-test('watermark dracin: remover khusus Gemini, gagal/seam/sisa ditandai jujur', () => {
+test('watermark dracin: remover khusus Gemini, gagal = gerbang keras tanpa final_url', () => {
   // Scene dracin dibersihkan mode bergerak (statis+bergerak), bukan plan tetap.
   assert.match(workerSource, /cleanVideoWatermark\(videoBuf, \{ bergerak: true, geminiKhusus: true \}\)/, 'Animasi + Drama Cina remover khusus Gemini')
-  // applied=false tidak diabaikan: jadi peringatan scene yang tampil ke member.
-  assert.match(workerSource, /if \(!bersih\.applied \|\| bersih\.terverifikasi === false\) \{/)
-  assert.match(workerSource, /watermark scene ini belum berhasil dibersihkan otomatis/)
-  // Peringatan watermark + dialog digabung, tidak saling menimpa.
-  assert.match(workerSource, /\[peringatanWatermark, peringatanDialog\]\.filter\(Boolean\)\.join\(' '\)/)
+  // Live 27Des hasil masih berwatermark: applied=false/tidak
+  // terverifikasi tidak lagi jadi peringatan + simpan apa adanya.
+  assert.match(workerSource, /!bersihWatermark\.applied \|\| bersihWatermark\.terverifikasi === false/)
+  assert.match(workerSource, /video berwatermark tidak disimpan untuk diunduh/)
+  assert.match(workerSource, /status: 'error',\s+final_url: '',/)
+  assert.doesNotMatch(workerSource, /Video tetap disimpan apa adanya/)
   // Merge hanya dari final_url bersih (bukan video_url mentah upstream).
   assert.match(workerSource, /buffers\.push\(await ambilBuffer\(x\.final_url\)\)/)
   assert.doesNotMatch(workerSource, /ambilBuffer\(x\.video_url\)/)

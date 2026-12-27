@@ -33,6 +33,7 @@ import {
   DRACIN_JUMLAH_SCENE,
   DRACIN_TROPE_KATALOG,
   susunPromptVideoDracinBaru,
+  gantiPlaceholderTokoh,
   validasiRencanaDracin,
   validasiSceneDracin,
   bangunSceneDracin,
@@ -354,13 +355,13 @@ export default function DracinPage() {
             const lokasi = (rencanaPulih.locations || []).find((l) => l.id === s.locationId);
             const dialog = (s.lines || []).map((l) => {
               const pembicara = (tersimpan.tokoh as DracinTokoh[]).find((t) => t.id === l.who);
-              return `${pembicara ? pembicara.nama : l.who}: "${l.text}"`;
+              return `${pembicara ? pembicara.nama : l.who}: "${gantiPlaceholderTokoh(l.text, dracinTokoh)}"`;
             }).join(' ');
             return {
               scene: s.no,
               role: s.purpose || 'Drama',
               voiceover: dialog,
-              visual: s.beat,
+              visual: gantiPlaceholderTokoh(s.beat, dracinTokoh),
               video_prompt: susunPromptVideoDracinBaru(s, lokasi, tersimpan.tokoh, rasioFix,
                 (s.cast || []).filter((id) => sheetPulih.images[id] && !sheetPulih.nonaktif.includes(id))),
             };
@@ -1224,16 +1225,23 @@ export default function DracinPage() {
     );
     setOmniScenes(scenes.map((s, idx) => {
       const lokasi = rencana.locations.find((l) => l.id === s.locationId);
-      const dialog = s.lines.map((l) => {
-        const pembicara = dracinTokoh.find((t) => t.id === l.who);
-        return `${pembicara ? pembicara.nama : l.who}: "${l.text}"`;
-      }).join(' ');
-      const narasiTeks = (s.narasi || []).map((n) => `Narator: "${n.text}"`).join(' ');
+      // Urutan voiceover = urutan suara sebenarnya (jendela waktu),
+      // narasi pembuka/penutup menyela dialog — audit transkrip tidak
+      // boleh menghukum narator penutup sebagai ekor anomali.
+      const suaraUrut = [
+        ...(s.narasi || []).map((n) => ({ start: n.start, label: 'Narator', text: n.text })),
+        ...s.lines.map((l) => {
+          const pembicara = dracinTokoh.find((t) => t.id === l.who);
+          return { start: l.start, label: pembicara ? pembicara.nama : l.who, text: l.text };
+        }),
+      ].sort((a, b) => a.start - b.start);
+      const dialog = suaraUrut.map((x) => `${x.label}: "${gantiPlaceholderTokoh(x.text, dracinTokoh)}"`).join(' ');
+      const narasiTeks = '';
       return {
         scene: s.no,
         role: s.purpose || (s.no === 1 ? 'Hook' : s.no === DRACIN_JUMLAH_SCENE ? 'Cliffhanger' : 'Drama'),
         voiceover: [narasiTeks, dialog].filter(Boolean).join(' '),
-        visual: s.beat,
+        visual: gantiPlaceholderTokoh(s.beat, dracinTokoh),
         video_prompt: susunPromptVideoDracinBaru(s, lokasi, dracinTokoh, rasio, referensiTerkirimDracin(s.cast, mediaByScene[idx])),
       };
     }));
@@ -1305,7 +1313,7 @@ export default function DracinPage() {
     .map((sc) => {
       const dialog = sc.lines.map((l) => {
         const pembicara = dracinTokoh.find((t) => t.id === l.who);
-        return `${pembicara ? pembicara.nama : l.who}: "${l.text}"`;
+        return `${pembicara ? pembicara.nama : l.who}: "${gantiPlaceholderTokoh(l.text, dracinTokoh)}"`;
       }).join(' ');
       return `Scene ${sc.no} (${sc.purpose}): ${sc.beat}${dialog ? ` Dialog: ${dialog}` : ''} Frame akhir: ${sc.endStateEn}`;
     })

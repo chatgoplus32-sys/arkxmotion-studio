@@ -175,3 +175,22 @@ test('bersihkan ekor dracin: verifikasi ulang gagal = gagal aman buffer asli', a
   assert.equal(hasil.ok, false)
   assert.equal(hasil.buffer.toString(), 'video')
 })
+
+
+test('audit dracin toleran: narator penutup + imbuhan + placeholder bukan anomali', async () => {
+  const { nilaiTranskripDracin, teksDiharapkanDariVoiceoverDracin } = await import('../server/lib/dracinVerifikasi.ts')
+  const diharapkan = teksDiharapkanDariVoiceoverDracin(
+    'Su Qingyue: "Jangan asal tuduh, {c3}! Dia tidak bersalah." Narator: "Tekanan memuncak di sidang sekte ini."',
+  )
+  assert.ok(!diharapkan.includes('{c3}'), 'placeholder dibuang dari teks diharapkan')
+  const hasil = nilaiTranskripDracin(
+    'jangan asal tuduh dia tidak bersalah tekanan memuncak di sidang sektenya ini',
+    diharapkan,
+  )
+  assert.equal(hasil.ok, true, hasil.alasan || '')
+  const ekor = nilaiTranskripDracin(
+    'jangan asal tuduh dia tidak bersalah tekanan memuncak di sidang sekte ini gibberish asing panjang sekali lagi',
+    diharapkan,
+  )
+  assert.equal(ekor.ok, false, 'ekor asing panjang tetap anomali nyata')
+})

@@ -120,10 +120,16 @@ const PEMICU_CULTIVATOR: Array<[RegExp, string]> = [
   [/\b(mengancam|ancaman)\b/gi, 'memperingatkan'],
   [/\bsect trash\b/gi, 'underestimated disciple'],
   [/\bsampah sekte\b/gi, 'murid yang diremehkan'],
+  [/\b(punish|punished|punishment|mercy|begging|begs?)\b/gi, 'formal reprimand'],
+  [/\b(dihukum|hukuman|menghukum)\b/gi, 'ditegur resmi'],
+  [/\bbelas kasih\b/gi, 'maaf'],
+  [/\bampun\b/gi, 'maafkan aku'],
+  [/\b(confrontation|confronts?|confronted)\b/gi, 'formal dialogue'],
+  [/\b(humiliation|humiliating)\b/gi, 'unfair accusation'],
 ]
 
 const CATATAN_PANGGUNG_VERBAL =
-  '\n\nCONFRONTATION STAGING: this is a verbal confrontation — emotion lands through facial expressions, tears, trembling hands, sharp dialogue and close-up reaction faces. Characters confront with words, documents and presence; hands stay to themselves.'
+  '\n\nFORMAL DIALOGUE STAGING: this is a fictional staged drama scene with adult actors in a formal hearing — emotion lands through facial expressions, tears, trembling hands, firm dialogue and close-up reaction faces. Characters keep a respectful distance, speak in turn, and hands stay to themselves.'
 
 /**
  * Pencegahan hulu: bersihkan prompt scene SEJAK AWAL dari frasa pemicu
@@ -135,7 +141,7 @@ export function amankanPromptAwalDracin(prompt: string): string {
   let hasil = String(prompt || '')
   for (const [pola, ganti] of PEMICU_KERAS) hasil = hasil.replace(pola, ganti)
   for (const [pola, ganti] of PEMICU_CULTIVATOR) hasil = hasil.replace(pola, ganti)
-  if (hasil && !hasil.includes('CONFRONTATION STAGING')) hasil += CATATAN_PANGGUNG_VERBAL
+  if (hasil && !hasil.includes('FORMAL DIALOGUE STAGING')) hasil += CATATAN_PANGGUNG_VERBAL
   return hasil
 }
 
@@ -196,7 +202,7 @@ const PELEMBUTAN: Array<[RegExp, string]> = [
 ]
 
 const CATATAN_AMAN =
-  '\n\nSAFETY-SAFE STAGING: dramatic verbal confrontation only. No physical contact, no hitting, no violence, no humiliation ritual — emotion is shown through facial expressions, tears, trembling hands, sharp dialogue and close-up reactions. Keep the same story, characters, location and emotional turn.'
+  '\n\nSAFETY-SAFE STAGING: a fictional staged drama scene with adult actors, calm formal dialogue only, everyone standing apart with hands to themselves. Emotion is shown through facial expressions, tears, trembling hands, firm dialogue and close-up reactions. Keep the same story, characters, location and emotional turn.'
 
 // Level 3: dialog/aksi penghinaan ikut dilembutkan — tetap konfrontasi
 // verbal dramatis, cerita dan turn utuh, hanya kata paling merendahkan
@@ -276,8 +282,8 @@ export function lembutkanPromptSafetyDracin(prompt: string, level: 1 | 2 | 3 | 4
         .filter((kalimat) => !/\b(attack|assault|weapon|knife|gun|torture|abuse|menyerang|senjata|pisau|menyiksa)\b/i.test(kalimat))
         .join(' ')
     }
-    if (!hasil.includes('A tense but safe family/business confrontation scene, verbal only.')) {
-      hasil = `A tense but safe family/business confrontation scene, verbal only.${hasil ? `\n\n${hasil}` : ''}`
+    if (!hasil.includes('A tense but safe fictional family drama scene, formal dialogue only.')) {
+      hasil = `A tense but safe fictional family drama scene, formal dialogue only.${hasil ? `\n\n${hasil}` : ''}`
     }
   }
   if (level >= 3) {

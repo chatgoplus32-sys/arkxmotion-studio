@@ -154,6 +154,9 @@ interface SceneRow {
   video_url: string
   final_url: string
   error: string
+  upaya_safety?: number
+  upaya_dialog?: number
+  prompt_override?: string
 }
 
 const runsAktif = new Set<number>()
@@ -208,7 +211,7 @@ function bacaInput(batch: BatchRow): AnimasiInput {
   }
 }
 
-function simpanScene(id: number, fields: Partial<Pick<SceneRow, 'status' | 'usage_id' | 'upstream_job_id' | 'upstream_account_id' | 'video_url' | 'final_url' | 'error'>>): void {
+function simpanScene(id: number, fields: Partial<Pick<SceneRow, 'status' | 'usage_id' | 'upstream_job_id' | 'upstream_account_id' | 'video_url' | 'final_url' | 'error' | 'upaya_safety' | 'upaya_dialog' | 'prompt_override'>>): void {
   const set: string[] = []
   const params: unknown[] = []
   for (const [k, v] of Object.entries(fields)) {
@@ -338,7 +341,7 @@ export function antrekanUlangSceneBatch(
       // Pertahankan usage_id/upstream_job_id/upstream_account_id/video_url:
       // worker melanjutkan poll+unduh job yang sama, tanpa potong/submit baru.
       ? db.prepare("UPDATE animasi_batch_scene SET status = 'queued', final_url = '', error = '', updated_at = CURRENT_TIMESTAMP WHERE id = ? AND status IN ('error','stopped')").run(scene.id)
-      : db.prepare("UPDATE animasi_batch_scene SET status = 'queued', usage_id = NULL, upstream_job_id = '', upstream_account_id = '', video_url = '', final_url = '', error = '', updated_at = CURRENT_TIMESTAMP WHERE id = ? AND status IN ('error','stopped')").run(scene.id)
+      : db.prepare("UPDATE animasi_batch_scene SET status = 'queued', usage_id = NULL, upstream_job_id = '', upstream_account_id = '', video_url = '', final_url = '', error = '', upaya_safety = 0, upaya_dialog = 0, prompt_override = '', updated_at = CURRENT_TIMESTAMP WHERE id = ? AND status IN ('error','stopped')").run(scene.id)
     if (ubahScene.changes !== 1) {
       return { ok: false, status: 409, error: 'Scene ini sedang dibuat — tunggu hasilnya dulu.' }
     }
@@ -527,8 +530,9 @@ async function prosesScene(
   admin: boolean,
   opsi: { promptOverride?: string; upayaSafety?: number; upayaDialog?: number } = {},
 ): Promise<void> {
-  const upayaSafety = opsi.upayaSafety ?? 0
-  const upayaDialog = opsi.upayaDialog ?? 0
+  const upayaSafety = opsi.upayaSafety ?? scene.upaya_safety ?? 0
+  const upayaDialog = opsi.upayaDialog ?? scene.upaya_dialog ?? 0
+  const promptOverrideTersimpan = opsi.promptOverride ?? (scene.prompt_override || undefined)
   let usageId: number | null = scene.usage_id ?? null
   let jobId = scene.upstream_job_id || ''
   let accountId = scene.upstream_account_id || ''
@@ -595,7 +599,7 @@ async function prosesScene(
       // dibersihkan dari pemicu kekerasan fisik paling keras (batch lama
       // yang prompt-nya tersimpan sebelum revisi5 ikut aman); retry
       // safety memakai promptOverride hasil pelembutan progresif.
-      let prompt = opsi.promptOverride
+      let prompt = promptOverrideTersimpan
         ?? (input.mode === 'dracin'
           ? amankanPromptAwalDracin(input.scenes[scene.idx]?.video_prompt ?? '')
           : input.scenes[scene.idx]?.video_prompt ?? '')
@@ -719,24 +723,43 @@ async function prosesScene(
     // Unduh per scene menyerahkan video berwatermark. Remover khusus
     // Gemini (sampling rapat + exact/contour + katalog paksa +
     // verifikasi akhir rapat) sama seperti Affiliate Automation.
-    // Gagal/seam/sisa BUKAN gagal scene: video sudah dibayar, simpan
-    // apa adanya — tetapi DITANDAI jujur sebagai peringatan scene.
-    let peringatanWatermark = ''
-    try {
-      const bersih = await cleanVideoWatermark(videoBuf, { bergerak: true, geminiKhusus: true })
-      videoBuf = bersih.buffer
-      console.log(
-        `[animasi-worker] scene ${scene.idx + 1} batch ${batch.id} watermark: ${bersih.via}` +
-        (bersih.applied ? '' : ' (TIDAK dibersihkan)') +
-        (bersih.reason ? ` — ${String(bersih.reason).slice(0, 160)}` : ''),
-      )
-      if (!bersih.applied || bersih.terverifikasi === false) {
-        peringatanWatermark = bersih.peringatan
-          || `Peringatan: watermark scene ini belum berhasil dibersihkan otomatis${bersih.reason ? ` (${String(bersih.reason).slice(0, 160)})` : ''}. Video tetap disimpan apa adanya — periksa pojok kanan-bawah sebelum diunggah.`
+    // Gerbang keras watermark (live 2026-12-27 hasil dracin masih
+    // berwatermark): cleaning gagal/tidak terverifikasi TIDAK BOLEH
+    // jadi final_url yang bisa diunduh. Dulu kegagalan hanya jadi
+    // peringatan oranye dan video berwatermark tetap disimpan.
+    // Sekarang: exception transien diulang finishing sekali dari
+    // buffer asli (logika menu Watermark Remover persis, tidak
+    // diubah); tetap gagal/tidak terverifikasi = scene error terminal
+    // jelas tanpa final_url. Job/usage/video_url utuh, Retry manual
+    // merekonsiliasi job yang sama (unduh + finishing ulang) tanpa
+    // potong saldo baru.
+    let bersihWatermark: Awaited<ReturnType<typeof cleanVideoWatermark>> | null = null
+    let galatWatermark = ''
+    for (let upayaBersih = 0; upayaBersih < 2 && !bersihWatermark; upayaBersih++) {
+      try {
+        bersihWatermark = await cleanVideoWatermark(videoBuf, { bergerak: true, geminiKhusus: true })
+      } catch (e: any) {
+        galatWatermark = String(e?.message || e).slice(0, 200)
       }
-    } catch (e: any) {
-      peringatanWatermark = `Peringatan: watermark scene ini belum berhasil dibersihkan otomatis (${String(e?.message || e).slice(0, 160)}). Video tetap disimpan apa adanya — periksa pojok kanan-bawah sebelum diunggah.`
     }
+    if (bersihWatermark) {
+      console.log(
+        `[animasi-worker] scene ${scene.idx + 1} batch ${batch.id} watermark: ${bersihWatermark.via}` +
+        (bersihWatermark.applied ? '' : ' (TIDAK dibersihkan)') +
+        ` terverifikasi=${String(bersihWatermark.terverifikasi)}` +
+        (bersihWatermark.reason ? ` — ${String(bersihWatermark.reason).slice(0, 160)}` : ''),
+      )
+    }
+    if (!bersihWatermark || !bersihWatermark.applied || bersihWatermark.terverifikasi === false) {
+      const sebab = galatWatermark || String(bersihWatermark?.reason || 'hasil cleaning tidak terverifikasi bersih').slice(0, 200)
+      simpanScene(scene.id, {
+        status: 'error',
+        final_url: '',
+        error: `Watermark scene ini belum berhasil dibersihkan (${sebab}), jadi video berwatermark tidak disimpan untuk diunduh. Saldo belum direfund — tekan Retry untuk mengulang finishing job yang sama tanpa potong saldo baru.`,
+      })
+      return
+    }
+    videoBuf = bersihWatermark.buffer
 
     // ── Verifikasi transkrip dialog native (Drama Cina) ──
     // Dialog terbukti hilang/menyimpang/anomali ekor: ulangi scene SEKALI
@@ -749,6 +772,7 @@ async function prosesScene(
     if (input.mode === 'dracin') {
       const diharapkan = teksDiharapkanDariVoiceoverDracin(input.scenes[scene.idx]?.voiceover || '')
       const verifikasi = await verifikasiAudioSceneDracin(videoBuf, batch.user_id, diharapkan)
+      console.log(`[dracin] scene ${scene.idx + 1} batch ${batch.id} transkrip: "${String(verifikasi.transkrip || '').slice(0, 300)}" diharapkan: "${diharapkan.slice(0, 300)}" ok=${verifikasi.ok}`)
       // Anomali hanya ekor sesudah dialog terakhir: bisukan di
       // finishing + verifikasi transkrip ulang, selesai tanpa
       // generate ulang scene berbayar (pola terbukti Affiliate).
@@ -763,8 +787,8 @@ async function prosesScene(
       }
       if (!verifikasi.ok && upayaDialog < 1 && !batchBerhenti(batch.id)) {
         refund(usageId)
-        simpanScene(scene.id, { status: 'generating', usage_id: null, upstream_job_id: '', upstream_account_id: '', error: `Dialog scene belum cocok (${verifikasi.alasan || 'transkrip menyimpang'}) — mengulang otomatis sekali dengan kunci dialog persis…` })
-        const promptKunci = `${amankanPromptAwalDracin(input.scenes[scene.idx]?.video_prompt ?? '')}\n\nDIALOG LOCK (retry): speak ONLY these exact Indonesian words, in order, starting at second 0, one speaker at a time, no added words, no gibberish tail, music ducked far below the voices: "${diharapkan}"`
+        const promptKunci = `DIALOG LOCK (first rule, overrides everything): audio starts at second 0. Speak ONLY these exact Indonesian words, in order, one speaker at a time, no greeting, no added words, no repeated phrase, no gibberish tail, music ducked far below the voices: "${diharapkan}"\n\n${amankanPromptAwalDracin(input.scenes[scene.idx]?.video_prompt ?? '')}`
+        simpanScene(scene.id, { status: 'generating', usage_id: null, upstream_job_id: '', upstream_account_id: '', upaya_dialog: upayaDialog + 1, prompt_override: promptKunci, error: `Dialog scene belum cocok (${verifikasi.alasan || 'transkrip menyimpang'}) — mengulang otomatis sekali dengan kunci dialog persis…` })
         await prosesScene(
           batch,
           { ...scene, usage_id: null, upstream_job_id: '', upstream_account_id: '' },
@@ -806,10 +830,10 @@ async function prosesScene(
     // boleh membuang video berbayar yang sudah terunduh. Bila tetap
     // gagal, catch menandai error rekonsiliasi (usage/job/video_url utuh).
     const finalUrl = await cobaUlang(3, () => simpanVideo(akhirBuf, 'animasi-batch'), (n) => 1_000 * 2 ** n)
-    // Peringatan watermark + dialog sama-sama tampil di scene done
-    // (bukan saling menimpa): member tahu persis cacat yang tersisa.
-    const peringatan = [peringatanWatermark, peringatanDialog].filter(Boolean).join(' ')
-    simpanScene(scene.id, { status: 'done', video_url: hasilUrl || scene.video_url || '', final_url: finalUrl, error: peringatan })
+    // Watermark sudah gerbang keras di atas; peringatan tersisa hanya
+    // dialog yang benar-benar anomali sesudah retry.
+    const peringatan = peringatanDialog
+    simpanScene(scene.id, { status: 'done', video_url: hasilUrl || scene.video_url || '', final_url: finalUrl, error: peringatan, prompt_override: '' })
   } catch (e: any) {
     const pesanMentah = String(e?.message || e || 'Gagal membuat video')
     // Refund hanya bila job belum pernah dibuat (kalau sudah, keputusan refund
@@ -825,14 +849,15 @@ async function prosesScene(
     // 'generating' dengan catatan retry (bukan error final) supaya UI
     // menampilkan scene sedang dicoba ulang otomatis.
     if (!hasilSudahJadi && input.mode === 'dracin' && ditolakSafetyFilterDracin(pesanMentah) && upayaSafety < MAKS_RETRY_SAFETY_DRACIN && !batchBerhenti(batch.id)) {
-      const promptAsli = opsi.promptOverride ?? amankanPromptAwalDracin(input.scenes[scene.idx]?.video_prompt ?? '')
-      simpanScene(scene.id, { status: 'generating', usage_id: null, upstream_job_id: '', upstream_account_id: '', error: catatanRetrySafetyDracin(upayaSafety + 1) })
+      const promptAsli = promptOverrideTersimpan ?? amankanPromptAwalDracin(input.scenes[scene.idx]?.video_prompt ?? '')
+      const promptLembut = lembutkanPromptSafetyDracin(promptAsli, (upayaSafety + 1) as 1 | 2 | 3 | 4 | 5)
+      simpanScene(scene.id, { status: 'generating', usage_id: null, upstream_job_id: '', upstream_account_id: '', upaya_safety: upayaSafety + 1, prompt_override: promptLembut, error: catatanRetrySafetyDracin(upayaSafety + 1) })
       await prosesScene(
         batch,
         { ...scene, usage_id: null, upstream_job_id: '', upstream_account_id: '' },
         input,
         admin,
-        { promptOverride: lembutkanPromptSafetyDracin(promptAsli, (upayaSafety + 1) as 1 | 2 | 3 | 4 | 5), upayaSafety: upayaSafety + 1 },
+        { promptOverride: promptLembut, upayaSafety: upayaSafety + 1 },
       )
       return
     }
@@ -878,9 +903,13 @@ async function prosesBatch(batch: BatchRow): Promise<void> {
     // pemroses. Scene generating (resume berjob/berusage) lanjut seperti
     // sebelumnya tanpa klaim ulang.
     if (scene.status === 'queued' && !klaimSceneUntukProses(scene.id)) return
-    if (scene.status === 'generating' && !scene.upstream_job_id && !scene.usage_id) {
-      // Sisa restart tanpa jejak job: tidak bisa dilacak → gagal (tanpa refund,
-      // karena tidak ada usage yang tercatat untuk direfund di sini).
+    if (scene.status === 'generating' && !scene.upstream_job_id && !scene.usage_id
+      && !(scene.prompt_override || (scene.upaya_safety ?? 0) > 0 || (scene.upaya_dialog ?? 0) > 0)) {
+      // Sisa restart tanpa jejak job DAN tanpa state retry tersimpan:
+      // tidak bisa dilacak → gagal (tanpa refund, karena tidak ada
+      // usage yang tercatat untuk direfund di sini). Scene di tengah
+      // retry safety/dialog punya state tersimpan dan dilanjutkan
+      // prosesScene dari tingkat/prompt persisnya.
       simpanScene(scene.id, { status: 'error', error: 'Job sebelumnya tidak bisa dilacak setelah restart. Silakan Retry scene ini.' })
       return
     }

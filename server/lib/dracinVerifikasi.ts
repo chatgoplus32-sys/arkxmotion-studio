@@ -21,7 +21,6 @@
  * alasan=null) dari "lolos tanpa bukti" (ok=true, alasan terisi).
  */
 import {
-  alasanTranskripAffiliate,
   anomaliEkorSajaAffiliate,
   bisukanEkorAudioAffiliate,
   estimasiTitikPotongEkor,
@@ -37,7 +36,9 @@ import {
  * tidak boleh ikut dinilai. Tanpa kutipan, label awal dibuang.
  */
 export function teksDiharapkanDariVoiceoverDracin(voiceover: string): string {
-  const teks = String(voiceover || '')
+  // Placeholder tokoh mentah dari batch lama bukan ucapan — jangan
+  // menghukum cakupan karenanya.
+  const teks = String(voiceover || '').replace(/\{c[123]\}/g, ' ')
   const kutipan = [...teks.matchAll(/"([^"]+)"/g)].map((m) => m[1].trim()).filter(Boolean)
   if (kutipan.length) return kutipan.join(' ')
   return teks.replace(/\b(?:Narator|[A-Z][\w.'-]{0,30}(?:\s[A-Z][\w.'-]{0,30}){0,2})\s*:\s*/g, '').trim()
@@ -52,12 +53,18 @@ export interface HasilNilaiTranskripDracin {
   alasan: string | null
 }
 
-/** Samakan istilah alasan affiliate ke konteks dracin. */
-function alasanDracin(alasan: string): string {
-  return alasan
-    .replace('tidak cocok script', 'tidak cocok dialog/narasi')
-    .replace('sesudah CTA', 'sesudah dialog terakhir')
-    .replace('lebih panjang dari script', 'lebih panjang dari dialog/narasi')
+/** Kata toleran ASR untuk audit dracin: imbuhan/angka/hubung disamakan. */
+function kataToleranDracin(teks: string): string[] {
+  const angka: Record<string, string> = {
+    '0': 'nol', '1': 'satu', '2': 'dua', '3': 'tiga', '4': 'empat',
+    '5': 'lima', '6': 'enam', '7': 'tujuh', '8': 'delapan', '9': 'sembilan',
+    '10': 'sepuluh', '100': 'seratus', '1000': 'seribu',
+  }
+  return kataNormalAffiliate(String(teks || '').replace(/\{c[123]\}/g, ' '))
+    .flatMap((k) => (angka[k] || k).split('-')).filter(Boolean)
+    .map((k) => (k.length >= 6 && /(nya|mu|ku|lah|kah)$/.test(k) && !/^(hanya|punya)$/.test(k)
+      ? k.replace(/(nya|mu|ku|lah|kah)$/, '')
+      : k))
 }
 
 /**
@@ -110,9 +117,45 @@ export function nilaiTranskripDracin(
     }
     return { ok: true, cakupan, alasan: null }
   }
-  const alasan = alasanTranskripAffiliate(transkrip || '', dialogNarasiTeks || '')
-  if (!alasan) return { ok: true, cakupan, alasan: null }
-  return { ok: false, cakupan, alasan: alasanDracin(alasan) }
+  // Audit dracin sendiri (bukan ambang longgar affiliate apa adanya):
+  // kata disamakan toleran ASR (imbuhan -nya/-mu/-ku/-lah/-kah,
+  // angka digit vs kata, tanda hubung), ekor anomali hanya kata
+  // PENUTUP transkrip yang bukan kata naskah (narator penutup sesudah
+  // dialog terakhir adalah naskah sah, bukan ekor), dan urutan
+  // narasi/dialog tidak menghukum. Peringatan hanya anomali nyata:
+  // cakupan rendah, ekor asing panjang, atau improvisasi jauh lebih
+  // panjang dari naskah.
+  const t = kataToleranDracin(transkrip || '')
+  const skrip = kataToleranDracin(dialogNarasiTeks || '')
+  const setToleran = new Set(t)
+  const cakupanToleran = skrip.length
+    ? skrip.filter((k) => setToleran.has(k)).length / skrip.length
+    : 1
+  if (cakupanToleran < 0.6) {
+    return {
+      ok: false,
+      cakupan: cakupanToleran,
+      alasan: `transkrip tidak cocok dialog/narasi (cakupan ${Math.round(cakupanToleran * 100)}%)`,
+    }
+  }
+  const setSkrip = new Set(skrip)
+  let ekorAsing = 0
+  for (let i = t.length - 1; i >= 0 && !setSkrip.has(t[i]); i--) ekorAsing++
+  if (ekorAsing > 3) {
+    return {
+      ok: false,
+      cakupan: cakupanToleran,
+      alasan: `kata anomali ekor sesudah dialog terakhir (${t.slice(t.length - ekorAsing).join(' ').slice(0, 60)})`,
+    }
+  }
+  if (t.length > skrip.length * 1.6 + 4) {
+    return {
+      ok: false,
+      cakupan: cakupanToleran,
+      alasan: 'transkrip jauh lebih panjang dari dialog/narasi (improvisasi/anomali)',
+    }
+  }
+  return { ok: true, cakupan: cakupanToleran, alasan: null }
 }
 
 export interface HasilVerifikasiAudioSceneDracin {

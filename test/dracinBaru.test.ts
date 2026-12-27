@@ -428,7 +428,7 @@ test('prompt rencana: arc hook penghinaan → turn → power flip → cliffhange
 test('prompt video final: pacing short-drama TikTok di STYLE', () => {
   const prompt = susunPromptVideoDracinBaru(SCENE, LOKASI, TOKOH, '9:16')
   assert.ok(prompt.includes('Indonesian vertical short drama'), 'prompt final drama pendek Indonesia')
-  assert.ok(prompt.includes('crisis hook in the first 3 seconds'), 'prompt final harus membuka hook 3 detik')
+  assert.ok(prompt.includes('dramatic hook in the first 3 seconds'), 'prompt final harus membuka hook 3 detik')
   assert.ok(prompt.includes('Bahasa Indonesia'), 'prompt final tetap mengunci dialog Bahasa Indonesia')
 })
 
@@ -846,8 +846,10 @@ test('revisi2: prompt membuka dengan panggung lokasi+aksi+emosi, anti-kafe', () 
     emosi: 'malu dan marah meledak', aksi: 'Bu Ratna menyiram air ke Sari dan mengusirnya dari panggung',
   }
   const prompt = susunPromptVideoDracinBaru(sceneBallroom, ballroom, TOKOH, '9:16')
-  const barisPertama = prompt.split('\n\n')[0]
-  assert.ok(barisPertama.startsWith('SCENE STAGE'), 'kalimat pertama harus panggung, bukan aturan teknis')
+  // Dialog-sentris (2026-12-27): DIALOG LOCK pertama, panggung sesudah
+  // dialog — cakupan transkrip 12-43% saat dialog di ekor prompt.
+  assert.ok(prompt.startsWith('DIALOG LOCK'), 'prompt membuka dengan kunci dialog')
+  const barisPertama = prompt.split('\n\n').find((b) => b.startsWith('SCENE STAGE')) || ''
   assert.ok(barisPertama.includes('Ballroom Hotel Mewah'), 'lokasi di kalimat pertama')
   // Revisi5: aksi pemicu keras (menyiram air) dibersihkan di hulu jadi
   // staging verbal; aksi panggungnya tetap di kalimat pertama.
@@ -988,7 +990,7 @@ test('revisi5: prompt awal bebas pemicu keras, emosi/dialog tidak dilemahkan', (
   assert.ok(aman.includes('memukul meja'), 'aksi ke benda (gebrak meja khas dracin) dipertahankan')
   assert.ok(aman.includes('Kamu parasit, pergi dari rumah ini!'), 'dialog penghinaan belum dilemahkan di hulu')
   assert.ok(aman.includes('menunjukkan akta'), 'turn utuh')
-  assert.ok(aman.includes('CONFRONTATION STAGING'), 'staging konfrontasi verbal ditegaskan sejak awal')
+  assert.ok(aman.includes('FORMAL DIALOGUE STAGING'), 'staging dialog formal ditegaskan sejak awal')
   assert.equal(amankanPromptAwalDracin(aman), aman, 'pencegahan hulu idempoten')
   // Builder prompt scene memakai pencegahan hulu yang sama.
   const sceneKeras: DracinScene = {
@@ -1002,8 +1004,8 @@ test('revisi5: prompt awal bebas pemicu keras, emosi/dialog tidak dilemahkan', (
   }
   const prompt = susunPromptVideoDracinBaru(sceneKeras, LOKASI, TOKOH, '9:16')
   assert.ok(!/\bslaps\b|\bthrows water\b|menampar Sari|menyiram air/i.test(prompt), 'prompt scene sejak awal bebas pemicu keras')
-  assert.ok(prompt.includes('CONFRONTATION STAGING'), 'prompt scene memuat staging verbal')
-  assert.ok(prompt.includes('SCENE STAGE'), 'panggung lokasi/emosi tetap di awal prompt')
+  assert.ok(prompt.includes('FORMAL DIALOGUE STAGING'), 'prompt scene memuat staging dialog formal')
+  assert.ok(prompt.includes('SCENE STAGE'), 'panggung lokasi/emosi tetap ada sesudah dialog')
 })
 
 test('revisi5: worker retry 5 level + refund per percobaan + status UI, tombol tidak terkunci', () => {
@@ -1249,7 +1251,7 @@ test('P1: sidik tokoh mengikat sheet ke identitas, sheet basi dibuang', () => {
   assert.deepEqual(ditulisUlang.sidik, { c1: sidikTersimpan.c1 }, 'penulisan ulang tidak menghapus sidik')
 })
 
-test('P1: integrasi prompt realistis 4000-10000 karakter, dialog/narasi/audio/negative utuh di akhir', () => {
+test('P1: integrasi prompt realistis 4000-10000 karakter, dialog-sentris di depan, audio/negative utuh', () => {
   const tokohRealistis: DracinTokoh[] = [
     { ...TOKOH[0], nama: 'Rina', penampilanEn: 'A 26-year-old Indonesian woman with an oval face, large dark brown eyes, straight black shoulder-length hair with a side part, warm brown skin, a small mole on her left cheek and a slim build.', outfitEn: 'A plain cream blouse with long sleeves, a dark brown ankle-length skirt, flat black shoes and a worn canvas tote bag on her shoulder.' },
     { ...TOKOH[1], nama: 'Bima', penampilanEn: 'A 30-year-old Indonesian man with a square jaw, sharp dark eyes, short neat black hair, light brown skin, a tall broad-shouldered build and a gold wedding ring on his left hand.', outfitEn: 'An expensive dark navy tailored suit, a crisp white shirt with the top button open, a silver wristwatch and polished black leather shoes.' },
@@ -1291,9 +1293,9 @@ test('P1: integrasi prompt realistis 4000-10000 karakter, dialog/narasi/audio/ne
   const prompt = susunPromptVideoDracinBaru(sceneRealistis, ballroom, tokohRealistis, '9:16', ['c1', 'c2', 'c3'])
   assert.ok(prompt.length > 4000, `prompt realistis harus > 4000 karakter, dapat ${prompt.length}`)
   assert.ok(prompt.length <= 10000, `prompt realistis harus <= 10000 karakter, dapat ${prompt.length}`)
-  const urutan = ['DIALOGUE', 'NARRATOR VOICEOVER', 'AUDIO:', 'NEGATIVE PROMPT'].map((penanda) => prompt.lastIndexOf(penanda))
-  assert.ok(urutan.every((posisi) => posisi >= 0), 'DIALOGUE/NARRATOR/AUDIO/NEGATIVE harus ada')
-  assert.ok(urutan[0] < urutan[1] && urutan[1] < urutan[2] && urutan[2] < urutan[3], 'urutan akhir prompt: dialog, narator, audio, negative')
+  const urutan = ['DIALOG LOCK', 'DIALOGUE', 'NARRATOR VOICEOVER', 'SCENE STAGE', 'AUDIO:', 'NEGATIVE PROMPT'].map((penanda) => prompt.indexOf(penanda))
+  assert.ok(urutan.every((posisi) => posisi >= 0), 'DIALOG LOCK/DIALOGUE/NARRATOR/STAGE/AUDIO/NEGATIVE harus ada')
+  assert.ok(urutan.every((posisi, i) => i === 0 || urutan[i - 1] < posisi), 'urutan prompt dialog-sentris: lock, dialog, narator, panggung, audio, negative')
   for (const baris of sceneRealistis.lines) assert.ok(prompt.includes(`"${baris.text}"`), `dialog utuh: ${baris.text}`)
   assert.ok(prompt.includes('"Malam ini, yang dihina berdiri paling tinggi."'), 'narasi utuh')
   assert.ok(prompt.includes('soft dramatic Indonesian short-drama background score'), 'audio utuh')
@@ -1487,4 +1489,31 @@ test('safety cultivator: pedang/duel/racun/ancaman mati dilembutkan sejak awal +
   assert.ok(p.includes('FINAL SAFE STAGING OVERRIDE'))
   assert.ok(p.includes('"'), 'dialog dipertahankan')
   assert.ok(!/\b(sword|duel|poison|kill|battle|pedang|racun)\b/i.test(p), p)
+})
+
+
+test('regresi 27Des: placeholder dialog/narasi diganti nama, dialog lock pertama', () => {
+  const scene: DracinScene = {
+    ...SCENE,
+    narasi: [{ start: 12.5, end: 14.5, text: 'Cahaya pusaka kini patuh pada {c1}.' }],
+    lines: [
+      { who: 'c2', start: 0, end: 4, text: 'Jangan asal tuduh, {c3}! Dia tidak bersalah.' },
+      { who: 'c3', start: 4.5, end: 9, text: 'Mundur, atau kau akan ikut dihukum bersamanya.' },
+    ],
+  }
+  const prompt = susunPromptVideoDracinBaru(scene, LOKASI, TOKOH, '9:16')
+  assert.ok(!/\{c[123]\}/.test(prompt), 'placeholder mentah tidak boleh terkirim')
+  assert.ok(prompt.startsWith('DIALOG LOCK'), 'dialog lock baris pertama')
+  assert.ok(prompt.indexOf('DIALOGUE') < prompt.indexOf('SCENE STAGE'), 'dialog sebelum visual')
+  assert.ok(prompt.includes('first spoken word is "Jangan"'), 'kata pertama dikunci')
+  assert.ok(!/dihukum/.test(prompt), 'hukuman dilembutkan sejak prompt pertama')
+})
+
+test('regresi 27Des: state retry safety/dialog dipersist untuk resume restart', () => {
+  const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..')
+  const worker = readFileSync(path.join(root, 'server/lib/animasiWorker.ts'), 'utf8')
+  const db = readFileSync(path.join(root, 'server/db.ts'), 'utf8')
+  assert.ok(db.includes('upaya_safety') && db.includes('prompt_override'), 'kolom state retry ada')
+  assert.ok(worker.includes('upaya_safety: upayaSafety + 1, prompt_override: promptLembut'), 'retry safety dipersist sebelum rekursi')
+  assert.ok(worker.includes('scene.prompt_override'), 'resume membaca prompt tersimpan')
 })
