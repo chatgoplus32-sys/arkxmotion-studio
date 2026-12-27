@@ -1195,20 +1195,27 @@ async function bersihkanGeminiKhususBergerak(
 ): Promise<CleanVideoResult> {
   const saringSample = (sampel: SampelPlanWatermark[]) =>
     sampel.filter((s) => s.plan.alphaGain >= 0.4)
-  let sampel = saringSample(await sampelPlanBergerak(inFile, info, MAKS_SAMPEL_RAPAT_GEMINI_KHUSUS, true))
+  // Keputusan kecepatan (insiden Short #74 live: 92% berbelas menit):
+  // sampel awal maks 60 titik (~1/detik, gerakan Ken Burns halus cukup
+  // diinterpolasi dari situ), maksimal 2 lintasan, verifikasi akhir
+  // jarang (maks 24 titik) — detektor pada hasil bersih kadang
+  // false-positive tepi, jadi sisa persisten = >=2 sampel.
+  let sampel = saringSample(await sampelPlanBergerak(inFile, info, 60, false))
   if (sampel.length < 2) {
     await prosesBlurRegion(inFile, outFile, info, normalisasiAudio, true)
     const buffer = await fs.promises.readFile(outFile)
     if (!buffer.length) throw new Error('Hasil pembersihan blur bergerak kosong')
-    const reason = `deteksi watermark bergerak rapat hanya menemukan ${sampel.length} sampel, pojok ditutup blur lebar`
+    const reason = `deteksi watermark bergerak hanya menemukan ${sampel.length} sampel, pojok ditutup blur lebar`
     return {
       buffer, applied: true, via: 'seam-area', reason,
       terverifikasi: false, peringatan: peringatanWatermarkBelumBersih(reason),
     }
   }
+  const MAKS_LINTASAN_BERGERAK = 2
   let sumber = inFile
   let sisa: SampelPlanWatermark[] = sampel
-  for (let lintasan = 1; lintasan <= MAKS_LINTASAN_GEMINI_KHUSUS; lintasan++) {
+  let jumlahSisaVerifikasi = sampel.length
+  for (let lintasan = 1; lintasan <= MAKS_LINTASAN_BERGERAK; lintasan++) {
     const tujuan = lintasan === 1 ? outFile : path.join(dir, `bergerak${lintasan}.mp4`)
     await prosesExact(
       sumber, tujuan, info,
@@ -1217,14 +1224,14 @@ async function bersihkanGeminiKhususBergerak(
       true,
     )
     sumber = tujuan
-    if (lintasan >= MAKS_LINTASAN_GEMINI_KHUSUS) break
-    sisa = saringSample(await sampelPlanBergerak(sumber, info, MAKS_SAMPEL_RAPAT_GEMINI_KHUSUS, true))
-    if (!sisa.length) break
+    sisa = saringSample(await sampelPlanBergerak(sumber, info, 24, false))
+    jumlahSisaVerifikasi = sisa.length
+    if (sisa.length < 2) break
   }
   const buffer = await fs.promises.readFile(sumber)
   if (!buffer.length) throw new Error('Hasil pembersihan bergerak kosong')
-  const alasanDasar = `plan bergerak ${sampel.length} sampel rapat + interpolasi per frame + contour, lintasan sisa berhenti di ${sisa.length} sampel`
-  if (sisa.length >= 1) {
+  const alasanDasar = `plan bergerak ${sampel.length} sampel + interpolasi per frame + contour, verifikasi akhir ${jumlahSisaVerifikasi} sampel sisa`
+  if (jumlahSisaVerifikasi >= 2) {
     const tujuanBlur = path.join(dir, 'bergerak-blur.mp4')
     await prosesBlurRegion(sumber, tujuanBlur, info, normalisasiAudio, true)
     const bufferBlur = await fs.promises.readFile(tujuanBlur)
@@ -1237,7 +1244,7 @@ async function bersihkanGeminiKhususBergerak(
   }
   return {
     buffer, applied: true, via: 'gemini-exact',
-    reason: `${alasanDasar}, verifikasi rapat 0 sisa`,
+    reason: `${alasanDasar}, verifikasi akhir bersih`,
     terverifikasi: true,
   }
 }

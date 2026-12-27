@@ -545,6 +545,14 @@ async function proses(id: number, opts?: { rescue?: boolean }): Promise<void> {
     // yang disimpan sebagai download utama; remover gagal/seam/sisa ->
     // video asli/seam tetap disimpan dan ditandai peringatan.
     let watermark: { applied: boolean; via: string; reason: string; terverifikasi?: boolean } = { applied: false, via: 'none', reason: '' }
+    // Pembersihan bisa beberapa menit: heartbeat stage supaya tidak
+    // terlihat macet di 92% (insiden Short #74 live).
+    const mulaiBersih = Date.now()
+    const heartbeatBersih = setInterval(() => {
+      try {
+        setJob(id, { stage: `Mengunduh & membersihkan watermark (${Math.max(1, Math.round((Date.now() - mulaiBersih) / 60000))} mnt)` })
+      } catch { /* heartbeat best-effort */ }
+    }, 45_000)
     try {
       const bersih = await cleanVideoIfVideo(mentah, 'video/mp4', 'mp4', { bergerak: true, geminiKhusus: true })
       bufferHasil = bersih.buffer
@@ -563,6 +571,8 @@ async function proses(id: number, opts?: { rescue?: boolean }): Promise<void> {
     } catch (e: any) {
       watermark = { applied: false, via: 'none', reason: String(e?.message || e).slice(0, 200) }
       console.warn(`[shorts] job ${id} pembersih watermark gagal — video asli disimpan:`, e?.message || e)
+    } finally {
+      clearInterval(heartbeatBersih)
     }
     const stored = await storeMedia(bufferHasil, { ext: 'mp4', mimeType: 'video/mp4', prefix: 'shorts' })
     const url = stored.cdnUrl || `${APP_URL}${DISK_FILE_BASE}/${stored.key}`
