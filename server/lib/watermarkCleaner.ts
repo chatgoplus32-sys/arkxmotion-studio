@@ -1195,12 +1195,45 @@ async function bersihkanGeminiKhususBergerak(
 ): Promise<CleanVideoResult> {
   const saringSample = (sampel: SampelPlanWatermark[]) =>
     sampel.filter((s) => s.plan.alphaGain >= 0.4)
+  // Detektor adaptif tidak stabil antar-frame (ukuran/posisi melonjak
+  // walau watermark bergerak halus) — interpolasi antar plan mentah
+  // menciptakan ghost di posisi salah. Median per jendela ±1,5 detik
+  // membuang outlier sambil mempertahankan drift Ken Burns asli.
+  const haluskanMedian = (sampel: SampelPlanWatermark[]): SampelPlanWatermark[] => {
+    const medianDari = (vals: number[]): number => {
+      const urut = [...vals].sort((a, b) => a - b)
+      return urut[Math.floor(urut.length / 2)]
+    }
+    return sampel.map((s) => {
+      const tetangga = sampel.filter((o) => Math.abs(o.detik - s.detik) <= 1.5)
+      if (tetangga.length < 3) return s
+      const mx = Math.round(medianDari(tetangga.map((o) => o.plan.x)))
+      const my = Math.round(medianDari(tetangga.map((o) => o.plan.y)))
+      const mw = Math.round(medianDari(tetangga.map((o) => o.plan.width)))
+      const mg = medianDari(tetangga.map((o) => o.plan.alphaGain))
+      const planHalus = planSkala(s.plan, mx, my, Math.max(8, mw))
+      return { detik: s.detik, plan: { ...planHalus, alphaGain: mg } }
+    })
+  }
+  // Verifikasi berbasis skor template pada frame hasil (bukan sekadar
+  // detektor masih menjawab): sisa nyata = plan terdeteksi dengan skor
+  // sparkle >= ambang pada frame itu sendiri.
+  const hitungSisaSkor = async (file: string): Promise<number> => {
+    const sampelVerifikasi = saringSample(await sampelPlanBergerak(file, info, 24, false))
+    let sisa = 0
+    for (const s of sampelVerifikasi) {
+      const rgba = await ambilFrameRgba(file, s.detik, info)
+      if (!rgba) continue
+      if (skorTemplatePlanWatermark(rgba, info.width, s.plan) >= AMBANG_SKOR_TEMPLATE_WATERMARK) sisa++
+    }
+    return sisa
+  }
   // Keputusan kecepatan (insiden Short #74 live: 92% berbelas menit):
   // sampel awal rapat penuh (interpolasi jarang terbukti meleset dan
   // menyisakan diamond di titik tengah antar-sampel), maksimal 2
   // lintasan, verifikasi akhir jarang (maks 24 titik) — detektor pada
   // hasil bersih kadang false-positive tepi, jadi sisa persisten = >=2.
-  let sampel = saringSample(await sampelPlanBergerak(inFile, info, MAKS_SAMPEL_RAPAT_GEMINI_KHUSUS, true))
+  let sampel = haluskanMedian(saringSample(await sampelPlanBergerak(inFile, info, MAKS_SAMPEL_RAPAT_GEMINI_KHUSUS, true)))
   if (sampel.length < 2) {
     await prosesBlurRegion(inFile, outFile, info, normalisasiAudio, true)
     const buffer = await fs.promises.readFile(outFile)
@@ -1224,9 +1257,9 @@ async function bersihkanGeminiKhususBergerak(
       true,
     )
     sumber = tujuan
-    sisa = saringSample(await sampelPlanBergerak(sumber, info, 24, false))
-    jumlahSisaVerifikasi = sisa.length
-    if (sisa.length < 2) break
+    sisa = haluskanMedian(saringSample(await sampelPlanBergerak(sumber, info, MAKS_SAMPEL_RAPAT_GEMINI_KHUSUS, true)))
+    jumlahSisaVerifikasi = await hitungSisaSkor(sumber)
+    if (jumlahSisaVerifikasi < 2) break
   }
   const buffer = await fs.promises.readFile(sumber)
   if (!buffer.length) throw new Error('Hasil pembersihan bergerak kosong')
