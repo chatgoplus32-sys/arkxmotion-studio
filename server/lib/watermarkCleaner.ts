@@ -121,6 +121,13 @@ export function applyReverseAlphaToFrame(
 ): void {
   const { x, y, width, height, alphaMap, alphaGain } = plan
   if (alphaMap.length !== width * height) return
+  // Piksel yang hasil restore-nya negatif sebelum clamp: di latar nyaris
+  // hitam (jubah gelap) alpha efektif sedikit berlebih + noise kompresi
+  // membuat inti diamond clamp ke 0 (diamond hitam terlihat). Piksel
+  // seperti itu ditambal dari tetangga non-clamp di bawah, bukan dibiarkan
+  // hitam — latar terang praktis tidak punya piksel clamp.
+  const clampMask = new Uint8Array(width * height)
+  let jumlahClamp = 0
   for (let py = 0; py < height; py++) {
     for (let px = 0; px < width; px++) {
       const i = py * width + px
@@ -132,10 +139,49 @@ export function applyReverseAlphaToFrame(
       const alpha = Math.min(magnitude * alphaGain, MAX_ALPHA)
       const oneMinusAlpha = 1 - alpha
       const idx = ((y + py) * frameWidth + (x + px)) * 4
+      let clampPiksel = false
       for (let c = 0; c < 3; c++) {
         const original = (frame[idx + c] - alpha * logoValue) / oneMinusAlpha
+        if (original < 0) clampPiksel = true
         frame[idx + c] = Math.max(0, Math.min(255, Math.round(original)))
       }
+      if (clampPiksel) { clampMask[i] = 1; jumlahClamp++ }
+    }
+  }
+  if (jumlahClamp > 0) {
+    // Isi berlapis dari tepi: piksel clamp yang punya tetangga terisi
+    // (di frame penuh, termasuk luar ROI) diisi rata-rata tetangga terisi.
+    const frameHeight = Math.floor(frame.length / 4 / frameWidth)
+    const terisi = (px: number, py: number): boolean => {
+      if (px < 0 || py < 0 || px >= width || py >= height) return true
+      return clampMask[py * width + px] === 0
+    }
+    let sisa = jumlahClamp
+    for (let putaran = 0; putaran < Math.max(width, height) + 2 && sisa > 0; putaran++) {
+      const baru: number[] = []
+      for (let py = 0; py < height; py++) {
+        for (let px = 0; px < width; px++) {
+          const i = py * width + px
+          if (!clampMask[i]) continue
+          let r = 0, g = 0, b = 0, n = 0
+          for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+            const qx = px + dx, qy = py + dy
+            if (!terisi(qx, qy)) continue
+            const gx = x + qx, gy = y + qy
+            if (gx < 0 || gy < 0 || gx >= frameWidth || gy >= frameHeight) continue
+            const si = (gy * frameWidth + gx) * 4
+            r += frame[si]; g += frame[si + 1]; b += frame[si + 2]; n++
+          }
+          if (!n) continue
+          const idx = ((y + py) * frameWidth + (x + px)) * 4
+          frame[idx] = Math.round(r / n)
+          frame[idx + 1] = Math.round(g / n)
+          frame[idx + 2] = Math.round(b / n)
+          baru.push(i)
+        }
+      }
+      if (!baru.length) break
+      for (const i of baru) { clampMask[i] = 0; sisa-- }
     }
   }
 

@@ -78,6 +78,24 @@ test('applyReverseAlphaToFrame memulihkan piksel asli dari blend watermark', () 
   }
 })
 
+test('applyReverseAlphaToFrame: piksel clamp negatif di latar gelap ditambal tetangga, bukan diamond hitam', () => {
+  // Latar nyaris hitam (20) ditempa blend alpha asli 0,5 -> wm 138.
+  // Plan alpha 0,62 (overshoot wajar dari resample/gain) membuat restore
+  // negatif -> dulu clamp 0 = diamond hitam di jubah gelap.
+  const W = 5
+  const H = 5
+  const frame = new Uint8Array(W * H * 4)
+  for (let i = 0; i < frame.length; i++) frame[i] = 20
+  for (let i = 3; i < frame.length; i += 4) frame[i] = 255
+  const idxTengah = (2 * W + 2) * 4
+  frame[idxTengah] = 138; frame[idxTengah + 1] = 138; frame[idxTengah + 2] = 138
+  const alphaMap = new Float32Array(W * H)
+  alphaMap[2 * W + 2] = 0.62
+  applyReverseAlphaToFrame(frame, W, { x: 0, y: 0, width: W, height: H, alphaMap, alphaGain: 1 })
+  const tengah = [frame[idxTengah], frame[idxTengah + 1], frame[idxTengah + 2]]
+  assert.ok(tengah.every((v) => v >= 10 && v <= 40), `piksel clamp harus ditambal dari tetangga gelap (~20), dapat ${tengah}`)
+})
+
 test('buatPlanDariFrame mendeteksi watermark Gemini sintetis (paritas frontend)', async () => {
   const W = 720
   const H = 1280
