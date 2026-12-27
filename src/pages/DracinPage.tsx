@@ -69,7 +69,7 @@ import { PageHeader, PageContent } from '@/components/layout';
 import { useAuthStore } from '@/stores/authStore';
 import { Sparkles, Loader2, Check, X, ArrowRight, Video, AlertCircle, Image as ImageIcon, List, Upload, KeyRound, Lock } from 'lucide-react';
 
-interface DracinBatchScene { scene: number; role: string; status: 'idle' | 'running' | 'done' | 'error'; url?: string; jobId?: string; error?: string }
+interface DracinBatchScene { scene: number; role: string; status: 'idle' | 'running' | 'done' | 'error'; url?: string; jobId?: string; error?: string; perluFinishingUlang?: boolean; finishingUlang?: boolean }
 
 // Sheet cast + status referensi persisten antar reload — tanpa ini
 // generate ulang berjalan tanpa referensi (visual datar, cast berubah).
@@ -479,7 +479,7 @@ export default function DracinPage() {
   // tombol Lanjut Part tidak boleh tampil sebagai selesai penuh.
   // sumber: 'server' = tersimpan di server (bisa diunduh lagi setelah
   // reload); 'lokal' = blob di perangkat ini saja, wajib diunduh sekarang.
-  const [omniMerged, setOmniMerged] = useState<{ url: string; scenes: number; lengkap: boolean; sumber: 'server' | 'lokal' } | null>(null);
+  const [omniMerged, setOmniMerged] = useState<{ url: string; scenes: number; lengkap: boolean; sumber: 'server' | 'lokal'; perluVerifikasi?: boolean } | null>(null);
   const dracinBatchIdRef = useRef<number | null>(null);
   // Semua fetch batch server WAJIB bertimeout: satu request status
   // yang menggantung pernah membekukan panel Affiliate selamanya
@@ -1617,7 +1617,7 @@ export default function DracinPage() {
         if (!res.ok || !data?.merged_url) throw new Error(data?.error || 'Gagal menggabung di server');
         const jumlahDone = data.batch?.scenes?.filter((x: any) => x.status === 'done').length ?? doneUrls.length;
         const lengkap = jumlahDone >= DRACIN_JUMLAH_SCENE;
-        setOmniMerged({ url: data.merged_url, scenes: jumlahDone, lengkap, sumber: 'server' });
+        setOmniMerged({ url: data.merged_url, scenes: jumlahDone, lengkap, sumber: 'server', perluVerifikasi: data.batch?.merged_perlu_verifikasi === true });
         setOmniBatchStatus(lengkap
           ? `Gabungan ${jumlahDone} scene selesai di server — ${jumlahDone * 15} detik.`
           : `Gabungan sebagian ${jumlahDone} dari ${DRACIN_JUMLAH_SCENE} scene selesai di server — episode belum selesai, ulangi scene yang gagal.`);
@@ -1647,6 +1647,8 @@ export default function DracinPage() {
       // upstream berwatermark tidak pernah jadi fallback unduh.
       url: x.final_url || undefined,
       error: x.error || undefined,
+      perluFinishingUlang: x.perlu_finishing_ulang === true,
+      finishingUlang: x.finishing_ulang === true,
     }));
 
   const pantauBatchServerDracin = (batchId: number) => {
@@ -1680,7 +1682,7 @@ export default function DracinPage() {
           // batchId SENGAJA tidak dihapus: setelah reload panel gabungan
           // dan tombol Lanjut Part (bila lengkap) pulih dari batch ini.
           const lengkap = selesai >= DRACIN_JUMLAH_SCENE;
-          setOmniMerged({ url: batch.merged_url, scenes: selesai, lengkap, sumber: 'server' });
+          setOmniMerged({ url: batch.merged_url, scenes: selesai, lengkap, sumber: 'server', perluVerifikasi: batch.merged_perlu_verifikasi === true });
           setOmniBatchStatus(lengkap
             ? `Gabungan ${selesai} scene selesai di server — ${selesai * 15} detik.`
             : `Gabungan sebagian ${selesai} dari ${DRACIN_JUMLAH_SCENE} scene selesai di server — episode belum selesai, ulangi scene yang gagal.`);
@@ -1848,6 +1850,42 @@ export default function DracinPage() {
       // pemulihan authToken, lalu tombol ini bisa ditekan lagi.
       const pesanToken = pesanTokenKedaluwarsaDracin(e);
       tampilErrorDracin(pesanToken || e?.message || 'Gagal mengulang scene gagal', 'batch');
+      if (pesanToken) setOmniBatchStatus(pesanToken);
+      setLoadingOmniBatch(false);
+    } finally {
+      retrySceneBerjalanRef.current = false;
+    }
+  };
+
+  // Finishing ulang watermark scene done (klaim bersih lama sebelum
+  // cleaner skor template): unduh job asli + cleaner baru di server,
+  // tanpa potong saldo baru. File lama hanya diganti bila pengganti
+  // terverifikasi bersih; gagal = file lama tetap.
+  const finishingUlangScenes = async (idxList: number[]) => {
+    if (retrySceneBerjalanRef.current || idxList.length === 0) return;
+    const batchId = dracinBatchIdRef.current;
+    if (!batchId || !authToken) {
+      tampilErrorDracin('Batch server tidak ditemukan — buat ulang batch dari awal.', 'batch');
+      return;
+    }
+    retrySceneBerjalanRef.current = true;
+    setLoadingOmniBatch(true);
+    setAppError('');
+    try {
+      for (const idx of idxList) {
+        const res = await fetchBatchDracin(`/api/dracin/batches/${batchId}/finishing-ulang`, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${authToken}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ idx }),
+        });
+        const data = await res.json().catch(() => null);
+        if (!res.ok) throw new Error(data?.error || `Gagal finishing ulang scene ${idx + 1} (HTTP ${res.status})`);
+      }
+      setOmniBatchStatus('Finishing ulang watermark berjalan di server — tanpa potong saldo baru, file lama diganti hanya bila hasil baru terverifikasi bersih.');
+      pantauBatchServerDracin(batchId);
+    } catch (e: any) {
+      const pesanToken = pesanTokenKedaluwarsaDracin(e);
+      tampilErrorDracin(pesanToken || e?.message || 'Gagal finishing ulang watermark', 'batch');
       if (pesanToken) setOmniBatchStatus(pesanToken);
       setLoadingOmniBatch(false);
     } finally {
@@ -2404,9 +2442,12 @@ export default function DracinPage() {
                     ? <p className="text-xs text-rose-600 break-words">{b.error}</p>
                     : b.status === 'done' && b.error
                       ? <p className="text-xs text-amber-700 break-words">{b.error}</p>
-                      : <p className="text-xs text-muted-foreground truncate">{b.status === 'done' ? `Job ${b.jobId || ''} · selesai · bersih tanpa watermark` : b.status === 'running' ? (b.error || 'Sedang dibuat ARKX Nxbot…') : 'Menunggu giliran…'}</p>}
+                      : <p className="text-xs text-muted-foreground truncate">{b.status === 'done' ? (b.perluFinishingUlang ? 'Selesai · klaim bersih lama belum terverifikasi skor template — finishing ulang disarankan' : `Job ${b.jobId || ''} · selesai · bersih tanpa watermark terverifikasi`) : b.status === 'running' ? (b.finishingUlang ? 'Finishing ulang watermark dari job asli…' : (b.error || 'Sedang dibuat ARKX Nxbot…')) : 'Menunggu giliran…'}</p>}
                 </div>
                 {b.status === 'done' && b.url && <a href={b.url} download={`dracin-scene-${b.scene}.mp4`} className="text-xs font-bold text-indigo-600 hover:text-indigo-800 shrink-0">Unduh MP4</a>}
+                {b.status === 'done' && (
+                  <button type="button" onClick={() => void finishingUlangScenes([i])} disabled={loadingOmniBatch || mergingBatch} className="text-xs font-bold text-amber-700 hover:text-amber-900 disabled:opacity-50 shrink-0">Finishing ulang watermark</button>
+                )}
               </div>
             ))}
           </div>
@@ -2414,6 +2455,11 @@ export default function DracinPage() {
             {omniBatch.some(b => b.status === 'error') && (
               <button onClick={retryFailedScenes} disabled={mergingBatch} className="inline-flex items-center gap-2 px-4 py-2.5 border border-rose-200 bg-rose-50 hover:bg-rose-100 disabled:opacity-50 text-rose-700 text-xs font-bold rounded-xl transition-colors">
                 <Loader2 className={`w-4 h-4 ${loadingOmniBatch ? 'animate-spin' : 'hidden'}`} /> Ulangi Scene Gagal ({omniBatch.filter(b => b.status === 'error').length})
+              </button>
+            )}
+            {omniBatch.some(b => b.status === 'done' && b.perluFinishingUlang) && (
+              <button onClick={() => void finishingUlangScenes(omniBatch.map((b, i) => (b.status === 'done' && b.perluFinishingUlang ? i : -1)).filter((i) => i >= 0))} disabled={loadingOmniBatch || mergingBatch} className="inline-flex items-center gap-2 px-4 py-2.5 border border-amber-300 bg-amber-50 hover:bg-amber-100 disabled:opacity-50 text-amber-800 text-xs font-bold rounded-xl transition-colors">
+                Finishing ulang watermark ({omniBatch.filter(b => b.status === 'done' && b.perluFinishingUlang).length} scene · tanpa potong saldo)
               </button>
             )}
             <button
@@ -2435,6 +2481,9 @@ export default function DracinPage() {
                 <a href={omniMerged.url} download={`dracin-anim-${omniMerged.scenes}-scene-${omniMerged.scenes * 15}detik.mp4`} className="inline-flex items-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold px-4 py-2.5 rounded-xl transition-colors"><Video className="w-4 h-4" /> Unduh MP4</a>
               </div>
               <div className="rounded-xl overflow-hidden bg-slate-900 border border-emerald-500/30 flex justify-center"><video src={omniMerged.url} controls playsInline preload="metadata" aria-label="Video gabungan semua scene" className="w-full max-h-[480px]" /></div>
+              {omniMerged.perluVerifikasi && (
+                <p className="text-xs font-bold text-amber-800 bg-amber-100 border border-amber-300 rounded-xl px-3 py-2 mt-2">Gabungan ini dibuat dari scene klaim-bersih lama yang belum terverifikasi skor template — bisa masih memuat watermark. Tekan Finishing ulang watermark; sesudah semua scene terverifikasi, gabungan dibuat ulang otomatis dari file bersih.</p>
+              )}
               {omniBatch.some((b) => b.status === 'done' && /watermark/i.test(b.error || '')) && (
                 <p className="text-xs font-bold text-amber-800 bg-amber-100 border border-amber-300 rounded-xl px-3 py-2 mt-2">Peringatan: ada scene yang watermark-nya belum berhasil dibersihkan otomatis (lihat catatan per scene di atas) — gabungan ini bisa masih memuat watermark di scene itu. Periksa pojok kanan-bawah sebelum diunggah.</p>
               )}

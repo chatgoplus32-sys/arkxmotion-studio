@@ -170,3 +170,25 @@ test('LOCKED Hasil Saya: backfill bukti bersih, perlu finishing tampil, filter m
   assert.match(baca('server/routes/animasi.ts'), /json_extract\(input_json, '\$\.mode'\)/,
     'sibling animasi menyaring mode di SQL sebelum LIMIT')
 })
+
+// 12. Finishing ulang scene done (klaim bersih lama false positive
+//     pra-skor-template d62f0e1): tombol per scene + bulk, endpoint
+//     bersama dracin/animasi, file lama hanya diganti bila pengganti
+//     terverifikasi skor template, gagal = file lama tetap, gabungan
+//     lama ditandai + merge ulang otomatis sesudah semua terverifikasi.
+test('LOCKED finishing ulang scene done + penanda klaim bersih lama', () => {
+  const worker = baca('server/lib/animasiWorker.ts')
+  assert.match(worker, /antrekanFinishingUlangScene/)
+  assert.match(worker, /pulihkanFinishingUlang/, 'gagal finishing = file lama dipertahankan')
+  assert.match(worker, /watermark_skor_pada: new Date\(\)\.toISOString\(\)/, 'bukti skor hanya ditulis sesudah gerbang lolos')
+  assert.match(worker, /input\.mode === 'dracin' && !finishingUlang/, 'finishing ulang tidak mengenerate ulang dialog')
+  for (const rute of ['server/routes/dracin.ts', 'server/routes/animasi.ts']) {
+    const isi = baca(rute)
+    assert.match(isi, /finishing-ulang/, `${rute}: endpoint finishing ulang`)
+    assert.match(isi, /perlu_finishing_ulang/, `${rute}: klaim lama ditandai`)
+    assert.match(isi, /merged_perlu_verifikasi/, `${rute}: gabungan lama ditandai`)
+  }
+  assert.match(baca('src/pages/DracinPage.tsx'), /Finishing ulang watermark/)
+  assert.match(baca('src/pages/HealthAnimPage.tsx'), /Finishing ulang watermark/)
+  assert.match(baca('server/db.ts'), /watermark_skor_pada/)
+})

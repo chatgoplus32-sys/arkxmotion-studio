@@ -958,6 +958,16 @@ for (const [col, ddl] of [
   // sama) sampai flag ini 1, dan tampil di Hasil Saya sebagai
   // "perlu finishing", bukan hilang diam-diam.
   ['watermark_bersih', "ALTER TABLE animasi_batch_scene ADD COLUMN watermark_bersih INTEGER NOT NULL DEFAULT 0"],
+  // Bukti verifikasi SKOR TEMPLATE cleaner baru (d62f0e1, live
+  // 2026-12-27 18:49 WIB). Scene done berlabel bersih sebelum bukti
+  // ini ada adalah klaim lama yang terbukti false positive (sparkle
+  // masih terlihat): ditandai perlu finishing ulang di UI, download
+  // tidak disembunyikan. Hanya worker yang menulis kolom ini, sesudah
+  // cleaner terverifikasi skor template.
+  ['watermark_skor_pada', "ALTER TABLE animasi_batch_scene ADD COLUMN watermark_skor_pada TEXT NOT NULL DEFAULT ''"],
+  // Finishing ulang scene done: worker mengunduh job asli + cleaner
+  // baru; file lama dipertahankan sampai pengganti terverifikasi.
+  ['finishing_ulang', "ALTER TABLE animasi_batch_scene ADD COLUMN finishing_ulang INTEGER NOT NULL DEFAULT 0"],
 ] as const) {
   if (!sceneColumns.some((c) => c.name === col)) db.exec(ddl)
 }

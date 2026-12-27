@@ -199,7 +199,7 @@ const HealthAnimTool = () => {
   const [omniConfirmMode, setOmniConfirmMode] = useState<'single' | 'batch'>('single');
   const omniVideoUrl = useRef('');
   // ── Batch scene: generate 1 video per scene (3/4/6), lalu gabung via ffmpeg ──
-  interface OmniBatchScene { scene: number; role: string; status: 'idle' | 'running' | 'done' | 'error'; url?: string; jobId?: string; error?: string }
+  interface OmniBatchScene { scene: number; role: string; status: 'idle' | 'running' | 'done' | 'error'; url?: string; jobId?: string; error?: string; perluFinishingUlang?: boolean }
   const [omniBatch, setOmniBatch] = useState<OmniBatchScene[]>([]);
   const [loadingOmniBatch, setLoadingOmniBatch] = useState(false);
   const [mergingBatch, setMergingBatch] = useState(false);
@@ -784,8 +784,9 @@ Aturan:
       scene: batch.input?.scenes?.[i]?.scene ?? i + 1,
       role: batch.input?.scenes?.[i]?.role ?? '',
       status: x.status === 'done' ? 'done' : x.status === 'error' || x.status === 'stopped' ? 'error' : x.status === 'generating' ? 'running' : 'idle',
-      url: x.final_url || x.video_url || undefined,
+      url: x.final_url || undefined,
       error: x.error || undefined,
+      perluFinishingUlang: x.perlu_finishing_ulang === true,
     }));
 
   const pantauBatchServer = (batchId: number) => {
@@ -1036,6 +1037,29 @@ Produk: ${affiliateProductDesc || 'produk kesehatan'}`;
     } finally {
       finishProgress();
       setLoadingBridge(false);
+    }
+  };
+
+  const finishingUlangScenes = async (idxList: number[]) => {
+    if (loadingOmniBatch || idxList.length === 0) return;
+    const batchId = animasiBatchIdRef.current;
+    if (!batchId || !authToken) { setAppError('Batch server tidak ditemukan — buat ulang batch dari awal.'); return; }
+    setLoadingOmniBatch(true);
+    setAppError('');
+    try {
+      for (const idx of idxList) {
+        const res = await fetch(`/api/animasi/batches/${batchId}/finishing-ulang`, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${authToken}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ idx }),
+        });
+        const data = await res.json().catch(() => null);
+        if (!res.ok) throw new Error(data?.error || `Gagal finishing ulang scene ${idx + 1} (HTTP ${res.status})`);
+      }
+      pantauBatchServer(batchId);
+    } catch (e: any) {
+      setAppError(e?.message || 'Gagal finishing ulang watermark');
+      setLoadingOmniBatch(false);
     }
   };
 
@@ -1993,9 +2017,10 @@ ATURAN MUTLAK:
                         <div className="flex-1 min-w-0">
                           {b.status === 'error'
                             ? <p className="text-xs text-rose-600 break-words">{b.error}</p>
-                            : <p className="text-xs text-slate-500 truncate">{b.status === 'done' ? `Job ${b.jobId || ''} · selesai` : b.status === 'running' ? 'Sedang dibuat ARKX Nxbot…' : 'Menunggu giliran…'}</p>}
+                            : <p className="text-xs text-slate-500 truncate">{b.status === 'done' ? (b.perluFinishingUlang ? 'Selesai · klaim bersih lama belum terverifikasi skor template' : `Job ${b.jobId || ''} · selesai · bersih terverifikasi`) : b.status === 'running' ? 'Sedang dibuat ARKX Nxbot…' : 'Menunggu giliran…'}</p>}
                         </div>
                         {b.status === 'done' && b.url && <a href={b.url} download={`arkx-health-scene-${b.scene}.mp4`} className="text-xs font-bold text-indigo-600 hover:text-indigo-800 shrink-0">Unduh MP4</a>}
+                        {b.status === 'done' && <button type="button" onClick={() => void finishingUlangScenes([i])} disabled={loadingOmniBatch || mergingBatch} className="text-xs font-bold text-amber-700 hover:text-amber-900 disabled:opacity-50 shrink-0">Finishing ulang watermark</button>}
                       </div>
                     ))}
                   </div>

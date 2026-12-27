@@ -417,7 +417,7 @@ export default function AssetsPage() {
               mergeAsset(map, {
                 url: sc.final_url, kind: 'video',
                 title: `${judul} — Scene ${i + 1}`,
-                prompt: batch.input?.scenes?.[i]?.voiceover || '',
+                prompt: sc.perlu_finishing_ulang ? 'Klaim bersih lama belum terverifikasi skor template — finishing ulang watermark di Drama Cina tanpa potong saldo baru.' : (batch.input?.scenes?.[i]?.voiceover || ''),
                 source: 'Drama Cina', duration: 15,
                 createdAt: dibuat,
               }, { store: 'dracin-server', id: `batch-${batch.id}-scene-${i}`, url: sc.final_url })
@@ -442,7 +442,7 @@ export default function AssetsPage() {
             mergeAsset(map, {
               url: batch.merged_url, kind: 'video',
               title: `${judul} — Episode gabungan`,
-              prompt: '', source: 'Drama Cina',
+              prompt: batch.merged_perlu_verifikasi ? 'Gabungan dari scene klaim-bersih lama belum terverifikasi — finishing ulang watermark di Drama Cina, gabungan dibuat ulang otomatis.' : '', source: 'Drama Cina',
               createdAt: isoDate(batch.updated_at?.replace(' ', 'T') + 'Z'),
             }, { store: 'dracin-server', id: `batch-${batch.id}-merged`, url: batch.merged_url })
           }

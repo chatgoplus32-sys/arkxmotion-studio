@@ -7,12 +7,13 @@
 // GET  /batches/:id             → detail + status scene
 // POST /batches/:id/stop        → berhenti kooperatif
 // POST /batches/:id/retry-scene → ulangi satu scene gagal
+// POST /batches/:id/finishing-ulang → finishing ulang watermark scene done
 // POST /batches/:id/merge       → gabungkan scene done (minimal 2)
 import { Router, Response } from 'express'
 import db from '../db.js'
 import { authenticateToken, AuthRequest } from '../middleware/auth.js'
 import { getLicenseState } from '../lib/license.js'
-import { antrekanUlangSceneBatch, gabungBatchSelesai, kickAnimasiBatch, type AnimasiInput, type MediaTokoh } from '../lib/animasiWorker.js'
+import { antrekanFinishingUlangScene, antrekanUlangSceneBatch, gabungBatchSelesai, kickAnimasiBatch, type AnimasiInput, type MediaTokoh } from '../lib/animasiWorker.js'
 import { SHORTS_SUB_COLORS } from '../lib/shortsWorker.js'
 import { cekSaldoUntukGenerate } from './nexabotWallet.js'
 import { bolehRetrySceneDracin, batchMasihMemprosesDracin, MAKS_PROMPT_SCENE_DRACIN } from '../../shared/dracinSafety.js'
@@ -133,7 +134,11 @@ function publik(row: any) {
     error: row.error || '',
     // Gabungan hanya diserahkan bila semua scene final-nya terbukti
     // bersih; gabungan lama dari scene berwatermark disembunyikan.
-    merged_url: row.merged_url && !adaBelumBersih && sceneBersih.length >= 2 ? row.merged_url : '',
+    merged_url: row.merged_url && !adaBelumBersih && (sceneBersih.length >= 2 || scenes.some((x) => x.finishing_ulang === 1)) ? row.merged_url : '',
+    // Gabungan lama dari scene klaim-bersih pra-skor-template ditandai
+    // perlu verifikasi (tidak disembunyikan): sesudah finishing ulang
+    // semua scene, worker menggabung ulang otomatis dari file bersih.
+    merged_perlu_verifikasi: !!row.merged_url && scenes.some((x) => x.finishing_ulang === 1 || (x.status === 'done' && x.final_url && x.watermark_bersih === 1 && !x.watermark_skor_pada)),
     created_at: row.created_at,
     updated_at: row.updated_at,
     input,
@@ -151,6 +156,11 @@ function publik(row: any) {
       // error supaya tombol Ulangi (finishing ulang) muncul.
       final_url: x.watermark_bersih === 1 ? (x.final_url || '') : '',
       watermark_bersih: x.watermark_bersih === 1,
+      // Bukti skor template cleaner baru; kosong = klaim bersih lama
+      // (pra-d62f0e1) yang tidak boleh dipercaya buta.
+      watermark_terverifikasi_skor: !!x.watermark_skor_pada,
+      perlu_finishing_ulang: x.status === 'done' && !!x.final_url && x.watermark_bersih === 1 && !x.watermark_skor_pada,
+      finishing_ulang: x.finishing_ulang === 1,
       status: x.status === 'done' && x.final_url && x.watermark_bersih !== 1 ? 'error' : x.status,
       video_url: '',
     })),
@@ -311,6 +321,24 @@ router.post('/batches/:id/retry-scene', authenticateToken, requireProDracin, (re
     res.json({ batch: publik(batchMilik(id, userId)), retry_mode: antre.rencana })
   } catch (e: any) {
     res.status(500).json({ error: e?.message || 'Gagal mengulang scene' })
+  }
+})
+
+router.post('/batches/:id/finishing-ulang', authenticateToken, requireProDracin, (req: AuthRequest, res: Response) => {
+  try {
+    const userId = req.user!.id
+    const id = Number(req.params.id)
+    const idx = Number(req.body?.idx)
+    if (!batchMilik(id, userId)) return res.status(404).json({ error: 'Batch tidak ditemukan' })
+    // Finishing ulang scene done: unduh job asli + cleaner skor
+    // template, tanpa potong saldo baru, member+admin sama. File lama
+    // hanya diganti bila pengganti terverifikasi bersih.
+    const antre = antrekanFinishingUlangScene(id, idx)
+    if (antre.ok === false) return res.status(antre.status).json({ error: antre.error })
+    kickAnimasiBatch()
+    res.json({ batch: publik(batchMilik(id, userId)), retry_mode: antre.rencana })
+  } catch (e: any) {
+    res.status(500).json({ error: e?.message || 'Gagal finishing ulang scene' })
   }
 })
 

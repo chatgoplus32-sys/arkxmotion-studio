@@ -164,6 +164,8 @@ interface SceneRow {
   prompt_override?: string
   klaim_token?: string
   watermark_bersih?: number
+  watermark_skor_pada?: string
+  finishing_ulang?: number
   updated_at?: string
 }
 
@@ -219,7 +221,7 @@ function bacaInput(batch: BatchRow): AnimasiInput {
   }
 }
 
-function simpanScene(id: number, fields: Partial<Pick<SceneRow, 'status' | 'usage_id' | 'upstream_job_id' | 'upstream_account_id' | 'video_url' | 'final_url' | 'error' | 'upaya_safety' | 'upaya_dialog' | 'prompt_override' | 'watermark_bersih'>>): void {
+function simpanScene(id: number, fields: Partial<Pick<SceneRow, 'status' | 'usage_id' | 'upstream_job_id' | 'upstream_account_id' | 'video_url' | 'final_url' | 'error' | 'upaya_safety' | 'upaya_dialog' | 'prompt_override' | 'watermark_bersih' | 'watermark_skor_pada' | 'finishing_ulang'>>): void {
   const set: string[] = []
   const params: unknown[] = []
   for (const [k, v] of Object.entries(fields)) {
@@ -390,8 +392,8 @@ export function antrekanUlangSceneBatch(
     const ubahScene = rencana === 'rekonsiliasi'
       // Pertahankan usage_id/upstream_job_id/upstream_account_id/video_url:
       // worker melanjutkan poll+unduh job yang sama, tanpa potong/submit baru.
-      ? db.prepare("UPDATE animasi_batch_scene SET status = 'queued', final_url = '', watermark_bersih = 0, error = '', updated_at = CURRENT_TIMESTAMP WHERE id = ? AND status IN ('error','stopped','done')").run(scene.id)
-      : db.prepare("UPDATE animasi_batch_scene SET status = 'queued', usage_id = NULL, upstream_job_id = '', upstream_account_id = '', video_url = '', final_url = '', watermark_bersih = 0, error = '', upaya_safety = 0, upaya_dialog = 0, prompt_override = '', updated_at = CURRENT_TIMESTAMP WHERE id = ? AND status IN ('error','stopped','done')").run(scene.id)
+      ? db.prepare("UPDATE animasi_batch_scene SET status = 'queued', final_url = '', watermark_bersih = 0, watermark_skor_pada = '', finishing_ulang = 0, error = '', updated_at = CURRENT_TIMESTAMP WHERE id = ? AND status IN ('error','stopped','done')").run(scene.id)
+      : db.prepare("UPDATE animasi_batch_scene SET status = 'queued', usage_id = NULL, upstream_job_id = '', upstream_account_id = '', video_url = '', final_url = '', watermark_bersih = 0, watermark_skor_pada = '', finishing_ulang = 0, error = '', upaya_safety = 0, upaya_dialog = 0, prompt_override = '', updated_at = CURRENT_TIMESTAMP WHERE id = ? AND status IN ('error','stopped','done')").run(scene.id)
     if (ubahScene.changes !== 1) {
       return { ok: false, status: 409, error: 'Scene ini sedang dibuat — tunggu hasilnya dulu.' }
     }
@@ -413,6 +415,60 @@ export function antrekanUlangSceneBatch(
   } catch (e: any) {
     if (e?.message === '__retry_batch_stopping__') {
       return { ok: false, status: 409, error: 'Batch sedang dihentikan — tunggu berhenti dulu untuk mengulang scene.' }
+    }
+    throw e
+  }
+}
+
+/**
+ * Antrekan FINISHING ULANG satu scene done (klaim bersih lama false
+ * positive sebelum cleaner skor template d62f0e1): worker mengunduh
+ * job asli upstream + cleaner baru, tanpa potong saldo/submit baru,
+ * member+admin sama. final_url lama DIPERTAHANKAN selama proses dan
+ * hanya diganti bila pengganti terverifikasi skor template; gagal =
+ * file lama tetap + pesan jelas. Atomik seperti retry.
+ */
+export function antrekanFinishingUlangScene(
+  batchId: number,
+  idx: number,
+): HasilAntreUlangScene {
+  const jalankan = db.transaction((): HasilAntreUlangScene => {
+    const batch = db.prepare('SELECT * FROM animasi_batch WHERE id = ?').get(batchId) as BatchRow | undefined
+    if (!batch) return { ok: false, status: 404, error: 'Batch tidak ditemukan' }
+    const scene = db.prepare('SELECT * FROM animasi_batch_scene WHERE batch_id = ? AND idx = ?').get(batchId, idx) as SceneRow | undefined
+    if (!scene) return { ok: false, status: 404, error: 'Scene tidak ditemukan' }
+    if (scene.status === 'queued' || scene.status === 'generating') {
+      return { ok: false, status: 409, error: 'Scene ini sedang diproses — tunggu hasilnya dulu.' }
+    }
+    if (scene.status !== 'done' || !scene.final_url) {
+      return { ok: false, status: 409, error: 'Finishing ulang hanya untuk scene selesai yang punya hasil — scene gagal memakai tombol Ulangi.' }
+    }
+    if (!scene.upstream_job_id) {
+      return { ok: false, status: 409, error: 'Job asli scene ini tidak tercatat, jadi finishing ulang dari hasil upstream tidak bisa dijalankan tanpa risiko potong baru — hubungi admin.' }
+    }
+    if (batch.status === 'stopping') {
+      return { ok: false, status: 409, error: 'Batch sedang dihentikan — tunggu berhenti dulu untuk finishing ulang.' }
+    }
+    const ubahScene = db.prepare(
+      "UPDATE animasi_batch_scene SET status = 'queued', finishing_ulang = 1, error = '', updated_at = CURRENT_TIMESTAMP WHERE id = ? AND status = 'done' AND final_url <> '' AND upstream_job_id <> ''",
+    ).run(scene.id)
+    if (ubahScene.changes !== 1) {
+      return { ok: false, status: 409, error: 'Scene ini sedang diproses — tunggu hasilnya dulu.' }
+    }
+    // merged_url lama dipertahankan di DB; publik menandainya perlu
+    // verifikasi sampai semua scene terbukti skor template, lalu
+    // finalisasi worker menggabung ulang otomatis dari file bersih.
+    const ubahBatch = db.prepare(
+      "UPDATE animasi_batch SET status = CASE WHEN status = 'running' THEN 'running' ELSE 'queued' END, error = '', updated_at = CURRENT_TIMESTAMP WHERE id = ? AND status != 'stopping'",
+    ).run(batchId)
+    if (ubahBatch.changes !== 1) throw new Error('__retry_batch_stopping__')
+    return { ok: true, rencana: 'rekonsiliasi' }
+  })
+  try {
+    return jalankan()
+  } catch (e: any) {
+    if (e?.message === '__retry_batch_stopping__') {
+      return { ok: false, status: 409, error: 'Batch sedang dihentikan — tunggu berhenti dulu untuk finishing ulang.' }
     }
     throw e
   }
@@ -596,10 +652,25 @@ async function prosesScene(
   let hasilSudahJadi = false
   const pesanBerhentiBerjob =
     'Dihentikan operator; job sudah dibuat di ARKX Nxbot sehingga saldo belum direfund — tekan Retry untuk memeriksa/mengambil job yang sama tanpa potong saldo baru.'
+  // Finishing ulang scene done: hasil lama sudah dibayar + terkirim.
+  // Kegagalan apa pun TIDAK merefund, TIDAK menghapus final lama, dan
+  // TIDAK mengenerate ulang — scene kembali done dengan file lama +
+  // pesan jelas, tombol Finishing ulang tetap tersedia.
+  const finishingUlang = scene.finishing_ulang === 1 && !!scene.final_url
+  const finalLama = scene.final_url || ''
+  const pulihkanFinishingUlang = (pesan: string): void => {
+    simpanScene(scene.id, {
+      status: 'done', final_url: finalLama, watermark_bersih: 1,
+      finishing_ulang: 0,
+      error: `Finishing ulang watermark belum berhasil (${pesan}) — file lama tetap dipertahankan dan bisa diunduh; tekan Finishing ulang watermark untuk mencoba lagi tanpa potong saldo baru.`,
+    })
+  }
 
   try {
     if (batchBerhenti(batch.id)) {
-      if (sudahPunyaJob) {
+      if (finishingUlang) {
+        pulihkanFinishingUlang('batch dihentikan operator')
+      } else if (sudahPunyaJob) {
         simpanScene(scene.id, { status: 'error', error: pesanBerhentiBerjob })
       } else {
         refund(usageId)
@@ -711,7 +782,8 @@ async function prosesScene(
     let hasilUrl = ''
     while (true) {
       if (batchBerhenti(batch.id)) {
-        simpanScene(scene.id, { status: 'error', error: pesanBerhentiBerjob })
+        if (finishingUlang) pulihkanFinishingUlang('batch dihentikan operator')
+        else simpanScene(scene.id, { status: 'error', error: pesanBerhentiBerjob })
         return
       }
       const st = await fetchNexabotOmniStatusSession(jobId, accountId)
@@ -726,6 +798,10 @@ async function prosesScene(
         break
       }
       if (st.state === 'failed') {
+        if (finishingUlang) {
+          pulihkanFinishingUlang(st.error || 'job asli tidak bisa diambil lagi dari upstream')
+          return
+        }
         refund(usageId)
         throw new Error(st.error || 'Render ARKX Nxbot gagal')
       }
@@ -733,10 +809,12 @@ async function prosesScene(
       if (gagalBeruntun >= POLL_GAGAL_MAKS) {
         // Job mungkin tetap jadi: jangan refund. Retry = rekonsiliasi
         // job yang sama (poll lagi); bila ternyata gagal, refund di sana.
+        if (finishingUlang) { pulihkanFinishingUlang('status job asli tidak bisa dibaca'); return }
         simpanScene(scene.id, { status: 'error', error: `Status tidak bisa dibaca ${POLL_GAGAL_MAKS}× berturut-turut; job ${jobId} mungkin tetap selesai di ARKX Nxbot. Saldo belum direfund — tekan Retry untuk memeriksa job yang sama tanpa potong saldo baru.` })
         return
       }
       if (Date.now() - mulaiPoll > MAKS_POLL_MS) {
+        if (finishingUlang) { pulihkanFinishingUlang('batas waktu pantau job asli habis'); return }
         simpanScene(scene.id, { status: 'error', error: `Batas waktu pantau habis; job ${jobId} mungkin tetap selesai di ARKX Nxbot. Saldo belum direfund — tekan Retry untuk memeriksa job yang sama tanpa potong saldo baru.` })
         return
       }
@@ -765,6 +843,7 @@ async function prosesScene(
         return buf
       }, (n) => 1_000 * 2 ** n)
     } catch {
+      if (finishingUlang) { pulihkanFinishingUlang('hasil job asli gagal diunduh dari upstream'); return }
       simpanScene(scene.id, { status: 'error', error: 'Hasil sudah jadi di ARKX Nxbot tetapi gagal diunduh. Saldo belum direfund — tekan Retry untuk mengambil job yang sama tanpa potong saldo baru.' })
       return
     }
@@ -804,6 +883,7 @@ async function prosesScene(
     }
     if (!bersihWatermark || !bersihWatermark.applied || bersihWatermark.terverifikasi !== true) {
       const sebab = galatWatermark || String(bersihWatermark?.reason || 'hasil cleaning tidak terverifikasi bersih').slice(0, 200)
+      if (finishingUlang) { pulihkanFinishingUlang(sebab); return }
       simpanScene(scene.id, {
         status: 'error',
         final_url: '',
@@ -822,7 +902,7 @@ async function prosesScene(
     // bukan alasan mengulang scene berbayar. Kegagalan kedua: video tetap
     // disimpan dengan peringatan jujur di scene, bukan dibuang.
     let peringatanDialog = ''
-    if (input.mode === 'dracin') {
+    if (input.mode === 'dracin' && !finishingUlang) {
       const diharapkan = teksDiharapkanDariVoiceoverDracin(input.scenes[scene.idx]?.voiceover || '')
       const verifikasi = await verifikasiAudioSceneDracin(videoBuf, batch.user_id, diharapkan)
       console.log(`[dracin] scene ${scene.idx + 1} batch ${batch.id} transkrip: "${String(verifikasi.transkrip || '').slice(0, 300)}" diharapkan: "${diharapkan.slice(0, 300)}" ok=${verifikasi.ok}`)
@@ -886,9 +966,13 @@ async function prosesScene(
     // Watermark sudah gerbang keras di atas; peringatan tersisa hanya
     // dialog yang benar-benar anomali sesudah retry.
     const peringatan = peringatanDialog
-    simpanScene(scene.id, { status: 'done', video_url: hasilUrl || scene.video_url || '', final_url: finalUrl, watermark_bersih: 1, error: peringatan, prompt_override: '' })
+    simpanScene(scene.id, { status: 'done', video_url: hasilUrl || scene.video_url || '', final_url: finalUrl, watermark_bersih: 1, watermark_skor_pada: new Date().toISOString(), finishing_ulang: 0, error: peringatan, prompt_override: '' })
   } catch (e: any) {
     const pesanMentah = String(e?.message || e || 'Gagal membuat video')
+    if (finishingUlang) {
+      pulihkanFinishingUlang(pesanMentah.slice(0, 200))
+      return
+    }
     // Refund hanya bila job belum pernah dibuat (kalau sudah, keputusan refund
     // dibuat di cabang poll di atas supaya tidak menggandakan).
     if (!sudahPunyaJob) refund(usageId)

@@ -340,3 +340,55 @@ test('lease scene: generating lease segar tidak diambil alih, lease basi diambil
   assert.equal(bacaScene(batchId, 0).klaim_token, token)
   assert.equal(ambilAlihSceneGenerating(bacaScene(batchId, 0)), null, 'lease baru segar lagi')
 })
+
+test('finishing ulang scene done: klaim bersih lama ditandai, antre tanpa potong, file lama dipertahankan', async () => {
+  const usageId = buatUsage('used')
+  const batchId = buatBatch('done', Array.from({ length: 6 }, (_, i) => ({
+    status: 'done', usage_id: i === 0 ? usageId : null,
+    upstream_job_id: `job-lama-${i}`, upstream_account_id: 'akun-1',
+    final_url: `https://cdn.example/lama-${i}.mp4`,
+  })))
+  db.prepare('UPDATE animasi_batch_scene SET watermark_bersih = 1 WHERE batch_id = ?').run(batchId)
+  db.prepare("UPDATE animasi_batch SET merged_url = 'https://cdn.example/gabungan-lama.mp4' WHERE id = ?").run(batchId)
+  const saldoAwal = saldo(); const usageAwal = jumlahUsage()
+
+  // Klaim bersih pra-skor-template: ditandai perlu finishing ulang +
+  // gabungan perlu verifikasi, download TIDAK disembunyikan.
+  const detail = await (await fetch(`${base}/api/dracin/batches/${batchId}`, {
+    headers: { Authorization: `Bearer ${token}` },
+  })).json() as any
+  assert.equal(detail.batch.scenes[0].perlu_finishing_ulang, true)
+  assert.equal(detail.batch.scenes[0].watermark_terverifikasi_skor, false)
+  assert.equal(detail.batch.scenes[0].final_url, 'https://cdn.example/lama-0.mp4', 'download lama tidak disembunyikan')
+  assert.equal(detail.batch.merged_perlu_verifikasi, true)
+  assert.equal(detail.batch.merged_url, 'https://cdn.example/gabungan-lama.mp4')
+
+  const res = await fetch(`${base}/api/dracin/batches/${batchId}/finishing-ulang`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ idx: 0 }),
+  })
+  assert.equal(res.status, 200)
+  const scene = bacaScene(batchId, 0)
+  assert.ok(['queued', 'generating'].includes(scene.status), 'terantre finishing ulang (worker bisa langsung mengklaim)')
+  assert.equal(scene.finishing_ulang, 1)
+  assert.equal(scene.final_url, 'https://cdn.example/lama-0.mp4', 'file lama dipertahankan sampai pengganti terverifikasi')
+  assert.equal(scene.upstream_job_id, 'job-lama-0', 'job asli dipertahankan')
+  assert.equal(scene.usage_id, usageId)
+  assert.equal(saldo(), saldoAwal, 'tanpa potong saldo baru')
+  assert.equal(jumlahUsage(), usageAwal, 'tanpa usage baru')
+
+  // Klik ganda / scene tanpa job / scene bukan done ditolak jelas.
+  const lagi = await fetch(`${base}/api/dracin/batches/${batchId}/finishing-ulang`, {
+    method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ idx: 0 }),
+  })
+  assert.equal(lagi.status, 409)
+  db.prepare("UPDATE animasi_batch_scene SET upstream_job_id = '' WHERE batch_id = ? AND idx = 1").run(batchId)
+  const tanpaJob = await fetch(`${base}/api/dracin/batches/${batchId}/finishing-ulang`, {
+    method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ idx: 1 }),
+  })
+  assert.equal(tanpaJob.status, 409)
+  assert.match((await tanpaJob.json() as any).error, /Job asli/)
+})
