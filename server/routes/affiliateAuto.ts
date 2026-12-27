@@ -973,14 +973,21 @@ router.post('/campaigns/:id/bulk-start', authenticateToken, (req: AuthRequest, r
     const semua = db.prepare(
       'SELECT * FROM affiliate_auto_variant WHERE campaign_id = ? AND user_id = ? ORDER BY id ASC',
     ).all(id, req.user!.id) as any[]
-    const antrean = pilihVarianBulkRun(semua)
+    // variant_ids opsional: generate SATU varian lewat antrean server yang
+    // sama (log terlihat, aman tutup tab, finishing server) alih-alih jalur
+    // satuan browser yang bisa menggantung tanpa progres. Tanpa field ini
+    // perilaku bulk biasa: semua varian eligible.
+    const diminta = Array.isArray(req.body?.variant_ids)
+      ? [...new Set(req.body.variant_ids.map(Number).filter((n: number) => Number.isInteger(n) && n > 0))].slice(0, 80)
+      : []
+    const antrean = pilihVarianBulkRun(semua).filter((v: any) => !diminta.length || diminta.includes(v.id))
     if (!antrean.length) return res.status(400).json({ error: 'Tidak ada varian yang perlu digenerate' })
-    const run = buatBulkRun(req.user!.id, id, antrean.length)
+    const run = buatBulkRun(req.user!.id, id, antrean.length, diminta.length ? antrean.map((v: any) => v.id) : undefined)
     tambahLogBulkRun(run.id, 'Sumber generate: session cookie ARKX Nxbot server (Unlimited) — tanpa fallback API key; hasil otomatis dibersihkan dari watermark')
     // Loop jalan lepas dari request ini — respons tidak menunggu antrean
     // selesai. Di produksi (peran api) loop TIDAK ditendang di proses ini:
     // tick worker arkxmotion-worker mengambil run `running` dari DB
-    // (maks 30 detik), supaya generate bulk tidak memblokir API/login.
+    // (maks 5 detik), supaya generate bulk tidak memblokir API/login.
     if (runsWorkers()) jalankanBulkRun(run.id)
     res.status(201).json({ run: bacaBulkRunUntukKlien(run) })
   } catch (e: any) {

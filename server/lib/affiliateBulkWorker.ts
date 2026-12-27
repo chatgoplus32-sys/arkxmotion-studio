@@ -127,8 +127,10 @@ export const BULK_MAKS_TUNGGU_LANE_MS = 10 * 60 * 1000
 export const BULK_MAKS_UNDUH_BERSAMAAN = 4
 /** Batas umur satu run sebelum dihentikan paksa. */
 export const BULK_MAKS_RUN_MS = 12 * 60 * 60 * 1000
-/** Jeda tick worker yang mengecek run aktif. */
-export const BULK_TICK_MS = 30_000
+/** Jeda tick worker yang mengecek run aktif. 5 detik (dulu 30): di produksi
+ *  peran api tidak menendang loop, jadi tick ini adalah latensi mulai bulk
+ *  (rata-rata 15 dtk -> 2,5 dtk). Query tick hanya membaca id run aktif. */
+export const BULK_TICK_MS = 5_000
 /** Foto referensi diambil server; tanpa kompres canvas, jadi dibatasi 3 MB
  *  per gambar (dua gambar -> ~8 juta karakter base64, masih di bawah batas
  *  total 10 juta karakter validasi Omni Flash). */
@@ -198,6 +200,9 @@ export interface BulkRunRow {
   current_upstream_job_id: string
   current_upstream_account_id: string
   current_usage_id: number | null
+  /** JSON array id varian pilihan (generate satuan lewat antrean server);
+   *  kosong = semua varian eligible campaign (bulk biasa). */
+  variant_ids?: string
   log: string
   error: string
   created_at: string
@@ -368,12 +373,20 @@ export function ambilBulkRunTerakhirCampaign(campaignId: number, userId: number)
 
 /** Buat run baru. Lempar BulkRunAktifError kalau masih ada antrean aktif
  *  untuk campaign ini (UNIQUE INDEX parsial di DB). */
-export function buatBulkRun(userId: number, campaignId: number, total: number): BulkRunRow {
+/** Id varian pilihan run ini; [] = semua varian eligible (bulk biasa). */
+export function variantIdsBulkRun(run: Pick<BulkRunRow, 'variant_ids'>): number[] {
+  try {
+    const parsed = JSON.parse(run.variant_ids || '[]')
+    return Array.isArray(parsed) ? parsed.map(Number).filter((n) => Number.isInteger(n) && n > 0) : []
+  } catch { return [] }
+}
+
+export function buatBulkRun(userId: number, campaignId: number, total: number, variantIds?: number[]): BulkRunRow {
   try {
     const info = db.prepare(
-      `INSERT INTO affiliate_auto_bulk_run (user_id, campaign_id, status, total)
-       VALUES (?, ?, 'running', ?)`,
-    ).run(userId, campaignId, total)
+      `INSERT INTO affiliate_auto_bulk_run (user_id, campaign_id, status, total, variant_ids)
+       VALUES (?, ?, 'running', ?, ?)`,
+    ).run(userId, campaignId, total, JSON.stringify(variantIds ?? []))
     const run = ambilBulkRun(Number(info.lastInsertRowid))
     if (!run) throw new Error('Gagal membuat antrean bulk')
     return run
@@ -1763,7 +1776,9 @@ export async function prosesBulkRun(runId: number, deps: BulkDeps): Promise<void
   const semuaVarian = db.prepare(
     'SELECT * FROM affiliate_auto_variant WHERE campaign_id = ? AND user_id = ? ORDER BY id ASC',
   ).all(run.campaign_id, run.user_id) as VarianBulk[]
+  const pilihan = variantIdsBulkRun(run)
   const antrean = pilihVarianBulkRun(semuaVarian)
+    .filter((v) => !pilihan.length || pilihan.includes(v.id))
 
   // Resume dulu semua job yang masih 'running' di tabel job run ini dan
   // variannya masih `generating` (loop mati / server restart di tengah

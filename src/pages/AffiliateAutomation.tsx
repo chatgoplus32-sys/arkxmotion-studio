@@ -195,7 +195,7 @@ export default function AffiliateAutomationPage() {
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}`, ...(init?.headers || {}) },
     })
     const data = await res.json().catch(() => ({}))
-    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`)
+    if (!res.ok) { const err: any = new Error(data.error || `HTTP ${res.status}`); err.status = res.status; throw err }
     return data
   }, [token])
 
@@ -808,6 +808,7 @@ export default function AffiliateAutomationPage() {
       throwIfGenerationStopped(taskId)
       const mulai = await api(`/variants/${v.id}/start`, { method: 'POST', body: JSON.stringify({ model }) })
       setVariants((rows) => rows.map((r) => (r.id === v.id ? mulai.variant : r)))
+      void muat() // statistik header (Diproses) ikut bergerak, bukan basi
       if (!admin && typeof mulai.usage_id === 'number' && mulai.usage_id > 0) {
         tiket = mulai.usage_id
         // Jaring pengaman resume (dulu didaftarkan chargeNexabotWallet):
@@ -857,7 +858,7 @@ export default function AffiliateAutomationPage() {
               authSubmit,
               { onRetry: ({ message, delayMs }) => setStatus(`${message} — submit diulang dalam ${Math.ceil(delayMs / 1000)}s…`) },
             ),
-            { onThrottle: (detik) => setStatus(`Server ARKX Nxbot dibatasi upstream — menunggu ${detik}s…`) },
+            { onThrottle: (detik) => setStatus(`Server ARKX Nxbot dibatasi upstream — menunggu ${detik}s…`), maxTotalMs: 5 * 60 * 1000 },
           )
           if (!submit.ok || !submit.jobId) throw new Error(submit.error || 'ARKX Nxbot gagal membuat job video.')
           await pollNexabotJob(submit.jobId, authSubmit, (msg) => setStatus(msg), {
@@ -873,6 +874,7 @@ export default function AffiliateAutomationPage() {
             narasiStyle: camp?.style,
             narasiAudioMode: camp?.audio_mode,
             narasiModel: model,
+            onProgress: (detik, stage) => setStatus(`Menyimpan video ke server… ${detik}s${stage ? ` (${stage})` : ''}`),
           })
           if (saved.ok && saved.url) {
             if (saved.narasi?.anomali && percobaan < 3 && camp?.audio_mode !== 'sinematik' && (admin || saved.narasi.tiketRetry)) {
@@ -1027,6 +1029,24 @@ export default function AffiliateAutomationPage() {
       tombolYa: 'Ya, Generate',
     })
     if (!lanjut) return
+    // Jalur utama: antrean bulk SERVER untuk satu varian ini — langsung
+    // lewat session cookie ARKX Nxbot server, ada panel log/progres, aman
+    // tutup tab, finishing di server. Jalur satuan browser hanya fallback
+    // bila user tidak layak bulk (403: bukan Unlimited/admin), karena di
+    // sana submit bisa menunggu throttle upstream tanpa log terlihat.
+    try {
+      const data = await api(`/campaigns/${v.campaign_id}/bulk-start`, { method: 'POST', body: JSON.stringify({ variant_ids: [v.id] }) })
+      setBulkRun(data.run); setLogAntrean([]); setAntrean({ selesai: 0, total: 1 })
+      aturBusy('antrean')
+      toast('Generate dimulai di antrean server (session cookie NexaBot) — progresnya di panel antrean', 'success')
+      mulaiPollBulk(v.campaign_id)
+      void muat()
+      return
+    } catch (e: any) {
+      if (e?.status !== 403 && e?.status !== 400) { toast(e.message || 'Gagal memulai antrean server', 'error'); return }
+      // 403 = tidak layak bulk (saldo member); 400 = varian tidak eligible
+      // antrean (mis. regenerasi varian done): lanjut jalur satuan di bawah.
+    }
     aturBusy(`video-${v.id}`)
     const taskId = startGenerationTask({ page: 'affiliate-automation', model: 'Omni Flash 1.2', prompt: v.hook || v.video_prompt, provider: 'nexabot' })
     try {

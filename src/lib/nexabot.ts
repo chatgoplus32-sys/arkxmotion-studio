@@ -1819,6 +1819,13 @@ export async function pollNexabotJob(
     try {
       res = await fetch(`${NEXABOT_BASE}${path ?? `/job/${jobId}`}`, {
         method: 'GET',
+        // Tanpa timeout, satu poll yang menggantung di relay/upstream
+        // menahan UI sampai gateway menyerah (504 belasan menit, kasus
+        // satuan Affiliate 27 Des 2026). 30 dtk > kebijakan proxy job
+        // (25 dtk x2 percobaan server bisa 50 dtk; yang penting fetch
+        // klien tidak menggantung tanpa batas) — kegagalan masuk jalur
+        // transient retryLater di bawah, job tidak digagalkan.
+        signal: AbortSignal.timeout(60_000),
         // Mode kunci server tidak punya header kredensial: relay butuh token
         // login app untuk memverifikasi kelayakan member.
         headers: { ...authHeaders(auth), ...(await appAuthHeadersFresh()) },
@@ -2139,6 +2146,7 @@ export async function pollNexabotSaveStatus(
     try {
       const res = await fetchImpl(`${NEXABOT_BASE}/save-status/${encodeURIComponent(saveId)}`, {
         headers: { Authorization: `Bearer ${appToken}` },
+        signal: AbortSignal.timeout(30_000),
       })
       const data = await res.json().catch(() => null)
       if (res.status === 404 && data?.code === 'save_job_not_found') {

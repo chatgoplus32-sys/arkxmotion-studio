@@ -2138,6 +2138,7 @@ db.exec(`
     current_upstream_job_id TEXT NOT NULL DEFAULT '',
     current_upstream_account_id TEXT NOT NULL DEFAULT '',
     current_usage_id INTEGER,
+    variant_ids TEXT NOT NULL DEFAULT '[]',
     log TEXT NOT NULL DEFAULT '[]',
     error TEXT NOT NULL DEFAULT '',
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
@@ -2191,6 +2192,12 @@ if (!kolomShortsJob.some((c) => c.name === 'upstream_job_id')) {
 }
 if (!kolomShortsJob.some((c) => c.name === 'upstream_account_id')) {
   db.exec("ALTER TABLE shorts_job ADD COLUMN upstream_account_id TEXT NOT NULL DEFAULT ''")
+}
+// Pilihan varian per run bulk (generate satuan lewat antrean server):
+// DB lama belum punya kolomnya — '[]' = semua varian eligible.
+const kolomBulkRun = db.prepare('PRAGMA table_info(affiliate_auto_bulk_run)').all() as { name: string }[]
+if (!kolomBulkRun.some((c) => c.name === 'variant_ids')) {
+  db.exec("ALTER TABLE affiliate_auto_bulk_run ADD COLUMN variant_ids TEXT NOT NULL DEFAULT '[]'")
 }
 // Backfill job per varian dari kolom current_* run yang masih aktif (DB lama
 // dari era sekuensial): INSERT OR IGNORE + UNIQUE (run_id, variant_id)

@@ -21,6 +21,8 @@ import {
   buatSemaphore,
   jedaPollBulkBerikutnya,
   BULK_JEDA_POLL_MS,
+  BULK_TICK_MS,
+  variantIdsBulkRun,
   BulkRunAktifError,
   type BulkDeps,
   type BulkRunRow,
@@ -1204,4 +1206,22 @@ test('anomali terus: retry 3x makin sederhana lalu needs_retry, bukan done', asy
   assert.equal(varianDb(ids[0]).status, 'needs_retry', 'anomali final jangan ditandai done bersih')
   assert.match(varianDb(ids[0]).error, /perlu generate ulang manual/)
   assert.equal(calls.refund.length, 1, 'saldo direfund untuk generate manual')
+})
+
+test('run pilihan satu varian: hanya varian itu diproses, tick mulai cepat', async () => {
+  // Latensi mulai bulk di produksi = tick worker (peran api tidak menendang
+  // loop): 30 dtk lama -> 5 dtk.
+  assert.equal(BULK_TICK_MS, 5_000)
+  const { userId, campaignId, ids } = seedCampaign(3)
+  const run = buatBulkRun(userId, campaignId, 1, [ids[1]])
+  assert.deepEqual(variantIdsBulkRun(run), [ids[1]])
+  const { deps, calls } = depsStub()
+  await prosesBulkRun(run.id, deps)
+  const akhir = ambilBulkRun(run.id) as BulkRunRow
+  assert.equal(akhir.status, 'done')
+  assert.equal(akhir.berhasil, 1)
+  assert.equal(calls.submit, 1, 'hanya varian pilihan yang disubmit')
+  assert.equal(varianDb(ids[1]).status, 'done')
+  assert.equal(varianDb(ids[0]).status, 'draft', 'varian lain tidak ikut antrean satuan')
+  assert.equal(varianDb(ids[2]).status, 'draft')
 })
