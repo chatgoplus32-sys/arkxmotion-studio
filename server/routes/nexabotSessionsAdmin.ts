@@ -137,6 +137,20 @@ router.get('/health-summary', (_req, res: Response) => {
       ).get(Date.now() - 60 * 60 * 1000) as { jumlah: number }
       return { usageUsed24Jam: used, tiketReservedYatimLebih1Jam: Number(yatim?.jumlah || 0) }
     })(),
+    funnel: (() => {
+      const q = (sql: string) => Number((db.prepare(sql).get() as any)?.c || 0)
+      return {
+        totalMember: q(`SELECT COUNT(*) AS c FROM users WHERE role = 'user'`),
+        memberBaru7Hari: q(`SELECT COUNT(*) AS c FROM users WHERE role = 'user' AND created_at >= datetime('now','-7 day')`),
+        memberPro: q(`SELECT COUNT(*) AS c FROM users WHERE role = 'user' AND plan != 'free'`),
+        memberGenerate7Hari: q(`SELECT COUNT(DISTINCT user_id) AS c FROM nexabot_usage WHERE created_at >= datetime('now','-7 day')`),
+        modelTerlaris7Hari: db.prepare(
+          `SELECT model, COUNT(*) AS jumlah, COALESCE(SUM(cost),0) AS total FROM nexabot_usage
+           WHERE status = 'used' AND created_at >= datetime('now','-7 day')
+           GROUP BY model ORDER BY jumlah DESC LIMIT 10`,
+        ).all(),
+      }
+    })(),
     sessions,
     orchestratorEnabled: orchestratorEnabled(),
     backup: getBackupStatus(),
