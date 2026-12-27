@@ -13,6 +13,13 @@ cd "$(dirname "$0")/.."
 echo "📦 Installing dependencies..."
 npm install --production=false
 
+# Browser Chromium untuk engine resmi Watermark Remover (menu) — gagal di
+# sini tidak menggagalkan deploy (cleaner fallback ke pipeline lokal).
+if [ -x ./node_modules/.bin/playwright ]; then
+  echo "🌐 Memastikan browser Chromium engine watermark..."
+  ./node_modules/.bin/playwright install chromium || echo "PERINGATAN: browser engine watermark gagal dipasang — cleaner fallback lokal"
+fi
+
 # Build frontend
 echo "🔨 Building frontend..."
 npm run build

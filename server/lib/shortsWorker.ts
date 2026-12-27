@@ -27,7 +27,6 @@ import { getNexabotSubmitQueueConfig } from './nexabotQueueSettings.js'
 import { storeMedia, DISK_FILE_BASE } from './mediaStorage.js'
 import { autoRefundUsage } from './autoRefund.js'
 import { createNotification } from './notifications.js'
-import { cleanVideoIfVideo } from './watermarkCleaner.js'
 import { SHORTS_DEFAULT_VOICE_ID } from '../../shared/shortsVoices.js'
 
 const tidur = (ms: number) => new Promise<void>((r) => setTimeout(r, Math.max(0, ms)))
@@ -538,42 +537,20 @@ async function proses(id: number, opts?: { rescue?: boolean }): Promise<void> {
       }
     }
     if (!mentah) throw unduhErr || new Error('Hasil YT Short tidak bisa diunduh dari ARKX Nxbot')
-    let bufferHasil = mentah
-    // Watermark Gemini gambar scene ikut bergerak kena Ken Burns/parallax:
-    // remover khusus Gemini (sampling rapat + exact/contour + verifikasi
-    // akhir rapat), sama seperti fitur Omni lain. Hasil bersih inilah
-    // yang disimpan sebagai download utama; remover gagal/seam/sisa ->
-    // video asli/seam tetap disimpan dan ditandai peringatan.
-    let watermark: { applied: boolean; via: string; reason: string; terverifikasi?: boolean } = { applied: false, via: 'none', reason: '' }
-    // Pembersihan bisa beberapa menit: heartbeat stage supaya tidak
-    // terlihat macet di 92% (insiden Short #74 live).
-    const mulaiBersih = Date.now()
-    const heartbeatBersih = setInterval(() => {
-      try {
-        setJob(id, { stage: `Mengunduh & membersihkan watermark (${Math.max(1, Math.round((Date.now() - mulaiBersih) / 60000))} mnt)` })
-      } catch { /* heartbeat best-effort */ }
-    }, 45_000)
-    try {
-      const bersih = await cleanVideoIfVideo(mentah, 'video/mp4', 'mp4', { bergerak: true, geminiKhusus: true })
-      bufferHasil = bersih.buffer
-      watermark = {
-        applied: bersih.applied,
-        via: bersih.via,
-        reason: String(bersih.reason || '').slice(0, 200),
-        // Seam/sisa = applied tapi TIDAK terverifikasi bersih — jangan
-        // dicatat sebagai selesai tanpa watermark.
-        terverifikasi: bersih.terverifikasi === true,
-      } as typeof watermark & { terverifikasi?: boolean }
-      console.log(
-        `[shorts] job ${id} watermark: ${bersih.via}` +
-        (bersih.applied ? '' : ` (tidak dibersihkan${bersih.reason ? `: ${String(bersih.reason).slice(0, 120)}` : ''})`),
-      )
-    } catch (e: any) {
-      watermark = { applied: false, via: 'none', reason: String(e?.message || e).slice(0, 200) }
-      console.warn(`[shorts] job ${id} pembersih watermark gagal — video asli disimpan:`, e?.message || e)
-    } finally {
-      clearInterval(heartbeatBersih)
+    const bufferHasil = mentah
+    // Hasil Shorts Studio dari web NexaBot asli TANPA watermark (verifikasi
+    // manual pengguna di situs NexaBot, 27 Des 2026) — pembersihan di sini
+    // justru membuat artefak diamond palsu dari plan keliru pada video
+    // yang sudah bersih. Jadi Shorts TIDAK dibersihkan; jalur Omni 1.2
+    // lain (Animasi/Drama Cina/Affiliate/Text-to-Video/Image-to-Video)
+    // tetap lewat remover khusus Gemini di cleaner server.
+    const watermark: { applied: boolean; via: string; reason: string; terverifikasi?: boolean } = {
+      applied: false,
+      via: 'none',
+      reason: 'Hasil Shorts Studio NexaBot asli tanpa watermark upstream — pembersihan tidak diperlukan',
+      terverifikasi: true,
     }
+    console.log(`[shorts] job ${id} watermark: none (upstream bersih, tanpa pembersihan)`)
     const stored = await storeMedia(bufferHasil, { ext: 'mp4', mimeType: 'video/mp4', prefix: 'shorts' })
     const url = stored.cdnUrl || `${APP_URL}${DISK_FILE_BASE}/${stored.key}`
     try { markNexabotJobFinished(upstreamJobId) } catch { /* lane best-effort */ }
@@ -595,7 +572,7 @@ async function proses(id: number, opts?: { rescue?: boolean }): Promise<void> {
     notifikasi(
       row.user_id, true,
       `${script.title} — short kamu sudah jadi dan bisa diunduh.` +
-        (watermark.terverifikasi ? ' Watermark sudah dibersihkan.' : ' Catatan: watermark belum berhasil dibersihkan bersih total, video tetap disimpan — periksa pojok kanan-bawah.'),
+        (watermark.terverifikasi ? ' Hasilnya tanpa watermark.' : ' Catatan: watermark belum berhasil dibersihkan bersih total, video tetap disimpan — periksa pojok kanan-bawah.'),
       '/generate/shorts',
     )
     try {

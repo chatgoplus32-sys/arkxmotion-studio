@@ -161,6 +161,17 @@ pm2_nyalakan() {
   fi
 }
 
+# Browser Chromium untuk engine resmi Watermark Remover (menu) di cleaner
+# server. Kegagalan di sini TIDAK menggagalkan deploy: cleaner otomatis
+# fallback ke pipeline lokal bila browser/engine tidak tersedia.
+pasang_browser_engine_watermark() {
+  if [ -x ./node_modules/.bin/playwright ]; then
+    log "Memastikan browser Chromium untuk engine watermark…"
+    timeout -k 10 900 ./node_modules/.bin/playwright install chromium \
+      || log "PERINGATAN: browser engine watermark gagal dipasang — cleaner fallback lokal"
+  fi
+}
+
 npm_ci() {
   STAGE="npm-ci"
   log "package-lock berubah — npm ci"
@@ -168,10 +179,17 @@ npm_ci() {
   # dalam aplikasi yang env-nya NODE_ENV=production — npm ci dengan
   # NODE_ENV=production melewatkan SELURUH devDependencies (vite/tsc
   # hilang, build gagal MODULE_NOT_FOUND; live 26 Des 2026 target 1e4fb5c9).
-  timeout -k 10 900 env NODE_ENV=development npm ci --no-audit --no-fund --prefer-offline && return 0
+  if timeout -k 10 900 env NODE_ENV=development npm ci --no-audit --no-fund --prefer-offline; then
+    pasang_browser_engine_watermark
+    return 0
+  fi
   log "npm ci gagal — ulangi tanpa prefer-offline"
   sleep "$RETRY_DELAY"
-  timeout -k 10 900 env NODE_ENV=development npm ci --no-audit --no-fund
+  if timeout -k 10 900 env NODE_ENV=development npm ci --no-audit --no-fund; then
+    pasang_browser_engine_watermark
+    return 0
+  fi
+  return 1
 }
 
 # Kembalikan disk ke commit live lama (build gagal: versi lama tetap jalan,

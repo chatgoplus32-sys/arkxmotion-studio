@@ -790,6 +790,10 @@ async function prosesScene(
     const mulaiPoll = Date.now()
     let gagalBeruntun = 0
     let hasilUrl = ''
+    // Finishing ulang dengan job asli kedaluwarsa (poll unknown terus /
+    // failed / timeout): jangan pulihkan dulu — turun ke unduhan yang
+    // jatuh ke file final lama sebagai sumber pembersihan.
+    let pakaiFinalLama = false
     while (true) {
       if (batchBerhenti(batch.id)) {
         if (finishingUlang) pulihkanFinishingUlang('batch dihentikan operator')
@@ -808,10 +812,7 @@ async function prosesScene(
         break
       }
       if (st.state === 'failed') {
-        if (finishingUlang) {
-          pulihkanFinishingUlang(st.error || 'job asli tidak bisa diambil lagi dari upstream')
-          return
-        }
+        if (finishingUlang) { pakaiFinalLama = true; break }
         refund(usageId)
         throw new Error(st.error || 'Render ARKX Nxbot gagal')
       }
@@ -819,12 +820,12 @@ async function prosesScene(
       if (gagalBeruntun >= POLL_GAGAL_MAKS) {
         // Job mungkin tetap jadi: jangan refund. Retry = rekonsiliasi
         // job yang sama (poll lagi); bila ternyata gagal, refund di sana.
-        if (finishingUlang) { pulihkanFinishingUlang('status job asli tidak bisa dibaca'); return }
+        if (finishingUlang) { pakaiFinalLama = true; break }
         simpanScene(scene.id, { status: 'error', error: `Status tidak bisa dibaca ${POLL_GAGAL_MAKS}× berturut-turut; job ${jobId} mungkin tetap selesai di ARKX Nxbot. Saldo belum direfund — tekan Retry untuk memeriksa job yang sama tanpa potong saldo baru.` })
         return
       }
       if (Date.now() - mulaiPoll > MAKS_POLL_MS) {
-        if (finishingUlang) { pulihkanFinishingUlang('batas waktu pantau job asli habis'); return }
+        if (finishingUlang) { pakaiFinalLama = true; break }
         simpanScene(scene.id, { status: 'error', error: `Batas waktu pantau habis; job ${jobId} mungkin tetap selesai di ARKX Nxbot. Saldo belum direfund — tekan Retry untuk memeriksa job yang sama tanpa potong saldo baru.` })
         return
       }
@@ -839,6 +840,7 @@ async function prosesScene(
     // dan Retry merekonsiliasi job yang sama tanpa charge dobel.
     let videoBuf: Buffer
     try {
+      if (pakaiFinalLama) throw new Error('job asli kedaluwarsa — pakai file final lama')
       videoBuf = await cobaUlang(3, async () => {
         if (hasilUrl) {
           try {

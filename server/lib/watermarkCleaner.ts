@@ -1331,6 +1331,89 @@ async function bersihkanGeminiKhususBergerak(
 }
 
 /**
+ * Mesin resmi menu Watermark Remover (bundle @pilio/gemini-watermark-remover
+ * video-app + denoise FDnCNN ONNX) via SDK Node produksi paket yang sama —
+ * jalur yang terbukti bersih di menu, termasuk landscape yang detektor
+ * lokalnya tidak reliabel. Dijalankan lewat Chromium headless Playwright
+ * (dependensi `playwright`); browser tidak tersedia / engine menolak /
+ * timeout → null dan pemanggil jatuh ke jalur lokal. Semaphore slot
+ * berbasis direktori membatasi maks 2 Chromium bersamaan antar-proses.
+ * Matikan dengan WM_ENGINE_RESMI=0.
+ */
+const ENGINE_SEMAPHORE_DIR = path.join(os.tmpdir(), 'arkx-wm-engine-semaphore')
+async function acquireEngineSlot(): Promise<string | null> {
+  const deadline = Date.now() + 10 * 60 * 1000
+  for (;;) {
+    for (let i = 0; i < 2; i++) {
+      const slot = path.join(ENGINE_SEMAPHORE_DIR, `slot-${i}-${process.pid}`)
+      try {
+        await fs.promises.mkdir(slot, { recursive: false })
+        return slot
+      } catch { /* slot penuh / milik proses lain — coba slot berikut */ }
+    }
+    // Slot basi dari proses mati: direktori kosong tanpa heartbeat file
+    // dibersihkan pelan-pelan supaya tidak mengunci selamanya.
+    try {
+      const isi = await fs.promises.readdir(ENGINE_SEMAPHORE_DIR).catch(() => [])
+      for (const nama of isi) {
+        const p = path.join(ENGINE_SEMAPHORE_DIR, nama)
+        const st = await fs.promises.stat(p).catch(() => null)
+        if (st && Date.now() - st.mtimeMs > 30 * 60 * 1000) await fs.promises.rm(p, { recursive: true, force: true }).catch(() => {})
+      }
+    } catch { /* abaikan */ }
+    if (Date.now() > deadline) return null
+    await new Promise((r) => setTimeout(r, 2000))
+  }
+}
+
+async function bersihkanDenganEngineResmi(
+  inFile: string,
+  outFile: string,
+  info: ProbeInfo,
+): Promise<Buffer | null> {
+  if (process.env.WM_ENGINE_RESMI === '0') return null
+  const slot = await acquireEngineSlot()
+  if (!slot) {
+    console.warn('[wm-engine] semaphore engine penuh >10 menit — fallback jalur lokal')
+    return null
+  }
+  try {
+    // Import dinamis: paket SDK + playwright bersifat opsional saat runtime.
+    const sdk: any = await import('@pilio/gemini-watermark-remover/video').catch(() => null)
+    if (!sdk?.removeVideoWatermarkFromFile) {
+      console.warn('[wm-engine] SDK video tidak tersedia — fallback jalur lokal')
+      return null
+    }
+    const hasil: any = await sdk.removeVideoWatermarkFromFile(inFile, {
+      outputPath: outFile,
+      timeoutMs: 25 * 60 * 1000,
+    })
+    let buffer: Buffer | null = null
+    if (hasil?.buffer?.length) buffer = Buffer.from(hasil.buffer)
+    else if (fs.existsSync(outFile)) buffer = await fs.promises.readFile(outFile)
+    if (!buffer?.length) return null
+    // Dimensi harus sama dengan input (engine tidak boleh mengubah kanvas).
+    const tmpProbe = path.join(path.dirname(outFile), 'engine-probe.mp4')
+    await fs.promises.writeFile(tmpProbe, buffer)
+    try {
+      const probe = await probeVideo(tmpProbe)
+      if (probe.width !== info.width || probe.height !== info.height) {
+        console.warn(`[wm-engine] dimensi output berubah ${probe.width}x${probe.height} != ${info.width}x${info.height} — ditolak`)
+        return null
+      }
+    } finally {
+      await fs.promises.rm(tmpProbe, { force: true }).catch(() => {})
+    }
+    return buffer
+  } catch (e: any) {
+    console.warn('[wm-engine] engine resmi gagal — fallback jalur lokal:', String(e?.message || e).slice(0, 200))
+    return null
+  } finally {
+    await fs.promises.rm(slot, { recursive: true, force: true }).catch(() => {})
+  }
+}
+
+/**
  * Bersihkan HANYA bila buffer adalah video; jenis lain (musik, gambar, ...)
  * dikembalikan apa adanya tanpa menyentuh FFmpeg. Dipakai jalur simpan
  * hasil relay NexaBot (`/save`, `/veo/save`) supaya semua hasil video
@@ -1481,7 +1564,19 @@ async function cleanVideoWatermarkInternal(
         if (tambahan.length) ranked = peringkatkanKandidat([...ranked, ...tambahan])
       }
       if (bergerakTerduga || !ranked.length || ranked[0].skorLintas < AMBANG_SKOR_TEMPLATE_WATERMARK) {
-        return await bersihkanGeminiKhususBergerak(inFile, outFile, info, dir, !!opts?.normalisasiAudio)
+        const hasilBergerak = await bersihkanGeminiKhususBergerak(inFile, outFile, info, dir, !!opts?.normalisasiAudio)
+        if (hasilBergerak.terverifikasi) return hasilBergerak
+        const engineBufferGerak = info.duration * (info.fps || 25) <= 900
+          ? await bersihkanDenganEngineResmi(inFile, path.join(dir, 'gemini-engine-bergerak.mp4'), info).catch(() => null)
+          : null
+        if (engineBufferGerak) {
+          return {
+            buffer: engineBufferGerak, applied: true, via: 'gemini-exact',
+            reason: 'engine resmi menu Watermark Remover (bundle pilio + FDnCNN) sesudah jalur bergerak lokal tidak terverifikasi',
+            terverifikasi: true,
+          }
+        }
+        return hasilBergerak
       }
       const katalogPlan = await buatPlanKatalogGemini(info.width, info.height).catch(() => null)
       // Lintasan statis: coba geometri terbaik dulu; gagal verifikasi ->
@@ -1547,12 +1642,28 @@ async function cleanVideoWatermarkInternal(
         }
         if (!bufferTerbaik) { bufferTerbaik = buffer; reasonTerbaik = reason }
       }
-      // Semua geometri statis gagal verifikasi: kemungkinan besar watermark
-      // bergerak yang salah terklasifikasi statis (detektor tidak konsisten
-      // antar-sampel pada latar ramai). Coba lintasan bergerak dari buffer
-      // asli sebelum menyerah dengan hasil tak terverifikasi. Landscape
-      // dilewati: watermark Omni selalu statis, dan verifikasi bergerak
-      // berbasis skor tidak melihat outline ring seperti di atas.
+      // Semua geometri statis gagal verifikasi: coba engine resmi menu
+      // Watermark Remover (bundle pilio + FDnCNN via Chromium) — jalur
+      // yang terbukti bersih untuk Omni 1.2 di semua orientasi. Dibatasi
+      // maks ~900 frame (di atas itu waktu engine tidak sebanding dan
+      // jalur lokal/di bawah yang menangani). Gagal/tidak ada browser →
+      // lanjut fallback lokal di bawah.
+      const engineBuffer = info.duration * (info.fps || 25) <= 900
+        ? await bersihkanDenganEngineResmi(inFile, path.join(dir, 'gemini-engine.mp4'), info).catch(() => null)
+        : null
+      if (engineBuffer) {
+        return {
+          buffer: engineBuffer, applied: true, via: 'gemini-exact',
+          reason: 'engine resmi menu Watermark Remover (bundle pilio + FDnCNN) sesudah exact lokal gagal verifikasi',
+          terverifikasi: true,
+        }
+      }
+      // Kemungkinan besar watermark bergerak yang salah terklasifikasi
+      // statis (detektor tidak konsisten antar-sampel pada latar ramai).
+      // Coba lintasan bergerak dari buffer asli sebelum menyerah dengan
+      // hasil tak terverifikasi. Landscape dilewati: watermark Omni
+      // selalu statis, dan verifikasi bergerak berbasis skor tidak
+      // melihat outline ring seperti di atas.
       if (info.width <= info.height) {
         const bergerakHasil = await bersihkanGeminiKhususBergerak(
           inFile, path.join(dir, 'gemini-statis-gagal-bergerak.mp4'), info, dir, !!opts?.normalisasiAudio,
