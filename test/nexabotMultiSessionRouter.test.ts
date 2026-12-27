@@ -354,3 +354,32 @@ test('429 di akun pertama: cooldown lane, job pindah akun sehat, tiket tidak ref
   const tiket = db.prepare('SELECT state FROM nexabot_charge_ticket WHERE usage_id = ?').get(job.chargeUsageId) as any
   assert.equal(tiket.state, 'consumed')
 })
+
+test('satu member 5 job: 4 lane penuh paralel, ke-5 antre lalu langsung isi lane bebas', async () => {
+  await freshState()
+  db.prepare("DELETE FROM app_settings WHERE key = 'last_assigned_pool'").run()
+  db.prepare('INSERT OR IGNORE INTO users (id, email, password, name, role, approved) VALUES (300, ?, ?, ?, ?, 1)').run('penuh300@test.local', 'x', 'Penuh 300', 'user')
+  db.prepare('INSERT OR IGNORE INTO nexabot_balance (user_id, balance) VALUES (300, 100000)').run()
+  let seq = 0
+  respond = () => new Response(JSON.stringify({ job_id: `up-penuh-${++seq}` }), { status: 200 })
+  const jobIds: number[] = []
+  for (let i = 0; i < 5; i++) {
+    jobIds.push(queue.enqueue({ userId: 300, model: 'omni_flash', idempotencyKey: `penuh-${i}`, payload: { prompt: `penuh-${i}` } }).jobId)
+  }
+  // Cap aktif per member (2) tidak boleh menyisakan lane idle selama tidak
+  // ada member lain yang mengantre: keempat akun harus terpakai.
+  for (let i = 0; i < 4; i++) assert.equal(await router.routeNextJob(), true, `job ${i + 1} harus jalan`)
+  const sessions = jobIds.slice(0, 4).map((id) => queue.getJob(id)!.sessionId)
+  assert.deepEqual(new Set(sessions), new Set(SESSION_IDS), '4 job di 4 lane berbeda')
+  assert.equal(await router.routeNextJob(), false, 'keempat lane sibuk: job ke-5 antre, bukan 429/ditolak')
+  assert.equal(queue.getJob(jobIds[4])!.queueStatus, 'QUEUED')
+
+  // Lane pertama selesai → job ke-5 langsung mengambil lane itu.
+  const pertama = queue.getJob(jobIds[0])!
+  lock.releaseSessionLock(pertama.sessionId!, lock.getSessionLock(pertama.sessionId!)!.lockToken!)
+  markNexabotJobFinished(pertama.providerJobId)
+  queue.markState(jobIds[0], 'COMPLETED')
+  assert.equal(await router.routeNextJob(), true, 'job ke-5 langsung jalan begitu lane bebas')
+  assert.equal(queue.getJob(jobIds[4])!.queueStatus, 'PROCESSING')
+  assert.equal(queue.getJob(jobIds[4])!.sessionId, pertama.sessionId)
+})

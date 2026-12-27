@@ -108,16 +108,19 @@ test('FIFO: job tertua dilayani lebih dulu', () => {
   assert.equal(queue.claimNext()!.userId, 20)
 })
 
-test('maksimal 2 job aktif per member saat klaim', () => {
+test('adil maksimal 2 aktif per member, lalu lane kosong tetap diisi', () => {
   clearQueued()
   for (const key of ['active-a', 'active-b', 'active-c']) {
     queue.enqueue({ userId: 30, model: 'omni_flash', idempotencyKey: key })
   }
   queue.enqueue({ userId: 31, model: 'omni_flash', idempotencyKey: 'active-d' })
   const claimed = [queue.claimNext()!.userId, queue.claimNext()!.userId, queue.claimNext()!.userId]
-  assert.equal(claimed.filter((u) => u === 30).length, 2, 'maksimal 2 job aktif per member')
+  assert.equal(claimed.filter((u) => u === 30).length, 2, 'selama member lain mengantre, maksimal 2 job aktif per member')
   assert.equal(claimed.filter((u) => u === 31).length, 1)
-  assert.equal(queue.claimNext(), null, 'job ketiga user 30 tetap menunggu')
+  // Tidak ada member lain yang bisa dilayani: lane kosong tidak boleh idle,
+  // job ketiga user 30 langsung diambil (selesai-ganti, 4 akun penuh).
+  assert.equal(queue.claimNext()!.userId, 30, 'lane kosong diisi job tertua walau melewati cap aktif')
+  assert.equal(queue.claimNext(), null, 'antrean benar-benar kosong')
 })
 
 test('payload melebihi batas ditolak tanpa membuat baris', () => {

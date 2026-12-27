@@ -111,12 +111,22 @@ export function parseRetryAfterMs(header: string | null | undefined, nowMs: numb
  */
 export function parseNexabotBodyRetryMs(errText: string | null | undefined): number | null {
   const teks = String(errText || '')
+  // Relay kita sendiri mengirim jeda terstruktur di body JSON
+  // (`retry_after_seconds`) dan tidak selalu memasang header Retry-After.
+  // Tanpa membaca field ini klien jatuh ke backoff 1,5–2,5 detik dan
+  // menghajar relay tiap ~1 detik padahal server minta menunggu 30 detik
+  // (insiden uji rotasi 27 Des 2026).
+  try {
+    const parsed = JSON.parse(teks)
+    const detik = Number(parsed?.retry_after_seconds ?? parsed?.retryAfterSeconds)
+    if (Number.isFinite(detik) && detik > 0) return detik * 1000
+  } catch { /* bukan JSON: lanjut ke pola teks */ }
   let m = /tunggu\s*(\d+)\s*menit\s*(?:(\d+)\s*detik)?/i.exec(teks)
   if (m) {
     const detik = Number(m[1]) * 60 + Number(m[2] || 0)
     if (detik > 0) return detik * 1000
   }
-  m = /coba lagi dalam\s*~?\s*(\d+)\s*(?:s|detik)/i.exec(teks)
+  m = /(?:di)?coba lagi (?:otomatis )?dalam\s*~?\s*(\d+)\s*(?:s|detik)/i.exec(teks)
   if (m) return Math.max(1, Number(m[1])) * 1000
   m = /tunggu\s*(\d+)\s*detik/i.exec(teks)
   if (m && Number(m[1]) > 0) return Number(m[1]) * 1000
@@ -247,10 +257,14 @@ export function nexabotSubmit429Decision(params: {
   const bodyHintMs = parseNexabotBodyRetryMs(errText)
   // Jeda dari body ARKX Nxbot lebih otoritatif daripada backoff: dia tahu kapan
   // akun Unlimitednya boleh generate lagi. Kurangi 2s supaya retry tidak terlambat.
+  // Hint antrean relay kita sendiri dipakai apa adanya (server tahu kapan lane
+  // bebas) dan diberi lantai 5 detik: retry lebih cepat dari itu hanya
+  // menghajar relay tanpa mengubah hasil (retry storm).
   const jedaMs = bodyHintMs != null
-    ? Math.max(1000, bodyHintMs - 2000)
+    ? (antrianSendiri ? bodyHintMs : Math.max(1000, bodyHintMs - 2000))
     : nexabotRetryDelayMs({ attempt, retryAfterHeader, opts, nowMs })
-  const delayMs = Math.min(jedaMs, opts.maxRetryAfterMs ?? 180_000)
+  const lantaiAntreanMs = antrianSendiri ? Math.min(5_000, opts.maxMs ?? 20_000) : 0
+  const delayMs = Math.max(lantaiAntreanMs, Math.min(jedaMs, opts.maxRetryAfterMs ?? 180_000))
   // Kalau ARKX Nxbot memberi anjuran waktu dari body, jangan berhenti karena
   // `attempts` — selama masih ada anggaran waktu, tunggu sampai jedanya lewat.
   const habisPercobaan = !antrianSendiri && bodyHintMs == null && hint == null && attempt >= attempts

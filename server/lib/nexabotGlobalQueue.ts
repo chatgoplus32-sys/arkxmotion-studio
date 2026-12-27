@@ -137,10 +137,13 @@ export function enqueue(input: {
 /** Ambil job QUEUED paling penting; atomik lewat UPDATE bersyarat. */
 export function claimNext(): GlobalJob | null {
   const claim = db.transaction((): GlobalJob | null => {
-    // FIFO: job tertua dilayani dulu (admin priority tetap di atas). Member
-    // dengan banyak job aktif dilewati supaya satu orang tidak memonopoli
-    // keempat pool; job mereka tetap menunggu, tidak dibuang.
-    const row = db.prepare(
+    // FIFO: job tertua dilayani dulu (admin priority tetap di atas). Putaran
+    // pertama adil: member dengan banyak job aktif dilewati supaya satu orang
+    // tidak memonopoli keempat pool selama member lain mengantre. Putaran
+    // kedua mengisi lane yang kosong: kalau tidak ada member lain yang bisa
+    // dilayani, job tertua tetap diambil walau melewati cap aktif — lane
+    // kosong tidak boleh idle sementara antrean berisi (selesai-ganti).
+    const adil = db.prepare(
       `SELECT * FROM nexabot_global_job
        WHERE queue_status = 'QUEUED'
          AND user_id NOT IN (
@@ -151,6 +154,12 @@ export function claimNext(): GlobalJob | null {
        ORDER BY priority DESC, created_at ASC, id ASC
        LIMIT 1`,
     ).get(MEMBER_MAX_ACTIVE) as any
+    const row = adil ?? db.prepare(
+      `SELECT * FROM nexabot_global_job
+       WHERE queue_status = 'QUEUED'
+       ORDER BY priority DESC, created_at ASC, id ASC
+       LIMIT 1`,
+    ).get() as any
     if (!row) return null
     const info = db.prepare(
       `UPDATE nexabot_global_job SET queue_status = 'ASSIGNED', started_at = ?

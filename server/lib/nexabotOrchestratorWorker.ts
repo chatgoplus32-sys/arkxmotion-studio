@@ -225,6 +225,21 @@ async function finalizeCompletedJob(
   return stored.cdnUrl || `${base}${DISK_FILE_BASE}/${stored.key}`
 }
 
+
+/**
+ * Selesai-ganti seketika: begitu job terminal di upstream, lane/session
+ * dilepas dan job antrean berikutnya langsung di-dispatch ke lane itu —
+ * tidak menunggu tick 2 detik, poll job lain, apalagi finalisasi
+ * (unduh + bersihkan watermark) job yang baru selesai. Fire-and-forget
+ * supaya finalisasi hasil tidak tertahan submit berikutnya; claimNext
+ * atomik menjaga dispatch bersamaan tidak mengambil job yang sama.
+ */
+function lepasLaneLaluDispatch(jobId: number, providerJobId?: string | null): void {
+  releaseJobLock(jobId)
+  if (providerJobId) markNexabotJobFinished(providerJobId)
+  void dispatchTick().catch((e) => console.error('[nexabot-orchestrator] dispatch seketika:', e))
+}
+
 async function doPollInFlightJobs(): Promise<number> {
   const rows = db.prepare(
     `SELECT * FROM nexabot_global_job
@@ -233,14 +248,17 @@ async function doPollInFlightJobs(): Promise<number> {
   ).all(MAX_POLL_PER_TICK) as any[]
 
   let finished = 0
-  for (const row of rows) {
+  // Poll tiap lane paralel: poll/finalisasi satu job yang lambat (timeout
+  // 25s, unduh+watermark menit-an) tidak boleh menahan deteksi terminal
+  // lane lain — itu yang membuat lane selesai tapi job berikutnya idle.
+  await Promise.all(rows.map(async (row) => {
     // Submit yang terputus tanpa provider_job_id: jangan submit ulang buta.
     if (row.queue_status === 'SUBMITTING' && !row.provider_job_id) {
-      if (Date.now() - Number(row.started_at || 0) < SUBMITTING_STALE_MS) continue
+      if (Date.now() - Number(row.started_at || 0) < SUBMITTING_STALE_MS) return
       markState(row.id, 'FAILED', {
         errorMessage: 'Submit terputus saat worker berhenti — status upstream ambigu, periksa manual sebelum refund.',
       })
-      releaseJobLock(row.id)
+      lepasLaneLaluDispatch(row.id, row.provider_job_id)
       notify(
         Number(row.user_id),
         'warning',
@@ -249,14 +267,14 @@ async function doPollInFlightJobs(): Promise<number> {
           'Jangan generate ulang dulu supaya saldo/kredit tidak terpotong dua kali; admin akan memeriksa dan mengembalikan saldo bila job tidak jalan.',
       )
       finished++
-      continue
+      return
     }
 
     const session = row.session_id ? getSession(row.session_id) : null
     if (!session) {
       // Session hilang dari konfigurasi: hentikan dengan jelas, jangan pindah.
       markState(row.id, 'FAILED', { errorMessage: 'Session pencatat job tidak ditemukan' })
-      releaseJobLock(row.id)
+      lepasLaneLaluDispatch(row.id, row.provider_job_id)
       notify(
         Number(row.user_id),
         'error',
@@ -265,7 +283,7 @@ async function doPollInFlightJobs(): Promise<number> {
           'Cek saldo/refund sebelum generate ulang supaya tidak terpotong dua kali; hubungi admin bila saldo tidak kembali.',
       )
       finished++
-      continue
+      return
     }
 
     const adapter = session.authenticationType === 'cookie' ? browserAdapter : apiAdapter
@@ -278,12 +296,15 @@ async function doPollInFlightJobs(): Promise<number> {
       if (held?.lockToken) renewSessionLock(held.sessionId, held.lockToken, NEXABOT_ADAPTER_TIMEOUTS.poll + 60_000)
 
       if (status.state === 'completed') {
+        // Upstream sudah selesai: akun bebas SEKARANG. Lepas lane + dispatch
+        // job berikutnya sebelum finalisasi (unduh/watermark bisa menit-an);
+        // hasil job ini tetap bisa diunduh lewat session yang sama walau
+        // session itu sudah menjalankan job berikutnya.
+        lepasLaneLaluDispatch(row.id, row.provider_job_id)
         try {
           const url = await finalizeCompletedJob(row, session, adapter, status)
           finalizeAttempts.delete(row.id)
           markState(row.id, 'COMPLETED', { resultUrl: url })
-          releaseJobLock(row.id)
-          if (laneKey) markNexabotJobFinished(row.provider_job_id)
           notify(Number(row.user_id), 'success', 'Generate selesai — jangan generate ulang', `Job #${row.id} (${row.model}) sudah selesai dan hasilnya tersimpan, siap diunduh. Generate ulang job yang sama akan memotong saldo/kredit lagi.`)
           // Notifikasi Telegram "GENERATE BERHASIL" — jalur yang sama dengan
           // relay save lama. Gagal di sini tidak boleh menggagalkan hasil.
@@ -307,8 +328,6 @@ async function doPollInFlightJobs(): Promise<number> {
           if (attempt >= MAX_FINALIZE_ATTEMPTS) {
             finalizeAttempts.delete(row.id)
             markState(row.id, 'FAILED', { errorMessage: `Hasil gagal disimpan (${String(e?.message || e).slice(0, 120)})` })
-            releaseJobLock(row.id)
-            if (laneKey) markNexabotJobFinished(row.provider_job_id)
             notifyAdmin('Hasil Nexabot gagal disimpan', `Job #${row.id} selesai di upstream tapi gagal diunduh/disimpan ${attempt}×.`)
             notify(
               Number(row.user_id),
@@ -327,8 +346,7 @@ async function doPollInFlightJobs(): Promise<number> {
         // video). Idempoten lewat status usage 'used' sekali.
         const refund = row.charge_usage_id ? refundNexabotUsageId(Number(row.charge_usage_id)) : null
         markState(row.id, 'FAILED', { errorMessage: status.error || 'Upstream melaporkan job gagal' })
-        releaseJobLock(row.id)
-        if (laneKey) markNexabotJobFinished(row.provider_job_id)
+        lepasLaneLaluDispatch(row.id, row.provider_job_id)
         notify(
           Number(row.user_id),
           'error',
@@ -343,8 +361,7 @@ async function doPollInFlightJobs(): Promise<number> {
         // Provider tidak pernah terminal: lepas slot, tandai untuk admin.
         // Tidak direfund otomatis karena job bisa saja masih jalan upstream.
         markState(row.id, 'FAILED', { errorMessage: 'Job provider melewati batas waktu 45 menit — periksa upstream sebelum refund' })
-        releaseJobLock(row.id)
-        if (laneKey) markNexabotJobFinished(row.provider_job_id)
+        lepasLaneLaluDispatch(row.id, row.provider_job_id)
         notifyAdmin('Job Nexabot timeout', `Job #${row.id} (${row.model}) tidak terminal dalam 45 menit. Cek provider lalu putuskan refund.`)
         notify(
           Number(row.user_id),
@@ -361,9 +378,19 @@ async function doPollInFlightJobs(): Promise<number> {
       if (err?.status === 401 || err?.status === 403) {
         setHealth(session.id, 'UNHEALTHY', 'AUTH_FAILURE')
       }
-      // Gangguan sementara (timeout/5xx/429) tidak mengubah status job.
+      // Poll yang selalu error tidak boleh membuat job PROCESSING nyangkut
+      // selamanya memblokir lane (activeJobs menumpuk, snapshot tidak
+      // berubah): melewati batas umur yang sama, job diterminalkan dan
+      // lane dilepas untuk job berikutnya. Tidak refund otomatis.
+      if (Date.now() - Number(row.started_at || 0) > PROCESSING_MAX_AGE_MS) {
+        markState(row.id, 'FAILED', { errorMessage: 'Job provider melewati batas waktu 45 menit dan polling terus gagal — periksa upstream sebelum refund' })
+        lepasLaneLaluDispatch(row.id, row.provider_job_id)
+        notifyAdmin('Job Nexabot timeout', `Job #${row.id} (${row.model}) tidak terminal dalam 45 menit dan polling gagal. Cek provider lalu putuskan refund.`)
+        finished++
+      }
+      // Gangguan sementara lain (timeout/5xx/429) tidak mengubah status job.
     }
-  }
+  }))
   return finished
 }
 

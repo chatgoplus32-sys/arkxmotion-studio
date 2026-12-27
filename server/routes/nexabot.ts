@@ -71,6 +71,8 @@ import { walletUserIdFor } from '../lib/effectiveWallet.js'
 import { canAccessProviderJob, providerJobOwnerId, recordProviderJobOwner } from '../lib/providerChargeTicket.js'
 import { getNexabotSubmitQueueConfig } from '../lib/nexabotQueueSettings.js'
 import { cookieSedangDitolak, tandaiCookieDitolak } from '../lib/nexabotCookieReject.js'
+import { getSession, listSessions } from '../lib/nexabotSessionManager.js'
+import { getSessionLock } from '../lib/nexabotSessionLock.js'
 
 const router = Router()
 // Bisa diarahkan ke host lain: tes menembak upstream tiruan, dan operator bisa
@@ -468,6 +470,16 @@ function jawabAntreanPenuh(res: Response, action: NexabotProxyAction, laneLabel:
 }
 
 /**
+ * 429 antrean saat semua akun pool sedang dipesan submit lain. Header
+ * `Retry-After` WAJIB ikut: tanpa header klien hanya melihat body dan
+ * (sebelum perbaikan klien) jatuh ke backoff ~1 detik menghajar relay.
+ */
+function jawabAntreanAuth(res: Response, error?: string) {
+  res.setHeader('Retry-After', '30')
+  return res.status(429).json({ ok: false, queued: true, retry_after_seconds: 30, error })
+}
+
+/**
  * Lane masih menjalankan job: KITA yang menjawab 429 sebelum menyentuh upstream.
  *
  * `queued: true` membuat klien mengulang dengan sabar (bukan menyerah), dan
@@ -780,6 +792,37 @@ function lepasReservasi(accountId?: string | null) {
 /** Penunjuk round-robin relay: submit baru mulai dari akun berikutnya. */
 let penunjukRotasiRelay = 0
 
+/**
+ * Akun ini sedang dipakai orchestrator (proses worker)? Lane in-memory relay
+ * hidup di proses API dan TIDAK terbagi dengan worker, jadi tanpa cek DB ini
+ * relay bisa memilih akun yang job orchestrator-nya sedang jalan lalu kena
+ * 429 "generate sedang berjalan" dari upstream padahal akun lain kosong.
+ * Bukti sibuk: lease lock session masih hidup, atau job global aktif
+ * (<45 menit, batas PROCESSING worker) pada session berkredensial sama.
+ * Mengembalikan anjuran tunggu detik, 0 = bebas.
+ */
+function sibukOrchestratorDetik(kredensial: ResolvedCredential): number {
+  try {
+    for (const session of listSessions()) {
+      const stored = getSession(session.id)
+      if (!stored) continue
+      if (stored.secret !== kredensial.secret && stored.apiKey !== kredensial.secret) continue
+      const lock = getSessionLock(session.id)
+      if (lock?.leaseUntil && lock.leaseUntil > Date.now()) {
+        return Math.min(90, Math.max(1, Math.ceil((lock.leaseUntil - Date.now()) / 1000)))
+      }
+      const aktif = db.prepare(
+        `SELECT 1 FROM nexabot_global_job
+         WHERE session_id = ? AND queue_status IN ('ASSIGNED','SUBMITTING','PROCESSING')
+           AND COALESCE(started_at, created_at) > ?
+         LIMIT 1`,
+      ).get(session.id, Date.now() - 45 * 60_000)
+      if (aktif) return 15
+    }
+  } catch { /* DB session belum siap: jangan blokir relay */ }
+  return 0
+}
+
 function pilihAkunServer(
   daftar: ServerAccount[],
   opts: { membuatJob?: boolean; jobId?: string; kunciSaja?: boolean; cookieSaja?: boolean; parallelPremium?: boolean },
@@ -832,7 +875,15 @@ function pilihAkunServer(
     if (!opts.kunciSaja && kredensial.kind === 'cookie' && cookieSedangDitolak(akun.id, kredensial.secret)) continue
     if (laneDireservasi(akun.id)) continue
     adaYangBebasReservasi = true
-    const sibuk = nexabotLaneBusy(nexabotSubmitLaneKey(kredensial))
+    const sibukLane = nexabotLaneBusy(nexabotSubmitLaneKey(kredensial))
+    const sibukOrk = sibukLane.busy ? 0 : sibukOrchestratorDetik(kredensial)
+    // Cerminkan kesibukan orchestrator ke lane lokal: kalau semua akun sibuk
+    // dan akun ini jadi cadangan, relayUpstream harus menjawab 429 antrean
+    // dari cooldown ini, bukan menembak upstream yang sedang menjalankan job.
+    if (sibukOrk > 0) markNexabotLaneCooldown(nexabotSubmitLaneKey(kredensial), sibukOrk * 1000)
+    const sibuk = sibukLane.busy
+      ? sibukLane
+      : { busy: sibukOrk > 0, retryAfterSeconds: sibukOrk }
     if (!sibuk.busy) {
       if (akun !== urut[0]) {
         console.log(`[nexabot-local] akun "${akun.label}" kosong — dipakai untuk submit berikutnya`)
@@ -1513,7 +1564,7 @@ router.delete('/voices/:id', async (req: Request, res: Response) => {
 router.post('/elevenlabs', async (req: Request, res: Response) => {
   const auth = resolveUpstreamAuth(req, { membuatJob: true })
   if (auth.antrean) {
-    return res.status(429).json({ ok: false, queued: true, retry_after_seconds: 30, error: auth.error })
+    return jawabAntreanAuth(res, auth.error)
   }
   if (Object.keys(auth.headers).length === 0) {
     return res.status(400).json({ ok: false, error: auth.error || 'Missing X-Api-Key header' })
@@ -1692,7 +1743,7 @@ router.post('/elevenlabs', async (req: Request, res: Response) => {
 router.post('/voice-clone', raw({ type: () => true, limit: '30mb' }), async (req: Request, res: Response) => {
   const auth = resolveUpstreamAuth(req, { membuatJob: true })
   if (auth.antrean) {
-    return res.status(429).json({ ok: false, queued: true, retry_after_seconds: 30, error: auth.error })
+    return jawabAntreanAuth(res, auth.error)
   }
   if (Object.keys(auth.headers).length === 0) {
     return res.status(400).json({ ok: false, error: auth.error || 'Missing X-Api-Key header' })
@@ -1844,12 +1895,7 @@ async function siapkanBodyOmniR2v(body: any): Promise<Record<string, any> | null
 router.post('/submit', async (req: Request, res: Response) => {
   const auth = resolveUpstreamAuth(req, { membuatJob: true })
   if (auth.antrean) {
-    return res.status(429).json({
-      ok: false,
-      queued: true,
-      retry_after_seconds: 30,
-      error: auth.error,
-    })
+    return jawabAntreanAuth(res, auth.error)
   }
   if (Object.keys(auth.headers).length === 0) {
     return res.status(400).json({ ok: false, error: auth.error || 'Missing X-Api-Key header' })
@@ -2089,12 +2135,7 @@ router.post('/generate', async (req: Request, res: Response) => {
 router.post('/gpt-image', async (req: Request, res: Response) => {
   const auth = resolveUpstreamAuth(req, { membuatJob: true })
   if (auth.antrean) {
-    return res.status(429).json({
-      ok: false,
-      queued: true,
-      retry_after_seconds: 30,
-      error: auth.error,
-    })
+    return jawabAntreanAuth(res, auth.error)
   }
   if (Object.keys(auth.headers).length === 0) {
     return res.status(400).json({ ok: false, error: auth.error || 'Missing X-Api-Key header' })
@@ -2167,12 +2208,7 @@ const GENERATORS_IMAGE_ASPECTS = new Set(['auto', '1:1', '16:9', '9:16', '4:5', 
 router.post('/generators-image', async (req: Request, res: Response) => {
   const auth = resolveUpstreamAuth(req, { membuatJob: true })
   if (auth.antrean) {
-    return res.status(429).json({
-      ok: false,
-      queued: true,
-      retry_after_seconds: 30,
-      error: auth.error,
-    })
+    return jawabAntreanAuth(res, auth.error)
   }
   if (Object.keys(auth.headers).length === 0) {
     return res.status(400).json({ ok: false, error: auth.error || 'Missing X-Api-Key header' })
@@ -2293,12 +2329,7 @@ router.post('/image', async (req: Request, res: Response) => {
   // Tanpa kunciSaja, relay mengirim cookie pool lebih dulu dan selalu 401.
   const auth = resolveUpstreamAuth(req, { membuatJob: true, kunciSaja: true })
   if (auth.antrean) {
-    return res.status(429).json({
-      ok: false,
-      queued: true,
-      retry_after_seconds: 30,
-      error: auth.error,
-    })
+    return jawabAntreanAuth(res, auth.error)
   }
   if (Object.keys(auth.headers).length === 0) {
     return res.status(400).json({ ok: false, error: auth.error || 'Missing X-Api-Key header' })
@@ -3219,7 +3250,7 @@ router.post('/veo', async (req: Request, res: Response) => {
 
   const auth = veoAuth(req, { membuatJob: true })
   if (auth.antrean) {
-    return res.status(429).json({ ok: false, queued: true, retry_after_seconds: 30, error: auth.error })
+    return jawabAntreanAuth(res, auth.error)
   }
   if (Object.keys(auth.headers).length === 0) {
     return res.status(400).json({ ok: false, error: auth.error || 'Veo 3.1 butuh API key ARKX Nxbot (sesi cookie tidak diterima).' })
@@ -3428,7 +3459,7 @@ router.post('/nexavids', async (req: Request, res: Response) => {
 
   const auth = nexavidsAuth(req, { membuatJob: true })
   if (auth.antrean) {
-    return res.status(429).json({ ok: false, queued: true, retry_after_seconds: 30, error: auth.error })
+    return jawabAntreanAuth(res, auth.error)
   }
   if (Object.keys(auth.headers).length === 0) {
     return res.status(400).json({ ok: false, error: auth.error || 'NexaVids 2.0 butuh API key ARKX Nxbot dengan Premium Credit (x-api-key) — admin perlu mengatur API key server atau member memakai API key sendiri.' })
@@ -3652,7 +3683,7 @@ router.post('/happywan', async (req: Request, res: Response) => {
 
   const auth = happywanAuth(req, { membuatJob: true })
   if (auth.antrean) {
-    return res.status(429).json({ ok: false, queued: true, retry_after_seconds: 30, error: auth.error })
+    return jawabAntreanAuth(res, auth.error)
   }
   if (Object.keys(auth.headers).length === 0) {
     return res.status(400).json({ ok: false, error: auth.error || 'HappyWAN butuh API key ARKX Nxbot (sesi cookie tidak diterima) — admin perlu mengatur API key server atau member memakai API key sendiri dengan Premium Credit.' })
@@ -3829,7 +3860,7 @@ router.post('/seedance25flash', async (req: Request, res: Response) => {
 
   const auth = seedance25flashAuth(req, { membuatJob: true })
   if (auth.antrean) {
-    return res.status(429).json({ ok: false, queued: true, retry_after_seconds: 30, error: auth.error })
+    return jawabAntreanAuth(res, auth.error)
   }
   if (Object.keys(auth.headers).length === 0) {
     return res.status(400).json({ ok: false, error: auth.error || 'Seedance 2.5 Flash butuh API key ARKX Nxbot (sesi cookie tidak diterima) — admin perlu mengatur API key server atau member memakai API key sendiri dengan Premium Credit.' })
@@ -4237,6 +4268,7 @@ router.post('/premium-web', async (req: Request, res: Response) => {
 
   const hasilAuth = await authPremiumWebSubmit(req, model, mode)
   if (!hasilAuth.auth) {
+    if (hasilAuth.queued) res.setHeader('Retry-After', '30')
     return res.status(hasilAuth.status ?? 503).json({
       ok: false,
       ...(hasilAuth.queued ? { queued: true, retry_after_seconds: 30 } : {}),
@@ -4245,7 +4277,7 @@ router.post('/premium-web', async (req: Request, res: Response) => {
   }
   const auth = hasilAuth.auth
   if (auth.antrean) {
-    return res.status(429).json({ ok: false, queued: true, retry_after_seconds: 30, error: auth.error })
+    return jawabAntreanAuth(res, auth.error)
   }
   if (Object.keys(auth.headers).length === 0) {
     return res.status(400).json({ ok: false, error: auth.error || 'Model premium jalur web butuh sesi cookie ARKX Nxbot (API key tidak diterima).' })

@@ -4483,10 +4483,14 @@ export default function ImageToVideoPage() {
             // aktif, saldo yang SUDAH dipotong halaman ini dipakai sebagai tiket
             // (server tidak memotong dua kali) dan server yang memilih session,
             // memantau job, serta menyimpan hasilnya. 503 → kembali ke relay lama.
+            // Admin tidak punya tiket (skip saldo) tapi WAJIB ikut antrean yang
+            // sama: tanpa ini admin jatuh ke relay lama, berebut lane dengan
+            // orchestrator di proses lain, kena 429 antrean penuh dan polling
+            // putus saat tab di-reload (insiden uji rotasi 27 Des 2026).
             const isVeoModel = apiModel === 'veo_t2v' || apiModel === 'veo_i2v'
             // NexaVids tidak lewat orchestrator session (endpoint khusus
             // /nexavids + API key) — selalu jalur relay /nexavids di bawah.
-            if (viaMaster && authToken && nbChargeRef.current && !isNexavidsModel && !isHappywanModel && !isSeedance25FlashModel && !isPremiumWebModel) {
+            if (viaMaster && authToken && (nbChargeRef.current || currentUser?.role === 'admin') && !isNexavidsModel && !isHappywanModel && !isSeedance25FlashModel && !isPremiumWebModel) {
               const { enqueueOrchestratorJob, waitForOrchestratorJob } = await import('@/lib/nexabotOrchestrator')
               let enqueued: { jobId: number; created: boolean } | null = null
               try {
@@ -4511,7 +4515,7 @@ export default function ImageToVideoPage() {
                         media: media.length > 0 ? media : undefined,
                         model: currentModel?.upstreamModel,
                       },
-                  chargeUsageId: nbChargeRef.current,
+                  chargeUsageId: nbChargeRef.current ?? undefined,
                 })
               } catch (e: any) {
                 addLog(`⚠️ Antrean server gagal (${e.message}) — kembali ke relay lama`, 'warn', 'nexabot')

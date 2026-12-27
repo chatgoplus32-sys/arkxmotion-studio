@@ -197,3 +197,49 @@ test('anggaran submit jauh lebih sabar daripada yang lama (3×2s)', () => {
   assert.ok(NEXABOT_SUBMIT_RETRY.budgetMs >= 120_000, 'antrian relay saja bisa menahan 45 detik')
   assert.ok(NEXABOT_SUBMIT_RETRY.maxMs >= 15_000)
 })
+
+test('429 antrean relay: retry_after_seconds di body dihormati tanpa header (anti retry storm)', () => {
+  // Insiden uji rotasi 27 Des 2026: relay menjawab 429 queued dengan
+  // retry_after_seconds:30 di body tanpa header Retry-After, klien jatuh ke
+  // backoff ~1 detik dan menghajar relay. Jeda harus mengikuti anjuran body.
+  const d = nexabotSubmit429Decision({
+    attempt: 1,
+    attempts: 4,
+    errText: JSON.stringify({ ok: false, queued: true, retry_after_seconds: 30, error: 'Semua akun sedang dipakai' }),
+    antrianSendiri: true,
+    sisaBudgetMs: 180_000,
+    sisaQueueBudgetMs: 30 * 60_000,
+  })
+  assert.equal(d.ulang, true)
+  assert.equal(d.delayMs, 30_000, 'jeda mengikuti retry_after_seconds body, bukan backoff 1-2 detik')
+})
+
+test('429 antrean relay tanpa anjuran waktu: lantai jeda 5 detik', () => {
+  const d = nexabotSubmit429Decision({
+    attempt: 1,
+    attempts: 4,
+    errText: JSON.stringify({ ok: false, queued: true, error: 'antrean penuh' }),
+    antrianSendiri: true,
+    sisaBudgetMs: 180_000,
+    sisaQueueBudgetMs: 30 * 60_000,
+    opts: { random: () => 0 },
+  })
+  assert.equal(d.ulang, true)
+  assert.ok(d.delayMs >= 5_000, `jeda antrean tidak boleh di bawah 5s, dapat ${d.delayMs}ms`)
+})
+
+test('429 lane sibuk: teks "dicoba lagi otomatis dalam N detik" terbaca', () => {
+  const d = nexabotSubmit429Decision({
+    attempt: 1,
+    attempts: 4,
+    errText: JSON.stringify({
+      ok: false,
+      queued: true,
+      error: 'ARKX Nxbot masih mengerjakan generate sebelumnya — permintaan Anda dicoba lagi otomatis dalam 15 detik',
+    }),
+    antrianSendiri: true,
+    sisaBudgetMs: 180_000,
+    sisaQueueBudgetMs: 30 * 60_000,
+  })
+  assert.equal(d.delayMs, 15_000)
+})

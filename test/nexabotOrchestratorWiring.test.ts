@@ -67,7 +67,7 @@ let upstream: () => Response = () => new Response('{"job_id":"up-w"}' , { status
 const fetchedUrls: string[] = []
 globalThis.fetch = async (url: any, init: any) => {
   fetchedUrls.push(String(url))
-  return String(url).includes('127.0.0.1') ? originalFetch(url, init) : upstream()
+  return String(url).includes('127.0.0.1') ? originalFetch(url, init) : upstream(String(url))
 }
 
 after(async () => {
@@ -270,4 +270,43 @@ test('relay lama (kredensial pribadi member) tetap terpasang di server', () => {
   const source = fs.readFileSync(path.join(__dirname, '..', 'server', 'index.ts'), 'utf8')
   assert.ok(source.includes("app.use('/api/public/nexabot', nexabotRoutes)"))
   assert.ok(source.includes('startNexabotOrchestrator()'))
+})
+
+test('selesai-ganti seketika: lane bebas langsung mengisi job antrean tanpa tick', async () => {
+  const { clearNexabotLanes } = await import('../shared/nexabotProxy.js')
+  db.prepare("UPDATE nexabot_global_job SET queue_status = 'CANCELLED' WHERE queue_status IN ('QUEUED','ASSIGNED','SUBMITTING','PROCESSING')").run()
+  db.prepare('UPDATE nexabot_session_lock SET lock_token = NULL, job_id = NULL, lease_until = NULL').run()
+  clearNexabotLanes()
+  process.env.NEXABOT_ORCHESTRATOR_ENABLED = '1'
+  let seq = 0
+  upstream = (url?: string) => {
+    if (url?.includes('/api/v1/jobs/up-isi-1')) {
+      return new Response('{"status":"completed","url":"https://cdn.example/isi1.mp4"}', { status: 200 })
+    }
+    if (url?.includes('/api/v1/jobs/')) {
+      return new Response('{"status":"processing"}', { status: 200 })
+    }
+    if (url?.includes('cdn.example')) {
+      return new Response('{"status":"completed","url":"https://cdn.example/isi1.mp4"}', { status: 200 })
+    }
+    return new Response(JSON.stringify({ job_id: `up-isi-${++seq}` }), { status: 200 })
+  }
+  const jobIds: number[] = []
+  for (let i = 0; i < 5; i++) {
+    jobIds.push(queue.enqueue({ userId: i % 2 + 1, model: 'omni_flash', idempotencyKey: `isi-${i}`, payload: { prompt: `isi-${i}` } }).jobId)
+  }
+  assert.equal(await worker.dispatchTick(), 4, 'empat lane terisi paralel')
+  assert.equal(queue.getJob(jobIds[4])!.queueStatus, 'QUEUED', 'job ke-5 antre selama 4 lane sibuk')
+  const laneBebas = queue.getJob(jobIds[0])!.sessionId
+
+  // Job pertama terminal di upstream. Tanpa memanggil dispatchTick/tick
+  // berikutnya, job ke-5 harus mulai sendiri di lane yang bebas.
+  await worker.drainTick()
+  const mulai = Date.now()
+  while (queue.getJob(jobIds[4])!.queueStatus === 'QUEUED' && Date.now() - mulai < 5_000) {
+    await new Promise((resolve) => setTimeout(resolve, 25))
+  }
+  assert.equal(queue.getJob(jobIds[4])!.queueStatus, 'PROCESSING', 'job ke-5 mulai seketika sesudah lane bebas')
+  assert.equal(queue.getJob(jobIds[4])!.sessionId, laneBebas, 'job ke-5 mengambil lane yang baru bebas')
+  process.env.NEXABOT_ORCHESTRATOR_ENABLED = '0'
 })
