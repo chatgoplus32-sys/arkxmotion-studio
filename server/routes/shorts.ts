@@ -12,6 +12,7 @@ import { DISK_FILE_BASE, UPLOAD_DIR } from '../lib/mediaStorage.js'
 import { authenticateToken, AuthRequest } from '../middleware/auth.js'
 import { potongSaldoNexabotServer } from './nexabotWallet.js'
 import { kickShortsJob, SHORTS_MOTION_API, SHORTS_TRANSITION_API, SHORTS_ORIENTATION_API, SHORTS_SUB_COLORS, SHORTS_LANGUAGE_API, SHORTS_TONE_API, SHORTS_IMAGE_STYLE_API, SHORTS_MUSIC_API } from '../lib/shortsWorker.js'
+import { runsWorkers } from '../lib/processRole.js'
 import { listNexabotVoices } from '../lib/arkxNexabot.js'
 import { isAdminUser } from '../lib/nexabotChargeTicket.js'
 import { requirePro } from '../middleware/requirePro.js'
@@ -147,7 +148,9 @@ router.post('/jobs', authenticateToken, requirePro('Shorts Studio'), (req: AuthR
     }), usageId)
     jobId = Number(info.lastInsertRowid)
     const row = db.prepare('SELECT * FROM shorts_job WHERE id = ?').get(jobId)
-    kickShortsJob(jobId)
+    // Di produksi (peran api) job tidak diproses di event loop HTTP:
+    // poll antrean proses arkxmotion-worker mengambilnya (maks ~10 detik).
+    if (runsWorkers()) kickShortsJob(jobId)
     res.status(201).json({ job: publik(row), balance, deducted, unlimited, admin })
   } catch (error) {
     console.error('Shorts buat job gagal sesudah potong saldo:', error)

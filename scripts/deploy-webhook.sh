@@ -125,9 +125,40 @@ health_ok() {
 }
 
 pm2_nyalakan() {
-  # Restart; bila proses hilang dari pm2 (crash/terhapus), start dari ecosystem.
-  timeout -k 5 60 pm2 restart arkxmotion --update-env 2>/dev/null \
-    || timeout -k 5 60 pm2 start ecosystem.config.cjs
+  # Dua proses: API (arkxmotion, peran api) + worker latar
+  # (arkxmotion-worker, peran worker). API dinyalakan DULU dengan peran api
+  # supaya worker berat berhenti dari proses HTTP sebelum proses worker
+  # mulai — tidak ada jendela worker dobel.
+  # Env peran/NODE_ENV/PORT diberikan eksplisit: restart lewat nama proses
+  # tidak membaca ecosystem.config.cjs, dan proses lama (sebelum pemisahan)
+  # belum punya ARKX_PROCESS_ROLE — tanpa ini API tetap peran 'all' dan
+  # worker jalan dobel. Bila proses hilang dari pm2 (crash/terhapus/belum
+  # pernah ada, mis. worker pertama kali dipasang), start dari ecosystem.
+  timeout -k 5 60 env NODE_ENV=production PORT=6000 ARKX_PROCESS_ROLE=api \
+      pm2 restart arkxmotion --update-env 2>/dev/null \
+    || timeout -k 5 60 pm2 start ecosystem.config.cjs --only arkxmotion \
+    || return 1
+  if grep -q 'arkxmotion-worker' ecosystem.config.cjs 2>/dev/null; then
+    timeout -k 5 60 env NODE_ENV=production ARKX_PROCESS_ROLE=worker \
+        pm2 restart arkxmotion-worker --update-env 2>/dev/null \
+      || timeout -k 5 60 pm2 start ecosystem.config.cjs --only arkxmotion-worker \
+      || return 1
+    # Health HTTP hanya membuktikan API; worker yang langsung mati tidak
+    # boleh lolos diam-diam (antrean berhenti tanpa ada yang tahu).
+    local worker_pid
+    worker_pid=$(timeout -k 5 30 pm2 pid arkxmotion-worker 2>/dev/null | head -1 | tr -d '[:space:]')
+    if [ -z "$worker_pid" ] || [ "$worker_pid" = "0" ]; then
+      log "proses arkxmotion-worker tidak hidup sesudah start/restart"
+      return 1
+    fi
+    log "arkxmotion-worker hidup (pid $worker_pid)"
+  else
+    # Rollback ke commit lama yang belum mengenal proses worker: hapus
+    # proses worker supaya tidak crash-loop menjalankan server/worker.ts
+    # yang sudah tidak ada di disk, dan worker kembali jalan di proses API
+    # versi lama (peran default 'all').
+    timeout -k 5 60 pm2 delete arkxmotion-worker >/dev/null 2>&1 || true
+  fi
 }
 
 npm_ci() {
@@ -298,7 +329,7 @@ deploy_sekali() {
   if [ "$perlu_restart" = 1 ]; then
     STAGE="restart"
     status_tulis "berjalan $TARGET $(date -Is) tahap=restart percobaan=$PERCOBAAN"
-    log "pm2 restart arkxmotion"
+    log "pm2 restart arkxmotion (api) + arkxmotion-worker (worker)"
     if ! coba 2 3 pm2_nyalakan; then
       log "pm2 restart GAGAL"
       rollback && status_tulis "rollback-ok $SEBELUM $(date -Is) target-gagal=$TARGET tahap=restart"

@@ -56,6 +56,15 @@ sama, sebelum proses produksi diganti:
    restart dari nama menyegarkan environment dari shell sesi SSH (tanpa
    `NODE_ENV=production`), yang pernah mematikan backup otomatis tanpa
    terlihat (17 Sep 2026).
+   Ecosystem kini berisi **dua proses**: `arkxmotion`
+   (`ARKX_PROCESS_ROLE=api`, HTTP :6000) dan `arkxmotion-worker`
+   (`ARKX_PROCESS_ROLE=worker`, `server/worker.ts`, worker latar berat
+   tanpa HTTP) — dipisah 27 Des 2026 sesudah worker di proses API
+   memblokir event loop `/api/health/live` + login. Start dari ecosystem
+   menyalakan keduanya; `scripts/deploy-webhook.sh` me-restart keduanya
+   dengan env peran eksplisit, men-start worker dari ecosystem bila belum
+   ada, dan membuktikan pid worker hidup. `/api/health/live` melaporkan
+   `role` proses yang menjawab (`api` di produksi).
 5. **Jalur darurat** — kalau server tidak menjawab setelah start,
    nyalakan langsung dengan environment eksplisit
    (`NODE_ENV=production PORT=6000 pm2 start …/node_modules/.bin/tsx --

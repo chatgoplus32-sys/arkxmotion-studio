@@ -596,10 +596,32 @@ async function proses(id: number, opts?: { rescue?: boolean }): Promise<void> {
 
 // Satu job pada satu waktu dalam proses ini; sisanya antre berurutan.
 let rantai: Promise<void> = Promise.resolve()
+// Job yang sudah masuk rantai proses ini — poll berkala worker tidak boleh
+// menendang job yang sama berulang kali selama rantai masih sibuk.
+const diantre = new Set<number>()
 
 /** Masukkan job ke antrean proses. Tidak melempar. */
 export function kickShortsJob(id: number): void {
-  rantai = rantai.then(() => proses(id)).catch((e) => console.error('[shorts] job gagal:', e))
+  if (diantre.has(id)) return
+  diantre.add(id)
+  rantai = rantai
+    .then(() => proses(id))
+    .catch((e) => console.error('[shorts] job gagal:', e))
+    .finally(() => diantre.delete(id))
+}
+
+/**
+ * Ambil job `queued` dari DB dan masukkan ke rantai. Dipoll berkala oleh
+ * proses worker: route buat-job di proses API (peran 'api') tidak lagi
+ * memproses shorts di event loop HTTP, jadi poll inilah yang memulai job
+ * baru. Hanya `queued` — job `running` yang macet ditangani
+ * pulihkanShortsJobs() saat boot, bukan di sini, supaya job yang sedang
+ * berjalan di proses ini tidak divonis gagal.
+ */
+export function kickQueuedShortsJobs(): number {
+  const antre = db.prepare("SELECT id FROM shorts_job WHERE status = 'queued' ORDER BY id").all() as { id: number }[]
+  for (const q of antre) kickShortsJob(q.id)
+  return antre.length
 }
 
 /**

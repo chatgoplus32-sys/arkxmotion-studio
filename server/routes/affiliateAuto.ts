@@ -17,6 +17,7 @@ import {
   BulkRunAktifError,
 } from '../lib/affiliateBulkWorker.js'
 import { bulkCookieEligible } from '../lib/nexabotAccounts.js'
+import { runsWorkers } from '../lib/processRole.js'
 import { restorePremiumUsage } from '../lib/nexabotPremium.js'
 import { createNotificationOnce } from '../lib/notifications.js'
 import { requirePro } from '../middleware/requirePro.js'
@@ -976,8 +977,11 @@ router.post('/campaigns/:id/bulk-start', authenticateToken, (req: AuthRequest, r
     if (!antrean.length) return res.status(400).json({ error: 'Tidak ada varian yang perlu digenerate' })
     const run = buatBulkRun(req.user!.id, id, antrean.length)
     tambahLogBulkRun(run.id, 'Sumber generate: session cookie ARKX Nxbot server (Unlimited) — tanpa fallback API key; hasil otomatis dibersihkan dari watermark')
-    // Loop jalan lepas dari request ini — respons tidak menunggu antrean selesai.
-    jalankanBulkRun(run.id)
+    // Loop jalan lepas dari request ini — respons tidak menunggu antrean
+    // selesai. Di produksi (peran api) loop TIDAK ditendang di proses ini:
+    // tick worker arkxmotion-worker mengambil run `running` dari DB
+    // (maks 30 detik), supaya generate bulk tidak memblokir API/login.
+    if (runsWorkers()) jalankanBulkRun(run.id)
     res.status(201).json({ run: bacaBulkRunUntukKlien(run) })
   } catch (e: any) {
     if (e instanceof BulkRunAktifError) return res.status(409).json({ error: e.message })

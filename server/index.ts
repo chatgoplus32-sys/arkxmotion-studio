@@ -23,7 +23,7 @@ import adminTopupRoutes from './routes/adminTopup.js'
 import saldoPenyediaRoutes from './routes/saldoPenyedia.js'
 import { monitorMiddleware, getMetrics } from './lib/monitor.js'
 import { checkArkxRateLimit, resolveArkxClientIp } from './lib/arkxApi.js'
-import { alertError, checkHealth } from './lib/alerts.js'
+import { checkHealth } from './lib/alerts.js'
 import { isMaamEncryptionConfigured } from './lib/maamCrypto.js'
 import generationLogRoutes from './routes/generationLogs.js'
 import membershipRoutes from './routes/membership.js'
@@ -50,12 +50,8 @@ import seaviWalletRoutes from './routes/seaviWallet.js'
 import posbotWalletRoutes from './routes/posbotWallet.js'
 import generationJobsRoutes from './routes/generationJobs.js'
 import notificationsRoutes from './routes/notifications.js'
-import { startQueueWorker } from './lib/queueWorker.js'
-import { startNexabotOrchestrator } from './lib/nexabotOrchestratorWorker.js'
-import { pulihkanShortsJobs } from './lib/shortsWorker.js'
-import { startAffiliateBulkWorker } from './lib/affiliateBulkWorker.js'
-import { startAnimasiWorker } from './lib/animasiWorker.js'
-import { startSocialPostingWorker } from './lib/socialPosting.js'
+import { processRole, runsWorkers, startEventLoopLagMonitor } from './lib/processRole.js'
+import { startBackgroundWorkers } from './lib/backgroundWorkers.js'
 import runninghubWalletRoutes from './routes/runninghubWallet.js'
 import kieWalletRoutes from './routes/kieWallet.js'
 import dirghiWalletRoutes from './routes/dirghiWallet.js'
@@ -99,7 +95,7 @@ import publicRunninghubWatermarkRoutes from './routes/publicRunninghubWatermark.
 import publicR2UploadRoutes from './routes/publicR2Upload.js'
 import publicR2ObjectRoutes from './routes/publicR2Object.js'
 import watermarkEngineRoutes from './routes/watermarkEngine.js'
-import { UPLOAD_DIR, DISK_FILE_BASE, R2_OBJECT_BASE, UPLOAD_RETENTION_DAYS, WATERMARK_CLEANED_DIR, pruneOldUploads, freeDiskBytes, diskSpace, mediaStorageMode } from './lib/mediaStorage.js'
+import { UPLOAD_DIR, DISK_FILE_BASE, R2_OBJECT_BASE, mediaStorageMode } from './lib/mediaStorage.js'
 import publicAutoClipRoutes from './routes/publicAutoClip.js'
 import publicFireflyRoutes from './routes/publicFirefly.js'
 import ttsRoutes from './routes/tts.js'
@@ -112,9 +108,6 @@ import markastoolsRoutes from './routes/markastools.js'
 import featureRequestRoutes from './routes/featureRequests.js'
 import runninghubDailyClaimRoutes from './routes/runninghubDailyClaim.js'
 import { startRunningHubDailyClaimScheduler } from './lib/runninghubDailyClaim.js'
-import { startStuckChargeSweeper } from './lib/stuckChargeSweeper.js'
-import { startMaamScheduler } from './lib/maamScheduler.js'
-import { refreshStaleKieTokens, kiePoolRetireLowCredit } from './lib/kiePool.js'
 import paymentsRoutes from './routes/payments.js'
 import { startPaymentEmailWatcher } from './lib/paymentEmailWatcher.js'
 import paymentIngestRoutes from './routes/paymentIngest.js'
@@ -377,7 +370,9 @@ app.use('/api', ttsRoutes)
 
 // Liveness probe must stay fast and independent of dependency/upstream checks.
 app.get("/api/health/live", (_req, res) => {
-  res.json({ status: "ok", timestamp: new Date().toISOString(), uptime: process.uptime() })
+  // role membuktikan dari luar bahwa proses yang menjawab adalah API murni
+  // (worker latar di proses terpisah), bukan lagi proses gabungan lama.
+  res.json({ status: "ok", timestamp: new Date().toISOString(), uptime: process.uptime(), role: processRole() })
 })
 
 // Versi yang sedang dilayani — dipakai untuk membedakan "frontend baru,
@@ -604,67 +599,26 @@ if (autoBackupEnabled) {
   console.log(`[media-storage] hasil generate → ${mode.backend} · ${mode.detail}`)
 }
 
-// Retention hasil generate di disk. Tanpa R2, uploads/ tumbuh ~1,5 GB/hari;
-// kalau disk penuh, nginx gagal men-buffer body besar dan membalas halaman HTML
-// sehingga frontend hanya melihat "Unexpected token '<'". Jalankan sekali saat
-// start (langsung membebaskan ruang) lalu tiap 6 jam.
-if (UPLOAD_RETENTION_DAYS > 0) {
-  const jalankanRetention = () => {
-    const hasil = pruneOldUploads(UPLOAD_RETENTION_DAYS, [WATERMARK_CLEANED_DIR])
-    // Peringatan dini disk hampir penuh (R2 belum terpasang = uploads lokal).
-    // Di bawah 15% bebas, hasil generate mulai gagal disimpan.
-    const ruang = diskSpace(UPLOAD_DIR)
-    if (ruang && ruang.ratio < 0.15) {
-      alertError('Disk VPS hampir penuh', {
-        bebas: `${Math.round(ruang.freeBytes / 1048576)}MB (${(ruang.ratio * 100).toFixed(1)}%)`,
-        total: `${Math.round(ruang.totalBytes / 1073741824)}GB`,
-        mode: mediaStorageMode().backend,
-      })
-    }
-    if (hasil.deleted || hasil.failed) {
-      console.log(
-        `[retention] hapus ${hasil.deleted} file > ${UPLOAD_RETENTION_DAYS} hari ` +
-        `(${(hasil.bytes / 1073741824).toFixed(2)} GB)${hasil.failed ? `, ${hasil.failed} gagal` : ''} ` +
-        `dari uploads/ + data/watermark_cleaned; ` +
-        `sisa disk ${Math.round((freeDiskBytes() ?? 0) / 1048576)}MB`,
-      )
-    }
-  }
-  jalankanRetention()
-  setInterval(jalankanRetention, 6 * 60 * 60 * 1000).unref()
+// Worker latar berat (antrean generasi, orchestrator Nexabot, MAAM
+// scheduler, bulk affiliate, animasi, social posting, shorts, retention,
+// refresh token Kie, stuck-charge sweeper) hidup di proses terpisah
+// arkxmotion-worker (server/worker.ts) supaya tidak memblokir event loop
+// /api/health/live + login — insiden 27 Des 2026 health lokal 3,45 detik
+// dan publik timeout tanpa restart PM2. Di dev (peran default 'all')
+// worker tetap jalan di proses ini seperti sebelumnya.
+startEventLoopLagMonitor('api')
+if (runsWorkers()) {
+  startBackgroundWorkers()
+} else {
+  console.log('[role] api: worker latar TIDAK dijalankan di proses ini (proses arkxmotion-worker)')
 }
 
-// Token pool Kie yang kehabisan kredit diprobe berkala (maks 2 tiap 10 menit):
-// begitu operator top up, token otomatis aktif lagi tanpa menekan "Cek".
-setInterval(() => { void refreshStaleKieTokens(2).then(() => kiePoolRetireLowCredit()) }, 10 * 60 * 1000).unref()
-
-// Sweeper tiket charge ARKX SV labs/RunningHub yang macet (P1-1): refund saldo yang
-// hangus karena tab ditutup di tengah generate. Jalan seiring retention.
-startStuckChargeSweeper()
-
 // Klaim hadiah harian RunningHub untuk token yang didaftarkan pengguna.
-// Default aktif di production; status per hari disimpan di DB sehingga restart
-// tidak membuat klaim dobel maupun terlewat.
+// Tetap di proses API: progres klaim in-memory dibaca panel admin, dan
+// pekerjaannya ringan (berurutan, jeda 2 detik). Default aktif di
+// production; status per hari disimpan di DB sehingga restart tidak
+// membuat klaim dobel maupun terlewat.
 startRunningHubDailyClaimScheduler()
-
-// Worker antrean generasi (ARKX Nxbot/ARKX PSbot): mem-poll job berkunci server dan
-// membuat notifikasi saat job selesai/gagal. Default aktif di production;
-// dimatikan dengan QUEUE_WORKER=0. Job berkunci pribadi TIDAK dipoll worker
-// (kuncinya hanya ada di browser) — statusnya dilanjutkan alur resume klien.
-startQueueWorker()
-// Orchestrator empat session Nexabot. Default mati (NEXABOT_ORCHESTRATOR_ENABLED);
-// job yang sudah berjalan tetap dituntaskan saat flag dimatikan.
-startNexabotOrchestrator()
-startMaamScheduler()
-
-// Worker antrean bulk Affiliate Automation: memproses run `running`/
-// `stopping` di server (bukan browser) dan melanjutkan run yang tertinggal
-// setelah server restart. Tanpa gerbang env — run yang tertinggal harus
-// dilanjutkan di semua environment.
-startAffiliateBulkWorker()
-startAnimasiWorker()
-startSocialPostingWorker()
-pulihkanShortsJobs()
 
 // Verifikasi otomatis pembayaran QRIS manual lewat email notifikasi bank.
 // Nonaktif (hanya mencetak catatan) kalau PAYMENT_IMAP_* belum diisi.
