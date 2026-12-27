@@ -19,7 +19,7 @@ import { useToastStore } from '@/stores/toastStore'
 import { cn } from '@/lib/utils'
 
 type AssetKind = 'image' | 'video' | 'audio'
-type StoreId = 'results' | 'upscaler' | 'editimage' | 'createpulse'
+type StoreId = 'results' | 'upscaler' | 'editimage' | 'createpulse' | 'dracin-server'
 type KindFilter = 'all' | AssetKind
 
 interface AssetRef {
@@ -367,7 +367,58 @@ export default function AssetsPage() {
   const [wmRefused, setWmRefused] = useState<Set<string>>(() => new Set())
   const wmAbort = useRef<AbortController | null>(null)
 
-  const sync = useCallback(() => setAssets(collectAssets()), [])
+  // Scene + gabungan Drama Cina hidup di server (animasi_batch), bukan
+  // localStorage — dulu Hasil Saya tidak pernah memuatnya. Ambil dari
+  // API batch dracin dan gabung; sync lokal tidak boleh menghapusnya.
+  const sync = useCallback(() => {
+    const lokal = collectAssets()
+    setAssets((prev) => {
+      const server = prev.filter((a) => a.refs.some((r) => r.store === 'dracin-server'))
+      const kunciLokal = new Set(lokal.map((a) => a.key))
+      return [...server.filter((a) => !kunciLokal.has(a.key)), ...lokal]
+    })
+  }, [])
+
+  useEffect(() => {
+    let batal = false
+    void (async () => {
+      try {
+        const token = localStorage.getItem('arkxmotion_token')
+        if (!token) return
+        const res = await fetch('/api/dracin/batches', { headers: { Authorization: `Bearer ${token}` } })
+        const data = await res.json().catch(() => null)
+        if (batal || !res.ok || !Array.isArray(data?.batches)) return
+        const map = new Map<string, AssetItem>()
+        for (const batch of data.batches) {
+          const judul = batch.input?.episode?.cerita?.judul || batch.input?.episode?.cerita?.title || 'Drama Cina'
+          ;(batch.scenes || []).forEach((sc: any, i: number) => {
+            if (sc.status !== 'done' || !sc.final_url) return
+            mergeAsset(map, {
+              url: sc.final_url, kind: 'video',
+              title: `${judul} — Scene ${i + 1}`,
+              prompt: batch.input?.scenes?.[i]?.voiceover || '',
+              source: 'Drama Cina', duration: 15,
+              createdAt: isoDate(batch.updated_at?.replace(' ', 'T') + 'Z'),
+            }, { store: 'dracin-server', id: `batch-${batch.id}-scene-${i}`, url: sc.final_url })
+          })
+          if (batch.merged_url) {
+            mergeAsset(map, {
+              url: batch.merged_url, kind: 'video',
+              title: `${judul} — Episode gabungan`,
+              prompt: '', source: 'Drama Cina',
+              createdAt: isoDate(batch.updated_at?.replace(' ', 'T') + 'Z'),
+            }, { store: 'dracin-server', id: `batch-${batch.id}-merged`, url: batch.merged_url })
+          }
+        }
+        const server = [...map.values()]
+        setAssets((prev) => {
+          const kunciServer = new Set(server.map((a) => a.key))
+          return [...server, ...prev.filter((a) => !kunciServer.has(a.key) && !a.refs.some((r) => r.store === 'dracin-server'))]
+        })
+      } catch { /* Hasil Saya lokal tetap tampil */ }
+    })()
+    return () => { batal = true }
+  }, [])
 
   useEffect(() => {
     const onChange = () => sync()

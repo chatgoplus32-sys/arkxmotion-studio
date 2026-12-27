@@ -133,6 +133,10 @@ export interface AnimasiInput {
   duration: number
   /** Drama Cina: konsistensi karakter selalu ditambahkan di prompt; tanpa TTS/subtitle. */
   mode?: 'animasi' | 'dracin'
+  /** Snapshot episode dracin (cerita/tokoh/lokasi/rencana/scenes) supaya
+   *  form + panel bisa dibuka lagi sesudah reload/pindah perangkat —
+   *  dulu hanya localStorage browser, reload mengosongkan tampilan. */
+  episode?: unknown
 }
 
 interface BatchRow {
@@ -158,6 +162,9 @@ interface SceneRow {
   upaya_safety?: number
   upaya_dialog?: number
   prompt_override?: string
+  klaim_token?: string
+  watermark_bersih?: number
+  updated_at?: string
 }
 
 const runsAktif = new Set<number>()
@@ -212,7 +219,7 @@ function bacaInput(batch: BatchRow): AnimasiInput {
   }
 }
 
-function simpanScene(id: number, fields: Partial<Pick<SceneRow, 'status' | 'usage_id' | 'upstream_job_id' | 'upstream_account_id' | 'video_url' | 'final_url' | 'error' | 'upaya_safety' | 'upaya_dialog' | 'prompt_override'>>): void {
+function simpanScene(id: number, fields: Partial<Pick<SceneRow, 'status' | 'usage_id' | 'upstream_job_id' | 'upstream_account_id' | 'video_url' | 'final_url' | 'error' | 'upaya_safety' | 'upaya_dialog' | 'prompt_override' | 'watermark_bersih'>>): void {
   const set: string[] = []
   const params: unknown[] = []
   for (const [k, v] of Object.entries(fields)) {
@@ -242,11 +249,50 @@ function refund(usageId: number | null | undefined): void {
  * Scene 'generating' berjob adalah resume restart dan tidak diklaim di
  * sini — ia dilanjutkan poll-nya oleh pemindai antrean.
  */
+/** Lease scene dianggap basi sesudah sekian ms tanpa heartbeat. */
+export const LEASE_SCENE_BASI_MS = 120_000
+
+function tokenKlaimBaru(): string {
+  return `${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`
+}
+
+/** Umur lease dari updated_at SQLite (UTC 'YYYY-MM-DD HH:MM:SS'). */
+export function umurLeaseSceneMs(updatedAt: string | undefined, sekarang = Date.now()): number {
+  if (!updatedAt) return Infinity
+  const t = Date.parse(updatedAt.replace(' ', 'T') + 'Z')
+  return Number.isFinite(t) ? sekarang - t : Infinity
+}
+
 export function klaimSceneUntukProses(sceneId: number): boolean {
   const hasil = db.prepare(
-    "UPDATE animasi_batch_scene SET status = 'generating', updated_at = CURRENT_TIMESTAMP WHERE id = ? AND status = 'queued'",
-  ).run(sceneId)
+    "UPDATE animasi_batch_scene SET status = 'generating', klaim_token = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND status = 'queued'",
+  ).run(tokenKlaimBaru(), sceneId)
   return hasil.changes === 1
+}
+
+/**
+ * Ambil alih scene 'generating' HANYA bila lease-nya basi (pemilik lama
+ * mati/restart, heartbeat berhenti). Lease segar tidak pernah disentuh:
+ * scene itu sedang diproses run lain (tunggu lane/submit/poll) dan
+ * memvonisnya "tidak bisa dilacak" adalah bug live 2026-12-27.
+ * Mengembalikan token baru bila menang, null bila masih milik run lain.
+ */
+export function ambilAlihSceneGenerating(scene: Pick<SceneRow, 'id' | 'updated_at'>): string | null {
+  if (umurLeaseSceneMs(scene.updated_at) < LEASE_SCENE_BASI_MS) return null
+  const token = tokenKlaimBaru()
+  const hasil = db.prepare(
+    `UPDATE animasi_batch_scene SET klaim_token = ?, updated_at = CURRENT_TIMESTAMP
+     WHERE id = ? AND status = 'generating'
+       AND updated_at <= datetime('now', '-120 seconds')`,
+  ).run(token, scene.id)
+  return hasil.changes === 1 ? token : null
+}
+
+/** Heartbeat lease selama scene diproses (token pemilik saja). */
+export function detakLeaseScene(sceneId: number): void {
+  db.prepare(
+    "UPDATE animasi_batch_scene SET updated_at = CURRENT_TIMESTAMP WHERE id = ? AND status = 'generating'",
+  ).run(sceneId)
 }
 
 /**
@@ -315,9 +361,12 @@ export function antrekanUlangSceneBatch(
     if (!batch) return { ok: false, status: 404, error: 'Batch tidak ditemukan' }
     const scene = db.prepare('SELECT * FROM animasi_batch_scene WHERE batch_id = ? AND idx = ?').get(batchId, idx) as SceneRow | undefined
     if (!scene) return { ok: false, status: 404, error: 'Scene tidak ditemukan' }
-    if (scene.status === 'done') {
+    if (scene.status === 'done' && scene.watermark_bersih === 1) {
       return { ok: false, status: 409, error: 'Scene ini sudah selesai — tidak perlu diulang.' }
     }
+    // Scene done lama tanpa bukti bersih (final_url sebelum gerbang
+    // keras, masih berwatermark): boleh diulang sebagai rekonsiliasi
+    // finishing job yang sama, tanpa potong/submit baru.
     if (scene.status === 'queued' || scene.status === 'generating') {
       return { ok: false, status: 409, error: 'Scene ini sedang dibuat — tunggu hasilnya dulu.' }
     }
@@ -341,8 +390,8 @@ export function antrekanUlangSceneBatch(
     const ubahScene = rencana === 'rekonsiliasi'
       // Pertahankan usage_id/upstream_job_id/upstream_account_id/video_url:
       // worker melanjutkan poll+unduh job yang sama, tanpa potong/submit baru.
-      ? db.prepare("UPDATE animasi_batch_scene SET status = 'queued', final_url = '', error = '', updated_at = CURRENT_TIMESTAMP WHERE id = ? AND status IN ('error','stopped')").run(scene.id)
-      : db.prepare("UPDATE animasi_batch_scene SET status = 'queued', usage_id = NULL, upstream_job_id = '', upstream_account_id = '', video_url = '', final_url = '', error = '', upaya_safety = 0, upaya_dialog = 0, prompt_override = '', updated_at = CURRENT_TIMESTAMP WHERE id = ? AND status IN ('error','stopped')").run(scene.id)
+      ? db.prepare("UPDATE animasi_batch_scene SET status = 'queued', final_url = '', watermark_bersih = 0, error = '', updated_at = CURRENT_TIMESTAMP WHERE id = ? AND status IN ('error','stopped','done')").run(scene.id)
+      : db.prepare("UPDATE animasi_batch_scene SET status = 'queued', usage_id = NULL, upstream_job_id = '', upstream_account_id = '', video_url = '', final_url = '', watermark_bersih = 0, error = '', upaya_safety = 0, upaya_dialog = 0, prompt_override = '', updated_at = CURRENT_TIMESTAMP WHERE id = ? AND status IN ('error','stopped','done')").run(scene.id)
     if (ubahScene.changes !== 1) {
       return { ok: false, status: 409, error: 'Scene ini sedang dibuat — tunggu hasilnya dulu.' }
     }
@@ -388,6 +437,8 @@ export function finalisasiStopBatch(batchId: number): void {
       "SELECT * FROM animasi_batch_scene WHERE batch_id = ? AND status = 'generating'",
     ).all(batchId) as SceneRow[]
     for (const scene of yatim) {
+      // Lease segar = run lain masih memproses scene ini; jangan vonis.
+      if (umurLeaseSceneMs(scene.updated_at) < LEASE_SCENE_BASI_MS) continue
       const pesan = scene.upstream_job_id
         ? 'Dihentikan operator; job sudah dibuat di ARKX Nxbot sehingga saldo belum direfund — tekan Retry untuk memeriksa/mengambil job yang sama tanpa potong saldo baru.'
         : scene.usage_id
@@ -751,11 +802,12 @@ async function prosesScene(
         (bersihWatermark.reason ? ` — ${String(bersihWatermark.reason).slice(0, 160)}` : ''),
       )
     }
-    if (!bersihWatermark || !bersihWatermark.applied || bersihWatermark.terverifikasi === false) {
+    if (!bersihWatermark || !bersihWatermark.applied || bersihWatermark.terverifikasi !== true) {
       const sebab = galatWatermark || String(bersihWatermark?.reason || 'hasil cleaning tidak terverifikasi bersih').slice(0, 200)
       simpanScene(scene.id, {
         status: 'error',
         final_url: '',
+        watermark_bersih: 0,
         error: `Watermark scene ini belum berhasil dibersihkan (${sebab}), jadi video berwatermark tidak disimpan untuk diunduh. Saldo belum direfund — tekan Retry untuk mengulang finishing job yang sama tanpa potong saldo baru.`,
       })
       return
@@ -834,7 +886,7 @@ async function prosesScene(
     // Watermark sudah gerbang keras di atas; peringatan tersisa hanya
     // dialog yang benar-benar anomali sesudah retry.
     const peringatan = peringatanDialog
-    simpanScene(scene.id, { status: 'done', video_url: hasilUrl || scene.video_url || '', final_url: finalUrl, error: peringatan, prompt_override: '' })
+    simpanScene(scene.id, { status: 'done', video_url: hasilUrl || scene.video_url || '', final_url: finalUrl, watermark_bersih: 1, error: peringatan, prompt_override: '' })
   } catch (e: any) {
     const pesanMentah = String(e?.message || e || 'Gagal membuat video')
     // Refund hanya bila job belum pernah dibuat (kalau sudah, keputusan refund
@@ -901,23 +953,37 @@ async function prosesBatch(batch: BatchRow): Promise<void> {
   // bersamaan di akun berbeda), bukan cap tetap 3 yang menyisakan satu
   // lane menganggur. Lane sibuk tetap ditunggu di prosesScene.
   const konkurensi = Math.max(1, Math.min(nexabotSessionParallelism() || 1, input.scenes.length || 1))
-  const jalankanScene = async (scene: SceneRow) => {
-    if (batchBerhenti(batch.id)) return
+  const jalankanScene = async (scene: SceneRow): Promise<'selesai' | 'milik-lain'> => {
+    if (batchBerhenti(batch.id)) return 'selesai'
     // Klaim sungguhan sebelum proses: scene antre hanya dimenangkan satu
-    // pemroses. Scene generating (resume berjob/berusage) lanjut seperti
-    // sebelumnya tanpa klaim ulang.
-    if (scene.status === 'queued' && !klaimSceneUntukProses(scene.id)) return
-    if (scene.status === 'generating' && !scene.upstream_job_id && !scene.usage_id
-      && !(scene.prompt_override || (scene.upaya_safety ?? 0) > 0 || (scene.upaya_dialog ?? 0) > 0)) {
-      // Sisa restart tanpa jejak job DAN tanpa state retry tersimpan:
-      // tidak bisa dilacak → gagal (tanpa refund, karena tidak ada
-      // usage yang tercatat untuk direfund di sini). Scene di tengah
-      // retry safety/dialog punya state tersimpan dan dilanjutkan
-      // prosesScene dari tingkat/prompt persisnya.
-      simpanScene(scene.id, { status: 'error', error: 'Job sebelumnya tidak bisa dilacak setelah restart. Silakan Retry scene ini.' })
-      return
+    // pemroses (lease token + heartbeat).
+    if (scene.status === 'queued' && !klaimSceneUntukProses(scene.id)) return 'milik-lain'
+    if (scene.status === 'generating') {
+      // Scene generating hanya diambil alih bila lease-nya BASI (pemilik
+      // mati/restart). Lease segar = run lain sedang memprosesnya
+      // (tunggu lane/submit/poll, belum ada job/usage tercatat) — dulu
+      // scene seperti ini divonis "tidak bisa dilacak setelah restart"
+      // padahal tidak ada restart (live 2026-12-27 scene 1-4+6).
+      if (!ambilAlihSceneGenerating(scene)) return 'milik-lain'
+      if (!scene.upstream_job_id && scene.usage_id) {
+        // Sudah terpotong tetapi job tidak tercatat dan pemilik lama
+        // benar-benar mati: ambigu (job mungkin terbentuk tanpa id),
+        // jangan submit ulang diam-diam — error rekonsiliasi/admin.
+        simpanScene(scene.id, { status: 'error', error: 'Job sebelumnya tidak bisa dilacak setelah restart. Saldo belum direfund — hubungi admin sebelum mengulang agar tidak dobel.' })
+        return 'selesai'
+      }
+      // Tanpa job DAN tanpa usage (atau berjob untuk resume poll, atau
+      // state retry safety/dialog tersimpan): lanjutkan otomatis dari
+      // sini — retry manual bukan syarat normal.
     }
-    await prosesScene(batch, scene, input, admin)
+    const detak = setInterval(() => { try { detakLeaseScene(scene.id) } catch { /* abaikan */ } }, 20_000)
+    detak.unref?.()
+    try {
+      await prosesScene(batch, scene, input, admin)
+    } finally {
+      clearInterval(detak)
+    }
+    return 'selesai'
   }
 
   // Pindai ulang antrean + finalisasi atomik: scene gagal yang
@@ -935,13 +1001,17 @@ async function prosesBatch(batch: BatchRow): Promise<void> {
     }
     const antrean = db.prepare("SELECT * FROM animasi_batch_scene WHERE batch_id = ? AND status IN ('queued','generating') ORDER BY idx").all(batch.id) as SceneRow[]
     if (antrean.length > 0) {
+      let adaMilikLain = false
       const pekerja = async () => {
         while (antrean.length > 0) {
           const scene = antrean.shift() as SceneRow
-          await jalankanScene(scene)
+          if (await jalankanScene(scene) === 'milik-lain') adaMilikLain = true
         }
       }
       await Promise.all(Array.from({ length: Math.min(konkurensi, antrean.length || 1) }, pekerja))
+      // Scene milik run lain (lease segar): tunggu sebentar sebelum
+      // pindai ulang, jangan spin memvonis/mengulang antrean yang sama.
+      if (adaMilikLain) await tidur(5_000)
       // Antrean snapshot habis, tetapi retry bisa masuk selama drain;
       // putaran berikut memindai ulang sebelum finalisasi apa pun.
       continue
@@ -953,10 +1023,10 @@ async function prosesBatch(batch: BatchRow): Promise<void> {
     }
 
     const semua = db.prepare('SELECT * FROM animasi_batch_scene WHERE batch_id = ? ORDER BY idx').all(batch.id) as SceneRow[]
-    const selesai = semua.filter((x) => x.status === 'done' && x.final_url)
+    const selesai = semua.filter((x) => x.status === 'done' && x.final_url && x.watermark_bersih === 1)
     if (semua.length === 0 || selesai.length !== semua.length) {
       const hasil = cobaFinalisasiBatch(batch.id, (scenes) => {
-        const jadi = scenes.filter((x) => x.status === 'done' && x.final_url).length
+        const jadi = scenes.filter((x) => x.status === 'done' && x.final_url && x.watermark_bersih === 1).length
         const gagal = scenes.filter((x) => x.status === 'error').length
         return {
           status: 'failed',
@@ -1043,7 +1113,7 @@ export function startAnimasiWorker(): void {
 /** Gabungkan scene doneyg jadi dari batch selesai/gagal (endpoint Gabungkan). */
 export async function gabungBatchSelesai(batchId: number): Promise<string> {
   const semua = db.prepare('SELECT * FROM animasi_batch_scene WHERE batch_id = ? ORDER BY idx').all(batchId) as SceneRow[]
-  const selesai = semua.filter((x) => x.status === 'done' && x.final_url)
+  const selesai = semua.filter((x) => x.status === 'done' && x.final_url && x.watermark_bersih === 1)
   if (selesai.length < 2) throw new Error('Minimal 2 scene selesai untuk digabung')
   const buffers: Buffer[] = []
   for (const x of selesai) buffers.push(await ambilBuffer(x.final_url))

@@ -34,6 +34,7 @@ import {
   DRACIN_TROPE_KATALOG,
   susunPromptVideoDracinBaru,
   gantiPlaceholderTokoh,
+  bersihkanPlaceholderDracin,
   validasiRencanaDracin,
   validasiSceneDracin,
   bangunSceneDracin,
@@ -346,8 +347,8 @@ export default function DracinPage() {
         // Prompt yang sudah jadi ikut dipulihkan supaya tidak perlu menulis
         // ulang lewat Gemini (dan lanjut episode punya frame akhir).
         if (tersimpan?.rencana && Array.isArray(tersimpan?.scenes) && tersimpan.scenes.length) {
-          setDracinRencana(tersimpan.rencana);
-          setDracinScenes(tersimpan.scenes);
+          setDracinRencana(bersihkanPlaceholderDracin(tersimpan.rencana, tersimpan.tokoh));
+          setDracinScenes(bersihkanPlaceholderDracin(tersimpan.scenes, tersimpan.tokoh));
           const rencanaPulih = tersimpan.rencana as DracinRencana;
           const rasioPulih = (() => { try { return localStorage.getItem('arkxHealthDracinRatio'); } catch { return null; } })();
           const rasioFix: '9:16' | '16:9' = rasioPulih === '16:9' ? '16:9' : '9:16';
@@ -355,13 +356,13 @@ export default function DracinPage() {
             const lokasi = (rencanaPulih.locations || []).find((l) => l.id === s.locationId);
             const dialog = (s.lines || []).map((l) => {
               const pembicara = (tersimpan.tokoh as DracinTokoh[]).find((t) => t.id === l.who);
-              return `${pembicara ? pembicara.nama : l.who}: "${gantiPlaceholderTokoh(l.text, dracinTokoh)}"`;
+              return `${pembicara ? pembicara.nama : l.who}: "${gantiPlaceholderTokoh(l.text, tersimpan.tokoh)}"`;
             }).join(' ');
             return {
               scene: s.no,
               role: s.purpose || 'Drama',
               voiceover: dialog,
-              visual: gantiPlaceholderTokoh(s.beat, dracinTokoh),
+              visual: gantiPlaceholderTokoh(s.beat, tersimpan.tokoh),
               video_prompt: susunPromptVideoDracinBaru(s, lokasi, tersimpan.tokoh, rasioFix,
                 (s.cast || []).filter((id) => sheetPulih.images[id] && !sheetPulih.nonaktif.includes(id))),
             };
@@ -1442,7 +1443,7 @@ export default function DracinPage() {
           else catatanRencana = masalah.join('\n');
         }
         if (!rencana) throw new Error('Rencana cerita belum bisa dibuat.');
-        setDracinRencana(rencana);
+        setDracinRencana(bersihkanPlaceholderDracin(rencana, dracinTokoh));
         setDracinLokasi(rencana.locations);
       }
       setDracinStatus('Menulis scene 1–3…');
@@ -1451,7 +1452,7 @@ export default function DracinPage() {
       const akhir3 = batch1.find((s) => s.no === 3)?.endStateEn || '';
       const batch2 = await tulisSceneDracinBatch([4, 5, 6], rencana, akhir3, ringkasanSceneDracin(batch1));
       const semua = [...batch1, ...batch2].sort((a, b) => a.no - b.no);
-      setDracinScenes(semua);
+      setDracinScenes(bersihkanPlaceholderDracin(semua, dracinTokoh));
       petakanSceneDracinKeOmni(semua, rencana);
       simpanRiwayatDracin(dracinCerita, dracinTokoh, rencana.locations, dracinEpisode, rencana, semua);
     } catch (e: any) {
@@ -1488,14 +1489,14 @@ export default function DracinPage() {
       const narasiScene6 = (scene6Lalu.narasi || []).map((n) => n.text).filter(Boolean).join(' ');
       const konteksWajibLalu = [
         dracinRencana?.premisTrope ? `- premisTrope: ${dracinRencana.premisTrope}` : '',
-        dracinRencana?.lukaTokoh ? `- lukaTokoh: ${dracinRencana.lukaTokoh}` : '',
-        dracinRencana?.rahasia ? `- rahasia: ${dracinRencana.rahasia}` : '',
-        dracinRencana?.musuhDekat ? `- musuhDekat: ${dracinRencana.musuhDekat}` : '',
-        dracinRencana?.acaraTenggat ? `- acaraTenggat: ${dracinRencana.acaraTenggat}` : '',
-        dracinRencana?.janjiCerita ? `- janjiCerita: ${dracinRencana.janjiCerita}` : '',
-        dracinRencana?.penghinaan ? `- penghinaan: ${dracinRencana.penghinaan}` : '',
-        dracinRencana?.taruhan ? `- taruhan: ${dracinRencana.taruhan}` : '',
-        dracinRencana?.cliffhangerAkhir ? `- cliffhangerAkhir: ${dracinRencana.cliffhangerAkhir}` : '',
+        dracinRencana?.lukaTokoh ? `- lukaTokoh: ${gantiPlaceholderTokoh(dracinRencana.lukaTokoh, dracinTokoh)}` : '',
+        dracinRencana?.rahasia ? `- rahasia: ${gantiPlaceholderTokoh(dracinRencana.rahasia, dracinTokoh)}` : '',
+        dracinRencana?.musuhDekat ? `- musuhDekat: ${gantiPlaceholderTokoh(dracinRencana.musuhDekat, dracinTokoh)}` : '',
+        dracinRencana?.acaraTenggat ? `- acaraTenggat: ${gantiPlaceholderTokoh(dracinRencana.acaraTenggat, dracinTokoh)}` : '',
+        dracinRencana?.janjiCerita ? `- janjiCerita: ${gantiPlaceholderTokoh(dracinRencana.janjiCerita, dracinTokoh)}` : '',
+        dracinRencana?.penghinaan ? `- penghinaan: ${gantiPlaceholderTokoh(dracinRencana.penghinaan, dracinTokoh)}` : '',
+        dracinRencana?.taruhan ? `- taruhan: ${gantiPlaceholderTokoh(dracinRencana.taruhan, dracinTokoh)}` : '',
+        dracinRencana?.cliffhangerAkhir ? `- cliffhangerAkhir: ${gantiPlaceholderTokoh(dracinRencana.cliffhangerAkhir, dracinTokoh)}` : '',
         narasiScene6 ? `- narasi scene 6: "${narasiScene6}"` : '',
       ].filter(Boolean).join('\n');
       const parsed = await callGeminiAPI(
@@ -1520,13 +1521,13 @@ export default function DracinPage() {
       if (dracinLokasi.length) rencana.locations = dracinLokasi;
       const masalah = validasiRencanaDracin(rencana, dracinTokoh);
       if (masalah.length) throw new Error(`Rencana episode lanjutan belum valid: ${masalah.slice(0, 3).join('; ')}`);
-      setDracinRencana(rencana);
+      setDracinRencana(bersihkanPlaceholderDracin(rencana, dracinTokoh));
       setDracinLokasi(rencana.locations);
       setDracinStatus(`Menulis scene Episode ${episodeBaru}…`);
       const batch1 = await tulisSceneDracinBatch([1, 2, 3], rencana, terakhir.endStateEn, ringkasanLalu);
       const batch2 = await tulisSceneDracinBatch([4, 5, 6], rencana, batch1.find((s) => s.no === 3)?.endStateEn || '', `${ringkasanLalu}\n${ringkasanSceneDracin(batch1)}`);
       const semua = [...batch1, ...batch2].sort((a, b) => a.no - b.no);
-      setDracinScenes(semua);
+      setDracinScenes(bersihkanPlaceholderDracin(semua, dracinTokoh));
       setDracinEpisode(episodeBaru);
       clearOmniMerged();
       setOmniBatch([]);
@@ -1785,6 +1786,13 @@ export default function DracinPage() {
           }),
           aspectRatio: omniAspectRatio,
           model: 'omni_flash',
+          // Snapshot episode disimpan server bersama batch: reload /
+          // pindah perangkat memulihkan form + panel dari sini, bukan
+          // hanya localStorage browser ini.
+          episode: {
+            cerita: dracinCerita, tokoh: dracinTokoh, lokasi: dracinLokasi,
+            episode: dracinEpisode, rencana: dracinRencana, scenes: dracinScenes,
+          },
           duration: 15,
           // Kontrak server: array pasangan, urutan array = urutan cast
           // scene (cast boleh c2,c1) supaya referensi tidak bergeser.
@@ -1864,7 +1872,46 @@ export default function DracinPage() {
     if (batchId) {
       dracinBatchIdRef.current = batchId;
       pantauBatchServerDracin(batchId);
+      return;
     }
+    // Tidak ada batchId lokal (reload/browser baru): pulihkan batch
+    // dracin terakhir dari server + snapshot episodenya, supaya form
+    // dan panel hasil tidak kosong sesudah reload.
+    void (async () => {
+      try {
+        const res = await fetchBatchDracin('/api/dracin/batches', {
+          headers: { Authorization: `Bearer ${authToken}` },
+        }, 10_000);
+        const data = await res.json().catch(() => null);
+        const batch = data?.batches?.[0];
+        if (!res.ok || !batch?.id || dracinBatchIdRef.current) return;
+        const ep = batch.input?.episode;
+        if (ep?.cerita && Array.isArray(ep?.tokoh) && ep.tokoh.length) {
+          setDracinCerita(ep.cerita);
+          setDracinTokoh(ep.tokoh);
+          if (Array.isArray(ep.lokasi)) setDracinLokasi(ep.lokasi);
+          if (Number.isFinite(Number(ep.episode))) setDracinEpisode(Math.max(1, Number(ep.episode)));
+          if (ep.rencana) setDracinRencana(bersihkanPlaceholderDracin(ep.rencana, ep.tokoh));
+          if (Array.isArray(ep.scenes) && ep.scenes.length) {
+            const scenesBersih = bersihkanPlaceholderDracin(ep.scenes, ep.tokoh);
+            setDracinScenes(scenesBersih);
+            setOmniScenes(scenesBersih.map((sc: DracinScene) => ({
+              scene: sc.no,
+              role: sc.purpose || 'Drama',
+              voiceover: (sc.lines || []).map((l) => {
+                const pembicara = (ep.tokoh as DracinTokoh[]).find((t) => t.id === l.who);
+                return `${pembicara ? pembicara.nama : l.who}: "${gantiPlaceholderTokoh(l.text, ep.tokoh)}"`;
+              }).join(' '),
+              visual: gantiPlaceholderTokoh(sc.beat, ep.tokoh),
+              video_prompt: susunPromptVideoDracinBaru(sc, (ep.lokasi || []).find((l: DracinLokasi) => l.id === sc.locationId), ep.tokoh, omniAspectRatio),
+            })));
+          }
+        }
+        dracinBatchIdRef.current = batch.id;
+        try { localStorage.setItem('arkx-dracin.batchId', String(batch.id)); } catch {}
+        pantauBatchServerDracin(batch.id);
+      } catch { /* pemulihan opsional */ }
+    })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [authToken]);
 
@@ -2083,18 +2130,18 @@ export default function DracinPage() {
               )}
               {dracinRencana && (
                 <div className="mt-2 rounded-xl border border-indigo-100 bg-primary/10 p-3 text-xs leading-relaxed text-muted-foreground">
-                  <p>Inti cerita: <strong className="text-foreground">{dracinRencana.logline}</strong></p>
-                  {dracinRencana.penghinaan && <p className="mt-1"><strong className="text-foreground">Penghinaan:</strong> {dracinRencana.penghinaan}</p>}
-                  {dracinRencana.lukaTokoh && <p className="mt-1"><strong className="text-foreground">Luka tokoh:</strong> {dracinRencana.lukaTokoh}</p>}
-                  {dracinRencana.rahasia && <p className="mt-1"><strong className="text-foreground">Rahasia (penonton tahu duluan):</strong> {dracinRencana.rahasia}</p>}
-                  {dracinRencana.musuhDekat && <p className="mt-1"><strong className="text-foreground">Musuh dekat:</strong> {dracinRencana.musuhDekat}</p>}
-                  {dracinRencana.acaraTenggat && <p className="mt-1"><strong className="text-foreground">Acara tenggat:</strong> {dracinRencana.acaraTenggat}</p>}
-                  {dracinRencana.janjiCerita && <p className="mt-1"><strong className="text-foreground">Janji cerita:</strong> {dracinRencana.janjiCerita}</p>}
-                  {dracinRencana.taruhan && <p className="mt-1"><strong className="text-foreground">Taruhan:</strong> {dracinRencana.taruhan}</p>}
-                  {dracinRencana.cliffhangerAkhir && <p className="mt-1"><strong className="text-foreground">Cliffhanger Part 2:</strong> {dracinRencana.cliffhangerAkhir}</p>}
+                  <p>Inti cerita: <strong className="text-foreground">{gantiPlaceholderTokoh(dracinRencana.logline, dracinTokoh)}</strong></p>
+                  {dracinRencana.penghinaan && <p className="mt-1"><strong className="text-foreground">Penghinaan:</strong> {gantiPlaceholderTokoh(dracinRencana.penghinaan, dracinTokoh)}</p>}
+                  {dracinRencana.lukaTokoh && <p className="mt-1"><strong className="text-foreground">Luka tokoh:</strong> {gantiPlaceholderTokoh(dracinRencana.lukaTokoh, dracinTokoh)}</p>}
+                  {dracinRencana.rahasia && <p className="mt-1"><strong className="text-foreground">Rahasia (penonton tahu duluan):</strong> {gantiPlaceholderTokoh(dracinRencana.rahasia, dracinTokoh)}</p>}
+                  {dracinRencana.musuhDekat && <p className="mt-1"><strong className="text-foreground">Musuh dekat:</strong> {gantiPlaceholderTokoh(dracinRencana.musuhDekat, dracinTokoh)}</p>}
+                  {dracinRencana.acaraTenggat && <p className="mt-1"><strong className="text-foreground">Acara tenggat:</strong> {gantiPlaceholderTokoh(dracinRencana.acaraTenggat, dracinTokoh)}</p>}
+                  {dracinRencana.janjiCerita && <p className="mt-1"><strong className="text-foreground">Janji cerita:</strong> {gantiPlaceholderTokoh(dracinRencana.janjiCerita, dracinTokoh)}</p>}
+                  {dracinRencana.taruhan && <p className="mt-1"><strong className="text-foreground">Taruhan:</strong> {gantiPlaceholderTokoh(dracinRencana.taruhan, dracinTokoh)}</p>}
+                  {dracinRencana.cliffhangerAkhir && <p className="mt-1"><strong className="text-foreground">Cliffhanger Part 2:</strong> {gantiPlaceholderTokoh(dracinRencana.cliffhangerAkhir, dracinTokoh)}</p>}
                   <div className="mt-2 grid gap-1">
                     {dracinRencana.scenes.map((sc) => (
-                      <p key={sc.no}><strong className="text-foreground">Scene {sc.no} · {sc.purpose}</strong> — emosi: {sc.emosi}; aksi: {sc.aksi}; turn: {sc.turn}</p>
+                      <p key={sc.no}><strong className="text-foreground">Scene {sc.no} · {sc.purpose}</strong> — emosi: {gantiPlaceholderTokoh(sc.emosi, dracinTokoh)}; aksi: {gantiPlaceholderTokoh(sc.aksi, dracinTokoh)}; turn: {gantiPlaceholderTokoh(sc.turn, dracinTokoh)}</p>
                     ))}
                   </div>
                 </div>
@@ -2118,14 +2165,14 @@ export default function DracinPage() {
                       <div key={scene.no} className="rounded-xl border border-border bg-surface p-3">
                         <p className="text-sm font-extrabold text-foreground">Scene {scene.no} · {scene.purpose}</p>
                         <p className="text-[11px] font-bold text-indigo-600 mt-0.5">Lokasi: {lokasi?.nama || scene.locationId}</p>
-                        <p className="text-xs text-muted-foreground mt-1 leading-relaxed">{scene.beat}</p>
-                        {(scene.emosi || scene.aksi || scene.turn) && <p className="text-[11px] text-indigo-700 mt-1 leading-relaxed">Emosi: {scene.emosi} · Aksi: {scene.aksi} · Turn: {scene.turn}</p>}
+                        <p className="text-xs text-muted-foreground mt-1 leading-relaxed">{gantiPlaceholderTokoh(scene.beat, dracinTokoh)}</p>
+                        {(scene.emosi || scene.aksi || scene.turn) && <p className="text-[11px] text-indigo-700 mt-1 leading-relaxed">Emosi: {gantiPlaceholderTokoh(scene.emosi || '', dracinTokoh)} · Aksi: {gantiPlaceholderTokoh(scene.aksi || '', dracinTokoh)} · Turn: {gantiPlaceholderTokoh(scene.turn || '', dracinTokoh)}</p>}
                         {(scene.narasi || []).map((n, i) => (
-                          <p key={`n${i}`} className="text-xs mt-1 leading-relaxed"><span className="font-bold text-amber-700">Narator</span> <span className="font-mono text-muted-foreground">({n.start}–{n.end} dtk)</span>: <span className="text-foreground italic">“{n.text}”</span></p>
+                          <p key={`n${i}`} className="text-xs mt-1 leading-relaxed"><span className="font-bold text-amber-700">Narator</span> <span className="font-mono text-muted-foreground">({n.start}–{n.end} dtk)</span>: <span className="text-foreground italic">“{gantiPlaceholderTokoh(n.text, dracinTokoh)}”</span></p>
                         ))}
                         <div className="mt-2 space-y-1">
                           {scene.beats.map((b, i) => (
-                            <p key={i} className="text-xs text-muted-foreground leading-relaxed"><span className="font-mono font-bold text-foreground">{Number.isInteger(b.start) ? b.start : b.start.toFixed(1)}–{Number.isInteger(b.end) ? b.end : b.end.toFixed(1)} dtk:</span> {b.en}</p>
+                            <p key={i} className="text-xs text-muted-foreground leading-relaxed"><span className="font-mono font-bold text-foreground">{Number.isInteger(b.start) ? b.start : b.start.toFixed(1)}–{Number.isInteger(b.end) ? b.end : b.end.toFixed(1)} dtk:</span> {gantiPlaceholderTokoh(b.en, dracinTokoh)}</p>
                           ))}
                         </div>
                         {scene.lines.length > 0 && (
@@ -2133,7 +2180,7 @@ export default function DracinPage() {
                             {scene.lines.map((l, i) => {
                               const pembicara = dracinTokoh.find((t) => t.id === l.who);
                               return (
-                                <p key={i} className="text-xs leading-relaxed"><span className="font-bold text-indigo-700">{pembicara ? pembicara.nama : l.who}</span> <span className="font-mono text-muted-foreground">({l.start}–{l.end} dtk)</span>: <span className="text-foreground">“{l.text}”</span></p>
+                                <p key={i} className="text-xs leading-relaxed"><span className="font-bold text-indigo-700">{pembicara ? pembicara.nama : l.who}</span> <span className="font-mono text-muted-foreground">({l.start}–{l.end} dtk)</span>: <span className="text-foreground">“{gantiPlaceholderTokoh(l.text, dracinTokoh)}”</span></p>
                               );
                             })}
                           </div>

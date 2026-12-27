@@ -46,20 +46,29 @@ function publik(row: any) {
   let input: unknown = null
   try { input = row.input_json ? JSON.parse(row.input_json) : null } catch { input = null }
   const scenes = db.prepare('SELECT * FROM animasi_batch_scene WHERE batch_id = ? ORDER BY idx').all(row.id) as any[]
+  // Gerbang watermark sama untuk semua jalur (member+admin): final_url
+  // tanpa bukti bersih tidak diserahkan, video_url mentah upstream
+  // berwatermark tidak pernah jadi fallback unduh, gabungan lama dari
+  // scene belum bersih disembunyikan.
+  const adaBelumBersih = scenes.some((x) => x.status === 'done' && x.final_url && x.watermark_bersih !== 1)
+  const sceneBersih = scenes.filter((x) => x.status === 'done' && x.final_url && x.watermark_bersih === 1)
   return {
     id: row.id,
     status: row.status,
     error: row.error || '',
-    merged_url: row.merged_url || '',
+    merged_url: row.merged_url && !adaBelumBersih && sceneBersih.length >= 2 ? row.merged_url : '',
     created_at: row.created_at,
     updated_at: row.updated_at,
     input,
     scenes: scenes.map((x) => ({
       idx: x.idx,
-      status: x.status,
-      error: x.error || '',
-      final_url: x.final_url || '',
-      video_url: x.video_url || '',
+      status: x.status === 'done' && x.final_url && x.watermark_bersih !== 1 ? 'error' : x.status,
+      error: x.status === 'done' && x.final_url && x.watermark_bersih !== 1
+        ? 'Hasil lama scene ini belum terbukti bersih watermark — tekan Ulangi untuk finishing ulang tanpa potong saldo baru.'
+        : (x.error || ''),
+      final_url: x.watermark_bersih === 1 ? (x.final_url || '') : '',
+      watermark_bersih: x.watermark_bersih === 1,
+      video_url: '',
     })),
   }
 }

@@ -497,6 +497,29 @@ export function gantiPlaceholderTokoh(teks: string, tokoh: DracinTokoh[]): strin
   })
 }
 
+/**
+ * Substitusi placeholder di SEMUA teks scene/rencana (shot list, aksi,
+ * emosi, turn, beat, narasi, dialog, blocking, end state) — bukan hanya
+ * dialog. Live 2026-12-27: dialog sudah nama benar tetapi shot list
+ * scene 1-4 + baris aksi scene 4 masih menampilkan {c1}/{c2}/{c3}
+ * mentah di panel karena field itu dirender apa adanya.
+ */
+export function bersihkanPlaceholderDracin<T>(nilai: T, tokoh: DracinTokoh[]): T {
+  if (typeof nilai === 'string') return gantiPlaceholderTokoh(nilai, tokoh) as T
+  if (Array.isArray(nilai)) return nilai.map((x) => bersihkanPlaceholderDracin(x, tokoh)) as T
+  if (nilai && typeof nilai === 'object') {
+    const hasil: Record<string, unknown> = {}
+    for (const [k, v] of Object.entries(nilai as Record<string, unknown>)) {
+      // cast/who/locationId adalah id struktural, bukan teks tampil.
+      hasil[k] = k === 'cast' || k === 'who' || k === 'locationId' || k === 'id'
+        ? v
+        : bersihkanPlaceholderDracin(v, tokoh)
+    }
+    return hasil as T
+  }
+  return nilai
+}
+
 const NEGATIVE_PROMPT_DRACIN = (setting: string, antiKafe: boolean): string =>
   `NEGATIVE PROMPT (strict): loud music over dialogue, singing, lyrics, silent intro; Mandarin or Chinese speech, foreign dialogue, improvised words, off-screen voices; text, subtitles, captions, logos, watermarks, timecode, frame numbers, name labels, lower thirds, HUD, camera overlay, readable shop signs/glass/paper, letters or numbers in frame, stamp or seal on skin/hand/body; extra/background people, crowds, unlisted characters; wrong speaker, listener lips moving, lips moving during narrator voiceover, two talking at once, speaking while crying or sobbing; face/hairstyle/outfit changing, swapped faces, non-Indonesian people, East Asian costumes or Chinese sets; location change, objects appearing/vanishing; one continuous shot, morphing, dissolving, crossfade, fade in/out, black frames, face warp in push-in; looping, freezing, glitches; distorted faces, deformed hands, extra fingers, blurry, cartoon, anime, CGI; anything not belonging to ${setting}.${antiKafe ? ' NO cafe, NO coffee shop, NO warung kopi, NO calm cafe conversation, NO smiling relaxed chat, NO coffee cups — a staged tense formal scene, not a friendly chat.' : ''}`
 
@@ -1053,7 +1076,7 @@ export function bangunSceneDracin(
     if (id && dikenal(id) && !cast.includes(id)) cast.push(id)
   }
   lines.forEach((l) => tambahCast(l.who))
-  const teksVisual = [mentah.shot_en, mentah.blocking_en, mentah.end_state_en]
+  const teksVisual: string = [mentah.shot_en, mentah.blocking_en, mentah.end_state_en]
     .concat(beats.map((b) => b.en)).join(' ')
   ;(teksVisual.match(/\{(c\d+)\}/g) || []).forEach((x) => tambahCast(x.slice(1, -1)))
   const scene: DracinScene = {
@@ -1081,7 +1104,7 @@ export function bangunSceneDracin(
     lines,
     endStateEn: String(mentah.end_state_en || rencanaScene.keluar || rencanaScene.beat),
   }
-  return normalisasiSceneDracin(scene)
+  return normalisasiSceneDracin(tokoh?.length ? bersihkanPlaceholderDracin(scene, tokoh) : scene)
 }
 
 // ============================================================================

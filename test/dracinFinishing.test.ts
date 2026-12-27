@@ -155,7 +155,7 @@ test('watermark dracin: remover khusus Gemini, gagal = gerbang keras tanpa final
   assert.match(workerSource, /cleanVideoWatermark\(videoBuf, \{ bergerak: true, geminiKhusus: true \}\)/, 'Animasi + Drama Cina remover khusus Gemini')
   // Live 27Des hasil masih berwatermark: applied=false/tidak
   // terverifikasi tidak lagi jadi peringatan + simpan apa adanya.
-  assert.match(workerSource, /!bersihWatermark\.applied \|\| bersihWatermark\.terverifikasi === false/)
+  assert.match(workerSource, /!bersihWatermark\.applied \|\| bersihWatermark\.terverifikasi !== true/)
   assert.match(workerSource, /video berwatermark tidak disimpan untuk diunduh/)
   assert.match(workerSource, /status: 'error',\s+final_url: '',/)
   assert.doesNotMatch(workerSource, /Video tetap disimpan apa adanya/)

@@ -943,6 +943,20 @@ for (const [col, ddl] of [
   ['upaya_safety', "ALTER TABLE animasi_batch_scene ADD COLUMN upaya_safety INTEGER NOT NULL DEFAULT 0"],
   ['upaya_dialog', "ALTER TABLE animasi_batch_scene ADD COLUMN upaya_dialog INTEGER NOT NULL DEFAULT 0"],
   ['prompt_override', "ALTER TABLE animasi_batch_scene ADD COLUMN prompt_override TEXT NOT NULL DEFAULT ''"],
+  // Lease klaim scene: token pemroses + heartbeat updated_at. Scene
+  // 'generating' tanpa job/usage TIDAK boleh divonis hilang hanya karena
+  // dipindai ulang (live 2026-12-27 scene 1-4+6 divonis "tidak bisa
+  // dilacak setelah restart" padahal tidak ada restart di tengah batch:
+  // klaim queued->generating tidak meninggalkan jejak pemilik, jadi
+  // pemindai berikutnya mengira scene yatim). Lease segar = masih
+  // diproses pemiliknya; lease basi = resume otomatis.
+  ['klaim_token', "ALTER TABLE animasi_batch_scene ADD COLUMN klaim_token TEXT NOT NULL DEFAULT ''"],
+  // Bukti gerbang watermark lolos (applied + terverifikasi bersih).
+  // final_url lama sebelum gerbang keras (default 0) TIDAK boleh
+  // diunduh/digabung/ditampilkan — itulah hasil berwatermark yang
+  // masih terlihat pengguna. Scene seperti itu di-retry finishing
+  // (rekonsiliasi job sama) sampai flag ini 1.
+  ['watermark_bersih', "ALTER TABLE animasi_batch_scene ADD COLUMN watermark_bersih INTEGER NOT NULL DEFAULT 0"],
 ] as const) {
   if (!sceneColumns.some((c) => c.name === col)) db.exec(ddl)
 }

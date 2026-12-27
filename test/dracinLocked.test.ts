@@ -70,7 +70,7 @@ test('LOCKED audit transkrip: toleran ASR, anomali nyata tetap gagal', async () 
 test('LOCKED watermark: gerbang keras, tidak ada final_url berwatermark', () => {
   const worker = baca('server/lib/animasiWorker.ts')
   assert.match(worker, /cleanVideoWatermark\(videoBuf, \{ bergerak: true, geminiKhusus: true \}\)/)
-  assert.match(worker, /!bersihWatermark\.applied \|\| bersihWatermark\.terverifikasi === false/)
+  assert.match(worker, /!bersihWatermark\.applied \|\| bersihWatermark\.terverifikasi !== true/)
   assert.match(worker, /video berwatermark tidak disimpan untuk diunduh/)
   assert.doesNotMatch(worker, /Video tetap disimpan apa adanya/)
 })
@@ -81,5 +81,69 @@ test('LOCKED resume restart: state retry dipersist + dilanjutkan', () => {
   assert.ok(db.includes('upaya_safety') && db.includes('upaya_dialog') && db.includes('prompt_override'))
   assert.match(worker, /upaya_safety: upayaSafety \+ 1, prompt_override: promptLembut/)
   assert.match(worker, /upaya_dialog: upayaDialog \+ 1, prompt_override: promptKunci/)
-  assert.match(worker, /scene\.prompt_override \|\| \(scene\.upaya_safety/)
+  assert.match(worker, /ambilAlihSceneGenerating\(scene\)/, 'resume hanya sesudah lease basi, state retry dilanjutkan prosesScene')
+})
+
+// 7. Placeholder di shot list/aksi/beat/narasi panel (live 17:33 scene
+//    1-4): substitusi menyeluruh di sumber scene + semua teks tampil.
+test('LOCKED placeholder shot list/aksi dibersihkan menyeluruh, panel tidak render mentah', async () => {
+  const { bangunSceneDracin, bersihkanPlaceholderDracin } = await import('../src/lib/dracinBaru.ts')
+  const scene = bangunSceneDracin({
+    no: 4, emosi: '{c1} menahan marah', aksi: '{c3} menunjuk {c1}', turn: '{c2} maju',
+    shot_en: 'wide {c1} {c2} {c3}', blocking_en: '{c3} opposite {c1}',
+    beats: [{ start: 0, end: 15, en: '{c2} shields {c1} from {c3}' }],
+    lines: [{ who: 'c1', start: 0, end: 4, text: 'Cukup, {c3}.' }],
+    narasi: [{ start: 12, end: 14, text: 'Aula menahan napas untuk {c1}.' }],
+    end_state_en: '{c3} kneels before {c1}',
+  }, { no: 4, locationId: 'L1', cast: ['c1'], beat: '{c1} di aula', purpose: 'power flip', emosi: '', aksi: '', turn: '', masuk: '', infoBaru: '', keluar: '' } as any, TOKOH)
+  assert.ok(scene)
+  assert.doesNotMatch(JSON.stringify(scene), /\{c[123]\}/, 'tidak ada placeholder mentah di scene terbangun')
+  assert.deepEqual(scene!.cast, ['c1', 'c2', 'c3'], 'cast struktural tetap id')
+  assert.doesNotMatch(JSON.stringify(bersihkanPlaceholderDracin({ scenes: [{ aksi: '{c2} berlari' }] }, TOKOH)), /\{c[123]\}/)
+  const panel = baca('src/pages/DracinPage.tsx')
+  for (const mentah of ['{scene.beat}', '{scene.emosi}', '{scene.aksi}', '{scene.turn}', '{b.en}', '{n.text}', '{l.text}', '{sc.emosi}', '{sc.aksi}', '{sc.turn}']) {
+    assert.ok(!panel.includes(mentah), `panel tidak render mentah ${mentah}`)
+  }
+})
+
+// 8. Lease scene: generating lease segar tidak divonis hilang; lease basi
+//    diambil alih + resume otomatis (live 17:33 scene 1-4+6).
+test('LOCKED lease scene segar tidak diambil alih, basi diambil alih', () => {
+  const worker = baca('server/lib/animasiWorker.ts')
+  assert.match(worker, /ambilAlihSceneGenerating/)
+  assert.match(worker, /detakLeaseScene/)
+  assert.ok(!worker.includes("simpanScene(scene.id, { status: 'error', error: 'Job sebelumnya tidak bisa dilacak setelah restart. Silakan Retry scene ini.' })"),
+    'vonis hilang tanpa cek lease/job/usage tidak boleh kembali')
+})
+
+// 9. Persistensi: snapshot episode di server + pemulihan daftar batch +
+//    Hasil Saya memuat scene/gabungan dracin dari server.
+test('LOCKED episode persist di server dan Hasil Saya memuat dracin server', () => {
+  assert.match(baca('server/routes/dracin.ts'), /episode:/)
+  assert.match(baca('src/pages/DracinPage.tsx'), /episode: \{/)
+  assert.match(baca('src/pages/DracinPage.tsx'), /fetchBatchDracin\('\/api\/dracin\/batches'/)
+  assert.match(baca('src/pages/Assets.tsx'), /dracin-server/)
+  assert.match(baca('src/pages/Assets.tsx'), /\/api\/dracin\/batches/)
+})
+
+
+// 10. Watermark semua jalur hasil (pengguna masih melihat watermark):
+//     merge hanya dari final_url terbukti bersih, final/gabungan lama
+//     tanpa bukti bersih tidak diserahkan, gerbang sama member+admin.
+test('LOCKED merge/download/Hasil Saya hanya dari bersih terverifikasi, paritas member-admin', () => {
+  const worker = baca('server/lib/animasiWorker.ts')
+  const merges = worker.match(/status === 'done' && x\.final_url[^\n]*/g) || []
+  assert.ok(merges.length >= 2, 'kedua jalur merge terdaftar')
+  for (const m of merges) assert.match(m, /watermark_bersih === 1/, `merge dari bersih saja: ${m}`)
+  assert.match(worker, /watermark_bersih: 1/, 'flag bersih hanya ditulis sesudah gerbang lolos')
+  // Paritas: cleaning tidak digerbang admin/member.
+  const blokBersih = worker.slice(worker.indexOf('cleanVideoWatermark(videoBuf'), worker.indexOf('videoBuf = bersihWatermark.buffer'))
+  assert.doesNotMatch(blokBersih, /\badmin\b/, 'gerbang watermark tidak membedakan admin/member')
+  for (const rute of ['server/routes/dracin.ts', 'server/routes/animasi.ts']) {
+    const isi = baca(rute)
+    assert.match(isi, /watermark_bersih === 1 \? \(x\.final_url/, `${rute}: final lama berwatermark disembunyikan`)
+    assert.match(isi, /video_url: ''/, `${rute}: video mentah upstream tidak diserahkan`)
+    assert.match(isi, /!adaBelumBersih/, `${rute}: gabungan lama berwatermark disembunyikan`)
+  }
+  assert.match(baca('src/pages/Assets.tsx'), /sc\.final_url/, 'Hasil Saya hanya final_url dari API bersih')
 })

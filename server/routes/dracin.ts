@@ -125,23 +125,33 @@ function publik(row: any) {
   let input: unknown = null
   try { input = row.input_json ? JSON.parse(row.input_json) : null } catch { input = null }
   const scenes = db.prepare('SELECT * FROM animasi_batch_scene WHERE batch_id = ? ORDER BY idx').all(row.id) as any[]
+  const sceneBersih = scenes.filter((x) => x.status === 'done' && x.final_url && x.watermark_bersih === 1)
+  const adaBelumBersih = scenes.some((x) => x.status === 'done' && x.final_url && x.watermark_bersih !== 1)
   return {
     id: row.id,
     status: row.status,
     error: row.error || '',
-    merged_url: row.merged_url || '',
+    // Gabungan hanya diserahkan bila semua scene final-nya terbukti
+    // bersih; gabungan lama dari scene berwatermark disembunyikan.
+    merged_url: row.merged_url && !adaBelumBersih && sceneBersih.length >= 2 ? row.merged_url : '',
     created_at: row.created_at,
     updated_at: row.updated_at,
     input,
     scenes: scenes.map((x) => ({
       idx: x.idx,
-      status: x.status,
-      error: x.error || '',
+      error: x.status === 'done' && x.final_url && x.watermark_bersih !== 1
+        ? 'Hasil lama scene ini belum terbukti bersih watermark — tekan Ulangi untuk finishing ulang tanpa potong saldo baru.'
+        : (x.error || ''),
       // Download utama HANYA final_url (hasil bersih tanpa watermark +
       // finishing). video_url mentah upstream berwatermark sengaja tidak
       // diserahkan ke klien — dulu UI memakainya sebagai fallback unduh
       // sehingga scene yang final-nya belum jadi bisa diunduh berwatermark.
-      final_url: x.final_url || '',
+      // final_url lama tanpa bukti bersih (berwatermark) tidak
+      // diserahkan untuk diunduh/digabung/Hasil Saya; scene ditandai
+      // error supaya tombol Ulangi (finishing ulang) muncul.
+      final_url: x.watermark_bersih === 1 ? (x.final_url || '') : '',
+      watermark_bersih: x.watermark_bersih === 1,
+      status: x.status === 'done' && x.final_url && x.watermark_bersih !== 1 ? 'error' : x.status,
       video_url: '',
     })),
   }
@@ -219,6 +229,15 @@ router.post('/batches', authenticateToken, requireProDracin, (req: AuthRequest, 
       duration: DURASI_SCENE,
       mode: 'dracin',
       mediaByScene,
+      // Snapshot episode untuk pemulihan sesudah reload (batas ukuran
+      // supaya input_json tidak membengkak; snapshot rusak = abaikan).
+      episode: (() => {
+        try {
+          const ep = req.body?.episode
+          if (!ep || typeof ep !== 'object') return undefined
+          return JSON.stringify(ep).length <= 300_000 ? ep : undefined
+        } catch { return undefined }
+      })(),
     }
 
     const buat = db.transaction(() => {
@@ -238,7 +257,11 @@ router.post('/batches', authenticateToken, requireProDracin, (req: AuthRequest, 
 
 router.get('/batches', authenticateToken, requireProDracin, (req: AuthRequest, res: Response) => {
   const rows = db.prepare('SELECT * FROM animasi_batch WHERE user_id = ? ORDER BY id DESC LIMIT 20').all(req.user!.id) as any[]
-  res.json({ batches: rows.map(publik) })
+  // Hanya batch Drama Cina (tabel dipakai bersama ARKX Animasi).
+  const dracin = rows.filter((r) => {
+    try { return JSON.parse(r.input_json || '{}')?.mode === 'dracin' } catch { return false }
+  })
+  res.json({ batches: dracin.map(publik) })
 })
 
 router.get('/batches/:id', authenticateToken, requireProDracin, (req: AuthRequest, res: Response) => {
@@ -269,7 +292,7 @@ router.post('/batches/:id/retry-scene', authenticateToken, requireProDracin, (re
     // ulang untuk scene gagal lain tetap membuka retry scene ini.
     // Worker memindai ulang antrean, scene selesai tidak ditagih ulang.
     const semuaStatus = (db.prepare('SELECT status FROM animasi_batch_scene WHERE batch_id = ?').all(id) as any[]).map((x) => x.status)
-    const keputusan = bolehRetrySceneDracin(row.status, scene.status, semuaStatus)
+    const keputusan = bolehRetrySceneDracin(row.status, scene.status, semuaStatus, scene.watermark_bersih === 1)
     if (!keputusan.boleh) return res.status(409).json({ error: keputusan.alasan })
     // Antre ulang atomik + rencana uangnya:
     // - scene berbayar berjob (sukses tapi gagal unduh/simpan, timeout

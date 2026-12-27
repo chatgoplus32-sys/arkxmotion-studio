@@ -27,6 +27,7 @@ process.env.GEMINI_API_KEY = ''
 const db = (await import('../server/db.js')).default as any
 const dracinRoutes = (await import('../server/routes/dracin.js')).default
 const {
+  ambilAlihSceneGenerating,
   antrekanUlangSceneBatch,
   batchPerluDiproses,
   cobaFinalisasiBatch,
@@ -227,6 +228,8 @@ test('finalisasi stop menyembuhkan generating yatim (stop+restart) jadi error ya
     { status: 'generating', final_url: '' },
     { status: 'generating', usage_id: usageTanpaJob, final_url: '' },
   ])
+  // Yatim sesudah restart = lease basi (heartbeat berhenti >120 dtk).
+  db.prepare("UPDATE animasi_batch_scene SET updated_at = datetime('now', '-300 seconds') WHERE batch_id = ?").run(batchId)
   finalisasiStopBatch(batchId)
   const rows = db.prepare('SELECT * FROM animasi_batch_scene WHERE batch_id = ? ORDER BY idx').all(batchId) as any[]
   assert.deepEqual(rows.map((r) => r.status), ['error', 'stopped', 'done', 'error', 'error'])
@@ -262,6 +265,7 @@ test('sweep tick: batch final berantrean yatim dipilih, batch final bersih tidak
   assert.ok(!dipilih.includes(doneBersih))
   assert.ok(!dipilih.includes(stoppedBersih))
 
+  db.prepare("UPDATE animasi_batch_scene SET updated_at = datetime('now', '-300 seconds') WHERE batch_id = ?").run(stoppedYatim)
   finalisasiStopBatch(stoppedYatim)
   assert.ok(!batchPerluDiproses().map((b) => b.id).includes(stoppedYatim), 'sesudah sembuh tidak dipilih lagi')
 })
@@ -322,4 +326,17 @@ test('mode animasi (bolehSaatBatchJalan=false): batch jalan tetap 409, batch fai
     { ok: true, rencana: 'rekonsiliasi' },
   )
   assert.equal(bacaScene(jalan, 0).upstream_job_id, 'job-1')
+})
+
+
+test('lease scene: generating lease segar tidak diambil alih, lease basi diambil alih', () => {
+  const batchId = buatBatch('running', [{ status: 'generating', final_url: '' }])
+  const segar = bacaScene(batchId, 0)
+  assert.equal(ambilAlihSceneGenerating(segar), null, 'lease segar = milik run lain, jangan vonis/ambil')
+  db.prepare("UPDATE animasi_batch_scene SET updated_at = datetime('now', '-300 seconds') WHERE batch_id = ?").run(batchId)
+  const basi = bacaScene(batchId, 0)
+  const token = ambilAlihSceneGenerating(basi)
+  assert.ok(token, 'lease basi (pemilik mati) diambil alih untuk resume otomatis')
+  assert.equal(bacaScene(batchId, 0).klaim_token, token)
+  assert.equal(ambilAlihSceneGenerating(bacaScene(batchId, 0)), null, 'lease baru segar lagi')
 })

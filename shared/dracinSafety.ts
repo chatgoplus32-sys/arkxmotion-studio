@@ -343,8 +343,11 @@ export function bolehRetrySceneDracin(
   statusBatch: string,
   statusSceneTarget: string,
   statusSemuaScene: string[] = [],
+  watermarkBersih = true,
 ): KeputusanRetrySceneDracin {
-  if (statusSceneTarget === 'done') {
+  // Scene done lama tanpa bukti bersih watermark boleh diulang
+  // (finishing ulang job yang sama); done bersih tetap terkunci.
+  if (statusSceneTarget === 'done' && watermarkBersih) {
     return { boleh: false, alasan: 'Scene ini sudah selesai — tidak perlu diulang.' }
   }
   if (statusSceneTarget === 'generating' || statusSceneTarget === 'queued') {
