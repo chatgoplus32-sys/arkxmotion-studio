@@ -355,12 +355,12 @@ test('dua submit bersamaan memakai dua akun berbeda', async () => {
     tundaMs = 0
   }
 
-  const akunDipakai = diterima.slice(-2).map((x) => x.apiKey).sort()
-  assert.deepEqual(
-    akunDipakai,
-    [MASTER, KUNCI_A].sort(),
-    'dua submit yang datang bersamaan jatuh ke akun yang sama — submit kedua akan mengantre padahal akun lain kosong',
-  )
+  const akunDipakai = diterima.slice(-2).map((x) => x.apiKey)
+  // Rotasi round-robin: titik mulai bergeser tiap submit, jadi pasangan
+  // akunnya bisa berbeda — yang wajib adalah dua akun BERBEDA dari pool.
+  assert.equal(new Set(akunDipakai).size, 2,
+    'dua submit yang datang bersamaan jatuh ke akun yang sama — submit kedua akan mengantre padahal akun lain kosong')
+  for (const kunci of akunDipakai) assert.ok([MASTER, KUNCI_A, KUNCI_B].includes(kunci as string))
 })
 
 test('kunci server yang dikirim browser dilayani lane pool, jejaknya tetap dicatat', async () => {

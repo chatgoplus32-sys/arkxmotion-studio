@@ -21,6 +21,7 @@ import {
 import {
   acquireNexabotSubmitSlot,
   markNexabotJobRunning,
+  markNexabotLaneCooldown,
   nexabotLaneBusy,
   nexabotSubmitLaneKey,
 } from '../../shared/nexabotProxy.js'
@@ -365,9 +366,14 @@ export async function routeNextJob(): Promise<boolean> {
         continue
       }
       if (err?.status === 429) {
-        // Upstream sibuk, job tidak dibuat. Ruling: refund di sini (bukan
-        // sekadar melepas reservasi) karena orchestrator tidak menyimpan
-        // usage yang sama antar percobaan; refund mencegah saldo tertahan.
+        // Rate limit akun ini: pasang cooldown lane bersama (candidateSessions
+        // dan relay lama sama-sama melewatinya) dan majukan pointer rotasi,
+        // supaya job berikutnya mulai dari akun sehat berikutnya, bukan
+        // menembak akun yang baru kena 429 lagi. Tiket hanya dilepas
+        // reservasinya — tidak direfund selama job bisa dicoba session lain.
+        if (laneKey) markNexabotLaneCooldown(laneKey, (err.retryAfterSeconds || 20) * 1000)
+        const poolNumber = listSessions().map((s) => s.id).indexOf(session.id) + 1
+        if (poolNumber > 0) advancePoolPointer(poolNumber)
         if (usageId) releaseChargeTicket(usageId)
         continue
       }

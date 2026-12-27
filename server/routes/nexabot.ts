@@ -777,6 +777,9 @@ function lepasReservasi(accountId?: string | null) {
  * dari lane akun itu. `null` hanya untuk submit saat SEMUA akun sedang direservasi
  * submit lain yang belum dapat id job — tidak ada akun yang aman ditembak.
  */
+/** Penunjuk round-robin relay: submit baru mulai dari akun berikutnya. */
+let penunjukRotasiRelay = 0
+
 function pilihAkunServer(
   daftar: ServerAccount[],
   opts: { membuatJob?: boolean; jobId?: string; kunciSaja?: boolean; cookieSaja?: boolean; parallelPremium?: boolean },
@@ -792,10 +795,24 @@ function pilihAkunServer(
   // Akun bersesi cookie didahulukan: paket Unlimited hanya dihormati di jalur
   // web, jadi generate tidak memotong kredit upstream operator. Endpoint khusus
   // kunci membalik urutannya — akun tanpa API key tidak bisa melayaninya.
-  const urut = opts.kunciSaja
+  const terurut = opts.kunciSaja
     ? [...daftar].sort((a, b) => Number(!!b.apiKey) - Number(!!a.apiKey))
     : [...daftar].sort((a, b) => Number(!!b.cookie) - Number(!!a.cookie))
-  if (!opts.membuatJob) return urut[0] ?? null
+  if (!opts.membuatJob) return terurut[0] ?? null
+  // Rotasi titik mulai: tanpa ini setiap submit selalu mencoba akun pertama
+  // dan akun lain hanya dipakai saat akun pertama sibuk — akun pertama kena
+  // rate limit duluan padahal pool lain menganggur. Reservasi + lane tetap
+  // menjamin satu akun satu job, jadi job paralel tersebar ke akun berbeda.
+  // Rotasi hanya di dalam grup kredensial yang diutamakan (cookie untuk
+  // jalur web, API key untuk jalur khusus kunci), bukan seluruh daftar.
+  const grupUtama = terurut.filter((a) => (opts.kunciSaja ? a.apiKey : a.cookie))
+  const urut = grupUtama.length > 1
+    ? [
+        ...grupUtama.map((_, i) => grupUtama[(penunjukRotasiRelay + i) % grupUtama.length]),
+        ...terurut.filter((a) => !grupUtama.includes(a)),
+      ]
+    : terurut
+  if (grupUtama.length > 1) penunjukRotasiRelay = (penunjukRotasiRelay + 1) % grupUtama.length
 
   // Premium Generator unlimited parallel (ARKXVids 2.0): akun pertama yang
   // punya kredensial langsung dipakai — tanpa reservasi dan tanpa melihat

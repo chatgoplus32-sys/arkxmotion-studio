@@ -17,6 +17,7 @@ import {
   fetchNexabotUpstream,
   markNexabotJobFinished,
   markNexabotJobRunning,
+  markNexabotLaneCooldown,
   nexabotLaneBusy,
   nexabotSubmitLaneKey,
 } from '../../shared/nexabotProxy.js'
@@ -307,9 +308,16 @@ function notifikasi(userId: number, ok: boolean, message: string, link: string):
 // ── Klien API YT Short (kandidat API key pool server, lane-aware) ───────────
 interface Kandidat { account: ServerAccount; apiKey: string; laneKey: string }
 
+/** Penunjuk round-robin Shorts: submit mulai dari akun berikutnya. */
+let penunjukRotasiShorts = 0
+
 function kandidatApiKey(): Kandidat[] {
-  return serverAccounts()
-    .filter((a) => !!a.apiKey)
+  const akun = serverAccounts().filter((a) => !!a.apiKey)
+  const terputar = akun.length > 1
+    ? akun.map((_, i) => akun[(penunjukRotasiShorts + i) % akun.length])
+    : akun
+  if (akun.length > 1) penunjukRotasiShorts = (penunjukRotasiShorts + 1) % akun.length
+  return terputar
     .map((a) => ({
       account: a,
       apiKey: a.apiKey!,
@@ -354,7 +362,7 @@ async function submitYtShort(
           markNexabotJobRunning(kandidat.laneKey, jobId, { estSeconds: Number(json?.est_seconds) || null })
           return { jobId, kandidat }
         }
-        if (response.status === 429) { sibuk = true; continue }
+        if (response.status === 429) { markNexabotLaneCooldown(kandidat.laneKey); sibuk = true; continue }
         if (response.status === 402) { kreditHabis = true; continue }
         if (response.status === 401 || response.status === 403) { authDitolak = true; continue }
         // Penolakan pasti (400 dsb) — kandidat lain akan menolak hal yang sama.

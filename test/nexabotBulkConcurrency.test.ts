@@ -1,5 +1,5 @@
 // ─── Video bulk Affiliate Automation berjalan bersamaan ────────────────────
-// Setelan admin (app_settings / env NEXABOT_BULK_CONCURRENCY, default 2)
+// Setelan admin (app_settings / env NEXABOT_BULK_CONCURRENCY, default 4 = akun pool)
 // dan angka efektif yang dibatasi jumlah akun pool NexaBot.
 import { bersihkanTempDb } from './helpers/tempDb.ts'
 import test, { after } from 'node:test'
@@ -20,11 +20,11 @@ function hapusSetelan(): void {
   db.prepare('DELETE FROM app_settings WHERE key = ?').run(BULK_CONCURRENCY_SETTING)
 }
 
-test('bulk concurrency: default 2, simpan + baca kembali, batas 1..20 ditolak', () => {
+test('bulk concurrency: default 4 (semua lane pool), simpan + baca kembali, batas 1..20 ditolak', () => {
   hapusSetelan()
   delete process.env.NEXABOT_BULK_CONCURRENCY
   assert.equal(getNexabotBulkConcurrency(), BULK_CONCURRENCY_DEFAULT)
-  assert.equal(getNexabotBulkConcurrency(), 2)
+  assert.equal(getNexabotBulkConcurrency(), 4)
 
   assert.equal(setNexabotBulkConcurrency(3), 3)
   assert.equal(getNexabotBulkConcurrency(), 3)
@@ -46,7 +46,7 @@ test('bulk concurrency: env dipakai bila app_settings kosong', () => {
     process.env.NEXABOT_BULK_CONCURRENCY = '99'
     assert.equal(getNexabotBulkConcurrency(), 20, 'env ikut di-clamp 1..20')
     process.env.NEXABOT_BULK_CONCURRENCY = 'bukan-angka'
-    assert.equal(getNexabotBulkConcurrency(), 2, 'env tak valid -> default')
+    assert.equal(getNexabotBulkConcurrency(), 4, 'env tak valid -> default')
   } finally {
     if (semula === undefined) delete process.env.NEXABOT_BULK_CONCURRENCY
     else process.env.NEXABOT_BULK_CONCURRENCY = semula
@@ -60,8 +60,8 @@ test('bulk concurrency efektif: setelan dibatasi jumlah akun pool', () => {
   const pool = nexabotRealParallelism()
   assert.equal(
     bulkConcurrencyEfektif(),
-    Math.min(2, Math.max(1, pool)),
-    'default 2 dibatasi pool (paling sedikit 1 supaya varian tetap diproses dan gagal lewat cek ketersediaan)',
+    Math.min(4, Math.max(1, pool)),
+    'default 4 dibatasi pool (paling sedikit 1 supaya varian tetap diproses dan gagal lewat cek ketersediaan)',
   )
   setNexabotBulkConcurrency(20)
   assert.equal(

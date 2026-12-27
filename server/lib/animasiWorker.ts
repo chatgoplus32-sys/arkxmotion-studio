@@ -50,6 +50,7 @@ import {
   validateOmniFlashPayload,
 } from './arkxNexabot.js'
 import { serverCookieEligible } from './nexabotAccounts.js'
+import { nexabotSessionParallelism } from './nexabotQueueSettings.js'
 import { storeMedia, DISK_FILE_BASE } from './mediaStorage.js'
 import { gabungVideo, gabungVideoDracin, tempelSuaraVideo } from './ffmpegServer.js'
 import { ALLOWED_VOICES, DELIVERY, MAX_TEXT_CHARS, TTS_MODEL, mintaGeminiTts, wavDariJawabanTts } from './geminiTts.js'
@@ -896,7 +897,10 @@ async function prosesBatch(batch: BatchRow): Promise<void> {
     return
   }
 
-  const konkurensi = Math.max(1, Math.min(3, input.scenes.length || 1))
+  // Scene paralel sebanyak akun cookie pool (4 akun = 4 scene jalan
+  // bersamaan di akun berbeda), bukan cap tetap 3 yang menyisakan satu
+  // lane menganggur. Lane sibuk tetap ditunggu di prosesScene.
+  const konkurensi = Math.max(1, Math.min(nexabotSessionParallelism() || 1, input.scenes.length || 1))
   const jalankanScene = async (scene: SceneRow) => {
     if (batchBerhenti(batch.id)) return
     // Klaim sungguhan sebelum proses: scene antre hanya dimenangkan satu

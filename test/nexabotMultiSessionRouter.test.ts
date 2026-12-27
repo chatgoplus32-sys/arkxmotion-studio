@@ -319,3 +319,38 @@ test('GPT Image 2.5 edit: endpoint + payload mempertahankan model dan referensi'
     'edit Nano tetap Pro 2.1',
   )
 })
+
+test('429 di akun pertama: cooldown lane, job pindah akun sehat, tiket tidak refund', async () => {
+  await freshState()
+  for (const id of SESSION_IDS) { setHealth(id, 'VALID'); setAvailability(id, true, false) }
+  db.prepare('INSERT OR IGNORE INTO users (id, email, password, name, role, approved) VALUES (113, ?, ?, ?, ?, 1)').run('rr113@test.local', 'x', 'RR 113', 'user')
+  db.prepare('INSERT OR IGNORE INTO nexabot_balance (user_id, balance) VALUES (113, 10000)').run()
+  db.prepare('UPDATE nexabot_balance SET balance = 10000 WHERE user_id = 113').run()
+  let percobaan = 0
+  respond = () => (++percobaan === 1
+    ? new Response('{"error":"rate limit"}', { status: 429, headers: { 'Retry-After': '30' } })
+    : new Response('{"job_id":"up-setelah-429"}', { status: 200 }))
+  calls.length = 0
+  const { jobId } = queue.enqueue({ userId: 113, model: 'omni_flash', idempotencyKey: 'rate-limit-pindah-akun', payload: {} })
+  assert.equal(await router.routeNextJob(), true, 'job tetap jalan di akun berikutnya')
+  const job = queue.getJob(jobId)!
+  assert.equal(job.queueStatus, 'PROCESSING')
+  assert.equal(job.providerJobId, 'up-setelah-429')
+  // Akun pertama yang kena 429 dikenali dari cookie percobaan pertama.
+  const headerPertama = JSON.stringify(calls[0].init?.headers ?? {})
+  const akun429 = SESSION_IDS.find((id) => headerPertama.includes(id))
+  assert.ok(akun429, 'percobaan pertama membawa identitas session')
+  assert.notEqual(job.sessionId, akun429, 'job lahir di akun lain, bukan akun 429')
+  // Lane akun 429 masuk cooldown bersama: kandidat berikutnya melewatinya.
+  const { nexabotSubmitLaneKey, nexabotLaneBusy } = await import('../shared/nexabotProxy.js')
+  const sesi429 = getSession(akun429!)!
+  const lane429 = nexabotSubmitLaneKey({ kind: 'cookie', source: 'master', secret: sesi429.secret })
+  const sibuk = nexabotLaneBusy(lane429)
+  assert.equal(sibuk.busy, true)
+  assert.equal(sibuk.reason, 'cooldown')
+  assert.ok(!router.candidateSessions('omni_flash').some((s) => s.id === akun429), 'akun cooldown dilewati rotasi')
+  // Tiket: terpotong sekali dan consumed, bukan refunded saat pindah session.
+  assert.equal((db.prepare('SELECT balance FROM nexabot_balance WHERE user_id = 113').get() as any).balance, 9850)
+  const tiket = db.prepare('SELECT state FROM nexabot_charge_ticket WHERE usage_id = ?').get(job.chargeUsageId) as any
+  assert.equal(tiket.state, 'consumed')
+})

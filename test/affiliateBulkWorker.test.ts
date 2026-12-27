@@ -864,8 +864,10 @@ test('submit sesi: akun kredit kosong (402) dilewati ke akun berikutnya, bukan g
       assert.equal(berhasil.upstreamTaskId, 'job-fallback-1')
       assert.equal(berhasil.accountId, 'acc-sehat')
     }
-    assert.ok(seenCookies[0]?.includes('session=kosong'), `akun kosong dicoba dulu, teramati: ${seenCookies[0]}`)
-    assert.ok(seenCookies.some((c) => c.includes('session=sehat')), 'akun sehat dicoba sesudah 402')
+    // Rotasi round-robin: titik mulai bergeser tiap submit, jadi akun sehat
+    // bisa dicoba pertama. Yang wajib: 402 tidak mematikan submit dan job
+    // lahir di akun sehat (fase 1 sudah membuktikan kedua akun dicoba).
+    assert.ok(seenCookies.some((c) => c.includes('session=sehat')), 'akun sehat dicoba dan berhasil')
   } finally {
     globalThis.fetch = originalFetch
     db.prepare(`DELETE FROM app_settings WHERE key IN (${kunciDikunci.map(() => '?').join(', ')})`).run(...kunciDikunci)

@@ -73,11 +73,13 @@ export function nexabotSessionParallelism(): number {
 // efektifnya tetap dibatasi jumlah akun pool — satu akun ARKX Nxbot hanya
 // menjalankan satu job — jadi menaikkan angka ini tanpa menambah akun pool
 // tidak menambah video yang benar-benar jalan bersamaan, hanya menambah
-// varian yang menunggu lane. Default 2 (mulai kecil; naikkan ke 3 bila tes
-// live bersih). Urutan prioritas sama: app_settings → env → default.
+// varian yang menunggu lane. Default 4 = jumlah akun pool Nexabot saat ini,
+// supaya semua lane cookie terpakai paralel (bulk 10/10 live bersih 27 Des
+// 2026); angka efektif tetap dibatasi akun pool yang benar-benar ada.
+// Urutan prioritas sama: app_settings → env → default.
 
 export const BULK_CONCURRENCY_SETTING = 'nexabot_bulk_concurrency'
-export const BULK_CONCURRENCY_DEFAULT = 2
+export const BULK_CONCURRENCY_DEFAULT = 4
 const BULK_MIN_CONCURRENCY = 1
 const BULK_MAKS_CONCURRENCY = 20
 

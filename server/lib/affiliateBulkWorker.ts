@@ -6,7 +6,7 @@
 // `affiliate_auto_bulk_run` per run, diproses oleh worker dengan
 // konkurensi N varian bersamaan (pola yang sama dengan
 // server/lib/queueWorker.ts: guard sekali-jalan, jeda awal, setInterval
-// .unref()). N default 2, diatur admin (app_settings / env
+// .unref()). N default 4 (semua lane pool), diatur admin (app_settings / env
 // NEXABOT_BULK_CONCURRENCY), dan dibatasi jumlah akun pool ber-cookie —
 // satu akun hanya menjalankan satu job, jadi paralel nyata =
 // min(N, akun pool ber-cookie). Tiap varian in-flight dilacak di tabel
@@ -1826,7 +1826,7 @@ function akhiriBulkRun(id: number, status: 'done' | 'stopped' | 'failed', error:
 
 /**
  * Satu putaran penuh run: siapkan media sekali, lalu proses varian dengan
- * konkurensi N (deps.konkurensi, default 2 — setelan admin dibatasi akun
+ * konkurensi N (deps.konkurensi, default 4 — setelan admin dibatasi akun
  * pool). Dipanggil dari loop terdaftar (jalankanBulkRun) atau langsung di
  * test. Idempoten terhadap restart: varian `done` dilewati, varian
  * `generating` milik run ini dilanjutkan polling-nya (lihat

@@ -56,12 +56,31 @@ interface Candidate {
   laneKey: string
 }
 
-function candidates(preferApiKey = false, opts: { cookieOnly?: boolean; skipRejectedCookies?: boolean } = {}): Candidate[] {
-  const accounts = [...serverAccounts()].sort((a, b) =>
+/**
+ * Penunjuk round-robin submit: tiap submit mulai dari akun berikutnya,
+ * supaya beban first-try tersebar ke semua akun pool dan submit paralel
+ * tidak menumpuk antre slot di akun pertama. Urutan cadangan sesudahnya
+ * tetap melingkar, jadi akun sibuk/429 dilewati ke akun sehat berikutnya.
+ */
+let penunjukRotasiSubmit = 0
+
+function candidates(preferApiKey = false, opts: { cookieOnly?: boolean; skipRejectedCookies?: boolean; rotate?: boolean } = {}): Candidate[] {
+  const terurut = [...serverAccounts()].sort((a, b) =>
     preferApiKey
       ? Number(!!b.apiKey) - Number(!!a.apiKey)
       : Number(!!b.cookie) - Number(!!a.cookie),
   )
+  // Rotasi hanya di dalam grup kredensial yang diutamakan (cookie untuk
+  // jalur web, API key untuk jalur kunci) — memutar seluruh daftar akan
+  // menggeser akun API-key ke depan jalur cookie dan sebaliknya.
+  const grupUtama = terurut.filter((a) => (preferApiKey ? a.apiKey : a.cookie))
+  const accounts = opts.rotate && grupUtama.length > 1
+    ? [
+        ...grupUtama.map((_, i) => grupUtama[(penunjukRotasiSubmit + i) % grupUtama.length]),
+        ...terurut.filter((a) => !grupUtama.includes(a)),
+      ]
+    : terurut
+  if (opts.rotate && grupUtama.length > 1) penunjukRotasiSubmit = (penunjukRotasiSubmit + 1) % grupUtama.length
   const out: Candidate[] = []
   for (const account of accounts) {
     // cookieOnly: jalur session-cookie saja (bulk Affiliate Automation) —
@@ -746,7 +765,7 @@ export async function submitNexabotFeature(
       }
     }
   }
-  const list = candidates(validated.kind === 'image_sync', { ...opts, skipRejectedCookies: true })
+  const list = candidates(validated.kind === 'image_sync', { ...opts, skipRejectedCookies: true, rotate: true })
   if (list.length === 0) {
     logNexabotAkunKosong(!!opts.cookieOnly)
     if (opts.cookieOnly && serverAccounts().some((a) => a.cookie)) {
