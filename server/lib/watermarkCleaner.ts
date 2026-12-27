@@ -986,37 +986,42 @@ let poolDetektor: PekerjaDetektor[] | null = null
 let poolDetektorGagal = false
 let idDeteksiBerikut = 1
 
+function buatWorkerDetektor(pekerja: PekerjaDetektor): Worker {
+  const berkasWorker = fileURLToPath(new URL('./watermarkDetectorWorker.ts', import.meta.url))
+  const worker = new Worker(berkasWorker, { execArgv: ['--import', 'tsx'] })
+  worker.on('message', (msg: any) => {
+    const resolve = pekerja.resolve
+    pekerja.resolve = null
+    pekerja.sibuk = false
+    if (!resolve) return
+    if (!msg?.plan) return resolve(null)
+    resolve({
+      x: msg.plan.x,
+      y: msg.plan.y,
+      width: msg.plan.width,
+      height: msg.plan.height,
+      alphaGain: msg.plan.alphaGain,
+      blurResidual: msg.plan.blurResidual,
+      alphaMap: new Float32Array(msg.plan.alphaMap),
+    })
+  })
+  worker.on('error', () => {
+    poolDetektorGagal = true
+    const resolve = pekerja.resolve
+    pekerja.resolve = null
+    pekerja.sibuk = false
+    resolve?.(null)
+  })
+  return worker
+}
+
 function ambilPoolDetektor(): PekerjaDetektor[] | null {
   if (JUMLAH_WORKER_DETEKTOR < 2 || poolDetektorGagal) return null
   if (poolDetektor) return poolDetektor
   try {
-    const berkasWorker = fileURLToPath(new URL('./watermarkDetectorWorker.ts', import.meta.url))
     poolDetektor = Array.from({ length: JUMLAH_WORKER_DETEKTOR }, () => {
-      const worker = new Worker(berkasWorker, { execArgv: ['--import', 'tsx'] })
-      const pekerja: PekerjaDetektor = { worker, sibuk: false, resolve: null }
-      worker.on('message', (msg: any) => {
-        const resolve = pekerja.resolve
-        pekerja.resolve = null
-        pekerja.sibuk = false
-        if (!resolve) return
-        if (!msg?.plan) return resolve(null)
-        resolve({
-          x: msg.plan.x,
-          y: msg.plan.y,
-          width: msg.plan.width,
-          height: msg.plan.height,
-          alphaGain: msg.plan.alphaGain,
-          blurResidual: msg.plan.blurResidual,
-          alphaMap: new Float32Array(msg.plan.alphaMap),
-        })
-      })
-      worker.on('error', () => {
-        poolDetektorGagal = true
-        const resolve = pekerja.resolve
-        pekerja.resolve = null
-        pekerja.sibuk = false
-        resolve?.(null)
-      })
+      const pekerja: PekerjaDetektor = { worker: null as unknown as Worker, sibuk: false, resolve: null }
+      pekerja.worker = buatWorkerDetektor(pekerja)
       return pekerja
     })
     return poolDetektor
@@ -1052,13 +1057,36 @@ function deteksiPlanDiWorker(
   pekerja.sibuk = true
   const salinan = rgba.buffer.slice(rgba.byteOffset, rgba.byteOffset + rgba.byteLength) as ArrayBuffer
   return new Promise<FramePlan | null>((resolve) => {
-    pekerja.resolve = resolve
+    let selesai = false
+    // Detektor sinkron bisa menggantung pada frame patologis (insiden
+    // scene 6 batch 26 live: child diam berjam tanpa kemajuan). Timeout
+    // per sampel: worker di-terminate + diganti baru, sampel dilewati.
+    const timer = setTimeout(() => {
+      if (selesai) return
+      selesai = true
+      pekerja.resolve = null
+      pekerja.sibuk = false
+      pekerja.worker.terminate().catch(() => 0)
+      try { pekerja.worker = buatWorkerDetektor(pekerja) } catch { poolDetektorGagal = true }
+      resolve(null)
+    }, 25_000)
+    timer.unref?.()
+    pekerja.resolve = (plan) => {
+      if (selesai) return
+      selesai = true
+      clearTimeout(timer)
+      pekerja.resolve = null
+      pekerja.sibuk = false
+      resolve(plan)
+    }
     try {
       pekerja.worker.postMessage(
         { id: idDeteksiBerikut++, width, height, rgba: salinan, framePenuh },
         [salinan],
       )
     } catch {
+      selesai = true
+      clearTimeout(timer)
       pekerja.sibuk = false
       pekerja.resolve = null
       resolve(null)
@@ -1503,7 +1531,8 @@ async function cleanVideoWatermarkInternal(
         const rgba = await ambilFrameRgba(inFile, t, info)
         if (!rgba) continue
         frameSampel.push({ t, rgba })
-        const kandidat = await buatPlanDariFrame(info.width, info.height, rgba, { framePenuh: true }).catch(() => null)
+        const kandidat = await (deteksiPlanDiWorker(info.width, info.height, rgba, true)
+          ?? buatPlanDariFrame(info.width, info.height, rgba, { framePenuh: true }).catch(() => null))
         if (!kandidat || kandidat.alphaGain < 0.4) continue
         kandidatMentah.push({
           plan: kandidat,
