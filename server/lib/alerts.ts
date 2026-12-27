@@ -359,13 +359,15 @@ export async function checkHealth(): Promise<HealthCheckResult> {
     ? { status: 'ok', note: 'MAAM_ENCRYPTION_KEY terkonfigurasi' }
     : { status: 'degraded', note: 'MAAM_ENCRYPTION_KEY belum dikonfigurasi — simpan cookie MAAM akan gagal' }
 
-  // Check upstream APIs (fast probe, 5s timeout)
-  for (const [name, url] of Object.entries(upstreams)) {
-    if (url === 'internal') continue
+  // Probe upstream PARALEL, timeout 3 detik: berurutan 5 detik × 3 membuat
+  // /api/health sendiri timeout 15–30 detik saat upstream lambat (kasus
+  // nyata 27 Des 2026, monitor mengira web down padahal homepage sehat).
+  await Promise.all(Object.entries(upstreams).map(async ([name, url]) => {
+    if (url === 'internal') return
     try {
       const start = Date.now()
       const ac = new AbortController()
-      const tid = setTimeout(() => ac.abort(), 5000)
+      const tid = setTimeout(() => ac.abort(), 3000)
       const res = await fetch(url, { method: 'HEAD', signal: ac.signal })
       clearTimeout(tid)
       const latencyMs = Date.now() - start
@@ -376,7 +378,7 @@ export async function checkHealth(): Promise<HealthCheckResult> {
       checks[name] = { status: 'error', error: err.message }
       if (overallStatus === 'ok') overallStatus = 'degraded'
     }
-  }
+  }))
 
   const result: HealthCheckResult = {
     status: overallStatus,
