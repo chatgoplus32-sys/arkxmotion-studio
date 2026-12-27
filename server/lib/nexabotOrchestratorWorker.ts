@@ -154,6 +154,25 @@ function extForMime(mimeType: string): string {
   return 'mp4'
 }
 
+
+/**
+ * Job Omni Flash 1.2 ber-watermark? Model job dari halaman member adalah
+ * MODE ('t2v'/'i2v'/'sfv'/'r2v'/'extend'), bukan nama model — cek /omni/
+ * pada row.model saja selalu meleset dan hasil member tersimpan
+ * ber-watermark (insiden 27 Des 2026). Nama model asli ada di
+ * payload.model ('omni_flash'); mode video Nexabot selain Veo = Omni.
+ */
+export function jobOmniBerWatermark(row: any): boolean {
+  const model = String(row?.model || '')
+  if (/omni/i.test(model)) return true
+  if (/^veo/i.test(model)) return false
+  try {
+    const payload = typeof row?.payload_json === 'string' ? JSON.parse(row.payload_json) : row?.payload
+    if (/omni/i.test(String(payload?.model || ''))) return true
+  } catch { /* payload rusak: jatuh ke cek mode di bawah */ }
+  return ['t2v', 'i2v', 'sfv', 'r2v', 'extend'].includes(model)
+}
+
 /**
  * Unduh hasil upstream, bersihkan watermark video, lalu simpan permanen.
  * Ini yang membuat hasil member bersih seperti alur lama; tanpa ini video
@@ -186,7 +205,7 @@ async function finalizeCompletedJob(
   // Pembersih gagal/applied=false -> lempar error supaya finalisasi diulang
   // tick berikutnya (maks 3x lalu FAILED + notifikasi), bukan diam-diam
   // menyimpan video asli ber-watermark untuk diunduh member.
-  if (/omni/i.test(String(row.model || ''))) {
+  if (jobOmniBerWatermark(row)) {
     let bersih = await cleanVideoIfVideo(buffer, mimeType, ext, { bergerak: true, geminiKhusus: true })
     if (!bersih.applied) {
       console.warn(`[nexabot-orchestrator] watermark job #${row.id} belum bersih (${bersih.via}: ${bersih.reason || '-'}) — coba sekali lagi`)
