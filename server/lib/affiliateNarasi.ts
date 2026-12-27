@@ -789,6 +789,98 @@ export function alasanTranskripAffiliate(
   return null
 }
 
+export interface AnomaliEkorSaja { kataDialog: number; kataTotal: number; ekor: string }
+
+/**
+ * Anomali HANYA ekor sesudah CTA? Bukti live bulk 27 Des 2026:
+ * dialog+CTA terucap utuh lalu Omni mengisi sisa durasi dengan
+ * pengulangan klik keranjang/gibberish ("Sini yang pertama.") di
+ * semua attempt — prompt tidak bisa menghilangkan ekor dan loop
+ * tengah sekaligus (tradeoff tempo). Hasil seperti ini TIDAK perlu
+ * generate ulang: ekornya dibisukan di finishing.
+ *
+ * Syarat ketat: ada awalan transkrip yang berakhir persis kata
+ * terakhir CTA dan lolos audit ketat apa adanya (hook, cakupan,
+ * CTA utuh, tanpa sapaan/loop tengah/improvisasi). Sisa sesudah
+ * awalan itu adalah ekor. Anomali lain mengembalikan null dan
+ * tetap ditolak/retry seperti sebelumnya.
+ */
+export function anomaliEkorSajaAffiliate(transkrip: string, scriptCta: string): AnomaliEkorSaja | null {
+  const t = kataBandingKetat(transkrip)
+  const s = kataBandingKetat(scriptCta)
+  if (!s.length || t.length <= s.length - 2) return null
+  const kataAkhir = s[s.length - 1]
+  for (let k = Math.max(4, s.length - 2); k < t.length; k++) {
+    if (t[k - 1] !== kataAkhir) continue
+    const awalan = t.slice(0, k).join(' ')
+    if (alasanTranskripAffiliate(awalan, scriptCta, { ketat: true }) === null) {
+      return { kataDialog: k, kataTotal: t.length, ekor: t.slice(k).join(' ') }
+    }
+  }
+  return null
+}
+
+/**
+ * Estimasi detik akhir CTA dari proporsi kata dialog terhadap total
+ * kata transkrip, dipetakan ke segmen bicara (silence detection)
+ * bila ada, selain itu ke durasi video. Ini hanya titik awal:
+ * keamanan potong dibuktikan transkrip ulang sesudah mute, dan
+ * titik digeser lebih akhir bila CTA ikut terpotong.
+ */
+export function estimasiTitikPotongEkor(
+  kataDialog: number,
+  kataTotal: number,
+  segmen: SegmenSuara[],
+  durasiDetik: number,
+): number | null {
+  if (!(kataTotal > 0) || !(durasiDetik > 1) || kataDialog >= kataTotal) return null
+  const fraksi = kataDialog / kataTotal
+  const bersih = (segmen || []).filter((x) => x.selesai > x.mulai)
+  let titik: number
+  if (bersih.length) {
+    const totalBicara = bersih.reduce((a, x) => a + (x.selesai - x.mulai), 0)
+    let target = fraksi * totalBicara
+    titik = bersih[bersih.length - 1].selesai
+    for (const seg of bersih) {
+      const panjang = seg.selesai - seg.mulai
+      if (target <= panjang) { titik = seg.mulai + target; break }
+      target -= panjang
+    }
+  } else {
+    titik = fraksi * durasiDetik
+  }
+  // Pad kecil supaya ekor kata terakhir CTA tidak terpotong; titik
+  // harus menyisakan ekor nyata dan tidak memakan dialog.
+  titik += 0.12
+  if (titik < durasiDetik * 0.45 || titik > durasiDetik - 0.25) return null
+  return Math.round(titik * 1000) / 1000
+}
+
+/** Bisukan audio sesudah titik potong (video utuh, durasi tetap). */
+export async function bisukanEkorAudioAffiliate(video: Buffer, titikDetik: number): Promise<Buffer> {
+  const dir = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'arkx-ekor-'))
+  const inFile = path.join(dir, 'in.mp4')
+  const outFile = path.join(dir, 'out.mp4')
+  try {
+    await fs.promises.writeFile(inFile, video)
+    const cut = Math.max(0.1, titikDetik)
+    const fadeMulai = Math.max(0, cut - 0.08).toFixed(3)
+    await execFileAsync('ffmpeg', [
+      '-v', 'error', '-y', '-protocol_whitelist', 'file,crypto,pipe', '-i', inFile,
+      '-map', '0:v', '-map', '0:a',
+      '-c:v', 'copy',
+      '-af', `afade=t=out:st=${fadeMulai}:d=0.08,volume=0:enable='gte(t,${cut.toFixed(3)})'`,
+      '-c:a', 'aac', '-b:a', '160k',
+      '-movflags', '+faststart', outFile,
+    ], { timeout: 5 * 60 * 1000, maxBuffer: 4 * 1024 * 1024 })
+    const hasil = await fs.promises.readFile(outFile)
+    if (!hasil.length) throw new Error('Hasil bisukan ekor kosong')
+    return hasil
+  } finally {
+    await fs.promises.rm(dir, { recursive: true, force: true })
+  }
+}
+
 /**
  * Transkripsikan audio asli video via Gemini flash-lite (audio inline,
  * model yang terbukti lolos audio di kunci server — studioAi.ts).
@@ -844,6 +936,8 @@ export interface DepsNarasiAffiliate {
   probeAudioAsli?: (video: Buffer) => Promise<InfoAudioAsliAffiliate>
   potongAwalHanger?: (video: Buffer) => Promise<Buffer>
   transkripAudioAsli?: (video: Buffer, userId: number) => Promise<string>
+  bisukanEkor?: (video: Buffer, titikDetik: number) => Promise<Buffer>
+  segmenSuara?: (video: Buffer, durasiDetik: number) => Promise<SegmenSuara[]>
 }
 
 /** Detik awal hanger yang dibuang: frame foto referensi bocor ~0,3 dtk. */
@@ -958,9 +1052,50 @@ export async function jaminNarasiAffiliate(
       // lama (suara asli) + reason, bukan ditimpa tanpa bukti.
       try {
         const transkrip = await (deps.transkripAudioAsli || transkripAudioAsliAffiliate)(video, opts.userId)
-        const alasanTranskrip = alasanTranskripAffiliate(transkrip, teksNarasiAffiliate(rapi.script, rapi.cta, opts.durationSeconds || undefined), { ketat: true })
+        const dialogPenuh = teksNarasiAffiliate(rapi.script, rapi.cta, opts.durationSeconds || undefined)
+        const alasanTranskrip = alasanTranskripAffiliate(transkrip, dialogPenuh, { ketat: true })
         if (!alasanTranskrip) {
           return { buffer: video, applied: true, sumber: 'omni', transkrip, reason: [catatanPangkas, 'transkrip audio asli cocok script+CTA (verifikasi ketat)'].filter(Boolean).join('; ') }
+        }
+        // Anomali hanya ekor sesudah CTA utuh: bisukan ekornya di
+        // finishing, jangan generate ulang. Titik potong diestimasi
+        // dari proporsi kata + segmen bicara, lalu DIBUKTIKAN aman
+        // dengan transkrip ulang audit ketat; CTA ikut terpotong =
+        // geser titik lebih akhir (maks 3 coba). Semua gagal =
+        // perilaku lama (anomali, retry pemanggil).
+        const ekorSaja = anomaliEkorSajaAffiliate(transkrip, dialogPenuh)
+        if (ekorSaja && info.durasiDetik > 1) {
+          try {
+            const segmen = deps.segmenSuara
+              ? await deps.segmenSuara(video, info.durasiDetik)
+              : await (async () => {
+                  const dirSeg = await fs.promises.mkdtemp(path.join(os.tmpdir(), 'arkx-ekor-seg-'))
+                  try {
+                    const f = path.join(dirSeg, 'in.mp4')
+                    await fs.promises.writeFile(f, video)
+                    return await deteksiSegmenSuara(f, info.durasiDetik)
+                  } finally {
+                    await fs.promises.rm(dirSeg, { recursive: true, force: true })
+                  }
+                })()
+            const titikAwal = estimasiTitikPotongEkor(ekorSaja.kataDialog, ekorSaja.kataTotal, segmen, info.durasiDetik)
+            if (titikAwal !== null) {
+              for (const geser of [0, 0.35, 0.7]) {
+                const titik = titikAwal + geser
+                if (titik > info.durasiDetik - 0.2) break
+                const dibisukan = await (deps.bisukanEkor || bisukanEkorAudioAffiliate)(video, titik)
+                const transkripUlang = await (deps.transkripAudioAsli || transkripAudioAsliAffiliate)(dibisukan, opts.userId)
+                if (alasanTranskripAffiliate(transkripUlang, dialogPenuh, { ketat: true }) === null) {
+                  return {
+                    buffer: dibisukan, applied: true, sumber: 'omni', transkrip: transkripUlang,
+                    reason: [catatanPangkas, `ekor sesudah CTA dibisukan di finishing pada detik ${titik.toFixed(2)} (ekor: ${ekorSaja.ekor.slice(0, 60)}) — transkrip ulang cocok script+CTA, tanpa generate ulang`].filter(Boolean).join('; '),
+                  }
+                }
+              }
+            }
+          } catch {
+            // Gagal aman: jatuh ke anomali/retry lama di bawah.
+          }
         }
         return {
           buffer: video, applied: true, sumber: 'omni', anomali: true, transkrip,

@@ -30,6 +30,8 @@ const {
   targetKataNarasiAffiliateServer,
   buatVoiceoverAffiliate,
   alasanTranskripAffiliate,
+  anomaliEkorSajaAffiliate,
+  estimasiTitikPotongEkor,
 } = await import('../server/lib/affiliateNarasi.ts')
 
 test('teks narasi = script + CTA wajib Klik keranjang, CTA kosong dilengkapi', () => {
@@ -685,4 +687,75 @@ test('regresi live Varian45: parafrase CTA sangat dekat diterima, improvisasi ta
     const alasan = alasanTranskripAffiliate(transkrip, script, { ketat: true })
     assert.equal(alasan === null, lolos, `${transkrip.slice(0, 40)} -> ${alasan}`)
   }
+})
+
+test('ekor saja: dialog+CTA utuh lalu ekor gibberish = kandidat bisukan, anomali lain bukan', () => {
+  const script = 'Yakin pilih Kaos denim buat harian ini? Gampang cocok sama gaya kamu, saku jelas. Terus lanjut Kaos abu abu. Klik keranjang sekarang jangan sampai habis.'
+  const ekor = anomaliEkorSajaAffiliate(
+    'Yakin pilih kaos denim buat harian ini. Gampang cocok sama gaya kamu, saku jelas. Terus lanjut kaos abu-abu. Klik keranjang sekarang jangan sampai habis. Sini yang pertama.',
+    script,
+  )
+  assert.ok(ekor, 'ekor Sini yang pertama harus kandidat trim')
+  assert.equal(ekor!.ekor, 'sini yang pertama')
+  assert.ok(ekor!.kataDialog < ekor!.kataTotal)
+  // Pengulangan CTA sesudah CTA utuh juga ekor saja.
+  assert.ok(anomaliEkorSajaAffiliate(
+    'Yakin pilih kaos denim buat harian ini. Gampang cocok sama gaya kamu, saku jelas. Terus lanjut kaos abu-abu. Klik keranjang sekarang jangan sampai habis. Klik keranjang sekarang jangan sampai habis.',
+    script,
+  ))
+  // Sapaan, improvisasi, loop tengah, CTA tidak utuh: BUKAN ekor saja.
+  assert.equal(anomaliEkorSajaAffiliate(`Halo ${script}`, script), null)
+  assert.equal(anomaliEkorSajaAffiliate('Pilihan terbaik tampil kasual stylish bahannya premium adem jahitannya rapi sekali pokoknya wajib punya.', script), null)
+  assert.equal(anomaliEkorSajaAffiliate(
+    'Yakin pilih kaos denim buat harian ini. Saku jelas, saku jelas. Terus lanjut kaos abu-abu. Klik keranjang sekarang jangan sampai habis. Sini yang pertama.',
+    script,
+  ), null)
+  assert.equal(anomaliEkorSajaAffiliate(
+    'Yakin pilih kaos denim buat harian ini. Gampang cocok sama gaya kamu, saku jelas. Terus lanjut kaos abu-abu. Sini yang pertama.',
+    script,
+  ), null)
+})
+
+test('estimasi titik potong ekor dari proporsi kata + segmen bicara, menolak titik tidak aman', () => {
+  const segmen = [{ mulai: 0, selesai: 6 }, { mulai: 6.5, selesai: 13 }]
+  const titik = estimasiTitikPotongEkor(20, 23, segmen, 15)
+  assert.ok(titik !== null && titik > 10 && titik < 13.5, `titik ${titik}`)
+  assert.equal(estimasiTitikPotongEkor(23, 23, segmen, 15), null)
+  assert.equal(estimasiTitikPotongEkor(2, 23, segmen, 15), null)
+})
+
+test('finishing: ekor sesudah CTA dibisukan + transkrip ulang bersih = selesai tanpa retry', async () => {
+  const script = 'Yakin pilih Kaos denim buat harian ini? Gampang cocok sama gaya kamu, saku jelas. Terus lanjut Kaos abu abu.'
+  const cta = 'Klik keranjang sekarang jangan sampai habis.'
+  const bersih = `${script} ${cta}`
+  let panggilanTranskrip = 0
+  const titikDipakai: number[] = []
+  const hasil = await jaminNarasiAffiliate(Buffer.from([9]), {
+    userId: 1, script, cta, style: 'Review Santai ala Pengguna', durationSeconds: 15,
+  }, {
+    probeAudioAsli: async () => ({ adaAudio: true, durasiDetik: 15, meanDb: -22, maxDb: -2, heningDetik: 1 }),
+    transkripAudioAsli: async () => (++panggilanTranskrip === 1 ? `${bersih} Sini yang pertama.` : bersih),
+    segmenSuara: async () => [{ mulai: 0, selesai: 13.2 }],
+    bisukanEkor: async (_v: Buffer, titik: number) => { titikDipakai.push(titik); return Buffer.from([8]) },
+  })
+  assert.equal(hasil.anomali, undefined)
+  assert.deepEqual([...hasil.buffer], [8])
+  assert.equal(titikDipakai.length, 1)
+  assert.match(hasil.reason || '', /ekor sesudah CTA dibisukan.*tanpa generate ulang/)
+})
+
+test('finishing: trim gagal verifikasi = gagal aman ke anomali/retry lama', async () => {
+  const script = 'Yakin pilih Kaos denim buat harian ini? Gampang cocok sama gaya kamu, saku jelas. Terus lanjut Kaos abu abu.'
+  const cta = 'Klik keranjang sekarang jangan sampai habis.'
+  const bersih = `${script} ${cta}`
+  const hasil = await jaminNarasiAffiliate(Buffer.from([9]), {
+    userId: 1, script, cta, style: 'Review Santai ala Pengguna', durationSeconds: 15,
+  }, {
+    probeAudioAsli: async () => ({ adaAudio: true, durasiDetik: 15, meanDb: -22, maxDb: -2, heningDetik: 1 }),
+    transkripAudioAsli: async () => `${bersih} Sini yang pertama.`,
+    segmenSuara: async () => [{ mulai: 0, selesai: 13.2 }],
+    bisukanEkor: async () => Buffer.from([8]),
+  })
+  assert.equal(hasil.anomali, true)
+  assert.deepEqual([...hasil.buffer], [9], 'buffer asli dipertahankan untuk retry')
 })
