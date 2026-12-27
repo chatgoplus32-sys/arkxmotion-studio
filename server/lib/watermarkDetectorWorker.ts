@@ -20,13 +20,14 @@ parentPort.on('message', async (msg: {
   height: number
   rgba: ArrayBuffer
   hanyaCrop?: boolean
+  framePenuh?: boolean
 }) => {
   try {
     const plan = await buatPlanDariFrame(
       msg.width,
       msg.height,
       new Uint8Array(msg.rgba),
-      { hanyaCrop: !!msg.hanyaCrop },
+      { hanyaCrop: !!msg.hanyaCrop, framePenuh: !!msg.framePenuh },
     )
     if (!plan) {
       parentPort!.postMessage({ id: msg.id, plan: null })

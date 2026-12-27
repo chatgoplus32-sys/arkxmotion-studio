@@ -660,7 +660,11 @@ async function prosesScene(
   const finalLama = scene.final_url || ''
   const pulihkanFinishingUlang = (pesan: string): void => {
     simpanScene(scene.id, {
-      status: 'done', final_url: finalLama, watermark_bersih: 1,
+      // File lama hanya boleh diklaim bersih bila skor template-nya
+      // tercatat (watermark_skor_pada terisi); klaim lama 1 tanpa skor
+      // adalah false-positive cleaner lama dan tidak diteruskan.
+      status: 'done', final_url: finalLama,
+      watermark_bersih: scene.watermark_skor_pada ? (scene.watermark_bersih ?? 0) : 0,
       finishing_ulang: 0,
       error: `Finishing ulang watermark belum berhasil (${pesan}) — file lama tetap dipertahankan dan bisa diunduh; tekan Finishing ulang watermark untuk mencoba lagi tanpa potong saldo baru.`,
     })
@@ -843,9 +847,23 @@ async function prosesScene(
         return buf
       }, (n) => 1_000 * 2 ** n)
     } catch {
-      if (finishingUlang) { pulihkanFinishingUlang('hasil job asli gagal diunduh dari upstream'); return }
-      simpanScene(scene.id, { status: 'error', error: 'Hasil sudah jadi di ARKX Nxbot tetapi gagal diunduh. Saldo belum direfund — tekan Retry untuk mengambil job yang sama tanpa potong saldo baru.' })
-      return
+      if (finishingUlang) {
+        // Job asli upstream kedaluwarsa tidak bisa diunduh lagi (insiden
+        // batch 23 live 27 Des 2026): finishing ulang jatuh ke file final
+        // lama sebagai sumber pembersihan. Gerbang verifikasi di bawah
+        // tetap menentukan — hasil hanya mengganti final lama bila
+        // terverifikasi bersih, selain itu file lama dipulihkan jujur.
+        let bufFallback: Buffer | null = null
+        try {
+          const buf = await ambilBuffer(finalLama)
+          if (buf.length > 0) bufFallback = buf
+        } catch { /* pulihkan di bawah */ }
+        if (!bufFallback) { pulihkanFinishingUlang('hasil job asli gagal diunduh dari upstream'); return }
+        videoBuf = bufFallback
+      } else {
+        simpanScene(scene.id, { status: 'error', error: 'Hasil sudah jadi di ARKX Nxbot tetapi gagal diunduh. Saldo belum direfund — tekan Retry untuk mengambil job yang sama tanpa potong saldo baru.' })
+        return
+      }
     }
 
     // ── Bersihkan watermark upstream: remover khusus Gemini ──

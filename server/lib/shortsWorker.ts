@@ -544,7 +544,7 @@ async function proses(id: number, opts?: { rescue?: boolean }): Promise<void> {
     // akhir rapat), sama seperti fitur Omni lain. Hasil bersih inilah
     // yang disimpan sebagai download utama; remover gagal/seam/sisa ->
     // video asli/seam tetap disimpan dan ditandai peringatan.
-    let watermark = { applied: false, via: 'none', reason: '' }
+    let watermark: { applied: boolean; via: string; reason: string; terverifikasi?: boolean } = { applied: false, via: 'none', reason: '' }
     try {
       const bersih = await cleanVideoIfVideo(mentah, 'video/mp4', 'mp4', { bergerak: true, geminiKhusus: true })
       bufferHasil = bersih.buffer
@@ -552,7 +552,10 @@ async function proses(id: number, opts?: { rescue?: boolean }): Promise<void> {
         applied: bersih.applied,
         via: bersih.via,
         reason: String(bersih.reason || '').slice(0, 200),
-      }
+        // Seam/sisa = applied tapi TIDAK terverifikasi bersih — jangan
+        // dicatat sebagai selesai tanpa watermark.
+        terverifikasi: bersih.terverifikasi === true,
+      } as typeof watermark & { terverifikasi?: boolean }
       console.log(
         `[shorts] job ${id} watermark: ${bersih.via}` +
         (bersih.applied ? '' : ` (tidak dibersihkan${bersih.reason ? `: ${String(bersih.reason).slice(0, 120)}` : ''})`),
@@ -575,14 +578,14 @@ async function proses(id: number, opts?: { rescue?: boolean }): Promise<void> {
     }
     setJob(id, {
       status: 'done',
-      stage: watermark.applied ? 'Selesai · tanpa watermark' : 'Selesai · watermark belum bersih',
+      stage: watermark.terverifikasi ? 'Selesai · tanpa watermark' : 'Selesai · watermark belum bersih',
       progress: 100, result_url: url,
       script_json: JSON.stringify(script),
     })
     notifikasi(
       row.user_id, true,
       `${script.title} — short kamu sudah jadi dan bisa diunduh.` +
-        (watermark.applied ? ' Watermark sudah dibersihkan.' : ' Catatan: watermark belum berhasil dibersihkan, video asli tetap disimpan.'),
+        (watermark.terverifikasi ? ' Watermark sudah dibersihkan.' : ' Catatan: watermark belum berhasil dibersihkan bersih total, video tetap disimpan — periksa pojok kanan-bawah.'),
       '/generate/shorts',
     )
     try {

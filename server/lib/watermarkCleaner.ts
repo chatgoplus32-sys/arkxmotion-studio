@@ -947,7 +947,7 @@ function deteksiPlanDiWorker(
   width: number,
   height: number,
   rgba: Uint8Array,
-  hanyaCrop: boolean,
+  framePenuh: boolean,
 ): Promise<FramePlan | null> | null {
   const pool = ambilPoolDetektor()
   if (!pool) return null
@@ -959,7 +959,7 @@ function deteksiPlanDiWorker(
     pekerja.resolve = resolve
     try {
       pekerja.worker.postMessage(
-        { id: idDeteksiBerikut++, width, height, rgba: salinan, hanyaCrop },
+        { id: idDeteksiBerikut++, width, height, rgba: salinan, framePenuh },
         [salinan],
       )
     } catch {
@@ -1047,10 +1047,12 @@ async function sampelPlanBergerak(
       if (i >= waktu.length) return
       const frame = await ambilFrameRgba(inFile, waktu[i], info)
       if (!frame) continue
-      // Deteksi di worker thread (paralel antar-sampel); pool tidak
-      // tersedia/sibuk -> deteksi sekuensial di thread ini seperti lama.
-      const plan = await (deteksiPlanDiWorker(info.width, info.height, frame, rapat)
-        ?? buatPlanDariFrame(info.width, info.height, frame, { hanyaCrop: rapat }).catch(() => null))
+      // Deteksi selalu frame penuh (menu Watermark Remover): deteksi crop
+      // setengah frame mengubah konfigurasi katalog detektor pada 1080p
+      // (plan gain/posisi meleset — insiden Drama Cina 27 Des 2026).
+      // Paralel worker yang menanggung biayanya, bukan crop.
+      const plan = await (deteksiPlanDiWorker(info.width, info.height, frame, true)
+        ?? buatPlanDariFrame(info.width, info.height, frame, { framePenuh: true }).catch(() => null))
       if (plan) hasil[i] = { detik: waktu[i], plan }
       await new Promise<void>((r) => setImmediate(r))
     }
@@ -1127,6 +1129,72 @@ async function prosesBlurRegion(
 }
 
 /**
+ * Lintasan khusus Gemini untuk watermark BERGERAK (Shorts Studio: gambar
+ * scene berwatermark kena Ken Burns/parallax, sparkle ikut bergerak +
+ * berubah ukuran). Satu plan statis tidak pernah cukup di sini — plan
+ * diinterpolasi per frame dari sampel rapat, contour repair ikut jalan,
+ * dan verifikasi akhir menyampel ulang hasil: detektor masih menemukan
+ * plan pada hasil = sisa, lintasan berikutnya membersihkan sisa itu,
+ * tetap ada sesudah lintasan terakhir = pojok ditutup blur lebar dengan
+ * terverifikasi:false (jujur), bukan klaim bersih.
+ */
+async function bersihkanGeminiKhususBergerak(
+  inFile: string,
+  outFile: string,
+  info: ProbeInfo,
+  dir: string,
+  normalisasiAudio: boolean,
+): Promise<CleanVideoResult> {
+  const saringSample = (sampel: SampelPlanWatermark[]) =>
+    sampel.filter((s) => s.plan.alphaGain >= 0.4)
+  let sampel = saringSample(await sampelPlanBergerak(inFile, info, MAKS_SAMPEL_RAPAT_GEMINI_KHUSUS, true))
+  if (sampel.length < 2) {
+    await prosesBlurRegion(inFile, outFile, info, normalisasiAudio, true)
+    const buffer = await fs.promises.readFile(outFile)
+    if (!buffer.length) throw new Error('Hasil pembersihan blur bergerak kosong')
+    const reason = `deteksi watermark bergerak rapat hanya menemukan ${sampel.length} sampel, pojok ditutup blur lebar`
+    return {
+      buffer, applied: true, via: 'seam-area', reason,
+      terverifikasi: false, peringatan: peringatanWatermarkBelumBersih(reason),
+    }
+  }
+  let sumber = inFile
+  let sisa: SampelPlanWatermark[] = sampel
+  for (let lintasan = 1; lintasan <= MAKS_LINTASAN_GEMINI_KHUSUS; lintasan++) {
+    const tujuan = lintasan === 1 ? outFile : path.join(dir, `bergerak${lintasan}.mp4`)
+    await prosesExact(
+      sumber, tujuan, info,
+      (_i, detik) => planWatermarkPadaWaktu(sisa, detik),
+      normalisasiAudio,
+      true,
+    )
+    sumber = tujuan
+    if (lintasan >= MAKS_LINTASAN_GEMINI_KHUSUS) break
+    sisa = saringSample(await sampelPlanBergerak(sumber, info, MAKS_SAMPEL_RAPAT_GEMINI_KHUSUS, true))
+    if (!sisa.length) break
+  }
+  const buffer = await fs.promises.readFile(sumber)
+  if (!buffer.length) throw new Error('Hasil pembersihan bergerak kosong')
+  const alasanDasar = `plan bergerak ${sampel.length} sampel rapat + interpolasi per frame + contour, lintasan sisa berhenti di ${sisa.length} sampel`
+  if (sisa.length >= 1) {
+    const tujuanBlur = path.join(dir, 'bergerak-blur.mp4')
+    await prosesBlurRegion(sumber, tujuanBlur, info, normalisasiAudio, true)
+    const bufferBlur = await fs.promises.readFile(tujuanBlur)
+    if (!bufferBlur.length) throw new Error('Hasil pembersihan blur bergerak kosong')
+    const reason = `${alasanDasar}; sisa terdeteksi sesudah lintasan terakhir, pojok ditutup blur lebar`
+    return {
+      buffer: bufferBlur, applied: true, via: 'seam-area', reason,
+      terverifikasi: false, peringatan: peringatanWatermarkBelumBersih(reason),
+    }
+  }
+  return {
+    buffer, applied: true, via: 'gemini-exact',
+    reason: `${alasanDasar}, verifikasi rapat 0 sisa`,
+    terverifikasi: true,
+  }
+}
+
+/**
  * Bersihkan HANYA bila buffer adalah video; jenis lain (musik, gambar, ...)
  * dikembalikan apa adanya tanpa menyentuh FFmpeg. Dipakai jalur simpan
  * hasil relay NexaBot (`/save`, `/veo/save`) supaya semua hasil video
@@ -1192,71 +1260,158 @@ async function cleanVideoWatermarkInternal(
       //     bukti: detektor kadang memilih kandidat varian 20260520
       //     96@(804,1644) padahal sparkle nyata 76@(862,1702).
       //     Sekarang semua kandidat sampel dinilai skor template
-      //     sparkle pada frame-nya sendiri dan yang tertinggi dipakai;
+      //     sparkle lintas semua frame sampel (lihat di bawah);
       //     kandidat palsu terbukti skor <= +10, nyata >= +44. Bila
       //     semua kandidat rendah, pencarian template diamond di
       //     kuadran kanan-bawah menemukan geometri sparkle nyata.
       //     Sesudah exact, skor template hasil diperiksa: sisa
       //     sparkle / diamond hitam = terverifikasi:false, bukan
       //     klaim bersih. Reverse-alpha+contour tidak berubah.
+      // Pemilihan plan diperketat (insiden live 27 Des 2026: Animasi &
+      // Drama Cina hasil tetap berwatermark padahal log klaim bersih).
+      // Detektor adaptif memilih ukuran berbeda antar-sampel untuk
+      // sparkle yang sama (72@(864,1704) skor 47-64 vs 84@(858,1702)
+      // skor 53 pada frame mentah 1080x1920) — skor tertinggi di SATU
+      // frame memenangkan ukuran salah dan reverse-alpha menyisakan
+      // outline diamond. Sekarang setiap kandidat dinilai lintas semua
+      // frame sampel (geometri statis yang benar menjelaskan sparkle di
+      // semua frame), dan geometri yang menyebar jauh antar-sampel
+      // diperlakukan sebagai watermark bergerak (Shorts/Ken Burns).
       const titikSampel = [0, ...[1, 2, 3, 4].map((i) => Math.min(Math.max(0, info.duration - 0.1), (info.duration * i) / 5))]
       const frameSampel: { t: number; rgba: Uint8Array }[] = []
-      let plan: FramePlan | null = null
-      let skorPlan = -Infinity
-      let sumberPlan = 'terdeteksi frame penuh'
+      const kandidatMentah: { plan: FramePlan; sumber: string; skorSendiri: number; skorLintas: number }[] = []
       for (const t of titikSampel) {
         const rgba = await ambilFrameRgba(inFile, t, info)
         if (!rgba) continue
         frameSampel.push({ t, rgba })
         const kandidat = await buatPlanDariFrame(info.width, info.height, rgba, { framePenuh: true }).catch(() => null)
         if (!kandidat || kandidat.alphaGain < 0.4) continue
-        const skor = skorTemplatePlanWatermark(rgba, info.width, kandidat)
-        if (skor > skorPlan) { plan = kandidat; skorPlan = skor }
+        kandidatMentah.push({
+          plan: kandidat,
+          sumber: 'terdeteksi frame penuh',
+          skorSendiri: skorTemplatePlanWatermark(rgba, info.width, kandidat),
+          skorLintas: 0,
+        })
       }
-      if (!plan || skorPlan < AMBANG_SKOR_TEMPLATE_WATERMARK) {
+      const skorLintasDari = (planK: FramePlan): number => {
+        let total = 0
+        let n = 0
+        for (const { rgba } of frameSampel) {
+          const s = skorTemplatePlanWatermark(rgba, info.width, planK)
+          if (Number.isFinite(s)) { total += s; n++ }
+        }
+        return n ? total / n : -Infinity
+      }
+      const peringkatkanKandidat = (
+        daftar: typeof kandidatMentah,
+      ): typeof kandidatMentah => {
+        for (const k of daftar) k.skorLintas = skorLintasDari(k.plan)
+        const urut = [...daftar].sort((a, b) => b.skorLintas - a.skorLintas)
+        const hasil: typeof kandidatMentah = []
+        for (const k of urut) {
+          const sama = hasil.some((h) =>
+            Math.abs(h.plan.x - k.plan.x) <= 6 &&
+            Math.abs(h.plan.y - k.plan.y) <= 6 &&
+            Math.abs(h.plan.width - k.plan.width) <= 6)
+          if (!sama) hasil.push(k)
+        }
+        return hasil
+      }
+      let ranked = peringkatkanKandidat(kandidatMentah)
+      const kandidatBermakna = kandidatMentah.filter((k) => k.skorSendiri >= AMBANG_SKOR_TEMPLATE_WATERMARK)
+      const rentangNilai = (vals: number[]): number => (vals.length ? Math.max(...vals) - Math.min(...vals) : 0)
+      const bergerakTerduga = kandidatBermakna.length >= 2 && (
+        rentangNilai(kandidatBermakna.map((k) => k.plan.x)) > 16 ||
+        rentangNilai(kandidatBermakna.map((k) => k.plan.y)) > 16 ||
+        rentangNilai(kandidatBermakna.map((k) => k.plan.width)) > 16
+      )
+      if (!bergerakTerduga && (!ranked.length || ranked[0].skorLintas < AMBANG_SKOR_TEMPLATE_WATERMARK)) {
+        const tambahan: typeof kandidatMentah = []
         for (const { rgba } of frameSampel.slice(1, 3)) {
           const temuan = cariKandidatTemplateSparkle(rgba, info.width, info.height)
-          if (!temuan || temuan.skor <= skorPlan) continue
+          if (!temuan) continue
           const alphaMap = await resolveAlphaMap(temuan.size, undefined)
           if (!alphaMap || alphaMap.length !== temuan.size * temuan.size) continue
-          plan = { x: temuan.x, y: temuan.y, width: temuan.size, height: temuan.size, alphaMap, alphaGain: 0.85 }
-          skorPlan = temuan.skor
-          sumberPlan = 'template sparkle frame nyata (kandidat detektor skor rendah)'
+          tambahan.push({
+            plan: { x: temuan.x, y: temuan.y, width: temuan.size, height: temuan.size, alphaMap, alphaGain: 0.85 },
+            sumber: 'template sparkle frame nyata (kandidat detektor skor rendah)',
+            skorSendiri: temuan.skor,
+            skorLintas: 0,
+          })
         }
+        if (tambahan.length) ranked = peringkatkanKandidat([...ranked, ...tambahan])
       }
-      const planTerbukti = !!plan && skorPlan >= AMBANG_SKOR_TEMPLATE_WATERMARK
-      if (!plan) {
-        plan = await buatPlanKatalogGemini(info.width, info.height)
-        sumberPlan = 'katalog Gemini (deteksi miss)'
+      if (bergerakTerduga || !ranked.length || ranked[0].skorLintas < AMBANG_SKOR_TEMPLATE_WATERMARK) {
+        return await bersihkanGeminiKhususBergerak(inFile, outFile, info, dir, !!opts?.normalisasiAudio)
       }
-      if (!plan) {
-        await prosesBlurRegion(inFile, outFile, info, !!opts?.normalisasiAudio, true)
-        const buffer = await fs.promises.readFile(outFile)
-        if (!buffer.length) throw new Error('Hasil pembersihan blur kosong')
-        const reason = 'deteksi exact dan plan katalog Gemini gagal, pojok ditutup blur lebar'
-        return {
-          buffer, applied: true, via: 'seam-area', reason,
-          terverifikasi: false, peringatan: peringatanWatermarkBelumBersih(reason),
+      const katalogPlan = await buatPlanKatalogGemini(info.width, info.height).catch(() => null)
+      // Lintasan statis: coba geometri terbaik dulu; gagal verifikasi ->
+      // geometri berikutnya dari buffer ASLI (bukan menimpa hasil gagal,
+      // yang justru menumpuk artefak diamond).
+      const upaya = ranked.slice(0, 3)
+      let bufferTerbaik: Buffer | null = null
+      let reasonTerbaik = ''
+      for (let i = 0; i < upaya.length; i++) {
+        const upayaIni = upaya[i]
+        const planK = upayaIni.plan
+        const outUpaya = i === 0 ? outFile : path.join(dir, `gemini-upaya${i}.mp4`)
+        await prosesExactStrip(inFile, outUpaya, info, planK, !!opts?.normalisasiAudio)
+        const buffer = await fs.promises.readFile(outUpaya)
+        if (!buffer.length) throw new Error('Hasil pembersihan exact khusus Gemini kosong')
+        // Bukti hasil multi-geometri: skor sisa dihitung untuk SEMUA
+        // kandidat terbaik + katalog pada frame hasil — sparkle yang
+        // lolos karena plan terpilih terlalu besar/kecil tetap tertangkap
+        // geometri lain. Sisa kontur gelap diperiksa dengan contour
+        // repair pada salinan frame hasil.
+        let skorSisa = -Infinity
+        let sampelResiduKuat = 0
+        for (const t of titikSampel.slice(1, 4)) {
+          const rgbaHasil = await ambilFrameRgba(outUpaya, t, info)
+          if (!rgbaHasil) continue
+          for (const cand of upaya) {
+            skorSisa = Math.max(skorSisa, skorTemplatePlanWatermark(rgbaHasil, info.width, cand.plan))
+          }
+          if (katalogPlan) {
+            skorSisa = Math.max(skorSisa, skorTemplatePlanWatermark(rgbaHasil, info.width, katalogPlan))
+          }
+          // Residu kontur hanya material bila repair benar-benar mengubah
+          // piksel ROI secara berarti di sampel itu; repair pada tekstur
+          // latar sesudah encode (meanDelta kecil) bukan bukti outline.
+          const salinanHasil = new Uint8Array(rgbaHasil)
+          if (repairContourPadaFrame(salinanHasil, info.width, planK)) {
+            let deltaSum = 0
+            const { x: rx, y: ry, width: rw, height: rh } = planK
+            for (let py = ry; py < ry + rh; py++) {
+              for (let px = rx; px < rx + rw; px++) {
+                const idx = (py * info.width + px) * 4
+                deltaSum += Math.abs(salinanHasil[idx] - rgbaHasil[idx]) +
+                  Math.abs(salinanHasil[idx + 1] - rgbaHasil[idx + 1]) +
+                  Math.abs(salinanHasil[idx + 2] - rgbaHasil[idx + 2])
+              }
+            }
+            if (deltaSum / (rw * rh * 3) >= 1.2) sampelResiduKuat++
+          }
         }
+        const residuKontur = sampelResiduKuat >= 2
+        const reason = `plan ${upayaIni.sumber} ${planK.width}x${planK.height} @ (${planK.x},${planK.y}) skor lintas ${upayaIni.skorLintas.toFixed(0)} -> sisa ${Number.isFinite(skorSisa) ? skorSisa.toFixed(0) : '?'} residu kontur=${residuKontur}, reverse-alpha+contour per frame (logika menu Watermark Remover)`
+        const bersihTerbukti = upayaIni.skorLintas >= AMBANG_SKOR_TEMPLATE_WATERMARK &&
+          skorSisa < AMBANG_SKOR_TEMPLATE_WATERMARK && skorSisa > -25 && !residuKontur
+        if (bersihTerbukti) {
+          return { buffer, applied: true, via: 'gemini-exact', reason, terverifikasi: true }
+        }
+        if (!bufferTerbaik) { bufferTerbaik = buffer; reasonTerbaik = reason }
       }
-      await prosesExactStrip(inFile, outFile, info, plan, !!opts?.normalisasiAudio)
-      const buffer = await fs.promises.readFile(outFile)
-      if (!buffer.length) throw new Error('Hasil pembersihan exact khusus Gemini kosong')
-      // Bukti hasil: skor template pada plan yang sama di frame hasil.
-      // Sisa sparkle putih (skor tetap tinggi) atau diamond hitam
-      // overcorrection (skor negatif besar) tidak boleh diklaim bersih.
-      let skorSisa = -Infinity
-      for (const t of titikSampel.slice(1, 4)) {
-        const rgbaHasil = await ambilFrameRgba(outFile, t, info)
-        if (!rgbaHasil) continue
-        skorSisa = Math.max(skorSisa, skorTemplatePlanWatermark(rgbaHasil, info.width, plan))
-      }
-      const bersihTerbukti = planTerbukti && skorSisa < AMBANG_SKOR_TEMPLATE_WATERMARK && skorSisa > -25
-      const reason = `plan ${sumberPlan} ${plan.width}x${plan.height} @ (${plan.x},${plan.y}) skor template ${skorPlan.toFixed(0)} -> sisa ${Number.isFinite(skorSisa) ? skorSisa.toFixed(0) : '?'}, reverse-alpha+contour per frame (logika menu Watermark Remover)`
+      // Semua geometri statis gagal verifikasi: kemungkinan besar watermark
+      // bergerak yang salah terklasifikasi statis (detektor tidak konsisten
+      // antar-sampel pada latar ramai). Coba lintasan bergerak dari buffer
+      // asli sebelum menyerah dengan hasil tak terverifikasi.
+      const bergerakHasil = await bersihkanGeminiKhususBergerak(
+        inFile, path.join(dir, 'gemini-statis-gagal-bergerak.mp4'), info, dir, !!opts?.normalisasiAudio,
+      ).catch(() => null)
+      if (bergerakHasil?.terverifikasi) return bergerakHasil
       return {
-        buffer, applied: true, via: 'gemini-exact', reason,
-        terverifikasi: bersihTerbukti,
-        ...(bersihTerbukti ? {} : { peringatan: peringatanWatermarkBelumBersih(reason) }),
+        buffer: bufferTerbaik as Buffer, applied: true, via: 'gemini-exact', reason: reasonTerbaik,
+        terverifikasi: false, peringatan: peringatanWatermarkBelumBersih(reasonTerbaik),
       }
     }
 

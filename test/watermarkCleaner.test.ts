@@ -402,6 +402,108 @@ test('cleanVideoWatermark bergerak: watermark zoom/pan Shorts dibersihkan di awa
   }
 })
 
+test('geminiKhusus bergerak: watermark zoom/pan Shorts dibersihkan atau ditandai jujur', { skip: !ADA_FFMPEG }, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'arkx-wm-khusus-bergerak-'))
+  try {
+    const W = 720
+    const H = 1280
+    const FB = W * H * 4
+    const FPS = 12
+    const DURASI = 2
+    const cleanFile = path.join(dir, 'clean.mp4')
+    execFileSync('ffmpeg', [
+      '-y', '-v', 'error', '-f', 'lavfi',
+      '-i', `gradients=s=720x1280:d=${DURASI}:r=${FPS}:c0=red:c1=blue:c2=green:c3=yellow`,
+      '-c:v', 'libx264', '-pix_fmt', 'yuv420p', cleanFile,
+    ], { timeout: 60000 })
+    const { WatermarkEngine } = await import('@pilio/gemini-watermark-remover')
+    const engine = await WatermarkEngine.create()
+    const alpha48 = await engine.getAlphaMap(48)
+    const posisi = (f: number) => {
+      const p = f / (FPS * DURASI - 1)
+      return {
+        x: Math.round(596 + 44 * p),
+        y: Math.round(1156 + 44 * p),
+        s: Math.round(40 + 8 * p),
+      }
+    }
+    const markedFile = path.join(dir, 'marked.mp4')
+    const dec = spawn('ffmpeg', ['-v', 'error', '-i', cleanFile, '-an', '-f', 'rawvideo', '-pix_fmt', 'rgba', 'pipe:1'])
+    const enc = spawn('ffmpeg', [
+      '-v', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', `${W}x${H}`, '-r', String(FPS), '-i', 'pipe:0',
+      '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '10', '-pix_fmt', 'yuv420p', markedFile,
+    ])
+    let chunks: Buffer[] = []
+    let tot = 0
+    let frameKe = 0
+    for await (const chunk of dec.stdout as AsyncIterable<Buffer>) {
+      chunks.push(chunk)
+      tot += chunk.length
+      while (tot >= FB) {
+        const all = chunks.length === 1 ? chunks[0] : Buffer.concat(chunks, tot)
+        const f = all.subarray(0, FB)
+        const { x, y, s } = posisi(frameKe++)
+        const alphaSkala = resampleAlphaBilinear(alpha48, 48, 48, s, s)
+        for (let py = 0; py < s; py++) {
+          for (let px = 0; px < s; px++) {
+            const a = Math.abs(alphaSkala[py * s + px])
+            if (a < 0.01) continue
+            const idx = ((y + py) * W + (x + px)) * 4
+            for (let c = 0; c < 3; c++) f[idx + c] = Math.round(f[idx + c] * (1 - a) + 255 * a)
+          }
+        }
+        if (!enc.stdin.write(f)) await new Promise<void>((r) => enc.stdin.once('drain', () => r()))
+        const rest = all.subarray(FB)
+        chunks = rest.length ? [Buffer.from(rest)] : []
+        tot = rest.length
+      }
+    }
+    enc.stdin.end()
+    await new Promise<void>((r) => enc.on('close', () => r()))
+
+    const hasil = await cleanVideoWatermark(fs.readFileSync(markedFile), { bergerak: true, geminiKhusus: true })
+    assert.equal(hasil.applied, true)
+    // Kontrak jujur geminiKhusus: exact hanya bila terverifikasi rapat;
+    // selain itu seam-area + peringatan, bukan klaim bersih.
+    if (hasil.via === 'gemini-exact') {
+      assert.equal(hasil.terverifikasi, true, `exact bergerak harus terverifikasi: ${hasil.reason}`)
+      assert.equal(hasil.peringatan, undefined)
+    } else {
+      assert.equal(hasil.via, 'seam-area', `via ${hasil.via}`)
+      assert.equal(hasil.terverifikasi, false)
+      assert.match(hasil.peringatan || '', /^Peringatan: watermark/)
+    }
+    const finalFile = path.join(dir, 'final.mp4')
+    fs.writeFileSync(finalFile, hasil.buffer)
+    const frameDi = (file: string, t: number) => {
+      const out = path.join(dir, `f-${Math.random().toString(36).slice(2)}.rgba`)
+      execFileSync('ffmpeg', ['-y', '-v', 'error', '-ss', String(t), '-i', file, '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'rgba', out], { timeout: 60000 })
+      return fs.readFileSync(out)
+    }
+    const maeRoi = (a: Buffer, b: Buffer, roi: { x: number, y: number, s: number }) => {
+      let sum = 0
+      let n = 0
+      for (let py = roi.y; py < roi.y + roi.s; py++) {
+        for (let px = roi.x; px < roi.x + roi.s; px++) {
+          const idx = (py * W + px) * 4
+          for (let c = 0; c < 3; c++) { sum += Math.abs(a[idx + c] - b[idx + c]); n++ }
+        }
+      }
+      return sum / n
+    }
+    for (const t of [0.1, 1.8]) {
+      const roi = posisi(Math.round(t * FPS))
+      const bersih = frameDi(cleanFile, t)
+      const maeBertanda = maeRoi(frameDi(markedFile, t), bersih, roi)
+      const maeFinal = maeRoi(frameDi(finalFile, t), bersih, roi)
+      assert.ok(maeBertanda > 8, `t=${t} video bertanda harus jauh dari asli (MAE ${maeBertanda})`)
+      assert.ok(maeFinal < maeBertanda * 0.5, `t=${t} hasil bersih MAE ${maeFinal} harus jauh lebih dekat ke asli daripada ${maeBertanda}`)
+    }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})
+
 test('geminiKhusus: sampling rapat 0,25 detik, maks lintasan wajar, plan sisa berjendela', () => {
   // 15 detik affiliate: rapat 61 titik vs biasa 31; dibatasi maks rapat.
   assert.equal(jumlahSampelPlanWatermark(15, MAKS_SAMPEL_RAPAT_GEMINI_KHUSUS, true), 61)
