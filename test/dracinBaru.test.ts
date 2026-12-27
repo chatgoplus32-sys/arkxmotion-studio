@@ -1476,3 +1476,15 @@ test('master microdrama: prompt rencana + scene membawa pakem 6 frame hard cut',
   assert.ok(scene.includes('beats 6 frame 0-2,5'), 'template cut list per detik harus ada')
   assert.ok(scene.includes('suara pertama WAJIB mulai tepat di 0'), 'template suara mulai 0')
 })
+
+test('safety cultivator: pedang/duel/racun/ancaman mati dilembutkan sejak awal + level 5 dialog saja', () => {
+  const asli = 'Lin Feng draws his sword for a duel. Zhao Tianba threatens poison. "Sampah sekte, berlutut atau mati!" He will kill his enemy in battle.'
+  const aman = amankanPromptAwalDracin(asli)
+  assert.ok(!/\b(sword|duel|poison|kill|enemy|battle)\b/i.test(aman), aman)
+  assert.ok(!/sampah sekte|berlutut|mati/i.test(aman), aman)
+  let p = aman
+  for (const level of [1, 2, 3, 4, 5] as const) p = lembutkanPromptSafetyDracin(p, level)
+  assert.ok(p.includes('FINAL SAFE STAGING OVERRIDE'))
+  assert.ok(p.includes('"'), 'dialog dipertahankan')
+  assert.ok(!/\b(sword|duel|poison|kill|battle|pedang|racun)\b/i.test(p), p)
+})

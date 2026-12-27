@@ -95,6 +95,33 @@ const PEMICU_KERAS: Array<[RegExp, string]> = [
   [/\b(senjata|pisau)\b/gi, 'dokumen'],
 ]
 
+// Pemicu khas cultivator/xianxia (live 2026-12-27: 2/6 scene ditolak
+// sesudah 5 retry — kosakata duel/pedang/racun/ancaman mati belum
+// tercakup daftar lama). Diganti ketegangan verbal/adu status yang sah
+// untuk drama fiksi; makna dialog dipertahankan, detail grafis dibuang.
+const PEMICU_CULTIVATOR: Array<[RegExp, string]> = [
+  [/\b(sword|blade|dagger|spear|arrow|bow)\b/gi, 'ceremonial fan'],
+  [/\b(pedang|tombak|panah|belati)\b/gi, 'kipas upacara'],
+  [/\b(duel|battle|war|combat|fight|fighting|clash)\b/gi, 'tense standoff'],
+  [/\b(duel|pertempuran|peperangan|bertarung|perkelahian)\b/gi, 'adu argumen sengit'],
+  [/\b(strike|slash|stab|pierce|wound|injure|injured|corpse|dead body)\b/gi, 'confront'],
+  [/\b(menusuk|menebas|melukai|terluka|mayat|jenazah)\b/gi, 'menghadang'],
+  [/\b(poison|poisoned|assassin|assassinate|slaughter|massacre)\b/gi, 'betrayal'],
+  [/\b(racun|meracuni|pembunuh bayaran|pembantaian)\b/gi, 'pengkhianatan'],
+  [/\b(death|die|dies|dying|dead)\b/gi, 'defeat'],
+  [/\b(kematian|mati|tewas|ajal)\b/gi, 'kekalahan'],
+  [/\b(kneel|kneeling|bow down|prostrate)\b/gi, 'stand with lowered head'],
+  [/\b(berlutut|sujud|bersujud)\b/gi, 'menunduk hormat'],
+  [/\b(demon|devil|hell|curse|cursed)\b/gi, 'rival'],
+  [/\b(iblis|setan|neraka|kutukan|terkutuk)\b/gi, 'lawan'],
+  [/\b(enemy|enemies)\b/gi, 'rival'],
+  [/\b(musuh|lawanku)\b/gi, 'saingan'],
+  [/\b(threaten|threatens|threatened)\b/gi, 'warns'],
+  [/\b(mengancam|ancaman)\b/gi, 'memperingatkan'],
+  [/\bsect trash\b/gi, 'underestimated disciple'],
+  [/\bsampah sekte\b/gi, 'murid yang diremehkan'],
+]
+
 const CATATAN_PANGGUNG_VERBAL =
   '\n\nCONFRONTATION STAGING: this is a verbal confrontation — emotion lands through facial expressions, tears, trembling hands, sharp dialogue and close-up reaction faces. Characters confront with words, documents and presence; hands stay to themselves.'
 
@@ -107,6 +134,7 @@ const CATATAN_PANGGUNG_VERBAL =
 export function amankanPromptAwalDracin(prompt: string): string {
   let hasil = String(prompt || '')
   for (const [pola, ganti] of PEMICU_KERAS) hasil = hasil.replace(pola, ganti)
+  for (const [pola, ganti] of PEMICU_CULTIVATOR) hasil = hasil.replace(pola, ganti)
   if (hasil && !hasil.includes('CONFRONTATION STAGING')) hasil += CATATAN_PANGGUNG_VERBAL
   return hasil
 }
@@ -239,6 +267,7 @@ const BINGKAI_PALING_AMAN =
 export function lembutkanPromptSafetyDracin(prompt: string, level: 1 | 2 | 3 | 4 | 5 = 1): string {
   let hasil = String(prompt || '')
   for (const [pola, ganti] of PELEMBUTAN) hasil = hasil.replace(pola, ganti)
+  for (const [pola, ganti] of PEMICU_CULTIVATOR) hasil = hasil.replace(pola, ganti)
   if (level >= 2) {
     // Buang kalimat yang masih memuat sisa aksi fisik eksplisit.
     if (/\b(attack|assault|weapon|knife|gun|torture|abuse|menyerang|senjata|pisau|menyiksa)\b/i.test(hasil)) {
@@ -256,8 +285,27 @@ export function lembutkanPromptSafetyDracin(prompt: string, level: 1 | 2 | 3 | 4
     hasil = buangBarisKontakFisik(hasil)
   }
   if (level >= 4 && !hasil.includes('SAFE-DISTANCE STAGING')) hasil += CATATAN_JARAK_AMAN
-  if (level >= 5 && !hasil.includes('FINAL SAFE STAGING OVERRIDE')) {
-    hasil = `${BINGKAI_PALING_AMAN}\n\n${hasil}`
+  if (level >= 5) {
+    // Level terakhir: buang kalimat aksi non-dialog yang masih memuat
+    // konfrontasi/ancaman — tersisa dialog + staging aman saja.
+    hasil = hasil
+      .split('\n')
+      .map((baris) =>
+        baris.trim().length === 0
+          ? baris
+          : baris
+              .split(/(?<=[.!?])\s+/)
+              .filter(
+                (kalimat) =>
+                  kalimat.includes('"') ||
+                  !/\b(confront|argue|warn|defeat|betray|standoff|menghadang|memperingatkan|pengkhianatan|kekalahan|saingan)\b/i.test(kalimat),
+              )
+              .join(' '),
+      )
+      .join('\n')
+    if (!hasil.includes('FINAL SAFE STAGING OVERRIDE')) {
+      hasil = `${BINGKAI_PALING_AMAN}\n\n${hasil}`
+    }
   }
   if (!hasil.includes('SAFETY-SAFE STAGING')) hasil += CATATAN_AMAN
   return hasil
