@@ -159,6 +159,11 @@ const MAX_RESULT_BYTES = 200 * 1024 * 1024
 /** Percobaan finalisasi per job di proses ini (unduh/bersihkan/simpan). */
 const finalizeAttempts = new Map<number, number>()
 const MAX_FINALIZE_ATTEMPTS = 3
+/** Batas keras total finalisasi Omni (insiden #2167: FINALIZING >4 menit
+ *  padahal engine sudah dibatasi 45 detik — lapisan luarnya yang longgar:
+ *  unduh 180s, antre+child cleaning 30 menit, simpan R2 120s). Target
+ *  user bersih <=60 detik; lewat itu terminal jujur, bukan menggantung. */
+export const FINALIZE_DEADLINE_MS = 60_000
 
 function extForMime(mimeType: string): string {
   const mime = mimeType.toLowerCase()
@@ -196,7 +201,7 @@ export function jobOmniBerWatermark(row: any): boolean {
  * Ini yang membuat hasil member bersih seperti alur lama; tanpa ini video
  * kembali dengan watermark provider.
  */
-async function finalizeCompletedJob(
+async function finalizeCompletedJobDalam(
   row: any,
   session: { id: string },
   adapter: NexabotAdapter,
@@ -204,7 +209,7 @@ async function finalizeCompletedJob(
 ): Promise<string> {
   const tMulaiFinalisasi = Date.now()
   const sourceUrl = status.resultUrl || await adapter.downloadResult(row.provider_job_id, session.id)
-  const response = await fetch(sourceUrl, { signal: AbortSignal.timeout(NEXABOT_ADAPTER_TIMEOUTS.download) })
+  const response = await fetch(sourceUrl, { signal: AbortSignal.timeout(15_000) })
   if (!response.ok) {
     throw new NexabotAdapterError(`Unduh hasil HTTP ${response.status}`, { status: response.status })
   }
@@ -241,12 +246,34 @@ async function finalizeCompletedJob(
   }
 
   const msBersih = Date.now() - tMulaiFinalisasi - msUnduh
-  const stored = await storeMedia(finalBuffer, { ext: finalExt, mimeType: finalMime })
+  const stored = await storeMedia(finalBuffer, { ext: finalExt, mimeType: finalMime, timeoutMs: 15_000 })
   console.log(`[nexabot-orchestrator] timing finalisasi job #${row.id}: unduh=${msUnduh}ms bersih=${msBersih}ms simpan=${Date.now() - tMulaiFinalisasi - msUnduh - msBersih}ms total=${Date.now() - tMulaiFinalisasi}ms`)
   const base = (process.env.APP_URL || 'http://localhost:6000').replace(/\/+$/, '')
   return stored.cdnUrl || `${base}${DISK_FILE_BASE}/${stored.key}`
 }
 
+
+async function finalizeCompletedJob(
+  row: any,
+  session: { id: string },
+  adapter: NexabotAdapter,
+  status: JobStatus,
+): Promise<string> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    return await Promise.race([
+      finalizeCompletedJobDalam(row, session, adapter, status),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(
+          () => reject(new NexabotAdapterError(`Finalisasi melewati batas ${FINALIZE_DEADLINE_MS / 1000} detik (unduh/bersihkan/simpan)`, { status: 502 })),
+          FINALIZE_DEADLINE_MS,
+        )
+      }),
+    ])
+  } finally {
+    if (timer) clearTimeout(timer)
+  }
+}
 
 /**
  * Selesai-ganti seketika: begitu job terminal di upstream, lane/session
@@ -356,7 +383,12 @@ async function doPollInFlightJobs(): Promise<number> {
           // kehilangan hasil. Setelah beberapa percobaan, laporkan gagal.
           const attempt = (finalizeAttempts.get(row.id) || 0) + 1
           finalizeAttempts.set(row.id, attempt)
-          if (attempt >= MAX_FINALIZE_ATTEMPTS) {
+          // Total finalisasi dari upstream selesai dibatasi 60 detik:
+          // percobaan ulang hanya di dalam jendela itu. Job lama sesudah
+          // restart tetap dapat satu percobaan terbatas (retry finishing
+          // tanpa potong baru), lalu terminal jujur.
+          const umurFinalisasiMs = Date.now() - Number(row.upstream_done_at || Date.now())
+          if (attempt >= MAX_FINALIZE_ATTEMPTS || umurFinalisasiMs > FINALIZE_DEADLINE_MS) {
             finalizeAttempts.delete(row.id)
             markState(row.id, 'FAILED', { errorMessage: `Hasil gagal disimpan (${String(e?.message || e).slice(0, 120)})` })
             notifyAdmin('Hasil Nexabot gagal disimpan', `Job #${row.id} selesai di upstream tapi gagal diunduh/disimpan ${attempt}×.`)

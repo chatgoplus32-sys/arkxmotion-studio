@@ -201,7 +201,7 @@ export async function getR2Client(): Promise<any> {
  */
 export async function storeMedia(
   buffer: Buffer,
-  opts: { ext: string; mimeType: string; prefix?: string },
+  opts: { ext: string; mimeType: string; prefix?: string; timeoutMs?: number },
 ): Promise<StoredMedia> {
   const prefix = opts.prefix || 'videos'
   const key = makeStorageKey(prefix, opts.ext)
@@ -217,7 +217,7 @@ export async function storeMedia(
         Key: key,
         Body: buffer,
         ContentType: opts.mimeType,
-      }), { abortSignal: AbortSignal.timeout(120_000) })
+      }), { abortSignal: AbortSignal.timeout(opts.timeoutMs ?? 120_000) })
       return { key, storage: 'r2', cdnUrl: r2ObjectUrl(key) }
     } catch (err: any) {
       console.error('[media-storage] R2 error:', err?.message || err)

@@ -1375,8 +1375,14 @@ const ENGINE_SEMAPHORE_DIR = path.join(os.tmpdir(), 'arkx-wm-engine-semaphore')
  *  10 menit membuat finalisasi terlihat PROCESSING >4m30s padahal
  *  upstream sudah selesai dan lane kosong). Lewat batas ini engine
  *  menyerah dan pemanggil memakai hasil lokal yang sudah ada. */
-export const WM_ENGINE_TIMEOUT_MS = 45_000
-export const WM_ENGINE_SLOT_WAIT_MS = 10_000
+export const WM_ENGINE_TIMEOUT_MS = 30_000
+export const WM_ENGINE_SLOT_WAIT_MS = 5_000
+/** Batas keras cleaning geminiKhusus (insiden #2167): fix f9c8e7a hanya
+ *  membatasi engine DI DALAM child, tapi antre slot child tanpa batas dan
+ *  child boleh hidup BATAS_PROSES_MS*3 = 30 menit, jadi finalisasi tetap
+ *  menggantung >4 menit. Sekarang slot + child dibatasi total <=45 detik. */
+export const WM_CHILD_SLOT_WAIT_MS = 5_000
+export const WM_CHILD_TIMEOUT_MS = 40_000
 async function acquireEngineSlot(): Promise<string | null> {
   const deadline = Date.now() + WM_ENGINE_SLOT_WAIT_MS
   for (;;) {
@@ -1619,7 +1625,7 @@ async function cleanVideoWatermarkInternal(
       // Lintasan statis: coba geometri terbaik dulu; gagal verifikasi ->
       // geometri berikutnya dari buffer ASLI (bukan menimpa hasil gagal,
       // yang justru menumpuk artefak diamond).
-      const upaya = ranked.slice(0, 3)
+      const upaya = ranked.slice(0, 1) // satu geometri terbaik (logika menu terkunci); 3 geometri = 3x encode menit-menitan (#2167)
       let bufferTerbaik: Buffer | null = null
       let reasonTerbaik = ''
       for (let i = 0; i < upaya.length; i++) {
@@ -1701,12 +1707,9 @@ async function cleanVideoWatermarkInternal(
       // hasil tak terverifikasi. Landscape dilewati: watermark Omni
       // selalu statis, dan verifikasi bergerak berbasis skor tidak
       // melihat outline ring seperti di atas.
-      if (info.width <= info.height) {
-        const bergerakHasil = await bersihkanGeminiKhususBergerak(
-          inFile, path.join(dir, 'gemini-statis-gagal-bergerak.mp4'), info, dir, !!opts?.normalisasiAudio,
-        ).catch(() => null)
-        if (bergerakHasil?.terverifikasi) return bergerakHasil
-      }
+      // Fallback lintasan bergerak sesudah statis gagal DIHAPUS (#2167):
+      // encode penuh kedua yang membuat finalisasi menit-menitan.
+      // Hasil terbaik tak terverifikasi dikembalikan jujur di bawah.
       // Landscape: detektor exact terbukti tidak reliabel (hanya 1/5
       // sampel terdeteksi pada frame mentah 1920x1080, plan meleset
       // menyisakan crescent/outline — insiden batch Dracin landscape
@@ -1843,20 +1846,35 @@ const WM_CHILD_MAKS = (() => {
   return Number.isFinite(n) && n > 0 ? Math.min(6, Math.max(1, Math.floor(n))) : 4
 })()
 let wmChildBerjalan = 0
-const wmChildAntre: (() => void)[] = []
+const wmChildAntre: (() => boolean)[] = []
 
-async function ambilSlotChild(): Promise<void> {
+async function ambilSlotChild(): Promise<boolean> {
   if (wmChildBerjalan < WM_CHILD_MAKS) {
     wmChildBerjalan++
-    return
+    return true
   }
-  await new Promise<void>((r) => wmChildAntre.push(r))
+  // Antre slot TIDAK boleh tanpa batas (#2167): lewat batas, menyerah
+  // jujur (applied=false) supaya finalisasi terminal, bukan menggantung.
+  const dapat = await new Promise<boolean>((resolve) => {
+    let masihMenunggu = true
+    const timer = setTimeout(() => { masihMenunggu = false; resolve(false) }, WM_CHILD_SLOT_WAIT_MS)
+    wmChildAntre.push(() => {
+      if (!masihMenunggu) return false
+      masihMenunggu = false
+      clearTimeout(timer)
+      resolve(true)
+      return true
+    })
+  })
+  if (!dapat) return false
   wmChildBerjalan++
+  return true
 }
 
 function lepasSlotChild(): void {
   wmChildBerjalan--
-  wmChildAntre.shift()?.()
+  // Lewati penunggu yang sudah timeout supaya slot tidak hilang.
+  while (wmChildAntre.length && !wmChildAntre.shift()!()) { /* penunggu basi */ }
 }
 
 interface HasilChildWatermark {
@@ -1891,7 +1909,7 @@ async function cleanVideoWatermarkChild(
       let stderr = ''
       // Batas proses FFmpeg di dalam child 10 menit per tahap; beri
       // margin untuk sampling + lintasan ulang geminiKhusus.
-      const timer = setTimeout(() => child.kill('SIGKILL'), BATAS_PROSES_MS * 3)
+      const timer = setTimeout(() => child.kill('SIGKILL'), opts?.geminiKhusus ? WM_CHILD_TIMEOUT_MS : BATAS_PROSES_MS * 3)
       child.stdout.on('data', (d) => { stdout += d.toString() })
       child.stderr.on('data', (d) => { stderr = (stderr + d.toString()).slice(-2000) })
       child.on('error', (e) => { clearTimeout(timer); reject(e) })
@@ -1935,7 +1953,11 @@ export async function cleanVideoWatermark(
   opts?: OpsiBersihWatermark,
 ): Promise<CleanVideoResult> {
   if (!WM_CHILD_AKTIF) return cleanVideoWatermarkInternal(input, opts)
-  await ambilSlotChild()
+  if (!(await ambilSlotChild())) {
+    const reason = `antre slot pembersih penuh >${WM_CHILD_SLOT_WAIT_MS / 1000} detik`
+    return { buffer: input, applied: false, via: 'none', reason,
+      ...(opts?.geminiKhusus ? { terverifikasi: false, peringatan: peringatanWatermarkBelumBersih(reason) } : {}) }
+  }
   try {
     return await cleanVideoWatermarkChild(input, opts)
   } catch (e: any) {
