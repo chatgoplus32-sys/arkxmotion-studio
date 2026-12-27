@@ -180,20 +180,25 @@ async function finalizeCompletedJob(
   let finalBuffer: Buffer = buffer
   let finalExt = ext
   let finalMime = mimeType
-  try {
-    // Hanya Omni Flash 1.2 yang ber-watermark (remover khusus Gemini);
-    // model lain (Veo dll) bersih dari upstream, simpan langsung.
-    const bersih = /omni/i.test(String(row.model || ''))
-      ? await cleanVideoIfVideo(buffer, mimeType, ext, { bergerak: true, geminiKhusus: true })
-      : { applied: false, buffer }
-    if (bersih.applied) {
-      finalBuffer = bersih.buffer
-      finalExt = 'mp4'
-      finalMime = 'video/mp4'
+  // Hanya Omni Flash 1.2 yang ber-watermark (remover khusus Gemini);
+  // model lain (Veo dll) bersih dari upstream, simpan langsung.
+  // Member DAN admin sama: hasil Omni TIDAK BOLEH tersimpan ber-watermark.
+  // Pembersih gagal/applied=false -> lempar error supaya finalisasi diulang
+  // tick berikutnya (maks 3x lalu FAILED + notifikasi), bukan diam-diam
+  // menyimpan video asli ber-watermark untuk diunduh member.
+  if (/omni/i.test(String(row.model || ''))) {
+    let bersih = await cleanVideoIfVideo(buffer, mimeType, ext, { bergerak: true, geminiKhusus: true })
+    if (!bersih.applied) {
+      console.warn(`[nexabot-orchestrator] watermark job #${row.id} belum bersih (${bersih.via}: ${bersih.reason || '-'}) — coba sekali lagi`)
+      bersih = await cleanVideoIfVideo(buffer, mimeType, ext, { bergerak: true, geminiKhusus: true })
     }
-  } catch (e: any) {
-    // Pembersih gagal tidak menggagalkan hasil: video asli tetap disimpan.
-    console.warn(`[nexabot-orchestrator] pembersihan watermark job #${row.id} gagal:`, e?.message || e)
+    console.log(`[nexabot-orchestrator] watermark job #${row.id}: ${bersih.via}${bersih.applied ? '' : ' (TIDAK dibersihkan)'}${bersih.reason ? ` — ${String(bersih.reason).slice(0, 160)}` : ''}`)
+    if (!bersih.applied) {
+      throw new NexabotAdapterError(`Pembersihan watermark belum berhasil (${bersih.reason || bersih.via})`, { status: 502 })
+    }
+    finalBuffer = bersih.buffer
+    finalExt = 'mp4'
+    finalMime = 'video/mp4'
   }
 
   const stored = await storeMedia(finalBuffer, { ext: finalExt, mimeType: finalMime })
