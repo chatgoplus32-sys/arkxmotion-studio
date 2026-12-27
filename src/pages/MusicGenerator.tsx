@@ -118,13 +118,14 @@ export default function MusicGeneratorPage() {
       ): Promise<string> => {
           // Jalur orchestrator 4 session untuk kunci server. Saldo yang sudah
           // dipotong halaman dipakai sebagai tiket (tanpa potong kedua).
-          if (viaMaster && authToken && nbChargeRef.current?.usageId) {
+          if (viaMaster && authToken && (nbChargeRef.current?.usageId || isAdmin)) {
             const { runOrchestratedNexabotJob } = await import('@/lib/nexabotOrchestrator')
             const url = await runOrchestratedNexabotJob({
               token: authToken,
               model: 'music',
               payload: { mode: 'music', prompt: promptText },
-              chargeUsageId: nbChargeRef.current.usageId,
+              chargeUsageId: nbChargeRef.current?.usageId,
+              isAdmin,
               onEnqueued: (jobId) => {
                 nbChargeRef.current = null
                 addLog(`[2/3] 🧵 Masuk antrean server job #${jobId}...`, 'info')

@@ -20,6 +20,7 @@ import {
   markNexabotLaneCooldown,
   nexabotLaneBusy,
   nexabotSubmitLaneKey,
+  touchNexabotJob,
 } from '../../shared/nexabotProxy.js'
 import { serverAccounts, type ServerAccount } from './nexabotAccounts.js'
 import { getNexabotSubmitQueueConfig } from './nexabotQueueSettings.js'
@@ -490,6 +491,9 @@ async function proses(id: number, opts?: { rescue?: boolean }): Promise<void> {
     let job: any = null
     let pollGagalBerurut = 0
     for (;;) {
+      // Job ini masih hidup: sentuh latch lane supaya tidak kedaluwarsa
+      // idle di tengah render dan lane ditembak job lain.
+      touchNexabotJob(upstreamJobId)
       try {
         job = await pollYtShort(upstreamJobId, kandidat)
         pollGagalBerurut = 0

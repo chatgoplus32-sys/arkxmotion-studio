@@ -85,25 +85,34 @@ test('flag orchestrator default mati', () => {
   assert.equal(worker.orchestratorEnabled({ NEXABOT_ORCHESTRATOR_ENABLED: 'true' }), true)
 })
 
-test('flag mati: dispatch tidak dipanggil; flag nyala: dispatch sampai antrean kosong', async () => {
+test('flag mati: dispatch tidak dipanggil; flag nyala: batch paralel 4 lane', async () => {
   let calls = 0
-  const answers = [true, true, false]
-  const route = async () => { calls++; return answers[calls - 1] ?? false }
+  let bersamaan = 0
+  let maksBersamaan = 0
+  const answers = [true, true, true, true]
+  const route = async () => {
+    const idx = calls++
+    bersamaan++
+    maksBersamaan = Math.max(maksBersamaan, bersamaan)
+    await new Promise((r) => setTimeout(r, 5))
+    bersamaan--
+    return answers[idx] ?? false
+  }
 
   process.env.NEXABOT_ORCHESTRATOR_ENABLED = '0'
   assert.equal(await worker.dispatchTick({ routeNextJob: route }), 0)
   assert.equal(calls, 0)
 
   process.env.NEXABOT_ORCHESTRATOR_ENABLED = '1'
-  assert.equal(await worker.dispatchTick({ routeNextJob: route }), 2)
-  assert.equal(calls, 3)
+  assert.equal(await worker.dispatchTick({ routeNextJob: route }), 4)
+  assert.equal(maksBersamaan, 4, 'mengisi 4 lane paralel, bukan serial satu-satu')
   process.env.NEXABOT_ORCHESTRATOR_ENABLED = '0'
 })
 
 test('flag dimatikan: job PROCESSING tetap di-drain sampai terminal dan lock dilepas', async () => {
   process.env.NEXABOT_ORCHESTRATOR_ENABLED = '1'
   upstream = () => new Response('{"job_id":"up-drain"}', { status: 200 })
-  const { jobId } = queue.enqueue({ userId: 1, model: 'omni_flash', idempotencyKey: 'drain-1', payload: { prompt: 'z' } })
+  const { jobId } = queue.enqueue({ userId: 1, model: 'veo_t2v', idempotencyKey: 'drain-1', payload: { prompt: 'z' } })
   assert.equal(await router.routeNextJob(), true)
   const job = queue.getJob(jobId)!
   assert.equal(job.queueStatus, 'PROCESSING')
@@ -269,7 +278,9 @@ test('job menunggu lebih dari 30 menit digagalkan dan saldonya dikembalikan', ()
 test('relay lama (kredensial pribadi member) tetap terpasang di server', () => {
   const source = fs.readFileSync(path.join(__dirname, '..', 'server', 'index.ts'), 'utf8')
   assert.ok(source.includes("app.use('/api/public/nexabot', nexabotRoutes)"))
-  assert.ok(source.includes('startNexabotOrchestrator()'))
+  // Orchestrator dimulai dari backgroundWorkers (proses worker), bukan index.
+  const workers = fs.readFileSync(path.join(__dirname, '..', 'server', 'lib', 'backgroundWorkers.ts'), 'utf8')
+  assert.ok(workers.includes('startNexabotOrchestrator()'))
 })
 
 test('selesai-ganti seketika: lane bebas langsung mengisi job antrean tanpa tick', async () => {

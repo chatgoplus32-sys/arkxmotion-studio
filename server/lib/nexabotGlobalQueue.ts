@@ -28,10 +28,17 @@ export interface GlobalJob {
   payload: unknown
   /** usage_id saldo yang direservasi saat dispatch (untuk refund/rekonsiliasi). */
   chargeUsageId: number | null
+  /** Upstream selesai, finalisasi server masih berjalan. */
+  upstreamDoneAt: number | null
 }
 
 /** Batas per member (spec §6.8). */
 export const MEMBER_MAX_QUEUED = 10
+/**
+ * Referensi keadilan lama: claimNext kini mengurutkan member dari job
+ * aktif paling sedikit, jadi member melewati angka ini hanya bila tidak
+ * ada member lain yang menunggu dan lane kosong harus diisi.
+ */
 export const MEMBER_MAX_ACTIVE = 2
 
 /** Batas menunggu di antrean sebelum job digagalkan (default tetap 30 menit). */
@@ -64,6 +71,7 @@ const PATCH_COLUMNS = {
   startedAt: 'started_at',
   completedAt: 'completed_at',
   chargeUsageId: 'charge_usage_id',
+  upstreamDoneAt: 'upstream_done_at',
 } as const
 
 const TERMINAL = new Set<QueueStatus>(['COMPLETED', 'FAILED', 'CANCELLED'])
@@ -88,6 +96,7 @@ function toJob(row: any): GlobalJob {
     idempotencyKey: row.idempotency_key,
     payload: row.payload_json ? (() => { try { return JSON.parse(row.payload_json) } catch { return null } })() : null,
     chargeUsageId: row.charge_usage_id ?? null,
+    upstreamDoneAt: row.upstream_done_at ?? null,
   }
 }
 
@@ -134,32 +143,36 @@ export function enqueue(input: {
   }
 }
 
-/** Ambil job QUEUED paling penting; atomik lewat UPDATE bersyarat. */
-export function claimNext(): GlobalJob | null {
+/**
+ * Ambil job QUEUED berikutnya; atomik lewat UPDATE bersyarat.
+ *
+ * Urutan adil antar member (skala 50–100 member berbarengan): prioritas
+ * admin tetap di atas, lalu member dengan job aktif PALING SEDIKIT dilayani
+ * dulu (round-robin antar member — satu member bulk tidak memonopoli
+ * keempat lane selama member lain menunggu), dan di dalam kelompok yang
+ * sama job tertua menang (FIFO). Kalau hanya satu member yang mengantre,
+ * urutan ini tetap mengisi semua lane kosong dengan jobnya — keadilan
+ * tidak pernah membuat lane idle (selesai-ganti).
+ *
+ * `excludeIds` dipakai router untuk melewati job yang modelnya sedang
+ * tidak bisa dilayani session mana pun, supaya satu job terblokir tidak
+ * menjadi head-of-line blocking bagi job lain di belakangnya.
+ */
+export function claimNext(excludeIds: number[] = []): GlobalJob | null {
   const claim = db.transaction((): GlobalJob | null => {
-    // FIFO: job tertua dilayani dulu (admin priority tetap di atas). Putaran
-    // pertama adil: member dengan banyak job aktif dilewati supaya satu orang
-    // tidak memonopoli keempat pool selama member lain mengantre. Putaran
-    // kedua mengisi lane yang kosong: kalau tidak ada member lain yang bisa
-    // dilayani, job tertua tetap diambil walau melewati cap aktif — lane
-    // kosong tidak boleh idle sementara antrean berisi (selesai-ganti).
-    const adil = db.prepare(
-      `SELECT * FROM nexabot_global_job
-       WHERE queue_status = 'QUEUED'
-         AND user_id NOT IN (
-           SELECT user_id FROM nexabot_global_job
-           WHERE queue_status IN ('ASSIGNED', 'SUBMITTING', 'PROCESSING')
-           GROUP BY user_id HAVING COUNT(*) >= ?
-         )
-       ORDER BY priority DESC, created_at ASC, id ASC
+    const exclude = excludeIds.filter((id) => Number.isInteger(id) && id > 0)
+    const excludeSql = exclude.length ? `AND id NOT IN (${exclude.map(() => '?').join(',')})` : ''
+    const row = db.prepare(
+      `SELECT q.*,
+         (SELECT COUNT(*) FROM nexabot_global_job a
+          WHERE a.user_id = q.user_id
+            AND a.queue_status IN ('ASSIGNED', 'SUBMITTING', 'PROCESSING')
+            AND a.upstream_done_at IS NULL) AS aktif_user
+       FROM nexabot_global_job q
+       WHERE q.queue_status = 'QUEUED' ${excludeSql}
+       ORDER BY q.priority DESC, aktif_user ASC, q.created_at ASC, q.id ASC
        LIMIT 1`,
-    ).get(MEMBER_MAX_ACTIVE) as any
-    const row = adil ?? db.prepare(
-      `SELECT * FROM nexabot_global_job
-       WHERE queue_status = 'QUEUED'
-       ORDER BY priority DESC, created_at ASC, id ASC
-       LIMIT 1`,
-    ).get() as any
+    ).get(...exclude) as any
     if (!row) return null
     const info = db.prepare(
       `UPDATE nexabot_global_job SET queue_status = 'ASSIGNED', started_at = ?

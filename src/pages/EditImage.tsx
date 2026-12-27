@@ -700,7 +700,7 @@ export default function EditImagePage() {
     }
     const promptEdit = lib.augmentNexabotImageEditPrompt(prompt.trim(), references.length)
     // Orchestrator 4 session untuk jalur kunci server (fallback otomatis).
-    if (auth.master && nbChargeRef.current && authToken) {
+    if (auth.master && (nbChargeRef.current || user?.role === 'admin') && authToken) {
       const { runOrchestratedNexabotJob } = await import('@/lib/nexabotOrchestrator')
       const url = await runOrchestratedNexabotJob({
         token: authToken,
@@ -714,6 +714,7 @@ export default function EditImagePage() {
           use_unlimited: true,
         },
         chargeUsageId: nbChargeRef.current,
+        isAdmin: user?.role === 'admin',
         onEnqueued: (jobId) => {
           nbChargeRef.current = null
           addLog(`🧵 Masuk antrean server #${jobId}...`, 'info')
@@ -753,13 +754,14 @@ export default function EditImagePage() {
       const { submitNexabot, pollNexabotJob, downloadNexabotResult } = lib
       // Orchestrator 4 session untuk jalur kunci server; fallback ke relay lama.
       let urlOrkestrator: string | null = null
-      if (auth.master && nbChargeRef.current && authToken) {
+      if (auth.master && (nbChargeRef.current || user?.role === 'admin') && authToken) {
         const { runOrchestratedNexabotJob } = await import('@/lib/nexabotOrchestrator')
         urlOrkestrator = await runOrchestratedNexabotJob({
           token: authToken,
           model: currentModel?.apiModel || 'gpt-image',
           payload: { mode: 'img', prompt: prompt.trim() },
           chargeUsageId: nbChargeRef.current,
+          isAdmin: user?.role === 'admin',
           onEnqueued: (jobId) => {
             nbChargeRef.current = null
             addLog(`   🧵 Masuk antrean server #${jobId}...`, 'info')

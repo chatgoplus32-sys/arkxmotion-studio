@@ -547,8 +547,17 @@ export function nexabotSubmitLaneStats(laneKey: string): { active: number; waiti
 export const NEXABOT_JOB_LOCK = {
   /** Batas keras umur satu job — jaring pengaman kalau klien hilang total. */
   maxHoldMs: 25 * 60_000,
-  /** Job yang tidak dipoll selama ini dianggap selesai (tab ditutup). */
-  idleMs: 8 * 60_000,
+  /**
+   * Job yang tidak dipoll selama ini dianggap selesai (tab ditutup).
+   * Semua poller sah menyentuh latch jauh lebih sering dari ini
+   * (orchestrator 2 detik, Shorts 8 detik, relay per poll klien), jadi
+   * 2 menit cukup membedakan job hidup dari latch basi. Latch basi yang
+   * lebih lama membuat lane tampak kosong di admin tapi dilewati router
+   * diam-diam (insiden lane #3 kosong 27 Des 2026). Kalau ternyata job
+   * upstream masih jalan, submit berikutnya ditolak 429 sibuk oleh
+   * upstream dan lane masuk cooldown singkat — tidak ada job dobel.
+   */
+  idleMs: 2 * 60_000,
   /** `Retry-After` bawaan (detik) saat job sedang berjalan dan tidak ada estimasi. */
   busyRetryAfterSeconds: 15,
   /** Batas `Retry-After` saat ada `est_seconds` dari upstream. */

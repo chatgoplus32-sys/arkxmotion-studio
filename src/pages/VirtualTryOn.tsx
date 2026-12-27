@@ -315,13 +315,14 @@ export default function VirtualTryOnPage() {
         if (mode === 'tryon') references.push(await fileToDataUrl(garmentFile!))
         setTaskStatus('running')
         // Orchestrator 4 session untuk jalur kunci server (fallback otomatis).
-        if (auth.master && nbChargeRef.current && authToken) {
+        if (auth.master && (nbChargeRef.current || user?.role === 'admin') && authToken) {
           const { runOrchestratedNexabotJob } = await import('@/lib/nexabotOrchestrator')
           const url = await runOrchestratedNexabotJob({
             token: authToken,
             model: 'nano_banana_pro_2_1',
             payload: { prompt: fullPrompt, refs: references, aspect: gptAspect === 1 ? '1:1' : gptAspect === 5 ? '9:16' : '16:9', use_unlimited: true },
             chargeUsageId: nbChargeRef.current,
+            isAdmin: user?.role === 'admin',
             onEnqueued: (jobId) => {
               nbChargeRef.current = null
               setTaskId(`orc-${jobId}`)

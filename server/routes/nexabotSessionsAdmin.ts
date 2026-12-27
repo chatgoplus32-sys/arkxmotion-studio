@@ -32,16 +32,24 @@ function sessionStats(sessionId: string, concurrencyLimit: number) {
   const active = held?.leaseUntil && held.leaseUntil > Date.now() ? 1 : 0
   const row = db.prepare(
     `SELECT
-       SUM(CASE WHEN queue_status IN ('ASSIGNED','SUBMITTING','PROCESSING') THEN 1 ELSE 0 END) AS active,
+       SUM(CASE WHEN queue_status IN ('ASSIGNED','SUBMITTING','PROCESSING') AND upstream_done_at IS NULL THEN 1 ELSE 0 END) AS active,
+       SUM(CASE WHEN queue_status = 'PROCESSING' AND upstream_done_at IS NOT NULL THEN 1 ELSE 0 END) AS finalizing,
        SUM(CASE WHEN queue_status = 'COMPLETED' THEN 1 ELSE 0 END) AS completed,
        SUM(CASE WHEN queue_status = 'FAILED' THEN 1 ELSE 0 END) AS failed
      FROM nexabot_global_job WHERE session_id = ?`,
-  ).get(sessionId) as { active: number | null; completed: number | null; failed: number | null }
+  ).get(sessionId) as { active: number | null; finalizing: number | null; completed: number | null; failed: number | null }
   return {
     availableSlots: Math.max(0, concurrencyLimit - active),
     activeJobs: Number(row?.active || 0),
+    finalizingJobs: Number(row?.finalizing || 0),
     completedJobs: Number(row?.completed || 0),
     failedJobs: Number(row?.failed || 0),
+    // Slot 0/1 dengan activeJobs 0 = lock sedang dipegang percobaan
+    // submit yang belum/sudah tidak tercatat sebagai job aktif session
+    // ini. Tanpa field ini fluktuasi itu tampak seperti counter rusak.
+    lockHeld: active === 1,
+    lockJobId: active === 1 ? (held?.jobId ?? null) : null,
+    lockLeaseUntil: active === 1 ? (held?.leaseUntil ?? null) : null,
   }
 }
 
@@ -109,7 +117,15 @@ router.get('/health-summary', (_req, res: Response) => {
   ).get() as { jumlah: number; total: number }
   const sessions = listSessions().map((session) => ({
     id: session.id,
-    health: (session as any).health ?? null,
+    label: session.label,
+    // SessionView membawa healthStatus; field `health` lama selalu null
+    // sehingga ringkasan kesehatan menyembunyikan status aslinya.
+    health: session.healthStatus,
+    healthStatus: session.healthStatus,
+    lastErrorCode: session.lastErrorCode,
+    lastErrorAt: session.lastErrorAt,
+    enabled: session.enabled,
+    paused: session.paused,
     ...sessionStats(session.id, session.verifiedConcurrencyLimit),
   }))
   res.json({

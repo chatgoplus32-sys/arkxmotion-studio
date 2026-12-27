@@ -99,13 +99,17 @@ test('batas 10 job QUEUED per member', () => {
   assert.equal(queue.enqueue({ userId: 11, model: 'omni_flash', idempotencyKey: 'cap-y' }).created, true)
 })
 
-test('FIFO: job tertua dilayani lebih dulu', () => {
+test('adil antar member: job tertua dulu, lalu member yang belum dilayani', () => {
   clearQueued()
   for (let i = 0; i < 5; i++) queue.enqueue({ userId: 20, model: 'omni_flash', idempotencyKey: `fair-a-${i}` })
   for (let i = 0; i < 2; i++) queue.enqueue({ userId: 21, model: 'omni_flash', idempotencyKey: `fair-b-${i}` })
   queue.enqueue({ userId: 22, model: 'omni_flash', idempotencyKey: 'fair-c-0' })
   assert.equal(queue.claimNext()!.userId, 20, 'job tertua (A) dilayani dulu')
-  assert.equal(queue.claimNext()!.userId, 20)
+  // Round-robin antar member: B dan C yang belum punya job aktif
+  // mendahului job kedua A, supaya bulk satu member tidak memonopoli lane.
+  assert.equal(queue.claimNext()!.userId, 21)
+  assert.equal(queue.claimNext()!.userId, 22)
+  assert.equal(queue.claimNext()!.userId, 20, 'semua sudah dilayani: FIFO lagi')
 })
 
 test('adil maksimal 2 aktif per member, lalu lane kosong tetap diisi', () => {

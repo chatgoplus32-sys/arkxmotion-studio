@@ -129,14 +129,16 @@ export async function runOrchestratedNexabotJob(input: {
   model: string
   payload: unknown
   chargeUsageId: number | null | undefined
+  /** Admin tidak punya tiket saldo tapi wajib ikut antrean yang sama. */
+  isAdmin?: boolean
   onEnqueued: (jobId: number) => void
   onProgress?: (job: OrchestratorJobView) => void
 }): Promise<string | null> {
-  if (!input.token || !input.chargeUsageId) return null
+  if (!input.token || (!input.chargeUsageId && !input.isAdmin)) return null
   const enqueued = await enqueueOrchestratorJob(input.token, {
     model: input.model,
     payload: input.payload,
-    chargeUsageId: input.chargeUsageId,
+    chargeUsageId: input.chargeUsageId ?? undefined,
   })
   if (!enqueued) return null
   input.onEnqueued(enqueued.jobId)

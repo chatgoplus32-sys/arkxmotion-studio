@@ -16,13 +16,34 @@ import { siapkanPayloadOmniR2v } from '../lib/nexabotOmniR2vTrim.js'
 const router = Router()
 
 function activityView(job: ReturnType<typeof listByUser>[number]) {
-  // Posisi antrean jujur untuk member: berapa job QUEUED di depannya.
+  // Posisi antrean jujur untuk member: peringkat menurut urutan claim
+  // yang sama dengan dispatcher (prioritas, lalu member job aktif paling
+  // sedikit, lalu FIFO), bukan sekadar urutan masuk — job member yang
+  // baru datang memang bisa mendahului job ke-5 member lain.
   let queuePosition: number | null = null
   if (job.queueStatus === 'QUEUED') {
-    const row = db.prepare(
+    const aktif = (userId: number) => Number((db.prepare(
       `SELECT COUNT(*) AS c FROM nexabot_global_job
-       WHERE queue_status = 'QUEUED' AND (created_at < ? OR (created_at = ? AND id < ?))`,
-    ).get(job.createdAt, job.createdAt, job.id) as { c: number }
+       WHERE user_id = ? AND queue_status IN ('ASSIGNED','SUBMITTING','PROCESSING') AND upstream_done_at IS NULL`,
+    ).get(userId) as { c: number }).c || 0)
+    const row = db.prepare(
+      `SELECT COUNT(*) AS c FROM nexabot_global_job q
+       WHERE q.queue_status = 'QUEUED' AND q.id != ?
+         AND (
+           q.priority > ?
+           OR (q.priority = ? AND (
+             (SELECT COUNT(*) FROM nexabot_global_job a
+              WHERE a.user_id = q.user_id
+                AND a.queue_status IN ('ASSIGNED','SUBMITTING','PROCESSING') AND a.upstream_done_at IS NULL) < ?
+             OR (
+               (SELECT COUNT(*) FROM nexabot_global_job a
+                WHERE a.user_id = q.user_id
+                  AND a.queue_status IN ('ASSIGNED','SUBMITTING','PROCESSING') AND a.upstream_done_at IS NULL) = ?
+               AND (q.created_at < ? OR (q.created_at = ? AND q.id < ?))
+             )
+           ))
+         )`,
+    ).get(job.id, job.priority, job.priority, aktif(job.userId), aktif(job.userId), job.createdAt, job.createdAt, job.id) as { c: number }
     queuePosition = Number(row?.c || 0) + 1
   }
   return {
@@ -30,6 +51,7 @@ function activityView(job: ReturnType<typeof listByUser>[number]) {
     id: job.id,
     model: job.model,
     queueStatus: job.queueStatus,
+    finalizing: job.queueStatus === 'PROCESSING' && job.upstreamDoneAt != null,
     resultUrl: job.resultUrl,
     errorMessage: job.errorMessage,
     createdAt: job.createdAt,
@@ -120,9 +142,15 @@ router.post('/', authenticateToken, async (req: AuthRequest, res: Response) => {
         ;({ jobId, created } = enqueue({ userId, model, payload, idempotencyKey: key, chargeUsageId: chargeUsageId || undefined }))
       }
     }
+    console.log(`[nexabot-activity] enqueue job #${jobId} user=${userId} role=${(req.user as any)?.role || '?'} model=${model} created=${created}`)
     return res.status(created ? 201 : 200).json({ ok: true, jobId, created })
   } catch (error: any) {
-    if (error instanceof QueueLimitError) return res.status(429).json({ error: error.message })
+    if (error instanceof QueueLimitError) {
+      // 429 hanya untuk batas antrean per member yang benar-benar penuh,
+      // lengkap dengan Retry-After supaya klien tidak retry membabi buta.
+      if (/^Batas \d+ job menunggu/.test(error.message)) res.setHeader('Retry-After', '30')
+      return res.status(429).json({ error: error.message })
+    }
     console.error('[nexabot-activity] enqueue', error?.message || error)
     return res.status(500).json({ error: 'Internal server error' })
   }

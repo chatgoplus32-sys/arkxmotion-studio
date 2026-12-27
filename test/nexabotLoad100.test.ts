@@ -1,4 +1,8 @@
 // Task 10 — simulasi beban 30/50/100 member dengan upstream tiruan.
+// Model Veo dipakai supaya finalisasi tidak melewati gerbang watermark
+// Omni: berkas tiruan bukan video ber-watermark Gemini yang valid dan
+// gerbang itu memang wajib menolaknya. Watermark diuji terpisah; yang
+// diuji di sini skala antrean, keadilan, dan billing.
 // Invariant yang dikunci: semua job tercatat, tidak ada session melewati
 // concurrency, session rusak diisolasi, tidak ada job hilang, tidak ada dobel
 // billing, dan hasil kembali ke pemilik yang benar.
@@ -25,6 +29,7 @@ const db = (await import('../server/db.js')).default as any
 const { SESSION_IDS, upsertSession, setHealth } = await import('../server/lib/nexabotSessionManager.js')
 const queue = await import('../server/lib/nexabotGlobalQueue.js')
 const worker = await import('../server/lib/nexabotOrchestratorWorker.js')
+const { clearNexabotLanes } = await import('../shared/nexabotProxy.js')
 
 const MAX_MEMBERS = 100
 for (let i = 1; i <= MAX_MEMBERS; i++) {
@@ -70,6 +75,7 @@ function resetState() {
     UPDATE nexabot_session_lock SET lock_token = NULL, job_id = NULL, lease_until = NULL, heartbeat_at = NULL;
     UPDATE nexabot_session SET health_status = 'VALID', enabled = 1, paused = 0;
   `)
+  clearNexabotLanes()
   counter = 0
   upstreamCalls = []
 }
@@ -78,7 +84,7 @@ function resetState() {
 function assertConcurrencyNeverExceeded(step: string) {
   const perSession = db.prepare(
     `SELECT session_id, COUNT(*) AS n FROM nexabot_global_job
-     WHERE queue_status IN ('ASSIGNED', 'SUBMITTING', 'PROCESSING') AND session_id IS NOT NULL
+     WHERE queue_status IN ('ASSIGNED', 'SUBMITTING', 'PROCESSING') AND upstream_done_at IS NULL AND session_id IS NOT NULL
      GROUP BY session_id`,
   ).all() as { session_id: string; n: number }[]
   for (const row of perSession) {
@@ -93,7 +99,7 @@ async function runScenario(members: number, opts: { unhealthy?: string; midRunUn
   if (opts.unhealthy) setHealth(opts.unhealthy, 'UNHEALTHY', 'AUTH_FAILURE')
   for (let i = 1; i <= members; i++) {
     db.prepare('INSERT INTO nexabot_balance (user_id, balance) VALUES (?, 1000) ON CONFLICT(user_id) DO UPDATE SET balance = 1000').run(i)
-    queue.enqueue({ userId: i, model: 'omni_flash', idempotencyKey: `load-${members}-${i}`, payload: { prompt: `prompt-${i}` } })
+    queue.enqueue({ userId: i, model: 'veo_t2v', idempotencyKey: `load-${members}-${i}`, payload: { prompt: `prompt-${i}` } })
   }
 
   let rounds = 0
@@ -109,6 +115,16 @@ async function runScenario(members: number, opts: { unhealthy?: string; midRunUn
     }
     await worker.dispatchTick()
     assertConcurrencyNeverExceeded(`putaran ${rounds} setelah dispatch`)
+    // Keempat cookies selalu terisi selama antrean berisi: sesudah
+    // dispatch, job aktif = min(4 lane, job yang belum terminal).
+    const aktif = (db.prepare(
+      "SELECT COUNT(DISTINCT session_id) AS n FROM nexabot_global_job WHERE queue_status = 'PROCESSING' AND upstream_done_at IS NULL",
+    ).get() as { n: number }).n
+    const sisa = (db.prepare(
+      "SELECT COUNT(*) AS n FROM nexabot_global_job WHERE queue_status IN ('QUEUED','ASSIGNED','SUBMITTING','PROCESSING')",
+    ).get() as { n: number }).n
+    const laneSehat = opts.unhealthy || (opts.midRunUnhealthy && killed) ? 3 : 4
+    assert.ok(aktif >= Math.min(laneSehat, sisa), `putaran ${rounds}: lane sehat harus penuh selama antrean berisi (aktif ${aktif})`)
     await worker.drainTick()
     assertConcurrencyNeverExceeded(`putaran ${rounds} setelah drain`)
   }
@@ -137,10 +153,10 @@ async function runScenario(members: number, opts: { unhealthy?: string; midRunUn
   assert.equal(usages.length, members, 'setiap member punya usage sendiri')
   for (const usage of usages) {
     assert.equal(usage.n, 1, 'tidak ada dobel potong')
-    assert.equal(usage.total, 150)
+    assert.equal(usage.total, 100, 'tarif Veo Rp100 sekali potong')
   }
   const balances = db.prepare('SELECT balance FROM nexabot_balance WHERE user_id <= ?').all(members) as { balance: number }[]
-  assert.ok(balances.every((b) => b.balance === 850), 'saldo tiap member terpotong tepat sekali')
+  assert.ok(balances.every((b) => b.balance === 900), 'saldo tiap member terpotong tepat sekali')
 }
 
 test('30 member bersamaan dengan satu session rusak', async () => {
@@ -153,4 +169,45 @@ test('50 member bersamaan, session kedua mati di tengah jalan', async () => {
 
 test('100 member bersamaan tanpa kehilangan job atau dobel billing', async () => {
   await runScenario(100)
+})
+
+test('bulk satu member tidak memonopoli lane saat 49 member lain menunggu', async () => {
+  resetState()
+  for (let i = 1; i <= 50; i++) {
+    db.prepare('INSERT INTO nexabot_balance (user_id, balance) VALUES (?, 100000) ON CONFLICT(user_id) DO UPDATE SET balance = 100000').run(i)
+  }
+  // Member 1 antre 10 job duluan, lalu 49 member lain masing-masing 1.
+  for (let i = 0; i < 10; i++) {
+    queue.enqueue({ userId: 1, model: 'veo_t2v', idempotencyKey: `bulk-monopoli-${i}`, payload: { prompt: `bulk-${i}` } })
+  }
+  for (let i = 2; i <= 50; i++) {
+    queue.enqueue({ userId: i, model: 'veo_t2v', idempotencyKey: `bulk-member-${i}`, payload: { prompt: `member-${i}` } })
+  }
+
+  await worker.dispatchTick()
+  const gelombang1 = db.prepare(
+    "SELECT user_id, session_id FROM nexabot_global_job WHERE queue_status = 'PROCESSING'",
+  ).all() as { user_id: number; session_id: string }[]
+  assert.equal(gelombang1.length, 4, 'keempat lane terisi')
+  assert.equal(new Set(gelombang1.map((j) => j.session_id)).size, 4, '4 lane berbeda')
+  assert.equal(new Set(gelombang1.map((j) => j.user_id)).size, 4, 'gelombang pertama 4 member berbeda, bukan bulk satu orang')
+  assert.equal(gelombang1.filter((j) => j.user_id === 1).length, 1)
+
+  // Selesai-ganti terus sampai habis: tidak ada job hilang/dobel.
+  let rounds = 0
+  while (rounds++ < 200) {
+    const pending = (db.prepare(
+      "SELECT COUNT(*) AS n FROM nexabot_global_job WHERE queue_status IN ('QUEUED','ASSIGNED','SUBMITTING','PROCESSING')",
+    ).get() as { n: number }).n
+    if (pending === 0) break
+    await worker.drainTick()
+    await worker.dispatchTick()
+    assertConcurrencyNeverExceeded(`bulk putaran ${rounds}`)
+  }
+  const jobs = db.prepare('SELECT * FROM nexabot_global_job').all() as any[]
+  assert.equal(jobs.length, 59)
+  assert.ok(jobs.every((j) => j.queue_status === 'COMPLETED'), 'semua 59 job selesai')
+  assert.equal(new Set(jobs.map((j) => j.provider_job_id)).size, 59, 'provider job id unik, tidak ada submit dobel')
+  const usage1 = db.prepare('SELECT COUNT(*) AS n FROM nexabot_usage WHERE user_id = 1').get() as { n: number }
+  assert.equal(usage1.n, 10, 'member bulk terpotong tepat 10x')
 })

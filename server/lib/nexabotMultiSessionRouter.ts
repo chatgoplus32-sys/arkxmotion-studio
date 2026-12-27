@@ -20,6 +20,7 @@ import {
 } from '../../shared/nexabotEndpointAuth.js'
 import {
   acquireNexabotSubmitSlot,
+  isNexabotUpstreamBusyText,
   markNexabotJobRunning,
   markNexabotLaneCooldown,
   nexabotLaneBusy,
@@ -175,6 +176,46 @@ function laneKeyForSession(session: SessionView): string | null {
 }
 
 /**
+ * Alasan tiap session dilewati kandidat, untuk log/diagnostik. Tanpa ini
+ * lane yang kosong di kartu admin tapi dilewati router (latch/cooldown
+ * in-memory) tidak bisa dibedakan dari bug rotasi — insiden lane #3
+ * kosong 27 Des 2026. Nilai hanya label session + alasan, tanpa kredensial.
+ */
+export function sessionSkipReasons(model: string, now = Date.now(), payload?: unknown): Record<string, string> {
+  const alasan: Record<string, string> = {}
+  for (const session of listSessions()) {
+    if (!session.enabled) { alasan[session.id] = 'nonaktif'; continue }
+    if (session.paused) { alasan[session.id] = 'dijeda'; continue }
+    if (!['VALID', 'DEGRADED'].includes(session.healthStatus)) {
+      alasan[session.id] = `health ${session.healthStatus}`
+      continue
+    }
+    const kind = session.authenticationType === 'api_key' ? 'api_key' : 'cookie'
+    const p = payload as any
+    const hasRefs = !!(p && ((Array.isArray(p.refs) && p.refs.length) || (Array.isArray(p.images) && p.images.length) || p.media))
+    if (hasRefs && /^(gpt_image|mai_image)/i.test(model) && kind !== 'api_key') {
+      alasan[session.id] = 'edit GPT/MAI butuh API key'
+      continue
+    }
+    if (!credentialMayServe(kind, endpointForModel(model, session.authenticationType, payload))) {
+      alasan[session.id] = 'kredensial tidak cocok endpoint'
+      continue
+    }
+    if (availableSlots(session, now) <= 0) { alasan[session.id] = 'slot lock penuh'; continue }
+    const laneKey = laneKeyForSession(session)
+    if (laneKey) {
+      const sibuk = nexabotLaneBusy(laneKey, now)
+      if (sibuk.busy) {
+        alasan[session.id] = sibuk.reason === 'cooldown'
+          ? `cooldown lane ${sibuk.retryAfterSeconds}s`
+          : 'lane dipegang job lain'
+      }
+    }
+  }
+  return alasan
+}
+
+/**
  * Session IDLE dalam urutan rotasi ketat 1→2→3→4→1, dimulai dari pool
  * setelah `last_assigned_pool`. Pool yang penuh, dijeda, atau tidak sehat
  * dilewati; pool lain tetap jalan.
@@ -184,29 +225,45 @@ export function candidateSessions(model: string, now = Date.now(), payload?: unk
   const byId = new Map(semua.map((s) => [s.id, s]))
   const order = semua.map((s) => s.id)
   const pointer = readPoolPointer()
+  const dilewati = sessionSkipReasons(model, now, payload)
   const hasil: SessionView[] = []
   for (let step = 0; step < order.length; step++) {
     // pointer 0 = belum pernah assign → mulai pool 1.
     const idx = (pointer % order.length + step) % order.length
     const session = byId.get(order[idx])
-    if (!session) continue
-    if (!session.enabled || session.paused) continue
-    if (!['VALID', 'DEGRADED'].includes(session.healthStatus)) continue
-    // Endpoint yang menolak cookie tidak boleh dilayani session cookie, dst.
-    const kind = session.authenticationType === 'api_key' ? 'api_key' : 'cookie'
-    // Edit GPT/MAI ber-referensi hanya boleh session API key (/api/v1/image).
-    // Session cookie jatuh ke job mode=img yang mengabaikan referensi.
-    const p = payload as any
-    const hasRefs = !!(p && ((Array.isArray(p.refs) && p.refs.length) || (Array.isArray(p.images) && p.images.length) || p.media))
-    if (hasRefs && /^(gpt_image|mai_image)/i.test(model) && kind !== 'api_key') continue
-    if (!credentialMayServe(kind, endpointForModel(model, session.authenticationType, payload))) continue
-    if (availableSlots(session, now) <= 0) continue
-    // Relay lama mungkin sedang memakai akun ini (lock in-process yang sama).
-    const laneKey = laneKeyForSession(session)
-    if (laneKey && nexabotLaneBusy(laneKey, now).busy) continue
+    if (!session || dilewati[session.id]) continue
     hasil.push(session)
   }
   return hasil
+}
+
+/**
+ * Ada session yang secara umum bisa menerima job (sehat, slot kosong, lane
+ * bebas) tanpa memandang model? Dipakai sebelum claim supaya dispatch
+ * tidak churn claim→requeue saat keempat lane benar-benar sibuk, dan
+ * untuk memutuskan lanjut melewati job terblokir model (anti
+ * head-of-line) atau berhenti.
+ */
+export function anySessionAvailable(now = Date.now()): boolean {
+  return listSessions().some((session) => {
+    if (!session.enabled || session.paused) return false
+    if (!['VALID', 'DEGRADED'].includes(session.healthStatus)) return false
+    if (availableSlots(session, now) <= 0) return false
+    const laneKey = laneKeyForSession(session)
+    return !laneKey || !nexabotLaneBusy(laneKey, now).busy
+  })
+}
+
+let logSkipTerakhir = { tanda: '', pada: 0 }
+
+/** Log alasan skip ter-throttle: bukti lane kosong kenapa dilewati. */
+function logSessionSkip(model: string, payload?: unknown): void {
+  const alasan = sessionSkipReasons(model, Date.now(), payload)
+  const tanda = Object.entries(alasan).map(([id, r]) => `${id}=${r}`).join(' ')
+  const sekarang = Date.now()
+  if (tanda === logSkipTerakhir.tanda && sekarang - logSkipTerakhir.pada < 60_000) return
+  logSkipTerakhir = { tanda, pada: sekarang }
+  console.warn(`[nexabot-router] job model ${model} belum bisa dilayani: ${tanda || 'tidak ada session terdaftar'}`)
 }
 
 /**
@@ -245,15 +302,32 @@ function safeErrorMessage(error: unknown): string {
 /**
  * Ambil satu job QUEUED dan coba kirim ke session yang tersedia.
  * true = job berhasil disubmit dan kini PROCESSING.
+ *
+ * Anti head-of-line blocking: job tertua yang modelnya sedang tidak bisa
+ * dilayani session mana pun (mis. edit GPT butuh API key yang lagi
+ * dijeda) dilewati sementara dan job berikutnya dicoba, selama masih ada
+ * lane kosong. Job terblokir tetap QUEUED di posisinya, tidak hilang.
  */
 export async function routeNextJob(): Promise<boolean> {
-  const job: GlobalJob | null = claimNext()
+  if (!anySessionAvailable()) return false
+  const dilewati: number[] = []
+  for (let percobaan = 0; percobaan < 20; percobaan++) {
+    const hasil = await routeOneJob(dilewati)
+    if (hasil !== 'skip') return hasil
+  }
+  return false
+}
+
+async function routeOneJob(dilewati: number[]): Promise<boolean | 'skip'> {
+  const job: GlobalJob | null = claimNext(dilewati)
   if (!job) return false
 
   const candidates = candidateSessions(job.model, Date.now(), job.payload)
   if (!candidates.length) {
     markState(job.id, 'QUEUED', { startedAt: null, errorMessage: 'semua session sibuk/tidak tersedia' })
-    return false
+    logSessionSkip(job.model, job.payload)
+    dilewati.push(job.id)
+    return anySessionAvailable() ? 'skip' : false
   }
 
   for (const session of candidates) {
@@ -371,7 +445,18 @@ export async function routeNextJob(): Promise<boolean> {
         // supaya job berikutnya mulai dari akun sehat berikutnya, bukan
         // menembak akun yang baru kena 429 lagi. Tiket hanya dilepas
         // reservasinya — tidak direfund selama job bisa dicoba session lain.
-        if (laneKey) markNexabotLaneCooldown(laneKey, (err.retryAfterSeconds || 20) * 1000)
+        // Durasi DIBATASI: Retry-After upstream tanpa batas bisa menyideline
+        // satu lane berjam-jam tanpa terlihat di kartu admin (lane tampak
+        // kosong tapi dilewati terus). 429 "job sedang berjalan" cukup
+        // cooldown singkat lalu probe lagi; rate limit sah dihormati
+        // sampai 90 detik, sesudah itu satu probe membuktikan pulih/belum
+        // dan 429 berikutnya memasang cooldown baru.
+        const sibukUpstream = isNexabotUpstreamBusyText(String(err.message || ''))
+        const cooldownDetik = sibukUpstream
+          ? Math.min(err.retryAfterSeconds || 20, 20)
+          : Math.min(Math.max(err.retryAfterSeconds || 20, 1), 90)
+        if (laneKey) markNexabotLaneCooldown(laneKey, cooldownDetik * 1000)
+        console.warn(`[nexabot-router] ${session.id} 429 ${sibukUpstream ? 'sibuk' : 'rate-limit'}: cooldown lane ${cooldownDetik}s, job #${job.id} pindah session`)
         const poolNumber = listSessions().map((s) => s.id).indexOf(session.id) + 1
         if (poolNumber > 0) advancePoolPointer(poolNumber)
         if (usageId) releaseChargeTicket(usageId)
@@ -413,10 +498,14 @@ export async function routeNextJob(): Promise<boolean> {
     }
   }
 
+  // sessionId SENGAJA dipertahankan: itu session terakhir yang dicoba,
+  // bukti penelusuran kenapa job berputar claim→429→requeue. Job QUEUED
+  // tidak dihitung activeJobs, dan dispatch berikutnya menimpanya.
   markState(job.id, 'QUEUED', {
     startedAt: null,
-    sessionId: null,
     errorMessage: 'semua session sibuk/tidak tersedia',
   })
-  return false
+  logSessionSkip(job.model, job.payload)
+  dilewati.push(job.id)
+  return anySessionAvailable() ? 'skip' : false
 }

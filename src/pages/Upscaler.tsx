@@ -423,13 +423,14 @@ export default function UpscalerPage() {
 
           // Orchestrator 4 session untuk jalur kunci server (fallback otomatis).
           let hasilOrk: string | null = null
-          if (auth.master && nbChargeTicket && authToken) {
+          if (auth.master && (nbChargeTicket || user?.role === 'admin') && authToken) {
             const { runOrchestratedNexabotJob } = await import('@/lib/nexabotOrchestrator')
             hasilOrk = await runOrchestratedNexabotJob({
               token: authToken,
               model: 'nano_banana_pro_2_1',
               payload: { prompt: enhancePrompt, refs: [dataUrl], aspect: aspect === 1 ? '1:1' : aspect === 5 ? '9:16' : '16:9', use_unlimited: true },
               chargeUsageId: nbChargeTicket,
+            isAdmin: user?.role === 'admin',
               onEnqueued: (jobId) => {
                 nbChargeTicket = null
                 taskTid = `orc-${jobId}`

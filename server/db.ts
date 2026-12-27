@@ -147,7 +147,11 @@ db.exec(`
     -- dikirim ulang oleh dispatcher, bukan hanya oleh tab yang masih terbuka.
     payload_json TEXT NOT NULL DEFAULT '',
     -- usage_id saldo yang direservasi job ini (refund/rekonsiliasi admin).
-    charge_usage_id INTEGER
+    charge_usage_id INTEGER,
+    -- Upstream sudah selesai, server masih finalisasi (unduh/watermark).
+    -- Lane sudah dilepas untuk job berikutnya, jadi job ini tidak boleh
+    -- dihitung job aktif upstream di kartu admin/keadilan antrean.
+    upstream_done_at INTEGER
   );
 
   CREATE TABLE IF NOT EXISTS tokens (
@@ -197,6 +201,9 @@ if (!globalJobColumns.some((c) => c.name === 'payload_json')) {
 }
 if (!globalJobColumns.some((c) => c.name === 'charge_usage_id')) {
   db.exec('ALTER TABLE nexabot_global_job ADD COLUMN charge_usage_id INTEGER')
+}
+if (!globalJobColumns.some((c) => c.name === 'upstream_done_at')) {
+  db.exec('ALTER TABLE nexabot_global_job ADD COLUMN upstream_done_at INTEGER')
 }
 
 const tokenColumns = db.prepare("PRAGMA table_info(tokens)").all() as { name: string }[]

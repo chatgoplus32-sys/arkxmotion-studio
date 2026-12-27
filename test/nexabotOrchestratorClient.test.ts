@@ -113,3 +113,19 @@ test('cancel hanya mengirim POST ke job sendiri', async () => {
   assert.ok(sent.url.endsWith('/api/nexabot/activity/9/cancel'))
   assert.equal(sent.init.method, 'POST')
 })
+
+test('admin tanpa tiket tetap masuk antrean server (tercatat activity)', async () => {
+  responder = (url) => url.endsWith('/api/nexabot/activity')
+    ? json({ jobId: 88, created: true }, 201)
+    : json({ job: { id: 88, model: 'omni_flash', queueStatus: 'COMPLETED', resultUrl: 'https://cdn.example/admin.mp4', errorMessage: '', createdAt: 1, startedAt: 2, completedAt: 3 } })
+  let enqueued = 0
+  const url = await client.runOrchestratedNexabotJob({
+    token: 'tok', model: 'omni_flash', payload: { prompt: 'admin' },
+    chargeUsageId: null, isAdmin: true,
+    onEnqueued: () => { enqueued++ },
+  })
+  assert.equal(url, 'https://cdn.example/admin.mp4')
+  assert.equal(enqueued, 1)
+  const sent = calls.filter((c) => c.url.endsWith('/api/nexabot/activity')).at(-1)!
+  assert.equal(JSON.parse(sent.init.body).chargeUsageId, undefined, 'admin tanpa tiket saldo')
+})

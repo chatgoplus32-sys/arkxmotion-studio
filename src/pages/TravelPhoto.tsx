@@ -323,13 +323,14 @@ export default function TravelPhotoPage() {
         const references = [await fileToDataUrl(characterFile)]
         setTaskStatus('running')
         // Orchestrator 4 session untuk jalur kunci server (fallback otomatis).
-        if (auth.master && nbChargeRef.current && authToken) {
+        if (auth.master && (nbChargeRef.current || user?.role === 'admin') && authToken) {
           const { runOrchestratedNexabotJob } = await import('@/lib/nexabotOrchestrator')
           const url = await runOrchestratedNexabotJob({
             token: authToken,
             model: 'nano_banana_pro_2_1',
             payload: { prompt: fullPrompt, refs: references, aspect: aspectRatio, use_unlimited: true },
             chargeUsageId: nbChargeRef.current,
+            isAdmin: user?.role === 'admin',
             onEnqueued: (jobId) => {
               nbChargeRef.current = null
               setTaskId(`orc-${jobId}`)

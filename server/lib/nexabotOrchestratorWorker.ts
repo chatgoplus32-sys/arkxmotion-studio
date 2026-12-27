@@ -35,8 +35,23 @@ const ASSIGNED_ORPHAN_MS = 5 * 60 * 1000
 
 export async function dispatchTick(deps = { routeNextJob }): Promise<number> {
   if (!orchestratorEnabled()) return 0
+  // Batch paralel sebesar jumlah lane: mengisi 4 cookies tidak boleh
+  // serial menunggu submit upstream satu per satu (submit bisa detik-an
+  // per job, lane terakhir baru terisi belasan detik kemudian). Claim
+  // atomik + lock session di DB menjadi arbiter balapan antar panggilan
+  // paralel; yang kalah lane mencoba session berikutnya atau requeue.
+  // Ulangi batch selama masih ada yang berhasil ter-dispatch (job sinkron
+  // gambar selesai seketika dan lane-nya harus langsung diisi lagi),
+  // berhenti begitu satu batch penuh tidak menghasilkan dispatch.
   let dispatched = 0
-  while (dispatched < MAX_DISPATCH_PER_TICK && await deps.routeNextJob()) dispatched++
+  for (let batch = 0; batch < 25; batch++) {
+    const hasil = await Promise.all(
+      Array.from({ length: MAX_DISPATCH_PER_TICK }, () => deps.routeNextJob()),
+    )
+    const sukses = hasil.filter(Boolean).length
+    dispatched += sukses
+    if (sukses === 0) break
+  }
   return dispatched
 }
 
@@ -296,6 +311,12 @@ async function doPollInFlightJobs(): Promise<number> {
       if (held?.lockToken) renewSessionLock(held.sessionId, held.lockToken, NEXABOT_ADAPTER_TIMEOUTS.poll + 60_000)
 
       if (status.state === 'completed') {
+        // Tandai upstream selesai SEBELUM finalisasi: counter aktif admin
+        // dan keadilan antrean tidak boleh menghitung job finalisasi
+        // (unduh/watermark menit-an) sebagai job upstream yang berjalan,
+        // apalagi lane-nya sudah diisi job berikutnya (activeJobs 2-3
+        // per session adalah gejala counter ini, bukan render dobel).
+        if (!row.upstream_done_at) markState(row.id, 'PROCESSING', { upstreamDoneAt: Date.now() })
         // Upstream sudah selesai: akun bebas SEKARANG. Lepas lane + dispatch
         // job berikutnya sebelum finalisasi (unduh/watermark bisa menit-an);
         // hasil job ini tetap bisa diunduh lewat session yang sama walau

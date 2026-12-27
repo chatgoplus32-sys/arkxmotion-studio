@@ -500,7 +500,7 @@ const HealthAnimTool = () => {
         async (auth, via) => {
           // Jalur orchestrator 4 session untuk kunci server: saldo yang sudah
           // dipotong dipakai sebagai tiket (tanpa potong kedua).
-          if (auth.master && tiketPotong) {
+          if (auth.master && (tiketPotong || admin)) {
             const { runOrchestratedNexabotJob } = await import('@/lib/nexabotOrchestrator')
             const url = await runOrchestratedNexabotJob({
               token,
@@ -513,6 +513,7 @@ const HealthAnimTool = () => {
                 duration: 15,
               },
               chargeUsageId: tiketPotong,
+              isAdmin: admin,
               onEnqueued: (jobId) => {
                 tiketPotong = null
                 jobTerakhir = `orc-${jobId}`

@@ -227,7 +227,12 @@ test('402 menandai session UNHEALTHY dan job tetap di antrean', async () => {
   assert.equal(session.healthStatus, 'UNHEALTHY')
   assert.equal(session.lastErrorCode, 'NO_CREDIT')
   assert.equal(queue.getJob(jobId)!.queueStatus, 'QUEUED', 'semua pool error → job dipertahankan')
-  assert.equal((db.prepare('SELECT balance FROM nexabot_balance WHERE user_id = 111').get() as any).balance, sebelum, 'saldo tidak tertahan')
+  // Aturan terkunci: tiket TIDAK direfund selama job masih bisa dicoba
+  // session lain/kembali QUEUED, cukup reservasi dilepas. Saldo tetap
+  // terpotong sekali sampai job terminal.
+  assert.equal((db.prepare('SELECT balance FROM nexabot_balance WHERE user_id = 111').get() as any).balance, sebelum - 150, 'terpotong sekali, belum refund')
+  const usage402 = db.prepare('SELECT status FROM nexabot_usage WHERE user_id = 111 ORDER BY id DESC LIMIT 1').get() as any
+  assert.equal(usage402.status, 'used', 'bukan refunded selama job masih QUEUED')
   for (const id of SESSION_IDS) setHealth(id, 'VALID')
   setAvailability(SESSION_IDS[3], true, false)
 })
@@ -382,4 +387,107 @@ test('satu member 5 job: 4 lane penuh paralel, ke-5 antre lalu langsung isi lane
   assert.equal(await router.routeNextJob(), true, 'job ke-5 langsung jalan begitu lane bebas')
   assert.equal(queue.getJob(jobIds[4])!.queueStatus, 'PROCESSING')
   assert.equal(queue.getJob(jobIds[4])!.sessionId, pertama.sessionId)
+})
+
+test('lane baru pulih dari cooldown ikut terisi: 4 job satu member di 4 lane', async () => {
+  await freshState()
+  for (const id of SESSION_IDS) { setHealth(id, 'VALID'); setAvailability(id, true, false) }
+  db.prepare("DELETE FROM app_settings WHERE key = 'last_assigned_pool'").run()
+  db.prepare('INSERT OR IGNORE INTO users (id, email, password, name, role, approved) VALUES (301, ?, ?, ?, ?, 1)').run('pulih301@test.local', 'x', 'Pulih 301', 'user')
+  db.prepare('INSERT OR IGNORE INTO nexabot_balance (user_id, balance) VALUES (301, 100000)').run()
+  // Lane #3 baru kena error: cooldown singkat yang segera habis, persis
+  // kondisi uji member 27 Des 2026 (baseline bersih, #3 kosong tapi
+  // dilewati). Sesudah pulih ia wajib ikut terisi, bukan idle.
+  const { nexabotSubmitLaneKey, markNexabotLaneCooldown } = await import('../shared/nexabotProxy.js')
+  const sesi3 = getSession(SESSION_IDS[2])!
+  const lane3 = nexabotSubmitLaneKey({ kind: 'api-key', source: 'master', secret: sesi3.apiKey })
+  markNexabotLaneCooldown(lane3, 30)
+  assert.ok(router.sessionSkipReasons('omni_flash')[SESSION_IDS[2]]?.includes('cooldown'), 'alasan skip lane #3 terlihat')
+  await new Promise((r) => setTimeout(r, 45))
+  assert.equal(router.sessionSkipReasons('omni_flash')[SESSION_IDS[2]], undefined, 'cooldown habis: lane #3 kandidat lagi')
+
+  let seq = 0
+  respond = () => new Response(JSON.stringify({ job_id: `up-pulih-${++seq}` }), { status: 200 })
+  const jobIds: number[] = []
+  for (let i = 0; i < 5; i++) {
+    jobIds.push(queue.enqueue({ userId: 301, model: 'omni_flash', idempotencyKey: `pulih-${i}`, payload: { prompt: `pulih-${i}` } }).jobId)
+  }
+  for (let i = 0; i < 4; i++) assert.equal(await router.routeNextJob(), true, `job ${i + 1} jalan`)
+  assert.deepEqual(
+    new Set(jobIds.slice(0, 4).map((id) => queue.getJob(id)!.sessionId)),
+    new Set(SESSION_IDS),
+    'keempat lane terisi termasuk lane yang baru pulih',
+  )
+  assert.equal(await router.routeNextJob(), false, 'job ke-5 antre saat semua lane sibuk')
+  const pertama = queue.getJob(jobIds[0])!
+  lock.releaseSessionLock(pertama.sessionId!, lock.getSessionLock(pertama.sessionId!)!.lockToken!)
+  markNexabotJobFinished(pertama.providerJobId)
+  queue.markState(jobIds[0], 'COMPLETED')
+  assert.equal(await router.routeNextJob(), true, 'selesai-ganti: job ke-5 langsung isi lane bebas')
+  assert.equal(queue.getJob(jobIds[4])!.sessionId, pertama.sessionId)
+})
+
+test('cooldown 429 dibatasi: Retry-After raksasa tidak menyideline lane', async () => {
+  await freshState()
+  for (const id of SESSION_IDS) { setHealth(id, 'VALID'); setAvailability(id, true, false) }
+  db.prepare('INSERT OR IGNORE INTO users (id, email, password, name, role, approved) VALUES (302, ?, ?, ?, ?, 1)').run('cap302@test.local', 'x', 'Cap 302', 'user')
+  db.prepare('INSERT OR IGNORE INTO nexabot_balance (user_id, balance) VALUES (302, 100000)').run()
+  let percobaan = 0
+  respond = () => (++percobaan === 1
+    ? new Response('{"error":"rate limit"}', { status: 429, headers: { 'Retry-After': '3600' } })
+    : new Response('{"job_id":"up-cap-429"}', { status: 200 }))
+  calls.length = 0
+  const { jobId } = queue.enqueue({ userId: 302, model: 'omni_flash', idempotencyKey: 'cap-429', payload: {} })
+  assert.equal(await router.routeNextJob(), true, 'job pindah akun sehat')
+  const headerPertama = JSON.stringify(calls[0].init?.headers ?? {})
+  const akun429 = SESSION_IDS.find((id) => headerPertama.includes(id))!
+  const alasan = router.sessionSkipReasons('omni_flash')[akun429] || ''
+  const detik = Number(alasan.match(/cooldown lane (\d+)s/)?.[1] || 0)
+  assert.ok(detik > 0 && detik <= 90, `cooldown dibatasi 90 detik, dapat: ${alasan}`)
+  assert.notEqual(queue.getJob(jobId)!.sessionId, akun429)
+})
+
+test('head-of-line: job model terblokir tidak menahan job lain', async () => {
+  await freshState()
+  for (const id of SESSION_IDS) { setHealth(id, 'VALID'); setAvailability(id, true, false) }
+  // Edit GPT ber-referensi hanya boleh session API key (#3). Jeda #3:
+  // job GPT tertua tidak bisa dilayani, tapi job Omni di belakangnya
+  // wajib tetap jalan di lane cookie yang kosong.
+  setAvailability(SESSION_IDS[2], true, true)
+  db.prepare('INSERT OR IGNORE INTO users (id, email, password, name, role, approved) VALUES (303, ?, ?, ?, ?, 1)').run('hol303@test.local', 'x', 'HOL 303', 'user')
+  db.prepare('INSERT OR IGNORE INTO nexabot_balance (user_id, balance) VALUES (303, 100000)').run()
+  respond = () => new Response('{"job_id":"up-hol"}', { status: 200 })
+  const gpt = queue.enqueue({ userId: 303, model: 'gpt_image_2_5_flare', idempotencyKey: 'hol-gpt', payload: { prompt: 'x', refs: ['r'] } })
+  const omni = queue.enqueue({ userId: 303, model: 'omni_flash', idempotencyKey: 'hol-omni', payload: { prompt: 'y' } })
+  assert.equal(await router.routeNextJob(), true, 'job Omni di belakang tetap jalan')
+  assert.equal(queue.getJob(omni.jobId)!.queueStatus, 'PROCESSING')
+  assert.equal(queue.getJob(gpt.jobId)!.queueStatus, 'QUEUED', 'job terblokir tetap antre, tidak hilang/gagal')
+  setAvailability(SESSION_IDS[2], true, false)
+})
+
+test('1 admin + 3 member berbarengan mengisi 4 lane, admin tanpa tiket', async () => {
+  await freshState()
+  for (const id of SESSION_IDS) { setHealth(id, 'VALID'); setAvailability(id, true, false) }
+  db.prepare("DELETE FROM app_settings WHERE key = 'last_assigned_pool'").run()
+  db.prepare('INSERT OR IGNORE INTO users (id, email, password, name, role, approved) VALUES (304, ?, ?, ?, ?, 1)').run('admin304@test.local', 'x', 'Admin 304', 'admin')
+  const memberIds = [305, 306, 307]
+  for (const id of memberIds) {
+    db.prepare('INSERT OR IGNORE INTO users (id, email, password, name, role, approved) VALUES (?, ?, ?, ?, ?, 1)').run(id, `member${id}@test.local`, 'x', `Member ${id}`, 'user')
+    db.prepare('INSERT OR IGNORE INTO nexabot_balance (user_id, balance) VALUES (?, 100000)').run(id)
+  }
+  let seq = 0
+  respond = () => new Response(JSON.stringify({ job_id: `up-campur-${++seq}` }), { status: 200 })
+  // Persis uji user 27 Des 2026: 4 tab, 4 akun user berbeda.
+  const jobIds = [304, ...memberIds].map((userId, i) =>
+    queue.enqueue({ userId, model: 'omni_flash', idempotencyKey: `campur-${userId}`, payload: { prompt: `campur-${i}` } }).jobId)
+  for (let i = 0; i < 4; i++) assert.equal(await router.routeNextJob(), true, `job akun ke-${i + 1} jalan`)
+  assert.deepEqual(
+    new Set(jobIds.map((id) => queue.getJob(id)!.sessionId)),
+    new Set(SESSION_IDS),
+    'admin + 3 member tersebar ke 4 lane, tidak ada lane kosong',
+  )
+  assert.ok(jobIds.every((id) => queue.getJob(id)!.queueStatus === 'PROCESSING'))
+  // Admin tidak dipotong saldo/tiket; member masing-masing sekali.
+  assert.equal(queue.getJob(jobIds[0])!.chargeUsageId, null)
+  for (const id of jobIds.slice(1)) assert.ok(queue.getJob(id)!.chargeUsageId)
 })
