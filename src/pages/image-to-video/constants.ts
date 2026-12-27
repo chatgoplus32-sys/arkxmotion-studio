@@ -3,6 +3,7 @@ import { LEONARDO_VIDEO_MODELS } from '@/lib/leonardo-video'
 import { dirghiModelsByCategory } from '@/lib/dirghi'
 import { POSBOT_MODELS } from '@/lib/posbot'
 import { UNIVERSEAI_MODELS, universeAiImageToVideoCatalogEntries } from '../../../shared/universeaiSpec'
+import { PREMIUM_BETA_MODELS, premiumBetaBillingName, premiumBetaDurationMax } from '../../../shared/premiumBetaSpec'
 
 export interface ModelOption {
   value: string
@@ -220,6 +221,15 @@ export const PROVIDER_MODELS: Record<ProviderId, ModelOption[]> = {
     { value: 'nb:sd26f_i2v', label: '🧩 Image to Video 25 dtk (1-2 img) — Seedance 2.6 720p Premium (ARKX Nxbot)', cr: 1.5, provider: 'nexabot', apiModel: 'seedance26flash_i2v', upstreamModel: 'seedance26flash' },
     { value: 'nb:sd26f_r2v', label: '🎬 Reference to Video 25 dtk — Seedance 2.6 720p Premium (ARKX Nxbot)', cr: 1.5, provider: 'nexabot', apiModel: 'seedance26flash_r2v', upstreamModel: 'seedance26flash' },
     { value: 'nb:klingmc3', label: '🎭 Motion Control (1 gambar + 1 video) — Kling Motion Control 3.0 Premium (ARKX Nxbot)', cr: 1.5, provider: 'nexabot', apiModel: 'klingmotion3_motion', upstreamModel: 'klingmotion3' },
+    // Premium Beta: 54 model x mode dari options resmi, flat Rp1.000.
+    ...PREMIUM_BETA_MODELS.flatMap((m) => m.modes.map((mode) => ({
+      value: `nb:pbeta:${m.id}:${mode}`,
+      label: `${mode === 't2v' ? '✍️ Text to Video' : mode === 'i2v' ? '🧩 Image to Video' : mode === 'r2v' ? '🎬 Reference to Video' : mode === 'extend' ? '⏩ Extend Video' : mode === 'motion' ? '🎭 Motion Control' : mode === 'avatar' ? '🧑 Avatar' : mode} — ${m.label} Beta Premium (ARKX Nxbot)`,
+      cr: 1,
+      provider: 'nexabot' as ProviderId,
+      apiModel: premiumBetaBillingName(m.id, mode),
+      upstreamModel: m.id,
+    }))),
   ] as ModelOption[]).filter((m) => !MODEL_NEXABOT_DI_SEMBUNYIKAN_SEMENTARA.has(m.apiModel || '')),
   // MarkasTools (ai.markastools.id): model Motion Control "Markasflow"
   // (MarkasFlow Motion HD/V2.5, Markas H3 Studio, Kling 2.6/V3, Seedance 2.0)
@@ -776,6 +786,22 @@ export const QUALITY_OPTIONS: Record<ProviderId, Record<string, Array<{ value: s
       { value: '720p', label: '720p — lebih cepat · Rp1.500 (1,5 Premium Credit)', mult: 1, duration: 0, cr: 1.5, resolution: '720p' },
       { value: '1080p', label: '1080p — lebih tajam, proses lebih lama · Rp1.500 (1,5 Premium Credit)', mult: 1, duration: 0, cr: 1.5, resolution: '1080p' },
     ],
+    // Premium Beta: opsi durasi x resolusi valid per model+mode (options).
+    ...Object.fromEntries(PREMIUM_BETA_MODELS.flatMap((m) => m.modes.map((mode) => {
+      const resolutions = m.resolutions.length ? m.resolutions : ['']
+      const opts = resolutions.flatMap((res) => {
+        const maks = premiumBetaDurationMax(m, mode, res || undefined) ?? m.durationDefault ?? 5
+        const min = m.durationMin ?? Math.min(5, maks)
+        const kandidat = [m.durationDefault ?? min, min, 5, 10, 15, maks]
+        const durasi = [...new Set(kandidat.filter((d): d is number => typeof d === 'number' && d >= min && d <= maks))]
+        return durasi.map((duration) => ({
+          value: `d${duration}-${res || 'std'}`,
+          label: `${duration} detik${res ? ` · ${res}` : ''} — Rp1.000 (1 Premium Credit) Beta`,
+          mult: 1, duration, cr: 1, resolution: res || undefined,
+        }))
+      })
+      return [`nb:pbeta:${m.id}:${mode}`, opts.length ? opts : [{ value: 'std', label: 'Standar — Rp1.000 (1 Premium Credit) Beta', mult: 1, duration: m.durationDefault ?? 5, cr: 1 }]]
+    }))),
     // `default` = mode non-video (img/music/tts): 0,15 kredit per request.
     default: [
       { value: '720', label: '720p', mult: 1, duration: 0, cr: 0.15, resolution: '720' },

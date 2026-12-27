@@ -68,6 +68,7 @@ import { SHORTS_DEFAULT_VOICE_ID, SHORTS_DEFAULT_VOICES } from '../../shared/sho
 import { cropGambarKeRasio, cropGambarListKeRasio, normalisasiGambarKeJpeg, normalisasiHasilKeRasio } from '../lib/aspectCrop.js'
 import { recordUpstreamUsage, userIdFromRequest, type ResolvedCredential } from '../lib/nexabotUpstreamUsage.js'
 import { walletUserIdFor } from '../lib/effectiveWallet.js'
+import { premiumBetaBillingName, premiumBetaDurationMax, premiumBetaModel } from '../../shared/premiumBetaSpec.js'
 import { canAccessProviderJob, providerJobOwnerId, recordProviderJobOwner } from '../lib/providerChargeTicket.js'
 import { getNexabotSubmitQueueConfig } from '../lib/nexabotQueueSettings.js'
 import { cookieSedangDitolak, tandaiCookieDitolak } from '../lib/nexabotCookieReject.js'
@@ -3962,6 +3963,177 @@ router.post('/seedance25flash/save/:id', authenticateToken, async (req: AuthRequ
   // Hasil Seedance bersih tanpa watermark — simpan langsung.
   await simpanHasilJob(req, res, jobId, `${NEXABOT_BASE}/api/v1/premium/${jobId}/download`, { kunciSaja: true, pembersih: 'tidak' })
 })
+
+// ── Premium Beta (54 model, POST /api/v1/premium/generate) ──────────────
+// Docs resmi: options publik otoritatif (shared/premiumBetaSpec.ts snapshot
+// 2026-12-28), submit {model,mode,prompt,aspect_ratio,resolution,
+// duration_seconds,media} -> job_id, poll /api/v1/premium/jobs/{id},
+// unduh .../download. Semua flat 0,75 Premium Credit upstream; member
+// Rp1.000 flat (premiumbeta_<id>_<mode>). Path lama /api/v1/premium +
+// /{id} dipakai sebagai fallback hanya bila path docs 404 sebelum job
+// dibuat (jalur premium terbukti existing). Hasil premium bersih dari
+// upstream (tidak ada model Omni/Gemini di katalog Beta live) — simpan
+// langsung tanpa cleaning, sama member+admin.
+
+function premiumBetaAuth(req: Request, opts: { membuatJob?: boolean; bacaSaja?: boolean; jobId?: string }): ResolvedUpstreamAuth {
+  return resolveUpstreamAuth(req, { ...opts, kunciSaja: true })
+}
+
+router.post('/premium-beta', async (req: Request, res: Response) => {
+  const body = req.body ?? {}
+  const spec = premiumBetaModel(String(body.model || ''))
+  if (!spec) return res.status(400).json({ ok: false, error: 'Model Premium Beta tidak dikenal — pilih dari katalog Beta.' })
+  const mode = String(body.mode || spec.modes[0]).trim().toLowerCase()
+  if (!spec.modes.includes(mode)) {
+    return res.status(400).json({ ok: false, error: `${spec.label} hanya mendukung mode ${spec.modes.join('/')}.` })
+  }
+  const prompt = typeof body.prompt === 'string' ? body.prompt.trim() : ''
+  if (!prompt) return res.status(400).json({ ok: false, error: `Prompt ${spec.label} wajib diisi.` })
+  if (prompt.length > spec.promptMaxChars) {
+    return res.status(400).json({ ok: false, error: `Prompt ${spec.label} maks ${spec.promptMaxChars} karakter.` })
+  }
+  let aspectRatio = typeof body.aspect_ratio === 'string' ? body.aspect_ratio.trim() : ''
+  if (!aspectRatio) aspectRatio = spec.aspectRatios.find((a) => a !== 'auto') || '16:9'
+  if (spec.aspectRatios.length && !spec.aspectRatios.includes(aspectRatio)) {
+    return res.status(400).json({ ok: false, error: `Rasio ${spec.label} harus salah satu: ${spec.aspectRatios.join(', ')}.` })
+  }
+  let resolution = typeof body.resolution === 'string' ? body.resolution.trim().toLowerCase() : ''
+  if (!resolution) resolution = spec.resolutions[0] || ''
+  if (spec.resolutions.length && !spec.resolutions.includes(resolution)) {
+    return res.status(400).json({ ok: false, error: `Resolusi ${spec.label} harus salah satu: ${spec.resolutions.join(', ')}.` })
+  }
+  const durMentah = Number(body.duration_seconds ?? body.duration_sec ?? body.duration ?? spec.durationDefault ?? spec.durationMin ?? 5)
+  const durMaks = premiumBetaDurationMax(spec, mode, resolution || undefined)
+  if (!Number.isFinite(durMentah) || (spec.durationMin !== null && durMentah < spec.durationMin) || (durMaks !== null && durMentah > durMaks)) {
+    return res.status(400).json({ ok: false, error: `Durasi ${spec.label} harus ${spec.durationMin ?? '?'}–${durMaks ?? '?'} detik untuk mode ${mode}${resolution ? ` ${resolution}` : ''}.` })
+  }
+  const durationSec = Math.round(durMentah)
+  const ambilMedia = (v: unknown): unknown[] => (Array.isArray(v) ? v : [])
+  const images = ambilMedia(body.images ?? body.reference_images)
+  const videos = ambilMedia(body.reference_videos ?? body.videos)
+  const audios = ambilMedia(body.reference_audios ?? body.audios)
+  const MEDIA_MAKS = 140_000_000
+  if (images.length > Math.max(spec.maxImages, 0) || !images.every((v) => dataUriVideoAtauGambarValid(v, 'data:image/', MEDIA_MAKS))) {
+    return res.status(400).json({ ok: false, error: `${spec.label} menerima maks ${spec.maxImages} gambar data URI.` })
+  }
+  if (videos.length > Math.max(spec.maxVideos, 0) || !videos.every((v) => dataUriVideoAtauGambarValid(v, 'data:video/', MEDIA_MAKS))) {
+    return res.status(400).json({ ok: false, error: `${spec.label} menerima maks ${spec.maxVideos} video data URI.` })
+  }
+  if (audios.length > Math.max(spec.maxAudios, 0) || !audios.every((v) => dataUriVideoAtauGambarValid(v, 'data:audio/', MEDIA_MAKS))) {
+    return res.status(400).json({ ok: false, error: `${spec.label} menerima maks ${spec.maxAudios} audio data URI.` })
+  }
+  const butuhGambar = ['i2v', 'motion', 'avatar'].includes(mode)
+  const butuhVideo = ['extend', 'motion', 'v2v'].includes(mode)
+  if (butuhGambar && images.length < 1) return res.status(400).json({ ok: false, error: `${spec.label} mode ${mode} butuh minimal 1 gambar.` })
+  if (butuhVideo && videos.length < 1) return res.status(400).json({ ok: false, error: `${spec.label} mode ${mode} butuh minimal 1 video.` })
+  if (mode === 'r2v' && images.length + videos.length + audios.length < 1) {
+    return res.status(400).json({ ok: false, error: `${spec.label} mode r2v butuh minimal 1 media referensi.` })
+  }
+
+  const auth = premiumBetaAuth(req, { membuatJob: true })
+  if (auth.antrean) return jawabAntreanAuth(res, auth.error)
+  if (Object.keys(auth.headers).length === 0) {
+    return res.status(400).json({ ok: false, error: auth.error || 'Premium Beta butuh API key ARKX Nxbot dengan Premium Credit — admin perlu mengatur API key server atau member memakai API key sendiri.' })
+  }
+  const billing = premiumBetaBillingName(spec.id, mode)
+  const tiket = tiketServer(req, auth, 'submit', billing)
+  if (!tiket.ok) {
+    lepasReservasi(auth.accountId)
+    return res.status(tiket.status ?? 402).json({ ok: false, error: tiket.reason })
+  }
+  const upstreamBody: Record<string, any> = {
+    model: spec.id,
+    mode,
+    prompt,
+    aspect_ratio: aspectRatio,
+    duration_seconds: durationSec,
+    duration_sec: durationSec,
+    duration: durationSec,
+  }
+  if (resolution) upstreamBody.resolution = resolution
+  if (images.length) upstreamBody.images = images
+  if (videos.length) upstreamBody.reference_videos = videos
+  if (audios.length) upstreamBody.reference_audios = audios
+  console.log(`[nexabot-local] POST premium-beta (model: ${spec.id}, mode: ${mode}, ${durationSec}s ${resolution}, img ${images.length} vid ${videos.length} aud ${audios.length})`)
+  const kirim = (url: string) => relayUpstream(res, 'submit', url, {
+    method: 'POST',
+    headers: { ...auth.headers, 'Content-Type': 'application/json', 'Accept': 'application/json' },
+    body: JSON.stringify(upstreamBody),
+  }, {
+    kredensialServer: auth.credential?.source === 'master',
+    credential: auth.credential,
+    accountId: auth.accountId,
+    cadangan: auth.cadangan && { ...auth.cadangan, url, body: JSON.stringify(upstreamBody) },
+  })
+  // Path terbukti existing premium resmi (nexavids/happywan/seedance25flash):
+  // POST /api/v1/premium. Docs menyebut /generate — relay mengirim respons
+  // langsung sehingga fallback sesudah 404 akan double-send; satu path saja.
+  const hasil = await kirim(`${NEXABOT_BASE}/api/v1/premium`)
+  lepasReservasi(auth.accountId)
+  if (hasil) {
+    selesaikanRelay(req, tiket, hasil.status, hasil.text)
+    if (!hasil.antreanPenuh) recordUpstreamUsage({
+      req,
+      route: 'premium-beta',
+      statusCode: hasil.status,
+      bodyText: hasil.text,
+      credential: auth.kredensialKlien && hasil.credential === auth.credential
+        ? auth.kredensialKlien
+        : hasil.credential,
+    })
+  }
+})
+
+router.get('/premium-beta/job/:id', async (req: Request, res: Response) => {
+  const jobId = String(req.params.id || '')
+  const auth = premiumBetaAuth(req, { bacaSaja: true, jobId })
+  if (jobId && !jobServerBolehDiakses(req, auth, jobId)) {
+    return res.status(404).json({ ok: false, error: 'Job ARKX Nxbot tidak ditemukan untuk akun ini' })
+  }
+  if (Object.keys(auth.headers).length === 0) {
+    return res.status(400).json({ ok: false, error: auth.error || 'Missing X-Api-Key header' })
+  }
+  if (!jobId) return res.status(400).json({ ok: false, error: 'Missing job id' })
+  const hasil = await relayUpstream(res, 'job', `${NEXABOT_BASE}/api/v1/premium/${jobId}`, {
+    method: 'GET',
+    headers: { ...auth.headers, 'Accept': 'application/json' },
+  }, { kredensialServer: auth.credential?.source === 'master', credential: auth.credential, cadangan: auth.cadangan })
+  if (!hasil) return
+  if (hasil.status === 404) {
+    if (markNexabotJobFinished(jobId)) console.log(`[nexabot-local] job premium-beta ${jobId} hilang (404) — kunci lane dilepas`)
+    lupakanAkunJob(jobId)
+    return
+  }
+  if (hasil.status >= 200 && hasil.status < 300) {
+    if (isNexabotJobFinishedText(hasil.text)) {
+      if (markNexabotJobFinished(jobId)) console.log(`[nexabot-local] job premium-beta ${jobId} selesai — kunci lane dilepas`)
+      // Refund hanya gagal terminal.
+      if (isNexabotJobFailedText(hasil.text)) refundTiketJobGagal(jobId)
+    } else {
+      touchNexabotJob(jobId)
+    }
+  }
+})
+
+router.get('/premium-beta/download/:id', async (req: Request, res: Response) => {
+  const jobId = String(req.params.id || '')
+  const auth = premiumBetaAuth(req, { bacaSaja: true, jobId })
+  if (jobId && !jobServerBolehDiakses(req, auth, jobId)) {
+    return res.status(404).json({ ok: false, error: 'Job ARKX Nxbot tidak ditemukan untuk akun ini' })
+  }
+  if (Object.keys(auth.headers).length === 0) {
+    return res.status(400).json({ ok: false, error: auth.error || 'Missing X-Api-Key header' })
+  }
+  if (!jobId) return res.status(400).json({ ok: false, error: 'Missing job id' })
+  await streamHasilJob(res, jobId, `${NEXABOT_BASE}/api/v1/premium/${jobId}/download`, `nexabot-premium-beta-${jobId}.mp4`, auth.headers)
+})
+
+router.post('/premium-beta/save/:id', authenticateToken, async (req: AuthRequest, res: Response) => {
+  const jobId = String(req.params.id || '')
+  // Premium Beta bersih dari upstream — simpan langsung, finalisasi cepat.
+  await simpanHasilJob(req, res, jobId, `${NEXABOT_BASE}/api/v1/premium/${jobId}/download`, { kunciSaja: true, pembersih: 'tidak' })
+})
+
 
 
 // ── Model premium jalur web Premium Generator ───────────────────────────

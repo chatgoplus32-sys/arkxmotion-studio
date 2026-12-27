@@ -1,0 +1,59 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import {
+  PREMIUM_BETA_MODELS,
+  premiumBetaBillingName,
+  premiumBetaDurationMax,
+  premiumBetaModel,
+  parsePremiumBetaBillingName,
+} from '../shared/premiumBetaSpec.ts'
+import {
+  isPremiumBetaModelName,
+  isPremiumCreditModelName,
+  nexabotPriceForModel,
+  premiumUnitsForModel,
+} from '../shared/pricing.ts'
+
+test('katalog Premium Beta: 54 model unik dari options, semua punya mode valid', () => {
+  assert.equal(PREMIUM_BETA_MODELS.length, 54)
+  assert.equal(new Set(PREMIUM_BETA_MODELS.map((m) => m.id)).size, 54)
+  for (const m of PREMIUM_BETA_MODELS) {
+    assert.ok(m.modes.length >= 1, m.id)
+    assert.ok(m.label.length > 0, m.id)
+  }
+  // Tidak ada model Omni/Gemini di katalog live — watermark tidak relevan.
+  assert.ok(!PREMIUM_BETA_MODELS.some((m) => /gemini|omni-flash/i.test(m.id)))
+})
+
+test('billing Premium Beta: Rp1.000 flat, 4 unit, Premium Credit', () => {
+  const nama = premiumBetaBillingName('wan3-beta', 't2v')
+  assert.equal(nama, 'premiumbeta_wan3-beta_t2v')
+  assert.equal(nexabotPriceForModel(nama, 150), 1000)
+  assert.equal(premiumUnitsForModel(nama), 4)
+  assert.equal(isPremiumBetaModelName(nama), true)
+  assert.equal(isPremiumCreditModelName(nama), true)
+  const parsed = parsePremiumBetaBillingName(nama)
+  assert.equal(parsed?.model.id, 'wan3-beta')
+  assert.equal(parsed?.mode, 't2v')
+  assert.equal(parsePremiumBetaBillingName('premiumbeta_tidak-ada_t2v'), null)
+})
+
+test('durasi maksimum menghormati resolusi dan mode dari options', () => {
+  const wan = premiumBetaModel('wan3-beta')!
+  assert.equal(premiumBetaDurationMax(wan, 't2v', '1080p'), 7)
+  assert.equal(premiumBetaDurationMax(wan, 'r2v', '480p'), 15)
+})
+
+test('route + UI premium-beta terpasang', () => {
+  const route = fs.readFileSync(new URL('../server/routes/nexabot.ts', import.meta.url), 'utf8')
+  assert.match(route, /router\.post\('\/premium-beta'/)
+  assert.match(route, /router\.get\('\/premium-beta\/job\/:id'/)
+  assert.match(route, /router\.post\('\/premium-beta\/save\/:id'/)
+  assert.match(route, /refundTiketJobGagal\(jobId\)/)
+  const katalog = fs.readFileSync(new URL('../src/pages/image-to-video/constants.ts', import.meta.url), 'utf8')
+  assert.match(katalog, /PREMIUM_BETA_MODELS\.flatMap/)
+  const ui = fs.readFileSync(new URL('../src/pages/ImageToVideo.tsx', import.meta.url), 'utf8')
+  assert.match(ui, /submitNexabotPremiumBeta/)
+  assert.match(ui, /\/premium-beta\/save\//)
+})

@@ -1404,6 +1404,87 @@ export async function submitNexabotSeedance25Flash(
   }
 }
 
+
+// ─── Premium Beta (54 model, relay /premium-beta) ────────────────────────
+// Flat 0,75 Premium Credit upstream; member Rp1.000. Khusus API key.
+export interface NexabotPremiumBetaParams {
+  model: string
+  mode: string
+  prompt: string
+  aspectRatio?: string
+  durationSec?: number
+  resolution?: string
+  images?: string[]
+  referenceVideos?: string[]
+  referenceAudios?: string[]
+}
+
+export async function submitNexabotPremiumBeta(
+  params: NexabotPremiumBetaParams,
+  authOverride?: NexabotAuth | string,
+  opts: NexabotRetryOptions = {}
+): Promise<NexabotSubmitResult> {
+  const auth = fillAuthFromStorage(normalizeAuth(authOverride))
+  const { apiKey, cookies } = normalizeValues(auth)
+  if (!apiKey && !auth.master) {
+    throw new Error(cookies
+      ? 'Premium Beta butuh API key ARKX Nxbot dengan Premium Credit — sesi cookie tidak diterima. Tambahkan API key di halaman Providers atau pakai kunci server.'
+      : 'ARKX Nxbot: tidak ada API key yang valid — cek halaman Providers')
+  }
+  const prompt = String(params.prompt || '').trim()
+  if (!prompt) throw new Error('Premium Beta: prompt wajib diisi.')
+  const body: Record<string, any> = {
+    model: params.model,
+    mode: params.mode,
+    prompt,
+    duration_seconds: Math.round(Number(params.durationSec ?? 5)),
+  }
+  if (params.aspectRatio) body.aspect_ratio = params.aspectRatio
+  if (params.resolution) body.resolution = params.resolution
+  if (params.images?.length) body.images = params.images
+  if (params.referenceVideos?.length) body.reference_videos = params.referenceVideos
+  if (params.referenceAudios?.length) body.reference_audios = params.referenceAudios
+  const maxAttempts = Math.max(1, opts.maxAttempts ?? 24)
+  for (let attempt = 1; ; attempt++) {
+    let res: Response
+    try {
+      res = await fetch(`${NEXABOT_BASE}/premium-beta`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', ...authHeaders(auth), ...(await appAuthHeadersFresh()) },
+        body: JSON.stringify(body),
+      })
+    } catch (err) {
+      throw new Error(nexabotSubmitFetchErrorMessage(err))
+    }
+    if (!res.ok) {
+      const errText = await res.text().catch(() => '')
+      if (res.status === 429 && attempt < maxAttempts) {
+        const retryAfter = Number(res.headers.get('retry-after'))
+        const delayMs = Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : 5000
+        opts.onRetry?.({ attempt, status: 429, delayMs, message: jsonErrorMessage(errText) || 'slot Premium Beta penuh / jeda submit' })
+        await sleep(delayMs)
+        continue
+      }
+      if (res.status === 402) throw new Error(jsonErrorMessage(errText) || 'Premium Credit ARKX Nxbot tidak cukup untuk Premium Beta (0,75 kredit) — top up di nexabot.id/credits#premium-credit.')
+      throw new Error(jsonErrorMessage(errText) || `ARKX Nxbot Premium Beta HTTP ${res.status}: ${errText.slice(0, 200)}`)
+    }
+    const data = await res.json()
+    if (!data.ok) throw new Error(data.error || 'ARKX Nxbot Premium Beta: submit gagal')
+    return {
+      ok: true,
+      jobId: data.job_id,
+      status: data.status,
+      downloadUrl: data.download_url,
+      creditCost: data.credit_cost,
+      creditBalance: data.premium_credit_balance,
+      estSeconds: data.est_seconds,
+      model: data.model,
+      modelLabel: data.model_label,
+      duration: data.duration_sec,
+    }
+  }
+}
+
 // ─── Model premium jalur web Premium Generator (relay /premium-web) ────
 // HappyWan 45s 480p, Seedance 2.5 Flash 30s 480p, Kling Motion Control 3.0:
 // belum ada endpoint API resmi, jadi relay meneruskan ke endpoint web

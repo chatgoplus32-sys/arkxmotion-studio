@@ -10,6 +10,7 @@
  *   extend video:1
  */
 import type { NexabotMode } from './nexabot'
+import { parsePremiumBetaBillingName } from '../../shared/premiumBetaSpec'
 
 export interface NbMediaRule {
   minImages: number
@@ -67,6 +68,16 @@ export const NB_MEDIA_RULES: Record<NexabotMode | 'img' | 'music' | 'tts' | 'veo
 }
 
 export function nbMediaRule(mode: string): NbMediaRule {
+  const beta = parsePremiumBetaBillingName(mode)
+  if (beta) {
+    const m = beta.model
+    return {
+      minImages: ['i2v', 'motion', 'avatar'].includes(beta.mode) ? 1 : 0,
+      maxImages: m.maxImages,
+      minVideos: ['extend', 'motion', 'v2v'].includes(beta.mode) ? 1 : 0,
+      maxVideos: m.maxVideos,
+    }
+  }
   return NB_MEDIA_RULES[mode as NexabotMode] || NB_MEDIA_RULES.t2v
 }
 

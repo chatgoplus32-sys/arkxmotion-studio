@@ -141,7 +141,7 @@ export function isSeedance25FlashModelName(model: string | null | undefined): bo
 /** Cermin shared/pricing.ts: semua model berbayar Premium Credit. */
 export function isPremiumCreditModelName(model: string | null | undefined): boolean {
   const nama = String(model || '').toLowerCase()
-  return nama.startsWith('nexavids') || nama.startsWith('happywan') || isSeedance25FlashModelName(nama) || isPremiumWebModelName(nama)
+  return nama.startsWith('nexavids') || nama.startsWith('happywan') || isSeedance25FlashModelName(nama) || isPremiumWebModelName(nama) || nama.startsWith('premiumbeta_')
 }
 
 /** Cermin shared/pricing.ts: unit Premium Credit per generate (4 unit = 1 kredit). */
@@ -149,6 +149,7 @@ export function premiumUnitsForModel(model: string | null | undefined): number {
   // Cermin shared/pricing.ts: potongan kredit mengikuti tarif Rupiah
   // (Rp1.500 = 1,5 cr = 6 unit, Rp2.000 = 2 cr = 8 unit, Rp2.500 = 2,5 cr = 10 unit).
   const nama = String(model || '').toLowerCase()
+  if (nama.startsWith('premiumbeta_')) return 4
   if (nama === 'happywan_15s') return 6
   if (nama.startsWith('happywan45_')) return 10
   if (nama.startsWith('seedance25flash_') || nama.startsWith('seedance26flash_')) return 8

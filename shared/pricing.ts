@@ -318,6 +318,8 @@ export const NEXABOT_MODEL_PRICES: Record<string, number> = {
  * ditagih 2 unit (1 kredit) karena lot hanya bilangan bulat setengah kredit.
  */
 export function premiumUnitsForModel(model: string | null | undefined): number {
+  // Premium Beta: Rp1.000 flat = 1 kredit = 4 unit (upstream 0,75 PC).
+  if (String(model || '').toLowerCase().startsWith('premiumbeta_')) return 4
   // 4 unit = 1 kredit. Potongan kredit member mengikuti tarif Rupiahnya
   // (1 kredit = Rp1.000): HappyWAN 15 dtk Rp1.500 = 1,5 kredit (6 unit),
   // HappyWAN 45s Rp2.500 = 2,5 kredit (10 unit), Seedance 2.5 Flash
@@ -381,12 +383,18 @@ export function isSeedance25FlashModelName(model: string | null | undefined): bo
 
 /** Model yang dibayar dengan Premium Credit (bukan kredit reguler/paket). */
 export function isPremiumCreditModelName(model: string | null | undefined): boolean {
-  return isNexavidsModelName(model) || isHappywanModelName(model) || isSeedance25FlashModelName(model) || isPremiumWebModelName(model)
+  return isNexavidsModelName(model) || isHappywanModelName(model) || isSeedance25FlashModelName(model) || isPremiumWebModelName(model) || isPremiumBetaModelName(model)
+}
+
+/** Model Premium Beta (54 model, 0,75 PC upstream, member Rp1.000 flat). */
+export function isPremiumBetaModelName(model: string | null | undefined): boolean {
+  return String(model || '').toLowerCase().startsWith('premiumbeta_')
 }
 
 /** Harga satu generate untuk model tertentu; fallback = tarif standar. */
 export function nexabotPriceForModel(model: string | null | undefined, fallback: number): number {
   const key = String(model || '').toLowerCase()
+  if (key.startsWith('premiumbeta_')) return 1000
   return NEXABOT_MODEL_PRICES[key] ?? fallback
 }
 
