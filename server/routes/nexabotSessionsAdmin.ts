@@ -15,6 +15,7 @@ import { orchestratorEnabled } from '../lib/nexabotOrchestratorWorker.js'
 import { getSessionLock } from '../lib/nexabotSessionLock.js'
 import { refundChargeForJob } from './nexabotWallet.js'
 import db from '../db.js'
+import { getBackupStatus } from '../lib/backupR2.js'
 
 const router = Router()
 router.use(authenticateToken, requireAdmin)
@@ -74,6 +75,57 @@ router.post('/tickets/:usageId/refund', (req: AuthRequest, res: Response) => {
     ).run('Refund tiket Nexabot', `Admin ${req.user?.email || 'admin'} me-refund usage #${usageId}.`, '/admin/nexabot-sessions')
   } catch { /* notifikasi opsional */ }
   res.json({ ok: true })
+})
+
+
+/**
+ * Satu layar kesehatan operasional admin: antrean, job 24 jam, refund,
+ * session, dan backup off-site. Masalah terlihat dari sini, bukan dari
+ * komplain member. Tanpa kredensial/prompt member.
+ */
+router.get('/health-summary', (_req, res: Response) => {
+  const sejak = Date.now() - 24 * 60 * 60 * 1000
+  const antrean = db.prepare(
+    `SELECT queue_status AS status, COUNT(*) AS jumlah FROM nexabot_global_job
+     WHERE queue_status IN ('QUEUED','ASSIGNED','SUBMITTING','PROCESSING')
+     GROUP BY queue_status`,
+  ).all()
+  const job24 = db.prepare(
+    `SELECT
+       SUM(CASE WHEN queue_status = 'COMPLETED' THEN 1 ELSE 0 END) AS selesai,
+       SUM(CASE WHEN queue_status = 'FAILED' THEN 1 ELSE 0 END) AS gagal,
+       AVG(CASE WHEN queue_status = 'COMPLETED' AND completed_at IS NOT NULL AND started_at IS NOT NULL
+                THEN (completed_at - started_at) / 1000.0 END) AS rata_detik
+     FROM nexabot_global_job WHERE created_at >= ?`,
+  ).get(sejak) as { selesai: number | null; gagal: number | null; rata_detik: number | null }
+  const gagalTerbaru = db.prepare(
+    `SELECT id, model, error_message, created_at FROM nexabot_global_job
+     WHERE queue_status = 'FAILED' AND created_at >= ?
+     ORDER BY created_at DESC LIMIT 10`,
+  ).all(sejak)
+  const refund24 = db.prepare(
+    `SELECT COUNT(*) AS jumlah, COALESCE(SUM(cost), 0) AS total
+     FROM nexabot_usage WHERE status = 'refunded' AND created_at >= datetime('now', '-1 day')`,
+  ).get() as { jumlah: number; total: number }
+  const sessions = listSessions().map((session) => ({
+    id: session.id,
+    health: (session as any).health ?? null,
+    ...sessionStats(session.id, session.verifiedConcurrencyLimit),
+  }))
+  res.json({
+    ok: true,
+    antrean,
+    job24Jam: {
+      selesai: Number(job24?.selesai || 0),
+      gagal: Number(job24?.gagal || 0),
+      rataDetik: job24?.rata_detik ? Math.round(job24.rata_detik) : null,
+    },
+    gagalTerbaru,
+    refund24Jam: refund24,
+    sessions,
+    orchestratorEnabled: orchestratorEnabled(),
+    backup: getBackupStatus(),
+  })
 })
 
 router.get('/', (_req, res: Response) => {
