@@ -1196,11 +1196,11 @@ async function bersihkanGeminiKhususBergerak(
   const saringSample = (sampel: SampelPlanWatermark[]) =>
     sampel.filter((s) => s.plan.alphaGain >= 0.4)
   // Keputusan kecepatan (insiden Short #74 live: 92% berbelas menit):
-  // sampel awal maks 60 titik (~1/detik, gerakan Ken Burns halus cukup
-  // diinterpolasi dari situ), maksimal 2 lintasan, verifikasi akhir
-  // jarang (maks 24 titik) — detektor pada hasil bersih kadang
-  // false-positive tepi, jadi sisa persisten = >=2 sampel.
-  let sampel = saringSample(await sampelPlanBergerak(inFile, info, 60, false))
+  // sampel awal rapat penuh (interpolasi jarang terbukti meleset dan
+  // menyisakan diamond di titik tengah antar-sampel), maksimal 2
+  // lintasan, verifikasi akhir jarang (maks 24 titik) — detektor pada
+  // hasil bersih kadang false-positive tepi, jadi sisa persisten = >=2.
+  let sampel = saringSample(await sampelPlanBergerak(inFile, info, MAKS_SAMPEL_RAPAT_GEMINI_KHUSUS, true))
   if (sampel.length < 2) {
     await prosesBlurRegion(inFile, outFile, info, normalisasiAudio, true)
     const buffer = await fs.promises.readFile(outFile)
