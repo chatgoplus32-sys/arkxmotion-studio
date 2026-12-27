@@ -47,7 +47,7 @@ export function deteksiOverclaimDenganProduk(
   return hasil
 }
 export { DAFTAR_OUTFIT_PRESET_AFFILIATE, outfitUntukUrutan } from '../../shared/affiliateOutfit.js'
-import { gayaPovAffiliate, stagingPovAffiliate, gayaBerjalanAffiliate, gayaHangerAffiliate, stagingBerjalanAffiliate, stagingLipSyncAffiliate, blokUcapanAffiliate, parseVarianProdukAffiliate, stagingVarianProdukAffiliate, promptIntiVarianBerorangAffiliate, panduanVarianProdukAffiliate, susunPromptBerorangAffiliate, susunPromptPovAffiliate, targetKataNarasiAffiliate, varianEfektifAffiliate, hookPenasaranAffiliate, hookGenerikAffiliate, hookMiripAffiliate, buangSapaanAffiliate, POLA_HOOK_AFFILIATE, dialogVarianAffiliate, naturalisasiDialogAffiliate, templateDialogAffiliate, validasiTemplateDialogAffiliate, normalisasiTemplateDialogAffiliate, dialogSederhanaAffiliate, kataMinimumWajibAffiliate, ejaHargaAffiliate, CTA_TEMPLATE_AFFILIATE, CTA_WAJIB_AFFILIATE, ctaAffiliate, detailProdukAffiliate, labelProdukAffiliate, jatahKataHookAffiliate, jatahKataCtaAffiliate, deadlineUcapanAffiliate, KATA_PER_DETIK_NARASI_AFFILIATE, hitungKataAffiliate, desainVisualAffiliate, DESAIN_VISUAL_AFFILIATE, promptProdukTanpaTanganAffiliate } from '../../shared/affiliatePov.js'
+import { gayaPovAffiliate, stagingPovAffiliate, gayaBerjalanAffiliate, gayaHangerAffiliate, stagingBerjalanAffiliate, stagingLipSyncAffiliate, blokUcapanAffiliate, parseVarianProdukAffiliate, stagingVarianProdukAffiliate, promptIntiVarianBerorangAffiliate, panduanVarianProdukAffiliate, susunPromptBerorangAffiliate, susunPromptPovAffiliate, targetKataNarasiAffiliate, varianEfektifAffiliate, hookPenasaranAffiliate, hookGenerikAffiliate, hookMiripAffiliate, buangSapaanAffiliate, POLA_HOOK_AFFILIATE, dialogVarianAffiliate, naturalisasiDialogAffiliate, templateDialogAffiliate, validasiTemplateDialogAffiliate, normalisasiTemplateDialogAffiliate, dialogSederhanaAffiliate, kataMinimumWajibAffiliate, ejaHargaAffiliate, CTA_TEMPLATE_AFFILIATE, CTA_WAJIB_AFFILIATE, ctaAffiliate, detailProdukAffiliate, labelProdukAffiliate, jatahKataHookAffiliate, jatahKataCtaAffiliate, deadlineUcapanAffiliate, KATA_PER_DETIK_NARASI_AFFILIATE, hitungKataAffiliate, desainVisualAffiliate, DESAIN_VISUAL_AFFILIATE, promptProdukTanpaTanganAffiliate, backgroundDariOutfitAffiliate, backgroundDariVideoPromptAffiliate } from '../../shared/affiliatePov.js'
 export { gayaPovAffiliate, gayaBerjalanAffiliate, gayaHangerAffiliate, GAYA_UNBOXING_POV, GAYA_REVIEW_POV, GAYA_PAMER_VARIAN_BERJALAN, GAYA_PAMER_VARIAN_HANGER, parseVarianProdukAffiliate, MAKS_VARIAN_PRODUK_AFFILIATE, parseFotoProdukAffiliate, MAKS_FOTO_PRODUK_AFFILIATE, karakterPriaAffiliate, karakterWanitaAffiliate, catatanKarakterAmanAffiliate, targetKataNarasiAffiliate, varianEfektifAffiliate, hookPenasaranAffiliate, hookGenerikAffiliate, hookMiripAffiliate, POLA_HOOK_AFFILIATE, dialogVarianAffiliate, naturalisasiDialogAffiliate, templateDialogAffiliate, validasiTemplateDialogAffiliate, normalisasiTemplateDialogAffiliate, dialogSederhanaAffiliate, kataMinimumWajibAffiliate, ejaHargaAffiliate, CTA_TEMPLATE_AFFILIATE, CTA_WAJIB_AFFILIATE, ctaAffiliate, detailProdukAffiliate, labelProdukAffiliate, jatahKataHookAffiliate, jatahKataCtaAffiliate, deadlineUcapanAffiliate, desainVisualAffiliate, DESAIN_VISUAL_AFFILIATE } from '../../shared/affiliatePov.js'
 export type { TargetKataNarasiAffiliate, VarianEfektifAffiliate } from '../../shared/affiliatePov.js'
 
@@ -115,6 +115,7 @@ export function promptKonsistensiAffiliate(opts: {
       varian: parseVarianProdukAffiliate(opts.productVariants),
       namaProduk: opts.namaProduk, deskripsiProduk: opts.deskripsiProduk,
       seed: opts.latarSeed, tingkatSederhana: opts.tingkatSederhana,
+      background: backgroundDariOutfitAffiliate(opts.outfit) || backgroundDariVideoPromptAffiliate(opts.videoPrompt) || undefined,
     })
   }
   const pov = gayaPovAffiliate(opts.style)
@@ -127,7 +128,14 @@ export function promptKonsistensiAffiliate(opts: {
   // akan bertabrakan ("MUST be changed to this outfit" vs ganti tiap varian).
   // Pegang hanger beda: preset outfit adalah pakaian presenter SENDIRI
   // yang tetap sama sepanjang video, jadi tetap dipakai.
-  const outfit = pov || (pamerVarian && !hanger) ? '' : (opts.outfit || '').trim()
+  // Background master per varian tersimpan di outfit "Latar: ..."
+  // (terlihat di UI); varian lama background-nya hanya di
+  // video_prompt master — dua-duanya dibaca supaya benar-benar
+  // masuk prompt video, bukan hilang di tengah.
+  const backgroundMaster = backgroundDariOutfitAffiliate(opts.outfit)
+    || backgroundDariVideoPromptAffiliate(opts.videoPrompt)
+  const outfitMentah = backgroundDariOutfitAffiliate(opts.outfit) ? '' : (opts.outfit || '').trim()
+  const outfit = pov || (pamerVarian && !hanger) ? '' : outfitMentah
   // Lip-sync berorang ditaruh PALING AWAL prompt (mengalahkan staging
   // video_prompt AI) dan diulang di aturan penutup. POV tidak berubah.
   // Semua gaya non-POV adalah gaya berorang: model tampil dan
@@ -155,6 +163,7 @@ export function promptKonsistensiAffiliate(opts: {
       deskripsiProduk: opts.deskripsiProduk,
       catatanKarakter: opts.catatanKarakter,
       outfit,
+      background: backgroundMaster || undefined,
       adaKarakter,
       adaProduk: opts.adaProduk,
       jumlahFotoProduk: opts.jumlahFotoProduk,
@@ -171,7 +180,7 @@ export function promptKonsistensiAffiliate(opts: {
   if (pov) {
     return susunPromptPovAffiliate({
       script: opts.script, cta: opts.cta, durationSeconds: opts.durationSeconds,
-      style: opts.style, varianProduk, latarSeed: opts.latarSeed,
+      style: opts.style, varianProduk, latarSeed: opts.latarSeed, background: backgroundMaster || undefined,
       adaProduk: opts.adaProduk, audioMode: opts.audioMode, tingkatSederhana: opts.tingkatSederhana,
     })
   }

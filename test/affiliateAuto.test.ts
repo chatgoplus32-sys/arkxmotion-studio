@@ -1863,14 +1863,14 @@ test('dialog natural satu napas: katalog kaku dibangun ulang, prompt ringkas', a
   const varian = ['Kemeja Navy', 'Kemeja Maroon', 'Kemeja Mint']
   const kaku = 'Kelihatan biasa, Kemeja Navy simpan kejutan terakhir! Setelah itu ada Kemeja Maroon. Simpel dipakai untuk aktivitas harian. Terakhir Kemeja Mint.'
   const natural = naturalisasiDialogAffiliate(kaku, varian, { seed: 5 })
-  assert.match(natural, /[Tt]erus Kemeja Maroon, nah Kemeja Mint\.$/); assert.ok(natural.split(/\s+/).length >= 16, 'naturalisasi terstruktur hook+detail+varian'); assert.doesNotMatch(natural, /kelihatan|simpan|kejutan|pasangan/i)
+  assert.match(natural, /(?:[Tt]erus|[Ll]anjut|[Nn]ah) Kemeja Maroon, (?:nah sekarang|terus lanjut|lanjut nah|nah|terus) Kemeja Mint\.$/); assert.ok(natural.split(/\s+/).length >= 16, 'naturalisasi terstruktur hook+detail+varian'); assert.doesNotMatch(natural, /kelihatan|simpan|kejutan|pasangan/i)
   assert.doesNotMatch(natural, /Setelah itu ada|Simpel dipakai|Terakhir Kemeja Mint\./)
   const rapi = rapikanNarasiAffiliate(kaku, 'Klik keranjang sekarang jangan sampai habis.', 15, varian, { seed: 5 })
   assert.doesNotMatch(rapi.script, /kelihatan|simpan|kejutan|pasangan/i, 'rapikan membuang kata sulit')
   assert.ok(rapi.script.split(/\s+/).length + rapi.cta.split(/\s+/).length <= 25)
   for (let seed = 0; seed < 12; seed++) {
     const d = dialogVarianAffiliate(varian, { durasiDetik: 15, seed })
-    assert.match(d, /[Tt]erus Kemeja Maroon, nah Kemeja Mint[.!]$/, d)
+    assert.match(d, /(?:[Tt]erus|[Ll]anjut|[Nn]ah) Kemeja Maroon, (?:nah sekarang|terus lanjut|lanjut nah|nah|terus) Kemeja Mint[.!]$/, d)
     assert.doesNotMatch(d, /Lalu |Setelah itu|Ada Kemeja Navy,/)
   }
   const base = {
@@ -2349,8 +2349,8 @@ test('regresi 27 Des 2026: script terstruktur hook menantang + detail produk + C
   // Contoh persis keluhan: hook masalah + bahan semi katun adem + varian + CTA kuat.
   const contoh = templateDialogAffiliate({ gaya: 'Pamer Varian Model Berjalan', varian, durasiDetik: 15, seed: 0, ...produk })
   assert.equal(`${contoh.script} ${contoh.cta}`,
-    'Masih salah pilih Kaos denim buat harian? Bahan semi katun, terasa adem dipakai. Terus nah Kaos abu abu. Klik keranjang sekarang jangan sampai habis.')
-  assert.equal(hitungKataAffiliate(`${contoh.script} ${contoh.cta}`), 24)
+    'Masih salah pilih Kaos denim buat harian? Bahan semi katun, warna enak dilihat, potongan longgar. Nah Kaos abu abu. Klik keranjang sekarang jangan sampai habis.')
+  assert.equal(hitungKataAffiliate(`${contoh.script} ${contoh.cta}`), 25)
 })
 
 test('emosi greget + watermark bergerak affiliate semua jalur (27 Des 2026)', () => {

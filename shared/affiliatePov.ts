@@ -198,6 +198,75 @@ export function parseVarianProdukAffiliate(input?: string | string[] | null): st
   return hasil
 }
 
+/**
+ * Label pendek pembeda varian untuk dialog 5 detik: token yang
+ * MEMBEDAKAN antar nama varian, membuang awalan/akhiran kata yang
+ * sama persis di semua nama ("Kaos denim"/"Kaos abu abu" -> "denim"/
+ * "abu abu"; "Kemeja Biru Muda"/"Kemeja Biru Tua" -> "Muda"/"Tua").
+ * Uji live 27 Des 2026: nama utuh multi-kata memakan anggaran 5 dtk
+ * sehingga hook unik hanya 2/20; label pendek mengembalikan ruang
+ * pola hook tanpa menaikkan tempo. Prompt visual tetap menyebut
+ * varian utuh berurutan — label hanya untuk ucapan.
+ * Null bila pembeda tidak ada/ambigu (nama sama, label kosong,
+ * label tidak unik, atau satu label awalan label lain) — pemanggil
+ * fallback nama utuh, tidak menebak.
+ */
+export function labelVarianPendekAffiliate(varianInput?: string[] | string | null): string[] | null {
+  const varian = parseVarianProdukAffiliate(varianInput)
+  if (varian.length < 2) return null
+  const token = varian.map((v) => v.split(/\s+/).filter(Boolean))
+  if (token.some((t) => !t.length)) return null
+  let awalan = 0
+  while (token.every((t) => t.length - awalan > 1)
+    && token.every((t) => t[awalan].toLowerCase() === token[0][awalan].toLowerCase())) awalan++
+  let akhiran = 0
+  while (token.every((t) => t.length - awalan - akhiran > 1)
+    && token.every((t) => t[t.length - 1 - akhiran].toLowerCase() === token[0][token[0].length - 1 - akhiran].toLowerCase())) akhiran++
+  const label = token.map((t) => {
+    let potong = t.slice(awalan, t.length - akhiran)
+    // Label angka polos ("1"/"2" dari "Botol 1 liter"/"Botol 2
+    // liter") rawan bunyi anomali diucapkan: kembalikan satu kata
+    // akhiran bersama supaya labelnya kata utuh ("1 liter").
+    if (potong.every((k) => /^\d+$/.test(k)) && akhiran > 0) {
+      potong = [...potong, t[t.length - akhiran]]
+    }
+    return potong.join(' ')
+  })
+  const rendah = label.map((l) => l.toLowerCase())
+  if (rendah.some((l) => !l)) return null
+  if (new Set(rendah).size !== rendah.length) return null
+  // Ambigu: label satu adalah awalan kata label lain ("abu" vs
+  // "abu abu") membuat sebutan tidak membedakan secara tegas.
+  for (let i = 0; i < rendah.length; i++) {
+    for (let j = 0; j < rendah.length; j++) {
+      if (i !== j && rendah[j].startsWith(`${rendah[i]} `)) return null
+    }
+  }
+  return label
+}
+
+/**
+ * Background master per varian disimpan di field outfit dengan awalan
+ * "Latar: " (terlihat di UI, tanpa kolom DB baru). Helper ini membaca
+ * kembali background itu; outfit pakaian biasa mengembalikan null.
+ */
+export function backgroundDariOutfitAffiliate(outfit?: string | null): string | null {
+  const cocok = String(outfit || '').trim().match(/^latar\s*:\s*(.+)$/i)
+  const latar = cocok ? bersihkanKutipanAffiliate(cocok[1]).slice(0, 120).trim() : ''
+  return latar || null
+}
+
+/**
+ * Background varian lama yang hanya tersimpan di dalam video_prompt
+ * master ("..., background kafe sore hangat. ..."): dibaca kembali
+ * supaya prompt video benar-benar memakainya, bukan mengabaikannya.
+ */
+export function backgroundDariVideoPromptAffiliate(videoPrompt?: string | null): string | null {
+  const cocok = String(videoPrompt || '').match(/background\s+([^.,"]{3,80})[.,]/i)
+  const latar = cocok ? bersihkanKutipanAffiliate(cocok[1]).trim() : ''
+  return latar || null
+}
+
 /** Maks foto produk referensi per produk (di luar foto karakter): foto
  *  ke-1..3 mengikuti urutan varian warna/tipe untuk gaya pamer varian dan
  *  POV. Karakter + 3 foto produk = 4 media, masih di bawah batas
@@ -523,7 +592,9 @@ export function hookGenerikAffiliate(hook: string, varianInput?: string | string
   // jualan (bukti live Rivilla) — wajib diganti hook tajam bank.
   if (/^\d+\s+varian\b/.test(rendah)) return true
   const varian = parseVarianProdukAffiliate(varianInput)
+  const labelPendek = labelVarianPendekAffiliate(varian) || []
   const spesifik = varian.some((v) => rendah.includes(v.toLowerCase()))
+    || labelPendek.some((l) => rendah.includes(l.toLowerCase()))
     || /\d/.test(h)
     || /\brp\b|ribu|harga/.test(rendah)
     || (!!namaProduk && (rendah.includes(String(namaProduk).toLowerCase().split(/\s+/).slice(0, 2).join(' ')) || rendah.includes(labelProdukAffiliate(namaProduk).toLowerCase())))
@@ -562,6 +633,36 @@ const KLAUSA_NATURAL_AFFILIATE = [
  * kata lisan mudah. Tanpa data detail, fallback bentuk tipe produk +
  * manfaat umum aman (tanpa klaim bahan/kualitas karangan).
  */
+/** Klausa manfaat umum aman (tanpa klaim bahan/kualitas karangan). */
+export const MANFAAT_UMUM_AFFILIATE = [
+  'gampang cocok sama gaya kamu',
+  'tampak rapi dan bersih',
+  'enak dipakai tiap hari',
+  'cocok buat santai',
+  'warna enak dilihat',
+  'tampil rapi tanpa ribet',
+  'cocok buat jalan santai',
+  'tampak bersih dan rapi',
+  'enak dilihat dari dekat',
+  'gampang dipilih tiap hari',
+] as const
+
+/** Klausa khas gaya (bukan data produk) di pool detail, 4 redaksi
+ *  per gaya dirotasi seed supaya badan batch tidak identik. */
+export const KLAUSA_GAYA_PER_GAYA_AFFILIATE: Record<string, string[]> = {
+  POV: ['lihat dekat saja biar yakin', 'lihat dekat biar yakin', 'intip dekat biar yakin', 'cek dekat saja dulu'],
+  Demo: ['cara pakai gampang banget', 'pakai gampang tanpa ribet', 'coba pakai langsung gampang', 'cara pakai enak banget'],
+  Review: ['kesan awal rapi', 'kesan pertama rapi', 'detail tampak rapi', 'cek detail tampak rapi'],
+  Problem: ['buat harian tidak ribet', 'harian jadi tidak ribet', 'pakai harian tanpa ribet', 'buat santai tidak ribet'],
+  Listicle: ['alasan pilih jelas', 'alasan pertama jelas', 'poin pilih jelas', 'alasan kuat jelas'],
+  Comparison: ['beda terasa jelas', 'beda tampak jelas', 'banding terasa jelas', 'selisih terasa jelas'],
+  Storytelling: ['cerita enak diikuti', 'cerita santai diikuti', 'kisah enak diikuti', 'cerita ringan diikuti'],
+  Unboxing: ['dibuka langsung tampak rapi', 'buka paket tampak rapi', 'isi paket tampak rapi', 'dibuka isinya rapi'],
+}
+export const KLAUSA_GAYA_AFFILIATE = new Set(
+  Object.values(KLAUSA_GAYA_PER_GAYA_AFFILIATE).flat(),
+)
+
 export function detailProdukAffiliate(opts: {
   namaProduk?: string | null
   deskripsiProduk?: string | null
@@ -626,28 +727,15 @@ export function detailProdukAffiliate(opts: {
     else klausa.push('detail produk tampak jelas')
   }
   // Manfaat umum aman + rasa gaya, dirotasi seed supaya narasi beda.
-  const manfaat = [
-    'gampang cocok sama gaya kamu',
-    'tampak rapi dan bersih',
-    'enak dipakai tiap hari',
-    'cocok buat santai',
-    'warna enak dilihat',
-    'tampil rapi tanpa ribet',
-  ]
+  const manfaat = [...MANFAAT_UMUM_AFFILIATE]
   const gaya = String(opts.gaya || '')
   // Klausa khas gaya ditaruh PALING DEPAN pool: audit 27 Des 2026
   // dialog semua gaya identik persis karena klausa data selalu
   // mengisi jatah detail duluan dan klausa gaya tidak pernah terpilih.
-  let klausaGaya = ''
-  if (/POV/.test(gaya)) klausaGaya = 'lihat dekat saja biar yakin'
-  else if (/Demo/.test(gaya)) klausaGaya = 'cara pakai gampang banget'
-  else if (/Review/.test(gaya)) klausaGaya = 'kesan awal rapi'
-  else if (/Problem/.test(gaya)) klausaGaya = 'buat harian tidak ribet'
-  else if (/Listicle/.test(gaya)) klausaGaya = 'alasan pilih jelas'
-  else if (/Comparison/.test(gaya)) klausaGaya = 'beda terasa jelas'
-  else if (/Storytelling/.test(gaya)) klausaGaya = 'cerita enak diikuti'
-  else if (/Unboxing/.test(gaya)) klausaGaya = 'dibuka langsung tampak rapi'
   const seed = Math.abs(Math.floor(opts.seed || 0))
+  const kunciGaya = Object.keys(KLAUSA_GAYA_PER_GAYA_AFFILIATE).find((k) => gaya.includes(k))
+  const bankGaya = kunciGaya ? KLAUSA_GAYA_PER_GAYA_AFFILIATE[kunciGaya] : []
+  const klausaGaya = bankGaya.length ? bankGaya[seed % bankGaya.length] : ''
   const manfaatRotasi = manfaat.map((_, i) => manfaat[(i + seed) % manfaat.length])
   return [...new Set([...(klausaGaya ? [klausaGaya] : []), ...klausa, ...manfaatRotasi, 'detail jelas'])]
 }
@@ -741,10 +829,11 @@ function klausaMengulangAffiliate(teks: string, calon: string): boolean {
  * hanya 3 kata, klausa detail 2 kata dari data produk yang dirotasi
  * seed. 26 pola = cukup untuk batch 20 hook beda + kata pertama
  * beda (20 kata pertama unik) tanpa menaikkan tempo di atas
- * 1,8 kata/detik. Nama varian panjang (>=2 kata per nama) secara
- * fisik hanya menyisakan pola 1 kata ("{A} atau {B}?" / "{A} lawan
- * {B}?") di dalam anggaran tempo — variasi maksimum jujurnya 2
- * narasi, bukan dipaksa ngebut demi unik.
+ * 1,8 kata/detik. Nama varian multi-kata memakai label pendek
+ * pembeda (labelVarianPendekAffiliate) supaya pola 1 kata tetap
+ * muat: uji live 27 Des 2026 "Kaos denim"/"Kaos abu abu" hook unik
+ * hanya 2/20 dengan nama utuh, padahal label "denim"/"abu abu"
+ * menyisakan ruang pola penuh di total 8 kata.
  */
 const POLA_HOOK_LIMA_DETIK_BERVARIAN: Array<(a: string, b: string) => string> = [
   (a, b) => `${a} atau ${b}?`,
@@ -773,6 +862,19 @@ const POLA_HOOK_LIMA_DETIK_BERVARIAN: Array<(a: string, b: string) => string> = 
   (a, b) => `Sabar dulu, ${a} atau ${b}?`,
   (a, b) => `Berani tebak, ${a} atau ${b}?`,
   (a, b) => `Pilih mana, ${a} atau ${b}?`,
+  // Pola awalan 1 kata tambahan: label pendek multi-kata (mis.
+  // denim/abu abu = 3 kata label) hanya menyisakan 1 kata pola di
+  // jatah script 5 kata, jadi bank pola 1 kata harus >=20 sendiri.
+  (a, b) => `Ayo, ${a} atau ${b}?`,
+  (a, b) => `Yuk, ${a} atau ${b}?`,
+  (a, b) => `Cek ${a} atau ${b}?`,
+  (a, b) => `Intip ${a} atau ${b}?`,
+  (a, b) => `Wah, ${a} atau ${b}?`,
+  (a, b) => `Serius, ${a} atau ${b}?`,
+  (a, b) => `Jujur, ${a} atau ${b}?`,
+  (a, b) => `Fokus, ${a} atau ${b}?`,
+  (a, b) => `Sini, ${a} atau ${b}?`,
+  (a, b) => `Duh, ${a} atau ${b}?`,
 ]
 
 function dialogLimaDetikBervarianAffiliate(opts: {
@@ -783,7 +885,12 @@ function dialogLimaDetikBervarianAffiliate(opts: {
   deskripsiProduk?: string
   kategoriProduk?: string
 }): { hook: string; script: string } {
-  const [a, b] = [opts.efektif[0], opts.efektif[opts.efektif.length - 1]]
+  // Dialog menyebut label pendek pembeda bila tersedia; varian utuh
+  // tetap disebut berurutan di staging/prompt visual.
+  const label = labelVarianPendekAffiliate(opts.efektif)
+  const [a, b] = label
+    ? [label[0], label[label.length - 1]]
+    : [opts.efektif[0], opts.efektif[opts.efektif.length - 1]]
   const { target } = targetKataNarasiAffiliate(5)
   const jatahScript = target - hitungKataAffiliate(ctaAffiliate(5))
   const bank = POLA_HOOK_LIMA_DETIK_BERVARIAN
@@ -857,10 +964,16 @@ export function templateDialogAffiliate(opts: {
   let hook = hookPenasaranAffiliate({
     varian: efektif, durasiDetik: durasi, seed, totalVarian: varian.length, namaProduk: opts.namaProduk,
   })
-  // Ekor varian berurutan (varian pertama sudah di hook).
+  // Ekor varian berurutan (varian pertama sudah di hook). Transisi
+  // dirotasi seed dengan frasa lisan natural — frasa lama "terus nah"
+  // janggal dan identik di semua script batch (uji live 27 Des 2026).
+  const TRANSISI_AKHIR = durasi === 10
+    ? ['nah', 'terus']
+    : ['nah', 'terus lanjut', 'nah sekarang', 'lanjut nah', 'terus']
+  const TRANSISI_TENGAH = ['terus', 'lanjut', 'nah']
   const ekorVarian = durasi === 5 && efektif.length >= 2 ? '' : efektif.length >= 2
-    ? [...efektif.slice(1, -1).map((v) => `terus ${v}`),
-       efektif.length === 2 ? (durasi === 10 ? `nah ${efektif[efektif.length - 1]}` : `terus nah ${efektif[efektif.length - 1]}`) : `nah ${efektif[efektif.length - 1]}`].join(', ')
+    ? [...efektif.slice(1, -1).map((v, i) => `${TRANSISI_TENGAH[(seed + i) % TRANSISI_TENGAH.length]} ${v}`),
+       `${TRANSISI_AKHIR[seed % TRANSISI_AKHIR.length]} ${efektif[efektif.length - 1]}`].join(', ')
       + (varian.length > efektif.length ? ', sebagian tampil' : '')
     : ''
   const kalimatEkor = ekorVarian ? `${ekorVarian.charAt(0).toUpperCase()}${ekorVarian.slice(1)}.` : ''
@@ -868,9 +981,50 @@ export function templateDialogAffiliate(opts: {
     namaProduk: opts.namaProduk, deskripsiProduk: opts.deskripsiProduk,
     kategoriProduk: opts.kategoriProduk, varian: efektif, gaya: opts.gaya, seed,
   })
-  const pool = durasi === 10
-    ? [...poolMentah].sort((a, b) => (a === 'detail jelas' ? 99 : hitungKataAffiliate(a)) - (b === 'detail jelas' ? 99 : hitungKataAffiliate(b)))
-    : poolMentah
+  // Badan narasi dirotasi seed: dulu klausa detail selalu dipilih
+  // dari depan pool sehingga badan batch 20 identik semua, keunikan
+  // narasi hanya dari hook (uji live 27 Des 2026). Klausa gaya tetap
+  // depan; sisa pool (data + manfaat) berputar dari seed supaya
+  // kombinasi klausa beda per varian script.
+  const klausaGayaPool = poolMentah.find((k) => KLAUSA_GAYA_AFFILIATE.has(k))
+  const sisaPool = poolMentah.filter((k) => k !== klausaGayaPool && k !== 'detail jelas')
+  // Permutasi langkah (stride) per seed, bukan sekadar geser: pasangan
+  // klausa yang terpilih benar-benar beda kombinasi antar script.
+  const permutasi = (daftar: string[], langkah: number): string[] => {
+    if (daftar.length < 3) return daftar.map((_, i) => daftar[(i + seed) % daftar.length])
+    let langkahAman = langkah % daftar.length
+    const fpb = (a: number, b: number): number => (b ? fpb(b, a % b) : a)
+    while (langkahAman > 1 && fpb(daftar.length, langkahAman) > 1) langkahAman--
+    if (langkahAman < 1) langkahAman = 1
+    // Offset seed*7: pool manfaat sudah dirotasi seed di
+    // detailProdukAffiliate; offset seed polos saling meniadakan
+    // rotasi itu dan badan berulang periodik tiap 5 script.
+    return daftar.map((_, i) => daftar[(seed * 7 + i * langkahAman) % daftar.length])
+  }
+  const sisaRotasi = permutasi(sisaPool, 5)
+  const poolRotasi = [...(klausaGayaPool ? [klausaGayaPool] : []), ...sisaRotasi]
+  // 10 dtk ruang detail hanya ~2 kata (hook + ekor varian + CTA
+  // sudah 15-16 kata): klausa dipendekkan jadi 2 kata dari data/
+  // manfaat yang sama lalu dirotasi, bukan klausa panjang yang
+  // selalu gagal muat dan jatuh ke "detail jelas" yang sama.
+  const klausaPendek = (k: string): string => {
+    const kata = k.split(/\s+/).filter(Boolean)
+    if (kata.length <= 2) return k
+    if (kata[0] === 'saku') return 'saku jelas'
+    if ((MANFAAT_UMUM_AFFILIATE as readonly string[]).includes(k)) return kata.slice(0, 2).join(' ')
+    return kata.slice(-2).join(' ')
+  }
+  const poolPendek = permutasi([...new Set([
+    ...sisaPool.map(klausaPendek),
+    'lihat dekat', 'warna cerah', 'tampil bersih', 'enak santai', 'rapi bersih', 'cocok harian',
+    'warna bersih', 'tampil cerah', 'enak harian', 'rapi santai', 'cocok santai', 'tampak cerah',
+    'gampang santai', 'enak bersih',
+  ])], 5)
+  const pool = durasi === 10 ? [...poolPendek, 'detail jelas'] : poolRotasi
+  // Klausa fungsi pakai ("enak buat harian") generik: tidak dihitung
+  // detail konkret bahan/sifat/fit/fungsi yang wajib ada di 15 dtk.
+  const KLAUSA_FUNGSI = new Set(['enak buat kerja', 'enak buat olahraga', 'enak buat sekolah', 'enak buat harian', 'enak buat santai'])
+  const klausaData = new Set(sisaPool.filter((k) => !(MANFAAT_UMUM_AFFILIATE as readonly string[]).includes(k) && !KLAUSA_FUNGSI.has(k)))
   const amanKlausa = (teksAda: string, calon: string): boolean => {
     const tokenAda = `${teksAda} ${cta}`.toLowerCase().replace(/[^a-z\s-]/g, ' ').split(/[\s-]+/).filter(Boolean)
     const hitung = new Map<string, number>()
@@ -897,9 +1051,18 @@ export function templateDialogAffiliate(opts: {
       // 15 dtk wajib dua klausa detail: klausa khas gaya (pool depan)
       // DAN detail data produk — klausa gaya tidak boleh menggeser
       // penjelasan bahan/fit/fungsi dari data.
-      if (hitungKataAffiliate(script) >= minScript && (durasi < 10 || detail.length >= (durasi >= 15 ? 2 : 1))) break
+      // 15 dtk isi sampai target script (bukan hanya minimum):
+      // klausa ketiga yang berputar membuat badan batch beda-beda,
+      // bukan berhenti di pasangan klausa yang sama.
+      const ambangDetail = durasi >= 15 ? jatahScript : minScript
+      const dataSudahAda = !klausaData.size || detail.some((k) => klausaData.has(k))
+      if (hitungKataAffiliate(script) >= ambangDetail && (durasi < 10 || detail.length >= (durasi >= 15 ? 2 : 1)) && (durasi < 15 || dataSudahAda)) break
       if (detail.includes(calon) || !amanKlausa(script, calon)) continue
-      const batas = durasi >= 10 ? maks - kataCta : jatahScript
+      // Rotasi badan tidak boleh menggeser detail data produk: slot
+      // klausa terakhir 15 dtk wajib klausa data bila belum ada.
+      if (durasi >= 15 && detail.length >= 1 && klausaData.size
+        && !detail.some((k) => klausaData.has(k)) && !klausaData.has(calon)) continue
+      const batas = durasi === 10 ? maks + 1 - kataCta : durasi > 10 ? maks - kataCta : jatahScript
       if (hitungKataAffiliate(script) + hitungKataAffiliate(calon) > batas) continue
       detail = [...detail, calon]
       script = susun(hook, detail)
@@ -998,10 +1161,16 @@ export function validasiTemplateDialogAffiliate(opts: {
     salah.push('dialog katalog kaku, bukan percakapan satu napas')
   }
   if (efektif.length >= 2) {
+    // 5 detik dialog boleh menyebut label pendek pembeda varian
+    // (denim/abu abu); varian utuh tetap wajib di prompt visual.
+    const labelPendek = durasi === 5 ? labelVarianPendekAffiliate(efektif) : null
     let posisi = -1
-    for (const v of efektif) {
-      const idx = script.toLowerCase().indexOf(v.toLowerCase(), posisi + 1)
-      if (idx < 0) { salah.push(`varian ${v} tidak disebut berurutan`); break }
+    for (let i = 0; i < efektif.length; i++) {
+      const sebutan = [efektif[i], ...(labelPendek ? [labelPendek[i]] : [])]
+      const idx = Math.min(...sebutan
+        .map((s) => script.toLowerCase().indexOf(s.toLowerCase(), posisi + 1))
+        .filter((x) => x >= 0))
+      if (!Number.isFinite(idx)) { salah.push(`varian ${efektif[i]} tidak disebut berurutan`); break }
       posisi = idx
     }
     if (durasi >= 10 && !/\b(terus|nah)\b/i.test(script)) {
@@ -1023,7 +1192,7 @@ export function validasiTemplateDialogAffiliate(opts: {
   // Word-boundary + dedupe: nama produk satu kata = labelnya
   // ("Produk") tidak boleh diganti dua kali secara substring sampai
   // penandanya sendiri terbaca frasa berulang.
-  const namaUnik = [...new Set([...varian, String(opts.namaProduk || ''), labelProdukAffiliate(opts.namaProduk)]
+  const namaUnik = [...new Set([...varian, ...(labelVarianPendekAffiliate(efektif) || []), String(opts.namaProduk || ''), labelProdukAffiliate(opts.namaProduk)]
     .map((nama) => nama.trim().toLowerCase()).filter(Boolean))]
   namaUnik.forEach((n, i) => {
     const polaNama = new RegExp(`\\b${n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'g')
@@ -1095,7 +1264,7 @@ export function validasiTemplateDialogAffiliate(opts: {
     if (!/[?!]$/.test(kalimatPertama) || !/\b(masih|berani|jangan|kenapa|salah|tunggu|yakin|coba|yang|sabar|pilih|kuat|eits|penasaran|awas|nanti|belum|pilihan|ragu|satu|eh|tahan|terakhir|buktikan)\b/i.test(kalimatPertama)) {
       salah.push('hook wajib menantang penasaran, bukan pembuka datar')
     }
-    if (!/\b(bahan|katun|linen|rayon|satin|denim|rajut|kulit|adem|lembut|ringan|tebal|kusut|melar|nyaman|potongan|longgar|saku|kancing|kerah|lengan|resleting|tudung|pinggang|tali|rapi|bersih|enak|cocok|gampang|detail|warna|jatuh|ruang|bentuk|cara|kesan|alasan|beda|cerita|tampak|yakin|dibuka|ribet|lihat dekat)\b/i.test(script)) {
+    if (!/\b(bahan|katun|linen|rayon|satin|denim|rajut|kulit|adem|lembut|ringan|tebal|kusut|melar|nyaman|potongan|longgar|saku|kancing|kerah|lengan|resleting|tudung|pinggang|tali|rapi|bersih|enak|cocok|gampang|detail|warna|jatuh|ruang|bentuk|cara|kesan|alasan|beda|cerita|kisah|tampak|yakin|dibuka|buka|paket|isi|ribet|harian|poin|banding|selisih|cek|intip|dekat|lihat dekat)\b/i.test(script)) {
       salah.push('script wajib penjelasan detail bahan/fit/fungsi atau manfaat produk')
     }
   }
@@ -1123,7 +1292,9 @@ export function kataMinimumWajibAffiliate(
   if (varian.length < 2) return 0
   const durasi = [5, 10, 15].includes(Number(durasiDetik)) ? Number(durasiDetik) : 15
   const { efektif } = varianEfektifAffiliate(varian, durasi, hitungKataAffiliate(cta || '') || undefined)
-  return efektif.reduce((a, v) => a + hitungKataAffiliate(v), 0)
+  // 5 detik sebutan dialog = label pendek pembeda bila tersedia.
+  const sebutan = durasi === 5 ? (labelVarianPendekAffiliate(efektif) || efektif) : efektif
+  return sebutan.reduce((a, v) => a + hitungKataAffiliate(v), 0)
     + efektif.length
     + (durasi === 15 ? 10 : durasi === 10 ? 7 : 2)
     + (varian.length > efektif.length ? 3 : 0)
@@ -2017,6 +2188,8 @@ export function susunPromptPovAffiliate(opts: {
   durationSeconds?: number
   style?: string | null
   varianProduk?: string[]
+  /** Background master per varian (tersimpan di outfit "Latar: ..."). */
+  background?: string
   latarSeed?: number
   adaProduk?: boolean
   audioMode?: string | null
@@ -2031,7 +2204,8 @@ export function susunPromptPovAffiliate(opts: {
     ? varianEfektifAffiliate(varianSemua, durasi, sinematik ? 0 : hitungKataAffiliate(CTA_WAJIB_AFFILIATE)).efektif
     : varianSemua
   const latar = LATAR_POV_AFFILIATE[Math.abs(Math.floor(opts.latarSeed || 0)) % LATAR_POV_AFFILIATE.length]
-  const pembuka = `Video vertikal 9:16 selama ${formatDetikId(durasi)} detik, satu klip utuh, kamera POV seperti mata pemilik tangan yang melihat ke bawah ke ${latar}. `
+  const backgroundPov = bersihkanKutipanAffiliate(opts.background)
+  const pembuka = `Video vertikal 9:16 selama ${formatDetikId(durasi)} detik, satu klip utuh, kamera POV seperti mata pemilik tangan yang melihat ke bawah ke ${latar}${backgroundPov ? ` di ${backgroundPov}` : ''}. `
     + 'Di seluruh video HANYA terlihat permukaan meja, dua tangan, dan produknya — tidak ada orang, wajah, kepala, badan, presenter, atau model sama sekali, dan produk tidak dipakai siapa pun. '
   let adegan: string
   if (varian.length >= 2) {
@@ -2135,6 +2309,9 @@ export function susunPromptBerorangAffiliate(opts: {
   catatanKarakter?: string
   /** Preset outfit satuan (sudah dikosongkan pemanggil saat pamer varian). */
   outfit?: string
+  /** Background master per varian (tersimpan di outfit "Latar: ..."):
+   *  latar utama adegan/fase pertama, bukan sekadar toast UI. */
+  background?: string
   adaKarakter: boolean
   adaProduk: boolean
   /** Jumlah foto produk referensi yang benar-benar dikirim (>1 = urut
@@ -2180,6 +2357,7 @@ export function susunPromptBerorangAffiliate(opts: {
   const pamerVarian = varian.length >= 2
   const segmen = pamerVarian ? segmenVarianAffiliate(varian, durasi) : []
   const outfit = bersihkanKutipanAffiliate(opts.outfit)
+  const backgroundMaster = bersihkanKutipanAffiliate(opts.background)
   const dialog = dialogTerstrukturAffiliate({
     script: scriptBersih, cta: ctaRapi,
     gaya: hanger ? 'Pamer Varian Pegang Hanger' : berjalan ? 'Pamer Varian Model Berjalan' : undefined,
@@ -2244,7 +2422,7 @@ export function susunPromptBerorangAffiliate(opts: {
       ? ucapanSatuKutipanAffiliate(dialog, durasi, false, opts.tingkatSederhana)
       : 'Presenter tidak berbicara, mulut tertutup dan hening sepanjang video, tanpa suara orang lain.'
     return [
-      `Video vertikal 9:16 selama ${formatDetikId(durasi)} detik, satu klip utuh. ${orang} berjalan santai ke arah kamera di ${latarHangerAffiliate(opts.catatanKarakter, opts.latarSeed)}, full body kepala sampai sepatu utuh di dalam frame, langkah kaki terlihat, memakai sepatu, wajah/mulut jelas, ${pakaianPresenter}.`,
+      `Video vertikal 9:16 selama ${formatDetikId(durasi)} detik, satu klip utuh. ${orang} berjalan santai ke arah kamera di ${backgroundMaster || latarHangerAffiliate(opts.catatanKarakter, opts.latarSeed)}, full body kepala sampai sepatu utuh di dalam frame, langkah kaki terlihat, memakai sepatu, wajah/mulut jelas, ${pakaianPresenter}.`,
       `${urutan} Pakaian tergantung longgar proporsional sebatas pinggul, lengan kosong, kait hanger menyambung jelas digenggam tangan, tidak dipakai presenter, tidak disampirkan di lengan, tanpa rak/stand pakaian.`,
       catatan ? `Catatan karakter: ${potongRingkas(catatan, 160)}${opts.adaKarakter ? ' (gender mengikuti foto)' : ''}.` : '',
       ucapanHanger + referensiHanger,
@@ -2275,7 +2453,7 @@ export function susunPromptBerorangAffiliate(opts: {
       // profil, tiga perempat), kamera tracking/panning mengikuti
       // langkah, gestur mempersembahkan pakaian — di kategori lokasi
       // seed ini, bukan selalu rooftop senja yang sama.
-      ? `${subjek} berjalan santai natural di ${lokasi.pembuka}, berbicara ke kamera sejak detik 0 sampai CTA selesai, banyak scene, angle berganti depan/samping profil/tiga perempat — tidak pernah hanya dari depan. Kamera tracking/panning mengikuti langkahnya, medium shot pinggang-lutut ke atas, wajah besar jelas, pakaian terbaca jelas dari depan dan samping, gestur natural mempersembahkan pakaiannya. `
+      ? `${subjek} berjalan santai natural di ${backgroundMaster || lokasi.pembuka}, berbicara ke kamera sejak detik 0 sampai CTA selesai, banyak scene, angle berganti depan/samping profil/tiga perempat — tidak pernah hanya dari depan. Kamera tracking/panning mengikuti langkahnya, medium shot pinggang-lutut ke atas, wajah besar jelas, pakaian terbaca jelas dari depan dan samping, gestur natural mempersembahkan pakaiannya. `
       : `${subjek} berbicara langsung ke kamera, wajahnya besar dan jelas, produk ditunjukkan di samping wajahnya tanpa menutupi mulut. `
         + (opts.gaya ? `${stagingGayaAffiliate(opts.gaya)} ` : ''))
 
@@ -2300,14 +2478,14 @@ export function susunPromptBerorangAffiliate(opts: {
       if (berjalan) {
         const tengah = Math.round(((sg.mulai + sg.selesai) / 2) * 10) / 10
         const [shotA, shotB] = SHOT_BERJALAN[(i + seed) % SHOT_BERJALAN.length]
-        const spotA = lokasi.spot[(i * 2) % lokasi.spot.length]
-        const spotB = lokasi.spot[(i * 2 + 1) % lokasi.spot.length]
+        const spotA = backgroundMaster && i === 0 ? backgroundMaster : lokasi.spot[(i * 2) % lokasi.spot.length]
+        const spotB = backgroundMaster && i === 0 ? `sudut lain ${backgroundMaster}` : lokasi.spot[(i * 2 + 1) % lokasi.spot.length]
         const awal = i === 0
           ? `Dari detik 0 sampai ${formatDetikId(tengah)}, ${pakaian}`
           : `Tepat di detik ke-${formatDetikId(sg.mulai)}, tanpa berhenti berjalan, tetap berbicara ke kamera, ${pakaian.replace(/^pakaiannya/, 'pakaiannya berubah menjadi')}`
         return `${awal}: ${shotA} di ${spotA}. Tepat di detik ke-${formatDetikId(tengah)} potong ke ${shotB} di ${spotB}, pakaian tetap sama persis, tetap berbicara ke kamera.`
       }
-      const latar = LATAR_NATURAL_VARIAN[(i * 3 + seed) % LATAR_NATURAL_VARIAN.length]
+      const latar = i === 0 && backgroundMaster ? backgroundMaster : LATAR_NATURAL_VARIAN[(i * 3 + seed) % LATAR_NATURAL_VARIAN.length]
       if (i === 0) {
         return `Dari detik 0 sampai ${formatDetikId(sg.selesai)}, ${pakaian} dengan latar ${latar}.`
       }
@@ -2321,7 +2499,7 @@ export function susunPromptBerorangAffiliate(opts: {
   } else {
     const sceneBerjalan = berjalan
       ? ` Ia berjalan melewati ${lokasi.spot[0]}, potong ke shot samping profil di ${lokasi.spot[1]} wajah menoleh ke kamera mulut terlihat, lalu shot tiga perempat di ${lokasi.spot[2]}; kamera tracking mengikuti langkahnya, tidak pernah membelakangi kamera, mulut selalu terlihat, tanpa tulisan/logo di latar.`
-      : ` Latarnya ${latarSeed}.`
+      : ` Latarnya ${backgroundMaster || latarSeed}.`
     adegan = (outfit
       ? `Ia memakai ${potongRingkas(outfit, 200)} sepanjang video, pakaiannya tidak berubah.`
       : 'Pakaiannya tetap sama sepanjang video, tidak berubah.') + sceneBerjalan

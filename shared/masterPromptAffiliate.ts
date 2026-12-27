@@ -186,6 +186,11 @@ export function buatMasterPromptAffiliate(opts: {
               povAtauTanpa
                 ? 'Produknya sama persis seperti foto referensi produk (bentuk dan warna); hanya tangan dan produk yang terlihat, tidak ada orang/karakter sama sekali.'
                 : 'Karakter dan produk persis foto referensi, konsisten sepanjang video.',
+              // Dialog 5 dtk boleh label pendek pembeda; visual tetap
+              // varian UTUH berurutan persis daftar ini.
+              ...(varian.length >= 2
+                ? [`Varian tampil berurutan persis: ${varian.join(', lalu ')}; bentuk dan warna persis namanya, tidak ada varian lain.`]
+                : []),
               ucapanSatuKutipanAffiliate(dialog, durasi, povAtauTanpa),
               `Anti: ${anti.join(', ')}.`,
             ].join(' ')

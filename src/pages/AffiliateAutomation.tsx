@@ -585,6 +585,11 @@ export default function AffiliateAutomationPage() {
         const cap = sanitasiCaptionVarianAffiliate(caption, hashtags, camp.product_variants)
         return {
           hook: mp.hook, script: mp.script, cta: mp.cta,
+          // Background master per varian tersimpan di outfit
+          // ("Latar: ...") supaya terlihat di UI dan benar-benar
+          // dipakai prompt video — dulu hanya di video_prompt yang
+          // diabaikan builder, field outfit kosong di semua varian.
+          outfit: `Latar: ${mp.background}`,
           caption: cap.caption, hashtags: cap.hashtags,
           // video_prompt = master prompt JSON Omni 1.2 utuh (jembatan bulk).
           video_prompt: mp.prompt,
@@ -1746,7 +1751,7 @@ export default function AffiliateAutomationPage() {
               <div><Label>Hook</Label><Input defaultValue={v.hook} disabled={!!busy} onBlur={(e) => e.target.value !== v.hook && void simpanEditVarian(v, { hook: e.target.value })} /></div>
               <div><Label>Script voiceover</Label><textarea className={inputCls} rows={2} defaultValue={v.script} disabled={!!busy} onBlur={(e) => e.target.value !== v.script && void simpanEditVarian(v, { script: e.target.value })} /></div>
               <div><Label>CTA (ikut diucapkan di akhir narasi)</Label><Input defaultValue={ctaAffiliate(durasiVideoAffiliate(campaigns.find((c) => c.id === v.campaign_id)?.video_duration))} disabled={!!busy} placeholder={ctaAffiliate(durasiVideoAffiliate(campaigns.find((c) => c.id === v.campaign_id)?.video_duration))} onBlur={(e) => { const ctaWajib = ctaAffiliate(durasiVideoAffiliate(campaigns.find((c) => c.id === v.campaign_id)?.video_duration)); e.target.value = ctaWajib; if ((v.cta || '') !== ctaWajib) void simpanEditVarian(v, { cta: ctaWajib }) }} /></div>
-              <div><Label>Outfit &amp; nuansa (opsional — kosongkan untuk pakai outfit foto referensi)</Label><Input defaultValue={v.outfit || ''} disabled={!!busy} placeholder="mis. Blazer krem elegan, di kafe modern sore hari" onBlur={(e) => e.target.value !== (v.outfit || '') && void simpanEditVarian(v, { outfit: e.target.value })} /></div>
+              <div><Label>Outfit &amp; nuansa / latar background (kosongkan untuk pakai outfit foto referensi)</Label><Input defaultValue={v.outfit || ''} disabled={!!busy} placeholder="mis. Latar: kafe sore hangat — atau Blazer krem elegan, di kafe modern" onBlur={(e) => e.target.value !== (v.outfit || '') && void simpanEditVarian(v, { outfit: e.target.value })} /></div>
               <div><Label>Caption</Label><textarea className={inputCls} rows={2} defaultValue={v.caption} disabled={!!busy} onBlur={(e) => e.target.value !== v.caption && void simpanEditVarian(v, { caption: e.target.value })} /></div>
               <p className="text-xs text-muted-foreground">{v.hashtags}</p>
               {v.error && <p className="text-xs text-destructive">{v.error}</p>}

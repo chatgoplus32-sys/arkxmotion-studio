@@ -92,7 +92,7 @@ import {
   STALE_GENERATING_MINUTES,
 } from '../routes/affiliateAuto.js'
 import { deteksiOverclaimDenganProduk } from '../../shared/affiliateOverclaim.js'
-import { gayaPovAffiliate, stagingPovAffiliate, gayaBerjalanAffiliate, gayaHangerAffiliate, stagingBerjalanAffiliate, stagingLipSyncAffiliate, blokUcapanAffiliate, parseVarianProdukAffiliate, stagingVarianProdukAffiliate, promptIntiVarianBerorangAffiliate, susunPromptBerorangAffiliate, susunPromptPovAffiliate, parseFotoProdukAffiliate, validasiTemplateDialogAffiliate, normalisasiTemplateDialogAffiliate, dialogSederhanaAffiliate, kataMinimumWajibAffiliate, ctaAffiliate, promptProdukTanpaTanganAffiliate } from '../../shared/affiliatePov.js'
+import { gayaPovAffiliate, stagingPovAffiliate, gayaBerjalanAffiliate, gayaHangerAffiliate, stagingBerjalanAffiliate, stagingLipSyncAffiliate, blokUcapanAffiliate, parseVarianProdukAffiliate, stagingVarianProdukAffiliate, promptIntiVarianBerorangAffiliate, susunPromptBerorangAffiliate, susunPromptPovAffiliate, parseFotoProdukAffiliate, validasiTemplateDialogAffiliate, normalisasiTemplateDialogAffiliate, dialogSederhanaAffiliate, kataMinimumWajibAffiliate, ctaAffiliate, promptProdukTanpaTanganAffiliate, backgroundDariOutfitAffiliate, backgroundDariVideoPromptAffiliate } from '../../shared/affiliatePov.js'
 import { outfitUntukUrutan } from '../../shared/affiliateOutfit.js'
 import { isAdminUser } from './nexabotChargeTicket.js'
 import { gabungFotoJadiGrid } from './aspectCrop.js'
@@ -516,6 +516,7 @@ export function promptKonsistensiAffiliateServer(opts: {
       varian: parseVarianProdukAffiliate(opts.productVariants),
       namaProduk: opts.namaProduk, deskripsiProduk: opts.deskripsiProduk,
       seed: opts.latarSeed, tingkatSederhana: opts.tingkatSederhana,
+      background: backgroundDariOutfitAffiliate(opts.outfit) || backgroundDariVideoPromptAffiliate(opts.videoPrompt) || undefined,
     })
   }
   const pov = gayaPovAffiliate(opts.style)
@@ -528,7 +529,14 @@ export function promptKonsistensiAffiliateServer(opts: {
   // akan bertabrakan ("MUST be changed to this outfit" vs ganti tiap varian).
   // Pegang hanger beda: preset outfit adalah pakaian presenter SENDIRI
   // yang tetap sama sepanjang video, jadi tetap dipakai.
-  const outfit = pov || (pamerVarian && !hanger) ? '' : (opts.outfit || '').trim()
+  // Background master per varian tersimpan di outfit "Latar: ..."
+  // (terlihat di UI); varian lama background-nya hanya di
+  // video_prompt master — dua-duanya dibaca supaya benar-benar
+  // masuk prompt video, bukan hilang di tengah.
+  const backgroundMaster = backgroundDariOutfitAffiliate(opts.outfit)
+    || backgroundDariVideoPromptAffiliate(opts.videoPrompt)
+  const outfitMentah = backgroundDariOutfitAffiliate(opts.outfit) ? '' : (opts.outfit || '').trim()
+  const outfit = pov || (pamerVarian && !hanger) ? '' : outfitMentah
   // Lip-sync berorang ditaruh PALING AWAL prompt (mengalahkan staging
   // video_prompt AI) dan diulang di aturan penutup. POV tidak berubah.
   // Semua gaya non-POV adalah gaya berorang: model tampil dan
@@ -556,6 +564,7 @@ export function promptKonsistensiAffiliateServer(opts: {
       deskripsiProduk: opts.deskripsiProduk,
       catatanKarakter: opts.catatanKarakter,
       outfit,
+      background: backgroundMaster || undefined,
       adaKarakter,
       adaProduk: opts.adaProduk,
       jumlahFotoProduk: opts.jumlahFotoProduk,
@@ -572,7 +581,7 @@ export function promptKonsistensiAffiliateServer(opts: {
   if (pov) {
     return susunPromptPovAffiliate({
       script: opts.script, cta: opts.cta, durationSeconds: opts.durationSeconds,
-      style: opts.style, varianProduk, latarSeed: opts.latarSeed,
+      style: opts.style, varianProduk, latarSeed: opts.latarSeed, background: backgroundMaster || undefined,
       adaProduk: opts.adaProduk, audioMode: opts.audioMode, tingkatSederhana: opts.tingkatSederhana,
     })
   }
