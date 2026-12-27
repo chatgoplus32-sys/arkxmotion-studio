@@ -57,3 +57,17 @@ test('route + UI premium-beta terpasang', () => {
   assert.match(ui, /submitNexabotPremiumBeta/)
   assert.match(ui, /\/premium-beta\/save\//)
 })
+
+test('picker Premium menampilkan Beta + model premium lama (terkunci)', () => {
+  const ui = fs.readFileSync(new URL('../src/pages/ImageToVideo.tsx', import.meta.url), 'utf8')
+  // Tiga pilihan di picker Premium: ARKXVids, Seedance, Premium Beta.
+  assert.match(ui, /id: 'arkxvids', nama: 'ARKXVids 2\.0'/)
+  assert.match(ui, /id: 'seedance', nama: 'Seedance 2\.5 Flash'/)
+  assert.match(ui, /id: 'beta', nama: 'Premium Beta'/)
+  assert.match(ui, /premiumBetaModels = PROVIDER_MODELS\.nexabot\.filter/)
+  assert.match(ui, /premiumModel === 'beta'/)
+  const katalog = fs.readFileSync(new URL('../src/pages/image-to-video/constants.ts', import.meta.url), 'utf8')
+  // Seedance 2.5 tidak lagi disembunyikan dari katalog.
+  const blokSembunyi = katalog.slice(katalog.indexOf('MODEL_NEXABOT_DI_SEMBUNYIKAN_SEMENTARA'), katalog.indexOf('export const PROVIDER_MODELS'))
+  assert.doesNotMatch(blokSembunyi, /seedance25flash/)
+})

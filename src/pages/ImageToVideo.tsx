@@ -285,17 +285,21 @@ export default function ImageToVideoPage() {
   const [nvDuration, setNvDuration] = useState<number>(ARKXVIDS_DURATION.default)
   // Jalur Premium kini punya dua model: ARKXVids 2.0 (default) dan Seedance
   // 2.5 Flash (API Premium resmi, relay /seedance25flash).
-  const [premiumModel, setPremiumModel] = useState<'arkxvids' | 'seedance'>('arkxvids')
+  const [premiumModel, setPremiumModel] = useState<'arkxvids' | 'seedance' | 'beta'>('arkxvids')
   // Seedance premium hanya ditawarkan bila entri katalognya tampil — bisa
   // disembunyikan sementara saat upstream bermasalah (MODEL_NEXABOT_DI_SEMBUNYIKAN_SEMENTARA).
   const sd25PremiumTersedia = PROVIDER_MODELS.nexabot.some((m) => String(m.apiModel || '').startsWith('seedance25flash_'))
   // Pilihan terakhir tiap model premium (mode/rasio/kualitas) supaya ganti
   // model premium tidak mengacak pilihan member; prompt satu state bersama
   // dan tidak pernah dihapus saat ganti model/jalur.
-  const premiumModelTerakhirRef = useRef<'arkxvids' | 'seedance'>('arkxvids')
+  const premiumModelTerakhirRef = useRef<'arkxvids' | 'seedance' | 'beta'>('arkxvids')
   const sd25TerakhirRef = useRef<{ model: string; ratio: string; quality: string }>({
     model: 'nb:sd25f_t2v', ratio: '16:9', quality: '',
   })
+  const betaTerakhirRef = useRef<{ model: string; ratio: string; quality: string }>({
+    model: '', ratio: '16:9', quality: '',
+  })
+  const premiumBetaModels = PROVIDER_MODELS.nexabot.filter((m) => String(m.apiModel || '').startsWith('premiumbeta_'))
   // Default audio MATI: uji live 23 Des 2026 menunjukkan t2v 25 dtk dengan audio
   // aktif gagal di upstream, sedangkan audio mati sukses (kredit selalu direfund bila
   // gagal). Toggle tetap tersedia bila member mau mencoba.
@@ -1423,7 +1427,15 @@ export default function ImageToVideoPage() {
       setJalur('premium')
       setPremiumModel(modelPremiumTerakhir)
       setProvider('nexabot')
-      if (modelPremiumTerakhir === 'seedance') {
+      if (modelPremiumTerakhir === 'beta') {
+        const beta = betaTerakhirRef.current
+        const value = beta.model || premiumBetaModels[0]?.value || ''
+        setModel(value)
+        setRatio(beta.ratio)
+        const opt = (QUALITY_OPTIONS.nexabot[value] || []).find((q) => q.value === beta.quality)
+          || (QUALITY_OPTIONS.nexabot[value] || [])[0]
+        if (opt) setQuality(opt.value)
+      } else if (modelPremiumTerakhir === 'seedance') {
         const sd = sd25TerakhirRef.current
         setModel(sd.model)
         setRatio(sd.ratio)
@@ -1475,19 +1487,29 @@ export default function ImageToVideoPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isPremiumJalur, premiumModel, sd25PremiumTersedia])
 
-  const pilihModelPremium = (m: 'arkxvids' | 'seedance') => {
+  const pilihModelPremium = (m: 'arkxvids' | 'seedance' | 'beta') => {
     if (m === premiumModel) return
     // Simpan pilihan model yang ditinggalkan, pulihkan pilihan terakhir
     // model tujuan. Prompt tidak disentuh (satu state bersama).
     if (premiumModel === 'seedance') {
       sd25TerakhirRef.current = { model, ratio, quality }
+    } else if (premiumModel === 'beta') {
+      betaTerakhirRef.current = { model, ratio, quality }
     } else if (nvMode !== 'img') {
       nvRatioTerakhirRef.current = ratio
     }
     premiumModelTerakhirRef.current = m
     setPremiumModel(m)
     setProvider('nexabot')
-    if (m === 'seedance') {
+    if (m === 'beta') {
+      const beta = betaTerakhirRef.current
+      const value = beta.model || premiumBetaModels[0]?.value || ''
+      setModel(value)
+      setRatio(beta.ratio)
+      const opt = (QUALITY_OPTIONS.nexabot[value] || []).find((q) => q.value === beta.quality)
+        || (QUALITY_OPTIONS.nexabot[value] || [])[0]
+      if (opt) setQuality(opt.value)
+    } else if (m === 'seedance') {
       const sd = sd25TerakhirRef.current
       setModel(sd.model)
       setRatio(sd.ratio)
@@ -5990,10 +6012,11 @@ export default function ImageToVideoPage() {
           title="◆ 1 · Pilih Model Premium"
           sub="Langkah pertama di Paket Premium: ketuk modelnya dulu, baru lanjut berurutan ke mode (2), ukuran & durasi (3), lampiran (4), prompt (5), lalu periksa biaya (6). Jangan lompat-lompat."
         >
-          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2" role="group" aria-label="Pilih model premium">
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3" role="group" aria-label="Pilih model premium">
             {([
               { id: 'arkxvids', nama: 'ARKXVids 2.0', ket: '5 mode · 0,5 Premium Credit (Rp500)/generate', ikon: '🎬' },
               { id: 'seedance', nama: 'Seedance 2.5 Flash', ket: 't2v/i2v/r2v · 4–25 dtk · 480p/720p · audio · 2 Premium Credit (Rp2.000)/generate', ikon: '⚡' },
+              { id: 'beta', nama: 'Premium Beta', ket: '54 model Beta · semua mode · 1 Premium Credit (Rp1.000)/generate', ikon: '🧪' },
             ] as const).filter((m) => m.id !== 'seedance' || sd25PremiumTersedia).map((m) => {
               const aktif = premiumModel === m.id
               return (
@@ -6037,6 +6060,30 @@ export default function ImageToVideoPage() {
             ← Ganti jalur / kembali ke Model Biasa
           </button>
         </div>
+      )}
+
+      {isPremiumJalur && premiumModel === 'beta' && (
+        <Section
+          title="◆ 2 · Pilih Model Premium Beta"
+          sub="54 model Beta, tarif flat Rp1.000 (1 Premium Credit) per generate. Ketuk kartu model + modenya, lalu atur ukuran & durasi, lampiran, dan prompt di langkah berikutnya."
+        >
+          <ModelPicker
+            providerName="ARKX Nxbot Premium Beta"
+            selectedValue={model}
+            onSelect={(value) => {
+              setModel(value)
+              const opt = (QUALITY_OPTIONS.nexabot[value] || [])[0]
+              if (opt) setQuality(opt.value)
+            }}
+            models={premiumBetaModels.map((m) => ({
+              value: m.value,
+              label: m.label,
+              cr: nexabotMemberCredit(m),
+              apiModel: m.apiModel,
+              priceLabel: 'Rp1.000',
+            }))}
+          />
+        </Section>
       )}
 
       {/* ── Jalur Premium · Seedance 2.5 Flash (API Premium resmi).
