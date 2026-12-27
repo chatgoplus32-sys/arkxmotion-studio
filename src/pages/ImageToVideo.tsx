@@ -4731,9 +4731,10 @@ export default function ImageToVideoPage() {
                 if (!dl.ok || !dl.url) throw new NexabotResultError(dl.error || 'ARKX Nxbot download gagal')
 
                 let finalUrl = dl.url
-                if (isNexavidsModel) {
-                  // Hasil Nexabot tidak ber-watermark: jangan bersihkan,
-                  // langsung selesai (pembersihan memicu HTTP 524).
+                if (isNexavidsModel || isVeo || isHappywanModel || isSeedance25FlashModel) {
+                  // Yang ber-watermark hanya Omni Flash 1.2; model lain
+                  // bersih — jangan bersihkan, langsung selesai
+                  // (pembersihan memicu HTTP 524).
                   setStatus((s) => ({ ...s, pct: 100, text: '✅ Selesai!' }))
                   addLog(`[3/3] ✅ Selesai ✓ ${finalUrl.slice(0, 60)}...`, 'success', 'nexabot')
                   return finalUrl

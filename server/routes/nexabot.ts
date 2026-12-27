@@ -2828,7 +2828,7 @@ async function simpanHasilJob(
     // ARKXVids/NexaVids: hasil upstream TIDAK ber-watermark (terbukti di web
     // Nexabot, 27 Des 2026) — pembersihan hanya membuang menit dan memicu
     // HTTP 524 saat simpan video 30 detik. Simpan langsung apa adanya.
-    if (opts.pembersih !== 'tidak') try {
+    if (opts.pembersih !== 'tidak' || String(req.body?.filename || '').startsWith('affiliate-auto-')) try {
       // NexaVids/HappyWAN/premium-web: pembersih pipeline Python yang sama
       // dengan jalur motion control RunningHub (lebih menyeluruh dari blur
       // region dan dari exact Gemini pada frame 480p). Bila pipeline tidak
@@ -3100,7 +3100,7 @@ router.get('/veo/download/:id', async (req: Request, res: Response) => {
 
 router.post('/veo/save/:id', authenticateToken, async (req: AuthRequest, res: Response) => {
   const jobId = String(req.params.id || '')
-  await simpanHasilJob(req, res, jobId, `${NEXABOT_BASE}/api/v1/veo/jobs/${jobId}/download`, { kunciSaja: serverAccounts().some((a) => !!a.apiKey) })
+  await simpanHasilJob(req, res, jobId, `${NEXABOT_BASE}/api/v1/veo/jobs/${jobId}/download`, { kunciSaja: serverAccounts().some((a) => !!a.apiKey), pembersih: 'tidak' })
 })
 
 // ── ARKXVids 2.0 (model "nexavids" di POST /api/v1/premium) ──
@@ -3557,10 +3557,9 @@ router.get('/happywan/download/:id', async (req: Request, res: Response) => {
 
 router.post('/happywan/save/:id', authenticateToken, async (req: AuthRequest, res: Response) => {
   const jobId = String(req.params.id || '')
-  // Pembersih Python yang sama dengan NexaVids: pembersih standar gagal
-  // mendeteksi watermark Gemini pada frame 480p HappyWAN (kasus nyata
-  // 20 Des 2026: via tercatat gemini-exact tapi logo hitam masih terlihat).
-  await simpanHasilJob(req, res, jobId, `${NEXABOT_BASE}/api/v1/premium/${jobId}/download`, { kunciSaja: true, pembersih: 'python' })
+  // Hasil HappyWAN bersih tanpa watermark (konfirmasi Alexander 27 Des
+  // 2026: yang ber-watermark hanya Omni Flash 1.2) — simpan langsung.
+  await simpanHasilJob(req, res, jobId, `${NEXABOT_BASE}/api/v1/premium/${jobId}/download`, { kunciSaja: true, pembersih: 'tidak' })
 })
 
 // ── Seedance 2.5 Flash (model "seedance25flash" di POST /api/v1/premium) ──
@@ -3723,8 +3722,8 @@ router.get('/seedance25flash/download/:id', async (req: Request, res: Response) 
 
 router.post('/seedance25flash/save/:id', authenticateToken, async (req: AuthRequest, res: Response) => {
   const jobId = String(req.params.id || '')
-  // Pembersih Python yang sama dengan NexaVids/HappyWAN.
-  await simpanHasilJob(req, res, jobId, `${NEXABOT_BASE}/api/v1/premium/${jobId}/download`, { kunciSaja: true, pembersih: 'python' })
+  // Hasil Seedance bersih tanpa watermark — simpan langsung.
+  await simpanHasilJob(req, res, jobId, `${NEXABOT_BASE}/api/v1/premium/${jobId}/download`, { kunciSaja: true, pembersih: 'tidak' })
 })
 
 
