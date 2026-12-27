@@ -19,7 +19,7 @@
  * Sukses/gagalnya dibedakan lewat `via` di hasil supaya run bisa mencatat
  * mana video yang benar-benar bersih.
  *
- * Mode `geminiKhusus` (Affiliate Automation semua gaya, bulk + satuan —
+ * Mode `geminiKhusus` (semua fitur Omni Flash 1.2 —
  * permintaan Alexander: remover khusus Gemini seperti bot-nya, bersih
  * total, gagal ditandai): sampling rapat (~0,25 detik), reverse-alpha
  * exact + contour repair per frame (shared/geminiContourRepair, sama
@@ -36,6 +36,8 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { promisify } from 'node:util'
+import { Worker } from 'node:worker_threads'
+import { fileURLToPath } from 'node:url'
 import {
   removeWatermarkFromImageDataSync,
   detectWatermarkConfig,
@@ -623,6 +625,136 @@ export function jumlahSampelPlanWatermark(durasiDetik: number, maksSampel: numbe
   return Math.max(3, Math.min(maksSampel, Math.ceil(durasi * (rapat ? 4 : 2)) + 1))
 }
 
+/**
+ * Pool worker thread detektor watermark. Detektor sinkron memakan
+ * 0,8-1,2 detik per sampel crop; sampling rapat geminiKhusus video
+ * 15 detik = 61 titik deteksi + 61 verifikasi = menit-menitan bila
+ * antre satu thread (insiden 27 Des 2026). Dengan 4 worker thread di
+ * child process pembersih, tahap deteksi turun ~4x di VPS multi-core.
+ * WM_DETECTOR_WORKERS=0/1 mematikan (deteksi sekuensial seperti lama).
+ * Worker gagal dibuat -> jatuh ke deteksi sekuensial, bukan gagal total.
+ */
+const JUMLAH_WORKER_DETEKTOR = (() => {
+  const n = Number(process.env.WM_DETECTOR_WORKERS)
+  if (Number.isFinite(n)) return Math.max(0, Math.min(8, Math.floor(n)))
+  return 4
+})()
+
+interface PekerjaDetektor {
+  worker: Worker
+  sibuk: boolean
+  resolve: ((plan: FramePlan | null) => void) | null
+}
+
+let poolDetektor: PekerjaDetektor[] | null = null
+let poolDetektorGagal = false
+let idDeteksiBerikut = 1
+
+function ambilPoolDetektor(): PekerjaDetektor[] | null {
+  if (JUMLAH_WORKER_DETEKTOR < 2 || poolDetektorGagal) return null
+  if (poolDetektor) return poolDetektor
+  try {
+    const berkasWorker = fileURLToPath(new URL('./watermarkDetectorWorker.ts', import.meta.url))
+    poolDetektor = Array.from({ length: JUMLAH_WORKER_DETEKTOR }, () => {
+      const worker = new Worker(berkasWorker, { execArgv: ['--import', 'tsx'] })
+      const pekerja: PekerjaDetektor = { worker, sibuk: false, resolve: null }
+      worker.on('message', (msg: any) => {
+        const resolve = pekerja.resolve
+        pekerja.resolve = null
+        pekerja.sibuk = false
+        if (!resolve) return
+        if (!msg?.plan) return resolve(null)
+        resolve({
+          x: msg.plan.x,
+          y: msg.plan.y,
+          width: msg.plan.width,
+          height: msg.plan.height,
+          alphaGain: msg.plan.alphaGain,
+          blurResidual: msg.plan.blurResidual,
+          alphaMap: new Float32Array(msg.plan.alphaMap),
+        })
+      })
+      worker.on('error', () => {
+        poolDetektorGagal = true
+        const resolve = pekerja.resolve
+        pekerja.resolve = null
+        pekerja.sibuk = false
+        resolve?.(null)
+      })
+      return pekerja
+    })
+    return poolDetektor
+  } catch {
+    poolDetektorGagal = true
+    poolDetektor = null
+    return null
+  }
+}
+
+/** Tutup pool detektor (child process pembersih harus bisa exit). */
+export async function tutupPoolDetektorWatermark(): Promise<void> {
+  const pool = poolDetektor
+  poolDetektor = null
+  if (!pool) return
+  await Promise.all(pool.map((p) => p.worker.terminate().catch(() => 0)))
+}
+
+/**
+ * Deteksi plan satu frame lewat worker thread bebas; null bila pool
+ * tidak tersedia/sibuk semua (pemanggil jatuh ke deteksi sekuensial).
+ */
+function deteksiPlanDiWorker(
+  width: number,
+  height: number,
+  rgba: Uint8Array,
+  hanyaCrop: boolean,
+): Promise<FramePlan | null> | null {
+  const pool = ambilPoolDetektor()
+  if (!pool) return null
+  const pekerja = pool.find((p) => !p.sibuk)
+  if (!pekerja) return null
+  pekerja.sibuk = true
+  const salinan = rgba.buffer.slice(rgba.byteOffset, rgba.byteOffset + rgba.byteLength) as ArrayBuffer
+  return new Promise<FramePlan | null>((resolve) => {
+    pekerja.resolve = resolve
+    try {
+      pekerja.worker.postMessage(
+        { id: idDeteksiBerikut++, width, height, rgba: salinan, hanyaCrop },
+        [salinan],
+      )
+    } catch {
+      pekerja.sibuk = false
+      pekerja.resolve = null
+      resolve(null)
+    }
+  })
+}
+
+/**
+ * Watermark terbukti statis dari sampel awal: terdeteksi di >=70% titik
+ * dan geometri plan (x/y/ukuran) menyimpang maks 2px antar-sampel.
+ * Kasus Omni Flash biasa: sparkle Gemini diam di pojok yang sama
+ * sepanjang video, jadi sampling rapat 61 titik tidak menambah bukti —
+ * cukup sampel renggang + verifikasi renggang, dan sampling rapat
+ * penuh hanya bila statis tidak terbukti atau verifikasi menemukan
+ * sisa. Watermark bergerak (Shorts/affiliate scene) tidak lolos uji
+ * ini dan tetap sampling rapat penuh.
+ */
+export function planWatermarkStatis(
+  sampel: SampelPlanWatermark[],
+  jumlahTitik: number,
+): boolean {
+  if (sampel.length < 3 || jumlahTitik < 3) return false
+  if (sampel.length / jumlahTitik < 0.7) return false
+  const acuan = sampel[0].plan
+  return sampel.every((s) =>
+    Math.abs(s.plan.x - acuan.x) <= 2 &&
+    Math.abs(s.plan.y - acuan.y) <= 2 &&
+    Math.abs(s.plan.width - acuan.width) <= 2 &&
+    Math.abs(s.plan.height - acuan.height) <= 2,
+  )
+}
+
 /** Batas sampel rapat geminiKhusus (30 detik × 4/detik + 1). */
 export const MAKS_SAMPEL_RAPAT_GEMINI_KHUSUS = 121
 /** Maks lintasan exact geminiKhusus (1 awal + ulang selama sisa >= 1). */
@@ -656,14 +788,16 @@ async function sampelPlanBergerak(
       if (i >= waktu.length) return
       const frame = await ambilFrameRgba(inFile, waktu[i], info)
       if (!frame) continue
-      const plan = await buatPlanDariFrame(info.width, info.height, frame, { hanyaCrop: rapat }).catch(() => null)
+      // Deteksi di worker thread (paralel antar-sampel); pool tidak
+      // tersedia/sibuk -> deteksi sekuensial di thread ini seperti lama.
+      const plan = await (deteksiPlanDiWorker(info.width, info.height, frame, rapat)
+        ?? buatPlanDariFrame(info.width, info.height, frame, { hanyaCrop: rapat }).catch(() => null))
       if (plan) hasil[i] = { detik: waktu[i], plan }
-      // Detektor sinkron memblokir event loop ratusan ms per sampel;
-      // beri giliran health/request lain di antara sampel rapat.
       await new Promise<void>((r) => setImmediate(r))
     }
   }
-  await Promise.all(Array.from({ length: Math.min(4, waktu.length) }, pekerja))
+  const jumlahPekerja = Math.min(Math.max(4, JUMLAH_WORKER_DETEKTOR), waktu.length)
+  await Promise.all(Array.from({ length: jumlahPekerja }, pekerja))
   return hasil.filter((s): s is SampelPlanWatermark => !!s)
 }
 
@@ -788,7 +922,17 @@ async function cleanVideoWatermarkInternal(
       // ── Remover khusus Gemini (Affiliate semua gaya) ─────────────────
       // Deteksi rapat; miss total -> plan katalog Gemini dipaksa (hasil
       // generate affiliate selalu berwatermark — miss bukan bukti bersih).
-      let sampel = await sampelPlanBergerak(inFile, info, MAKS_SAMPEL_RAPAT_GEMINI_KHUSUS, true)
+      // Adaptif: sampel awal renggang (~1 titik/detik). Watermark
+      // terbukti statis (Omni biasa) -> tidak perlu 61 titik rapat;
+      // verifikasi pun renggang, dan sampling rapat penuh hanya bila
+      // statis tidak terbukti atau verifikasi menemukan sisa.
+      const maksRenggang = Math.max(3, Math.min(31, Math.ceil(info.duration) + 1))
+      const sampelAwal = await sampelPlanBergerak(inFile, info, maksRenggang, true)
+      const statis = planWatermarkStatis(sampelAwal, jumlahSampelPlanWatermark(info.duration, maksRenggang, true))
+      let sampel = statis
+        ? sampelAwal
+        : await sampelPlanBergerak(inFile, info, MAKS_SAMPEL_RAPAT_GEMINI_KHUSUS, true)
+      let verifikasiRenggang = statis
       let paksaKatalog = false
       if (!sampel.length) {
         const katalog = await buatPlanKatalogGemini(info.width, info.height)
@@ -827,16 +971,26 @@ async function cleanVideoWatermarkInternal(
           true, // contour repair per frame
         )
         sumber = tujuan
-        // Verifikasi rapat sesudah TIAP lintasan: sisa >= 1 sampel saja
-        // sudah memicu lintasan exact ulang (bukan diabaikan seperti
-        // mode bergerak biasa), sampai maks lintasan.
-        sisa = await sampelPlanBergerak(sumber, info, MAKS_SAMPEL_RAPAT_GEMINI_KHUSUS, true)
+        // Verifikasi sesudah TIAP lintasan: sisa >= 1 sampel saja sudah
+        // memicu lintasan exact ulang (bukan diabaikan seperti mode
+        // bergerak biasa), sampai maks lintasan. Jalur statis cukup
+        // verifikasi renggang; ada sisa -> naik ke verifikasi rapat
+        // penuh untuk lintasan berikutnya.
+        if (verifikasiRenggang) {
+          sisa = await sampelPlanBergerak(sumber, info, maksRenggang, true)
+          if (sisa.length) {
+            verifikasiRenggang = false
+            sisa = await sampelPlanBergerak(sumber, info, MAKS_SAMPEL_RAPAT_GEMINI_KHUSUS, true)
+          }
+        } else {
+          sisa = await sampelPlanBergerak(sumber, info, MAKS_SAMPEL_RAPAT_GEMINI_KHUSUS, true)
+        }
         if (!sisa.length) {
           const buffer = await fs.promises.readFile(sumber)
           if (!buffer.length) throw new Error('Hasil pembersihan exact khusus Gemini kosong')
           return {
             buffer, applied: true, via: 'gemini-exact',
-            reason: `${totalSampel} sampel plan${paksaKatalog ? ' (plan katalog Gemini dipaksa, deteksi awal miss)' : ''}, ${lintasan} lintasan exact+contour, verifikasi akhir rapat bersih (0 sisa)`,
+            reason: `${totalSampel} sampel plan${paksaKatalog ? ' (plan katalog Gemini dipaksa, deteksi awal miss)' : ''}${statis ? ' (watermark statis terbukti, sampling adaptif)' : ''}, ${lintasan} lintasan exact+contour, verifikasi akhir bersih (0 sisa)`,
             terverifikasi: true,
           }
         }
@@ -944,6 +1098,7 @@ async function cleanVideoWatermarkInternal(
         : {}),
     }
   } finally {
+    await tutupPoolDetektorWatermark()
     await fs.promises.rm(dir, { recursive: true, force: true })
   }
 }

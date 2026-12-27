@@ -15,6 +15,7 @@ import {
   peringatanWatermarkBelumBersih,
   planSisaPadaWaktu,
   planWatermarkPadaWaktu,
+  planWatermarkStatis,
   repairContourPadaFrame,
   resampleAlphaBilinear,
   MAKS_LINTASAN_GEMINI_KHUSUS,
@@ -411,6 +412,16 @@ test('geminiKhusus: sampling rapat 0,25 detik, maks lintasan wajar, plan sisa be
   assert.match(peringatanWatermarkBelumBersih('sisa 1 sampel'), /^Peringatan: watermark belum terverifikasi bersih total/)
 })
 
+test('planWatermarkStatis: statis terbukti hanya bila cakupan + geometri konsisten', () => {
+  const plan = { x: 640, y: 1200, width: 48, height: 48, alphaMap: new Float32Array(48 * 48), alphaGain: 1 }
+  const statis = Array.from({ length: 16 }, (_, i) => ({ detik: i, plan: { ...plan, x: plan.x + (i % 2) } }))
+  assert.equal(planWatermarkStatis(statis, 16), true, 'geometri sama di semua titik = statis')
+  const bergerak = statis.map((s, i) => ({ detik: s.detik, plan: { ...plan, x: plan.x - i * 8 } }))
+  assert.equal(planWatermarkStatis(bergerak, 16), false, 'posisi bergeser = tidak statis, sampling rapat penuh')
+  assert.equal(planWatermarkStatis(statis.slice(0, 8), 16), false, 'cakupan deteksi rendah bukan bukti statis')
+  assert.equal(planWatermarkStatis([], 16), false)
+})
+
 test('buatPlanKatalogGemini: plan paksa di posisi katalog untuk deteksi miss', async () => {
   const plan = await buatPlanKatalogGemini(720, 1280)
   assert.ok(plan, 'plan katalog 720p harus ada')
@@ -506,7 +517,7 @@ test('geminiKhusus: watermark katalog sintetis bersih terverifikasi rapat (0 sis
     if (hasil.via === 'gemini-exact') {
       assert.equal(hasil.terverifikasi, true, `exact harus terverifikasi rapat: ${hasil.reason}`)
       assert.equal(hasil.peringatan, undefined)
-      assert.match(hasil.reason || '', /verifikasi akhir rapat bersih/)
+      assert.match(hasil.reason || '', /verifikasi akhir bersih \(0 sisa\)/)
     } else {
       assert.equal(hasil.via, 'seam-area')
       assert.equal(hasil.terverifikasi, false)
