@@ -416,9 +416,13 @@ test('planWatermarkStatis: statis terbukti hanya bila cakupan + geometri konsist
   const plan = { x: 640, y: 1200, width: 48, height: 48, alphaMap: new Float32Array(48 * 48), alphaGain: 1 }
   const statis = Array.from({ length: 16 }, (_, i) => ({ detik: i, plan: { ...plan, x: plan.x + (i % 2) } }))
   assert.equal(planWatermarkStatis(statis, 16), true, 'geometri sama di semua titik = statis')
+  // Frame sibuk: detektor miss sebagian + jitter geometri beberapa px
+  // tetap statis selama klaster dominan konsisten.
+  const jitter = Array.from({ length: 9 }, (_, i) => ({ detik: i * 1.5, plan: { ...plan, x: plan.x + (i % 5) - 2, y: plan.y + (i % 3) - 1 } }))
+  assert.equal(planWatermarkStatis(jitter, 16), true, 'klaster dominan toleran jitter/miss = statis')
   const bergerak = statis.map((s, i) => ({ detik: s.detik, plan: { ...plan, x: plan.x - i * 8 } }))
   assert.equal(planWatermarkStatis(bergerak, 16), false, 'posisi bergeser = tidak statis, sampling rapat penuh')
-  assert.equal(planWatermarkStatis(statis.slice(0, 8), 16), false, 'cakupan deteksi rendah bukan bukti statis')
+  assert.equal(planWatermarkStatis(statis.slice(0, 4), 16), false, 'terlalu sedikit sampel bukan bukti statis')
   assert.equal(planWatermarkStatis([], 16), false)
 })
 

@@ -740,19 +740,38 @@ function deteksiPlanDiWorker(
  * sisa. Watermark bergerak (Shorts/affiliate scene) tidak lolos uji
  * ini dan tetap sampling rapat penuh.
  */
+export function klasterPlanStatis(
+  sampel: SampelPlanWatermark[],
+): SampelPlanWatermark[] | null {
+  if (sampel.length < 5) return null
+  // Klaster geometri terbesar (toleransi jitter detektor 8px): frame
+  // anime/aksi sibuk membuat detektor miss di sebagian titik dan
+  // geometri plan jitter beberapa px — syarat lama (cakupan >=70% +
+  // deviasi <=2px) hampir tidak pernah terpicu di video nyata, jadi
+  // jalur adaptif jatuh lagi ke sampling rapat 61+61 (insiden
+  // 27 Des 2026, tahap bersih Omni tetap >31 detik sesudah fix
+  // paralel). Klaster dominan >=5 sampel dan >=60% yang terdeteksi
+  // cukup bukti statis; verifikasi akhir tetap jadi jaring pengaman.
+  let terbaik: SampelPlanWatermark[] = []
+  for (const acuan of sampel) {
+    const klaster = sampel.filter((s) =>
+      Math.abs(s.plan.x - acuan.plan.x) <= 8 &&
+      Math.abs(s.plan.y - acuan.plan.y) <= 8 &&
+      Math.abs(s.plan.width - acuan.plan.width) <= 8 &&
+      Math.abs(s.plan.height - acuan.plan.height) <= 8,
+    )
+    if (klaster.length > terbaik.length) terbaik = klaster
+  }
+  if (terbaik.length < 5 || terbaik.length / sampel.length < 0.6) return null
+  return terbaik
+}
+
 export function planWatermarkStatis(
   sampel: SampelPlanWatermark[],
   jumlahTitik: number,
 ): boolean {
-  if (sampel.length < 3 || jumlahTitik < 3) return false
-  if (sampel.length / jumlahTitik < 0.7) return false
-  const acuan = sampel[0].plan
-  return sampel.every((s) =>
-    Math.abs(s.plan.x - acuan.x) <= 2 &&
-    Math.abs(s.plan.y - acuan.y) <= 2 &&
-    Math.abs(s.plan.width - acuan.width) <= 2 &&
-    Math.abs(s.plan.height - acuan.height) <= 2,
-  )
+  if (jumlahTitik < 3) return false
+  return klasterPlanStatis(sampel) !== null
 }
 
 /** Batas sampel rapat geminiKhusus (30 detik × 4/detik + 1). */
@@ -928,9 +947,10 @@ async function cleanVideoWatermarkInternal(
       // statis tidak terbukti atau verifikasi menemukan sisa.
       const maksRenggang = Math.max(3, Math.min(31, Math.ceil(info.duration) + 1))
       const sampelAwal = await sampelPlanBergerak(inFile, info, maksRenggang, true)
-      const statis = planWatermarkStatis(sampelAwal, jumlahSampelPlanWatermark(info.duration, maksRenggang, true))
+      const klasterStatis = klasterPlanStatis(sampelAwal)
+      const statis = klasterStatis !== null
       let sampel = statis
-        ? sampelAwal
+        ? klasterStatis
         : await sampelPlanBergerak(inFile, info, MAKS_SAMPEL_RAPAT_GEMINI_KHUSUS, true)
       let verifikasiRenggang = statis
       let paksaKatalog = false
@@ -978,6 +998,11 @@ async function cleanVideoWatermarkInternal(
         // penuh untuk lintasan berikutnya.
         if (verifikasiRenggang) {
           sisa = await sampelPlanBergerak(sumber, info, maksRenggang, true)
+          // 1 sisa terisolasi dari ~16 titik = false-positive outline
+          // hasil exact (watermark asli ada di semua frame, pola yang
+          // sama dengan ambang mode bergerak) — bukan alasan naik ke
+          // verifikasi rapat 61 titik + lintasan ulang menit-menitan.
+          if (sisa.length === 1) sisa = []
           if (sisa.length) {
             verifikasiRenggang = false
             sisa = await sampelPlanBergerak(sumber, info, MAKS_SAMPEL_RAPAT_GEMINI_KHUSUS, true)
