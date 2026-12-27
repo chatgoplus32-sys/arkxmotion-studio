@@ -33,7 +33,7 @@
  */
 import crypto from 'crypto'
 
-export const REFRESH_GRACE_MS = 120 * 1000
+export const REFRESH_GRACE_MS = 24 * 60 * 60 * 1000
 export const REFRESH_LEGACY_GRACE_MS = 24 * 60 * 60 * 1000
 
 /** Kolom refresh pada baris `users` yang relevan untuk pencocokan. */

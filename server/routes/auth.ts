@@ -32,8 +32,8 @@ function getJwtSecret(): string {
   return secret
 }
 const REFRESH_SECRET = process.env.JWT_REFRESH_SECRET || (process.env.JWT_SECRET || '') + '-refresh'
-const ACCESS_EXPIRES = '15m'
-const REFRESH_EXPIRES = '7d'
+const ACCESS_EXPIRES = '24h'
+const REFRESH_EXPIRES = '90d'
 
 function signAccessToken(user: { id: number; email: string; role: string }) {
   return jwt.sign({ id: user.id, email: user.email, role: user.role, kind: 'access' }, getJwtSecret(), { expiresIn: ACCESS_EXPIRES, algorithm: 'HS256' })
@@ -56,7 +56,7 @@ function refreshCookieOptions() {
     sameSite: 'lax' as const,
     secure: process.env.NODE_ENV === 'production',
     path: '/',
-    maxAge: 7 * 24 * 60 * 60 * 1000,
+    maxAge: 90 * 24 * 60 * 60 * 1000,
   }
 }
 
@@ -74,7 +74,7 @@ function storeRefreshSession(
   // supaya updated_at tidak berubah hanya karena sesi diperpanjang.
   touchUpdatedAt = false,
 ) {
-  const refreshExpires = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString()
+  const refreshExpires = new Date(Date.now() + 90 * 24 * 60 * 60 * 1000).toISOString()
   db.prepare(
     `UPDATE users SET refresh_token = NULL, refresh_token_hash = ?, refresh_expires = ?, refresh_prev_hash = ?, refresh_prev_expires = ?${touchUpdatedAt ? ', updated_at = CURRENT_TIMESTAMP' : ''} WHERE id = ?`,
   ).run(hashRefreshToken(refreshToken), refreshExpires, prev?.hash ?? null, prev?.expiresIso ?? null, userId)
