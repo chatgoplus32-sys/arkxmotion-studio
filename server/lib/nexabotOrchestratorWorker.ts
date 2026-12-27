@@ -202,6 +202,7 @@ async function finalizeCompletedJob(
   adapter: NexabotAdapter,
   status: JobStatus,
 ): Promise<string> {
+  const tMulaiFinalisasi = Date.now()
   const sourceUrl = status.resultUrl || await adapter.downloadResult(row.provider_job_id, session.id)
   const response = await fetch(sourceUrl, { signal: AbortSignal.timeout(NEXABOT_ADAPTER_TIMEOUTS.download) })
   if (!response.ok) {
@@ -209,6 +210,7 @@ async function finalizeCompletedJob(
   }
   const mimeType = (response.headers.get('content-type') || '').split(';')[0].trim().toLowerCase() || 'video/mp4'
   const buffer = Buffer.from(await response.arrayBuffer())
+  const msUnduh = Date.now() - tMulaiFinalisasi
   if (buffer.length === 0) throw new NexabotAdapterError('Hasil upstream kosong', { status: 502 })
   if (buffer.length > MAX_RESULT_BYTES) throw new NexabotAdapterError('Hasil upstream terlalu besar', { status: 413 })
 
@@ -224,11 +226,11 @@ async function finalizeCompletedJob(
   // tick berikutnya (maks 3x lalu FAILED + notifikasi), bukan diam-diam
   // menyimpan video asli ber-watermark untuk diunduh member.
   if (jobOmniBerWatermark(row)) {
-    let bersih = await cleanVideoIfVideo(buffer, mimeType, ext, { bergerak: true, geminiKhusus: true })
-    if (!bersih.applied) {
-      console.warn(`[nexabot-orchestrator] watermark job #${row.id} belum bersih (${bersih.via}: ${bersih.reason || '-'}) — coba sekali lagi`)
-      bersih = await cleanVideoIfVideo(buffer, mimeType, ext, { bergerak: true, geminiKhusus: true })
-    }
+    // Satu lintasan cleaning saja (aturan terkunci logika menu).
+    // Mengulang seluruh cleaning dari awal saat applied=false
+    // menggandakan waktu finalisasi menit-menitan (job #2166);
+    // kegagalan ditangani retry finalisasi tick berikut, maks 3x.
+    const bersih = await cleanVideoIfVideo(buffer, mimeType, ext, { bergerak: true, geminiKhusus: true })
     console.log(`[nexabot-orchestrator] watermark job #${row.id}: ${bersih.via}${bersih.applied ? '' : ' (TIDAK dibersihkan)'}${bersih.reason ? ` — ${String(bersih.reason).slice(0, 160)}` : ''}`)
     if (!bersih.applied) {
       throw new NexabotAdapterError(`Pembersihan watermark belum berhasil (${bersih.reason || bersih.via})`, { status: 502 })
@@ -238,7 +240,9 @@ async function finalizeCompletedJob(
     finalMime = 'video/mp4'
   }
 
+  const msBersih = Date.now() - tMulaiFinalisasi - msUnduh
   const stored = await storeMedia(finalBuffer, { ext: finalExt, mimeType: finalMime })
+  console.log(`[nexabot-orchestrator] timing finalisasi job #${row.id}: unduh=${msUnduh}ms bersih=${msBersih}ms simpan=${Date.now() - tMulaiFinalisasi - msUnduh - msBersih}ms total=${Date.now() - tMulaiFinalisasi}ms`)
   const base = (process.env.APP_URL || 'http://localhost:6000').replace(/\/+$/, '')
   return stored.cdnUrl || `${base}${DISK_FILE_BASE}/${stored.key}`
 }

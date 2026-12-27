@@ -69,7 +69,17 @@ function activityView(job: ReturnType<typeof listByUser>[number]) {
     errorMessage: job.errorMessage,
     createdAt: job.createdAt,
     startedAt: job.startedAt,
+    upstreamDoneAt: job.upstreamDoneAt,
     completedAt: job.completedAt,
+    // Timing per tahap supaya lambat langsung ketahuan tahapnya:
+    // antre (created->started), render provider (started->upstreamDone),
+    // finalisasi unduh/bersih/simpan (upstreamDone->completed).
+    timings: {
+      queueMs: job.startedAt ? job.startedAt - job.createdAt : null,
+      renderMs: job.startedAt && job.upstreamDoneAt ? job.upstreamDoneAt - job.startedAt : null,
+      finalizeMs: job.upstreamDoneAt && job.completedAt ? job.completedAt - job.upstreamDoneAt : null,
+      totalMs: job.completedAt ? job.completedAt - job.createdAt : null,
+    },
   }
 }
 

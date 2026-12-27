@@ -12,7 +12,10 @@ export interface OrchestratorJobView {
   errorMessage: string
   createdAt: number
   startedAt: number | null
+  upstreamDoneAt?: number | null
   completedAt: number | null
+  finalizing?: boolean
+  timings?: { queueMs: number | null; renderMs: number | null; finalizeMs: number | null; totalMs: number | null }
 }
 
 async function readJson(res: Response): Promise<any> {

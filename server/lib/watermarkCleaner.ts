@@ -1369,8 +1369,16 @@ async function bersihkanGeminiKhususBergerak(
  * Matikan dengan WM_ENGINE_RESMI=0.
  */
 const ENGINE_SEMAPHORE_DIR = path.join(os.tmpdir(), 'arkx-wm-engine-semaphore')
+/** Target user: render Nexabot ~43s + bersih maks ~60s. Engine resmi
+ *  adalah FALLBACK sesudah jalur lokal, jadi tidak boleh menggantung
+ *  menit-menitan (insiden job #2166: timeout 25 menit + antre slot
+ *  10 menit membuat finalisasi terlihat PROCESSING >4m30s padahal
+ *  upstream sudah selesai dan lane kosong). Lewat batas ini engine
+ *  menyerah dan pemanggil memakai hasil lokal yang sudah ada. */
+export const WM_ENGINE_TIMEOUT_MS = 45_000
+export const WM_ENGINE_SLOT_WAIT_MS = 10_000
 async function acquireEngineSlot(): Promise<string | null> {
-  const deadline = Date.now() + 10 * 60 * 1000
+  const deadline = Date.now() + WM_ENGINE_SLOT_WAIT_MS
   for (;;) {
     for (let i = 0; i < 2; i++) {
       const slot = path.join(ENGINE_SEMAPHORE_DIR, `slot-${i}-${process.pid}`)
@@ -1402,7 +1410,7 @@ async function bersihkanDenganEngineResmi(
   if (process.env.WM_ENGINE_RESMI === '0') return null
   const slot = await acquireEngineSlot()
   if (!slot) {
-    console.warn('[wm-engine] semaphore engine penuh >10 menit — fallback jalur lokal')
+    console.warn('[wm-engine] semaphore engine penuh >10 detik — fallback jalur lokal')
     return null
   }
   try {
@@ -1414,7 +1422,7 @@ async function bersihkanDenganEngineResmi(
     }
     const hasil: any = await sdk.removeVideoWatermarkFromFile(inFile, {
       outputPath: outFile,
-      timeoutMs: 25 * 60 * 1000,
+      timeoutMs: WM_ENGINE_TIMEOUT_MS,
     })
     let buffer: Buffer | null = null
     if (hasil?.buffer?.length) buffer = Buffer.from(hasil.buffer)

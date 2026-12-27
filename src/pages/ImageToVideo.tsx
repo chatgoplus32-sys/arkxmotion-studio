@@ -4542,11 +4542,12 @@ export default function ImageToVideoPage() {
                 return await waitForOrchestratorJob(authToken, enqueued.jobId, {
                   onProgress: (job) => {
                     // Log hanya saat status berubah, bukan tiap 3 detik.
-                    if (job.queueStatus !== statusTerakhir) {
-                      statusTerakhir = job.queueStatus
-                      addLog(`🧵 Antrean server: ${job.queueStatus}`, 'debug', 'nexabot')
+                    const tahap = job.finalizing ? 'FINALIZING (unduh + bersihkan watermark + simpan)' : job.queueStatus
+                    if (tahap !== statusTerakhir) {
+                      statusTerakhir = tahap
+                      addLog(`🧵 Antrean server: ${tahap}`, 'debug', 'nexabot')
                     }
-                    setStatus((s) => ({ ...s, text: `Antrean server: ${job.queueStatus}...`, pct: Math.min((s.pct || 15) + 2, 85) }))
+                    setStatus((s) => ({ ...s, text: `Antrean server: ${tahap}...`, pct: job.finalizing ? 92 : Math.min((s.pct || 15) + 2, 85) }))
                   },
                 })
               }
