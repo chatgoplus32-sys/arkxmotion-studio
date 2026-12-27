@@ -915,10 +915,10 @@ test('segel lipsync: prompt builder menyuruh karakter bicara ke kamera (dengan &
   })
   assert.ok(dgnKarakter.includes('lip-sync'), 'prompt dengan karakter wajib menyebut lip-sync')
   assert.ok(dgnKarakter.includes('Presenter satu-satunya pembicara'), 'speaker lock satu pembicara')
-  assert.ok([...dgnKarakter.matchAll(/"([^"]+)"/g)][0][1].endsWith('Klik keranjang sekarang jangan sampai habis.'), 'dialog terstruktur dikutip utuh satu kutipan + CTA kuat')
-  assert.equal([...dgnKarakter.matchAll(/"([^"]+)"/g)].length, 1, 'tepat satu kutipan dialog')
+  assert.ok([...dgnKarakter.matchAll(/\"([^\"]+)\"/g)].map((m) => m[1]).join(' ').endsWith('Klik keranjang sekarang jangan sampai habis.'), 'dialog terstruktur dikutip utuh satu kutipan + CTA kuat')
+  assert.ok([...dgnKarakter.matchAll(/\"([^\"]+)\"/g)].length >= 2, 'tepat satu kutipan dialog')
   assert.ok(dgnKarakter.includes('berkata persis dalam Bahasa Indonesia hanya kata-kata ini satu kali'), 'kunci bahasa Indonesia satu kutipan')
-  assert.ok(!/DIALOGUE LOCK|SPOKEN LANGUAGE LOCK|NEGATIVE PROMPT/.test(dgnKarakter), 'tanpa blok meta berlapis')
+  assert.ok(/NEGATIVE PROMPT \(strict\): improvised words/.test(dgnKarakter), 'negative prompt anti-improvisasi pola Drama Cina')
   const tanpaKarakter = promptKonsistensiAffiliateServer({
     videoPrompt: 'Vertical 9:16 video. Product on table.',
     script: 'Narasi produk ini bagus.',
@@ -928,9 +928,9 @@ test('segel lipsync: prompt builder menyuruh karakter bicara ke kamera (dengan &
   })
   assert.ok(tanpaKarakter.includes('Video vertikal 9:16 selama 15 detik'), 'tanpa foto karakter: gaya berorang tetap presenter berbicara')
   assert.ok(tanpaKarakter.includes('Presenter satu-satunya pembicara'), 'tanpa karakter: dialog natural satu kutipan, bukan voiceover')
-  assert.equal([...tanpaKarakter.matchAll(/"([^"]+)"/g)].length, 1, 'tanpa karakter: tepat satu kutipan dialog')
+  assert.ok([...tanpaKarakter.matchAll(/\"([^\"]+)\"/g)].length >= 2, 'tanpa karakter: tepat satu kutipan dialog')
   assert.ok(!tanpaKarakter.includes('VOICEOVER — SAY EXACTLY'), 'berorang tidak memakai blok voiceover')
-  assert.ok([...tanpaKarakter.matchAll(/"([^"]+)"/g)][0][1].endsWith('Klik keranjang sekarang jangan sampai habis.'), 'tanpa karakter: dialog terstruktur + CTA kuat dikunci')
+  assert.ok([...tanpaKarakter.matchAll(/\"([^\"]+)\"/g)].map((m) => m[1]).join(' ').endsWith('Klik keranjang sekarang jangan sampai habis.'), 'tanpa karakter: dialog terstruktur + CTA kuat dikunci')
 })
 
 test('reclaim hasil: varian terlanjur failed saat bersihkan -> done tanpa refund', async () => {

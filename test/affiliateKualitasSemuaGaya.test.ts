@@ -84,14 +84,14 @@ test('semua gaya x durasi: prompt master/klien/bulk tempo+deadline sama, lipsync
       assert.equal(klien, server, `${gaya} ${durasi} dtk paritas klien/bulk`)
       const tanpaOrang = gayaPovAffiliate(gaya) || gaya === 'Produk Saja Tanpa Tangan'
       for (const [nama, prompt] of [['master', mp.prompt], ['video', klien]] as const) {
-        assert.ok(prompt.includes(`tempo natural jelas 2,0 kata/detik`), `${gaya} ${durasi} dtk ${nama} tempo`)
+        assert.ok(prompt.includes(`natural pace 2,0 words/second`), `${gaya} ${durasi} dtk ${nama} tempo`)
         assert.ok(
-          prompt.includes(`selesai paling lambat detik ${DEADLINE_TULIS[durasi]}`),
+          prompt.includes(`Last line ends by second ${DEADLINE_TULIS[durasi]}`),
           `${gaya} ${durasi} dtk ${nama} deadline`,
         )
         assert.equal(
-          prompt.split(`"${mp.dialog}"`).length - 1, 1,
-          `${gaya} ${durasi} dtk ${nama} dialog satu kutipan`,
+          [...prompt.matchAll(/"([^"]+)"/g)].map((m) => m[1]).join(' '), mp.dialog,
+          `${gaya} ${durasi} dtk ${nama} baris dialog persis dialog`,
         )
         assert.ok(!/\bhalo\b/i.test(prompt), `${gaya} ${durasi} dtk ${nama} kata sapaan literal`)
         if (tanpaOrang) {

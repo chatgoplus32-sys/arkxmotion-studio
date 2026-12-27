@@ -613,6 +613,11 @@ function kataBandingKetat(teks: string): string[] {
   const peta: Record<string, string> = {
     nggak: 'tidak', enggak: 'tidak', ngga: 'tidak', gak: 'tidak', ga: 'tidak',
     keranjangnya: 'keranjang', kuningnya: 'kuning',
+    // Parafrase CTA sangat dekat (bukti live Varian45 attempt 4:
+    // "Klik keranjangnya sekarang, jangan sampai kehabisan" ditolak
+    // hanya karena kata akhir beda bentuk) — samakan bentuk katanya
+    // di kedua sisi; loop/tanpa-CTA tetap ditolak cek lain.
+    kehabisan: 'habis', habisan: 'habis', kehabisannya: 'habis',
     bgt: 'banget', udah: 'sudah', aja: 'saja', kalo: 'kalau',
     blm: 'belum', sdh: 'sudah', yg: 'yang', dgn: 'dengan', utk: 'untuk', krn: 'karena',
   }

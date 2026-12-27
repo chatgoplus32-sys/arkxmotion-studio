@@ -105,7 +105,10 @@ export function validasiMasterPromptAffiliate(
   if (/\b(ha+l+o+|he+l+o+|ha+i+|he+i+|assalamualaikum|selamat|kenalkan|perkenalkan)\b/i.test(p.dialog)) gagal.push('sapaan bocor')
   if (!p.background.trim()) gagal.push('background kosong')
   if (!p.staging.trim()) gagal.push('staging kosong')
-  if (!p.prompt.includes(`"${p.dialog}"`)) gagal.push('dialog bukan satu kutipan utuh di prompt')
+  // Dialog per baris kalimat berjendela waktu (pola Drama Cina,
+  // bukti live Varian45): gabungan kutipan prompt harus persis dialog.
+  const kutipan = [...p.prompt.matchAll(/"([^"]+)"/g)].map((m) => m[1]).join(' ')
+  if (kutipan !== p.dialog) gagal.push('baris dialog prompt tidak persis dialog')
   return gagal
 }
 
@@ -166,7 +169,7 @@ export function buatMasterPromptAffiliate(opts: {
         const lipSync = povAtauTanpa
           ? 'Voiceover native Omni Flash 1.2, narator off-camera satu suara, tanpa musik, bukan TTS.'
           : 'Lip sync native Omni Flash 1.2: presenter mengucapkan dialog persis, mulut terlihat jelas tiap shot, speaker lock satu pembicara.'
-        const emosi = 'Emosi greget semangat ekspresif tidak lemes: hook menghentak, intonasi naik turun, CTA mendesak.'
+        const emosi = 'Emosi greget semangat ekspresif tidak lemes: hook menghentak, intonasi naik turun, kalimat penutup mendesak.'
         const anti = ['anti overclaim', 'anti glitch/morph/flicker', 'anti kata anomali/gibberish', 'tanpa sapaan pembuka', 'tanpa teks/grid/poster di video', 'anatomi normal lima jari']
         // Aturan suara SATU sumber dengan prompt video klien/bulk
         // (ucapanSatuKutipanAffiliate + kunciDialogAffiliate baris pertama):

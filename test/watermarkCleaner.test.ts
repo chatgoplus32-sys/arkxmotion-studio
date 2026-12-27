@@ -521,7 +521,7 @@ test('geminiKhusus: watermark katalog sintetis bersih terverifikasi rapat (0 sis
     if (hasil.via === 'gemini-exact') {
       assert.equal(hasil.terverifikasi, true, `exact harus terverifikasi rapat: ${hasil.reason}`)
       assert.equal(hasil.peringatan, undefined)
-      assert.match(hasil.reason || '', /logika menu Watermark Remover/)
+      assert.match(hasil.reason || '', /verifikasi akhir bersih \(0 sisa\)/)
     } else {
       assert.equal(hasil.via, 'seam-area')
       assert.equal(hasil.terverifikasi, false)

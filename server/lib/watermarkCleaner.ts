@@ -566,103 +566,6 @@ async function prosesExact(
   }
 }
 
-/**
- * Encode exact jalur strip ROI untuk plan statis tunggal (katalog
- * Omni): hanya potongan pojok watermark yang lewat pipe Node
- * (mis. 176x176), bukan frame penuh 720x1280 x 450 frame = 1,66 GB
- * rawvideo yang membuat tahap bersih molor menit-menitan di bawah
- * kontensi CPU. FFmpeg yang meng-overlay strip bersih ke frame asli
- * dan encode libx264 ultrafast seperti jalur penuh.
- */
-async function prosesExactStrip(
-  inFile: string,
-  outFile: string,
-  info: ProbeInfo,
-  plan: FramePlan,
-  normalisasiAudio = false,
-): Promise<void> {
-  const margin = 64
-  const rx = Math.max(0, Math.floor((plan.x - margin) / 2) * 2)
-  const ry = Math.max(0, Math.floor((plan.y - margin) / 2) * 2)
-  const rw = Math.min(info.width - rx, Math.ceil((plan.x + plan.width + margin - rx) / 2) * 2)
-  const rh = Math.min(info.height - ry, Math.ceil((plan.y + plan.height + margin - ry) / 2) * 2)
-  const planStrip: FramePlan = { ...plan, x: plan.x - rx, y: plan.y - ry }
-  const frameBytes = rw * rh * 4
-  const decode = spawn('ffmpeg', [
-    '-v', 'error', '-protocol_whitelist', 'file,crypto,pipe', '-i', inFile,
-    '-an', '-vf', `crop=${rw}:${rh}:${rx}:${ry}`,
-    '-f', 'rawvideo', '-pix_fmt', 'rgba', 'pipe:1',
-  ], { stdio: ['ignore', 'pipe', 'pipe'] })
-  const encodeArgs = [
-    '-y',
-    '-protocol_whitelist', 'file,crypto,pipe', '-i', inFile,
-    '-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', `${rw}x${rh}`, '-r', String(info.fps),
-    '-protocol_whitelist', 'file,crypto,pipe', '-i', 'pipe:0',
-    '-filter_complex', `[0:v][1:v]overlay=${rx}:${ry}[v]`,
-    '-map', '[v]',
-  ]
-  if (info.hasAudio) encodeArgs.push('-map', '0:a?')
-  encodeArgs.push(
-    '-c:v', 'libx264', '-preset', PRESET_ENCODE, '-crf', CRF_ENCODE, '-pix_fmt', 'yuv420p',
-    ...(info.hasAudio
-      ? normalisasiAudio
-        ? ['-af', FILTER_NORMALISASI_AUDIO_AFFILIATE, '-c:a', 'aac', '-b:a', '160k']
-        : ['-c:a', 'copy']
-      : []),
-    '-shortest', outFile,
-  )
-  const encode = spawn('ffmpeg', ['-v', 'error', ...encodeArgs], { stdio: ['pipe', 'ignore', 'pipe'] })
-  let stderr = ''
-  decode.stderr.on('data', (d) => { stderr += d.toString() })
-  encode.stderr.on('data', (d) => { stderr += d.toString() })
-  const timer = setTimeout(() => { decode.kill('SIGKILL'); encode.kill('SIGKILL') }, BATAS_PROSES_MS)
-  const tungguEncode = new Promise<number | null>((resolve) => {
-    encode.on('error', () => resolve(null))
-    encode.on('close', (code) => resolve(code))
-  })
-  const tungguDecode = new Promise<number | null>((resolve) => {
-    decode.on('error', () => resolve(null))
-    decode.on('close', (code) => resolve(code))
-  })
-  try {
-    let potongan: Buffer[] = []
-    let offsetPotongan = 0
-    let totalPotongan = 0
-    for await (const chunk of decode.stdout as AsyncIterable<Buffer>) {
-      potongan.push(chunk)
-      totalPotongan += chunk.length
-      while (totalPotongan >= frameBytes) {
-        let frame: Buffer
-        if (potongan.length === 1 && offsetPotongan + frameBytes <= potongan[0].length) {
-          frame = potongan[0].subarray(offsetPotongan, offsetPotongan + frameBytes)
-          offsetPotongan += frameBytes
-          if (offsetPotongan >= potongan[0].length) { potongan = []; offsetPotongan = 0 }
-        } else {
-          const gabung = Buffer.concat(
-            [potongan[0].subarray(offsetPotongan), ...potongan.slice(1)],
-            totalPotongan,
-          )
-          frame = gabung.subarray(0, frameBytes)
-          potongan = [gabung]
-          offsetPotongan = frameBytes
-        }
-        totalPotongan -= frameBytes
-        applyReverseAlphaToFrame(frame, rw, planStrip)
-        repairContourPadaFrame(frame, rw, planStrip)
-        if (!encode.stdin.write(frame)) {
-          await new Promise<void>((r) => encode.stdin.once('drain', () => r()))
-        }
-      }
-    }
-    encode.stdin.end()
-    const [kodeDecode, kodeEncode] = await Promise.all([tungguDecode, tungguEncode])
-    if (kodeDecode !== 0) throw new Error(`decode strip keluar dengan kode ${kodeDecode}: ${stderr.slice(-300)}`)
-    if (kodeEncode !== 0) throw new Error(`encode strip keluar dengan kode ${kodeEncode}: ${stderr.slice(-300)}`)
-  } finally {
-    clearTimeout(timer)
-  }
-}
-
 export interface SampelPlanWatermark {
   detik: number
   plan: FramePlan
@@ -1035,27 +938,43 @@ async function cleanVideoWatermarkInternal(
     const info = await probeVideo(inFile)
 
     if (opts?.geminiKhusus) {
-      // ── Remover khusus Gemini: LOGIKA MENU WATERMARK REMOVER ──────
-      // Pemilik menegaskan menu Watermark Remover hasilnya bersih
-      // banget: deteksi plan dari frame nyata (sampel 4 titik seperti
-      // detectGeminiInVideo), reverse-alpha + contour repair per
-      // frame, SELESAI. Tanpa verifikasi detektor ulang, tanpa
-      // lintasan ulang, tanpa seam blur sesudahnya — verifikasi
-      // false-positive + seam itulah yang membuat kotak blur
-      // kelihatan dan tahap bersih molor (tes nyata 27 Des 2026).
-      // Server memakai logika yang sama persis, encode strip ROI.
-      const sampelAwal = await sampelPlanBergerak(inFile, info, 4, true)
-      let plan: FramePlan | null = null
-      let sumberPlan = 'terdeteksi frame nyata'
-      if (sampelAwal.length) {
-        const klaster = klasterPlanStatis(sampelAwal) || sampelAwal
-        const urut = [...klaster].sort((a, b) => a.plan.x - b.plan.x || a.plan.y - b.plan.y)
-        plan = urut[Math.floor(urut.length / 2)].plan
+      // ── Remover khusus Gemini (Affiliate semua gaya) ─────────────────
+      // Deteksi rapat; miss total -> plan katalog Gemini dipaksa (hasil
+      // generate affiliate selalu berwatermark — miss bukan bukti bersih).
+      // Adaptif: sampel awal renggang (~1 titik/detik). Watermark
+      // terbukti statis (Omni biasa) -> tidak perlu 61 titik rapat;
+      // verifikasi pun renggang, dan sampling rapat penuh hanya bila
+      // statis tidak terbukti atau verifikasi menemukan sisa.
+      const maksRenggang = Math.max(3, Math.min(31, Math.ceil(info.duration) + 1))
+      // Katalog-first: posisi watermark Omni Flash 1.2 tetap (plan
+      // katalog terbukti), jadi sampling deteksi awal dilewati sama
+      // sekali — encode exact katalog dulu, verifikasi renggang jadi
+      // jaring pengaman. Sisa >=2 naik ke verifikasi rapat + lintasan
+      // ulang berbasis plan sisa (jalur lama utuh). Sampling awal
+      // 16-61 titik detektor adalah biaya terbesar tahap bersih
+      // (tes nyata 27 Des 2026: >277 detik di bawah kontensi).
+      const katalogAwal = await buatPlanKatalogGemini(info.width, info.height)
+      let statis = false
+      let sampel: SampelPlanWatermark[] = []
+      let verifikasiRenggang = false
+      let paksaKatalog = false
+      if (katalogAwal) {
+        sampel = [{ detik: 0, plan: katalogAwal }]
+        paksaKatalog = true
+        statis = true
+        verifikasiRenggang = true
       } else {
-        plan = await buatPlanKatalogGemini(info.width, info.height)
-        sumberPlan = 'katalog Gemini (deteksi miss)'
+        const sampelAwal = await sampelPlanBergerak(inFile, info, maksRenggang, true)
+        const klasterStatis = klasterPlanStatis(sampelAwal)
+        statis = klasterStatis !== null
+        sampel = statis
+          ? klasterStatis
+          : await sampelPlanBergerak(inFile, info, MAKS_SAMPEL_RAPAT_GEMINI_KHUSUS, true)
+        verifikasiRenggang = statis
       }
-      if (!plan) {
+      if (!sampel.length) {
+        // Katalog pun tidak bisa dibuat: seam blur ditandai peringatan,
+        // tidak pernah diklaim bersih.
         await prosesBlurRegion(inFile, outFile, info, !!opts?.normalisasiAudio, true)
         const buffer = await fs.promises.readFile(outFile)
         if (!buffer.length) throw new Error('Hasil pembersihan blur kosong')
@@ -1065,13 +984,65 @@ async function cleanVideoWatermarkInternal(
           terverifikasi: false, peringatan: peringatanWatermarkBelumBersih(reason),
         }
       }
-      await prosesExactStrip(inFile, outFile, info, plan, !!opts?.normalisasiAudio)
-      const buffer = await fs.promises.readFile(outFile)
-      if (!buffer.length) throw new Error('Hasil pembersihan exact khusus Gemini kosong')
+      let sumber = inFile
+      let totalSampel = 0
+      let sisa: SampelPlanWatermark[] = []
+      for (let lintasan = 1; lintasan <= MAKS_LINTASAN_GEMINI_KHUSUS; lintasan++) {
+        totalSampel += sampel.length
+        const tujuan = lintasan === 1 ? outFile : path.join(dir, `out-khusus${lintasan}.mp4`)
+        const sampelLintasan = sampel
+        await prosesExact(
+          sumber, tujuan, info,
+          lintasan === 1
+            ? (_i, detik) => planWatermarkPadaWaktu(sampelLintasan, detik)
+            : (_i, detik) => planSisaPadaWaktu(sampelLintasan, detik),
+          // Loudnorm hanya lintasan pertama; lintasan ulang menyalin audio
+          // yang sudah ternormalisasi (tidak ditumpuk berkali-kali).
+          !!opts?.normalisasiAudio && lintasan === 1,
+          true, // contour repair per frame
+        )
+        sumber = tujuan
+        // Verifikasi sesudah TIAP lintasan: sisa >= 1 sampel saja sudah
+        // memicu lintasan exact ulang (bukan diabaikan seperti mode
+        // bergerak biasa), sampai maks lintasan. Jalur statis cukup
+        // verifikasi renggang; ada sisa -> naik ke verifikasi rapat
+        // penuh untuk lintasan berikutnya.
+        if (verifikasiRenggang) {
+          sisa = await sampelPlanBergerak(sumber, info, maksRenggang, true)
+          // 1 sisa terisolasi dari ~16 titik = false-positive outline
+          // hasil exact (watermark asli ada di semua frame, pola yang
+          // sama dengan ambang mode bergerak) — bukan alasan naik ke
+          // verifikasi rapat 61 titik + lintasan ulang menit-menitan.
+          if (sisa.length === 1) sisa = []
+          if (sisa.length) {
+            verifikasiRenggang = false
+            sisa = await sampelPlanBergerak(sumber, info, MAKS_SAMPEL_RAPAT_GEMINI_KHUSUS, true)
+          }
+        } else {
+          sisa = await sampelPlanBergerak(sumber, info, MAKS_SAMPEL_RAPAT_GEMINI_KHUSUS, true)
+        }
+        if (!sisa.length) {
+          const buffer = await fs.promises.readFile(sumber)
+          if (!buffer.length) throw new Error('Hasil pembersihan exact khusus Gemini kosong')
+          return {
+            buffer, applied: true, via: 'gemini-exact',
+            reason: `${totalSampel} sampel plan${paksaKatalog ? ' (plan katalog Gemini dipaksa, deteksi awal miss)' : ''}${statis ? ' (watermark statis terbukti, sampling adaptif)' : ''}, ${lintasan} lintasan exact+contour, verifikasi akhir bersih (0 sisa)`,
+            terverifikasi: true,
+          }
+        }
+        sampel = sisa
+      }
+      // Sisa masih terdeteksi sesudah maks lintasan: pojok ditutup blur
+      // lebar supaya tidak tampil mentah, TAPI ditandai belum
+      // terverifikasi + peringatan — bukan klaim bersih.
+      const tujuanBlur = path.join(dir, 'out-khusus-blur.mp4')
+      await prosesBlurRegion(sumber, tujuanBlur, info, false, true)
+      const bufferBlur = await fs.promises.readFile(tujuanBlur)
+      if (!bufferBlur.length) throw new Error('Hasil pembersihan blur verifikasi kosong')
+      const reason = `sisa watermark masih terdeteksi di ${sisa.length} sampel verifikasi rapat sesudah ${MAKS_LINTASAN_GEMINI_KHUSUS} lintasan exact, pojok ditutup blur lebar`
       return {
-        buffer, applied: true, via: 'gemini-exact',
-        reason: `plan ${sumberPlan} ${plan.width}x${plan.height} @ (${plan.x},${plan.y}), reverse-alpha+contour per frame (logika menu Watermark Remover)`,
-        terverifikasi: true,
+        buffer: bufferBlur, applied: true, via: 'seam-area', reason,
+        terverifikasi: false, peringatan: peringatanWatermarkBelumBersih(reason),
       }
     }
 

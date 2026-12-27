@@ -665,3 +665,24 @@ test('regresi live Varian44: transkrip mentah terbawa hasil narasi untuk log ant
   const worker = fsx.readFileSync(new URL('../server/lib/affiliateBulkWorker.ts', import.meta.url), 'utf8')
   assert.match(worker, /Transkrip audio attempt ke-\$\{jumlahUlangAnomali \+ 1\}/)
 })
+
+test('regresi live Varian45: parafrase CTA sangat dekat diterima, improvisasi tanpa CTA tetap ditolak', () => {
+  const kasus: Array<[string, string, boolean]> = [
+    ['Pilihan kamu bisa kalah sama Kaos denim? Enak dilihat dari dekat, bahan semi katun. Terus Kaos abu abu. Klik keranjang sekarang jangan sampai habis.',
+     'Pilihan terbaik untuk tampil kasual dan tetap stylish. Kaos denim dengan saku dada ini, bahannya semi katun premium. Adem, nggak bikin gerah, dan jahitannya super rapi.', false],
+    ['Masih salah pilih Kaos denim buat harian? Saku jelas. Terus lanjut Kaos abu abu. Klik keranjang sekarang jangan sampai habis.',
+     'Masih salah pilih kaos buat harian? Kaos denim ini bahannya adem dan jahitannya rapi, cocok dipakai tiap hari.', false],
+    ['Coba lihat Kaos denim dari dekat! Saku jelas. Lanjut nah Kaos abu abu. Klik keranjang sekarang jangan sampai habis.',
+     'Coba lihat kaos denim ini dari dekat, sakunya jelas dan bahannya premium, adem dipakai seharian.', false],
+    // Attempt 4 live: isi persis, CTA parafrase sangat dekat.
+    ['Awas salah Kaos denim! Saku jelas. Nah Kaos abu abu. Klik keranjang sekarang jangan sampai habis.',
+     'Awas salah Kaos denim! Saku jelas. Nah Kaos abu abu. Klik keranjangnya sekarang, jangan sampai kehabisan.', true],
+    // Loop CTA tetap ditolak walau parafrase.
+    ['Awas salah Kaos denim! Saku jelas. Nah Kaos abu abu. Klik keranjang sekarang jangan sampai habis.',
+     'Awas salah Kaos denim! Saku jelas. Nah Kaos abu abu. Klik keranjangnya sekarang, jangan sampai kehabisan. Klik keranjangnya sekarang, jangan sampai kehabisan.', false],
+  ]
+  for (const [script, transkrip, lolos] of kasus) {
+    const alasan = alasanTranskripAffiliate(transkrip, script, { ketat: true })
+    assert.equal(alasan === null, lolos, `${transkrip.slice(0, 40)} -> ${alasan}`)
+  }
+})
