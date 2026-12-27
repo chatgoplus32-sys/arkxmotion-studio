@@ -103,6 +103,47 @@ export async function cobaUlang<T>(
   throw terakhir
 }
 
+/** Batas keras finalisasi per scene Animasi + Drama Cina (samakan dengan
+ *  Generate Omni commit 5b2a5d8, insiden #2167 FINALIZING >4 menit):
+ *  unduh + bersihkan watermark + verifikasi/suara + simpan total <=60
+ *  detik, lewat itu terminal jujur (error retry finishing job yang sama
+ *  tanpa potong baru), tidak menggantung, tidak simpan berwatermark.
+ *  Lapisan di dalamnya juga dibatasi: unduh/simpan 15 detik, cleaning
+ *  satu lintasan (slot child 5s + child 40s + engine 30s di
+ *  watermarkCleaner), satu geometri terbaik. */
+export const FINALISASI_SCENE_DEADLINE_MS = 60_000
+export const UNDUH_SCENE_TIMEOUT_MS = 15_000
+export const SIMPAN_SCENE_TIMEOUT_MS = 15_000
+
+export function buatBatasFinalisasiScene(
+  deadlineMs: number = FINALISASI_SCENE_DEADLINE_MS,
+  mulaiMs: number = Date.now(),
+): <T>(janji: Promise<T>, tahap: string) => Promise<T> {
+  return async <T>(janji: Promise<T>, tahap: string): Promise<T> => {
+    const sisaMs = deadlineMs - (Date.now() - mulaiMs)
+    const galatLewatBatas = (): Error & { nonRetryable?: boolean } => {
+      const e = new Error(
+        `Finalisasi scene melewati batas ${Math.round(deadlineMs / 1000)} detik di tahap ${tahap} (unduh/bersihkan watermark/simpan)`,
+      ) as Error & { nonRetryable?: boolean }
+      // cobaUlang tidak boleh mengulang sesudah deadline habis.
+      e.nonRetryable = true
+      return e
+    }
+    if (sisaMs <= 0) throw galatLewatBatas()
+    let timer: ReturnType<typeof setTimeout> | undefined
+    try {
+      return await Promise.race([
+        janji,
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(galatLewatBatas()), sisaMs)
+        }),
+      ])
+    } finally {
+      if (timer) clearTimeout(timer)
+    }
+  }
+}
+
 /** Satu referensi sheet tokoh; urutan array = urutan cast di prompt. */
 export interface MediaTokoh {
   tokohId: string
@@ -605,10 +646,10 @@ async function ambilMedia(url: string, label: string): Promise<{ media?: string;
  * guard yang sama; same-origin APP_URL (disk internal) boleh, CDN publik
  * https tetap jalan, batas streaming 200MB.
  */
-async function ambilBuffer(url: string): Promise<Buffer> {
+async function ambilBuffer(url: string, timeoutMs: number = 60_000): Promise<Buffer> {
   const hasil = await fetchAman(url, {
     maksBytes: MAKS_BUFFER_VIDEO_BYTES,
-    timeoutMs: 60_000,
+    timeoutMs,
     appUrl: APP_URL,
   })
   return hasil.buffer
@@ -632,7 +673,7 @@ async function buatVoiceover(userId: number, text: string, voice: string, delive
 }
 
 async function simpanVideo(buf: Buffer, prefix: string): Promise<string> {
-  const stored = await storeMedia(buf, { ext: 'mp4', mimeType: 'video/mp4', prefix })
+  const stored = await storeMedia(buf, { ext: 'mp4', mimeType: 'video/mp4', prefix, timeoutMs: SIMPAN_SCENE_TIMEOUT_MS })
   return stored.cdnUrl || `${APP_URL}${DISK_FILE_BASE}/${stored.key}`
 }
 
@@ -843,13 +884,15 @@ async function prosesScene(
     // mengubah scene berbayar yang sudah jadi menjadi error. Buffer
     // kosong dianggap gagal. Bila tetap gagal, usage/job/video_url utuh
     // dan Retry merekonsiliasi job yang sama tanpa charge dobel.
+    const tMulaiFinalisasiScene = Date.now()
+    const denganBatasFinalisasi = buatBatasFinalisasiScene(FINALISASI_SCENE_DEADLINE_MS, tMulaiFinalisasiScene)
     let videoBuf: Buffer
     try {
       if (pakaiFinalLama) throw new Error('job asli kedaluwarsa — pakai file final lama')
-      videoBuf = await cobaUlang(3, async () => {
+      videoBuf = await denganBatasFinalisasi(cobaUlang(3, async () => {
         if (hasilUrl) {
           try {
-            const buf = await ambilBuffer(hasilUrl)
+            const buf = await ambilBuffer(hasilUrl, UNDUH_SCENE_TIMEOUT_MS)
             if (buf.length > 0) return buf
           } catch { /* lanjut ke endpoint download sesi */ }
         }
@@ -858,7 +901,7 @@ async function prosesScene(
         const buf = Buffer.from(await res.arrayBuffer())
         if (buf.length === 0) throw new Error('unduhan upstream kosong')
         return buf
-      }, (n) => 1_000 * 2 ** n)
+      }, (n) => 1_000 * 2 ** n), 'unduh hasil')
     } catch {
       if (finishingUlang) {
         // Job asli upstream kedaluwarsa tidak bisa diunduh lagi (insiden
@@ -868,7 +911,7 @@ async function prosesScene(
         // terverifikasi bersih, selain itu file lama dipulihkan jujur.
         let bufFallback: Buffer | null = null
         try {
-          const buf = await ambilBuffer(finalLama)
+          const buf = await denganBatasFinalisasi(ambilBuffer(finalLama, UNDUH_SCENE_TIMEOUT_MS), 'unduh file final lama')
           if (buf.length > 0) bufFallback = buf
         } catch { /* pulihkan di bawah */ }
         if (!bufFallback) { pulihkanFinishingUlang('hasil job asli gagal diunduh dari upstream'); return }
@@ -897,12 +940,17 @@ async function prosesScene(
     // potong saldo baru.
     let bersihWatermark: Awaited<ReturnType<typeof cleanVideoWatermark>> | null = null
     let galatWatermark = ''
-    for (let upayaBersih = 0; upayaBersih < 2 && !bersihWatermark; upayaBersih++) {
-      try {
-        bersihWatermark = await cleanVideoWatermark(videoBuf, { bergerak: true, geminiKhusus: true })
-      } catch (e: any) {
-        galatWatermark = String(e?.message || e).slice(0, 200)
-      }
+    // Satu lintasan cleaning saja (logika menu terkunci, samakan Generate
+    // 5b2a5d8): pengulangan penuh kedua = finalisasi menit-menitan.
+    // Gagal/tidak terverifikasi tetap gerbang keras di bawah + Retry
+    // finishing manual tanpa potong baru.
+    try {
+      bersihWatermark = await denganBatasFinalisasi(
+        cleanVideoWatermark(videoBuf, { bergerak: true, geminiKhusus: true }),
+        'bersihkan watermark',
+      )
+    } catch (e: any) {
+      galatWatermark = String(e?.message || e).slice(0, 200)
     }
     if (bersihWatermark) {
       console.log(
@@ -939,13 +987,13 @@ async function prosesScene(
     let peringatanDialog = ''
     if (input.mode === 'dracin' && !finishingUlang) {
       const diharapkan = teksDiharapkanDariVoiceoverDracin(input.scenes[scene.idx]?.voiceover || '')
-      const verifikasi = await verifikasiAudioSceneDracin(videoBuf, batch.user_id, diharapkan)
+      const verifikasi = await denganBatasFinalisasi(verifikasiAudioSceneDracin(videoBuf, batch.user_id, diharapkan), 'verifikasi dialog')
       console.log(`[dracin] scene ${scene.idx + 1} batch ${batch.id} transkrip: "${String(verifikasi.transkrip || '').slice(0, 300)}" diharapkan: "${diharapkan.slice(0, 300)}" ok=${verifikasi.ok}`)
       // Anomali hanya ekor sesudah dialog terakhir: bisukan di
       // finishing + verifikasi transkrip ulang, selesai tanpa
       // generate ulang scene berbayar (pola terbukti Affiliate).
       if (!verifikasi.ok && verifikasi.transkrip) {
-        const bersihEkor = await bersihkanEkorSceneDracin(videoBuf, batch.user_id, diharapkan, verifikasi.transkrip)
+        const bersihEkor = await denganBatasFinalisasi(bersihkanEkorSceneDracin(videoBuf, batch.user_id, diharapkan, verifikasi.transkrip), 'bersihkan ekor dialog')
         if (bersihEkor.ok) {
           videoBuf = bersihEkor.buffer
           console.log(`[dracin] scene ${scene.idx + 1} batch ${batch.id}: ${bersihEkor.catatan}`)
@@ -978,7 +1026,7 @@ async function prosesScene(
     // model) — tidak ada TTS/subtitle/tempel audio.
     let akhirBuf = videoBuf
     if (input.mode !== 'dracin' && input.useFixedVoice && input.scenes[scene.idx]?.voiceover) {
-      const wav = await buatVoiceover(batch.user_id, input.scenes[scene.idx].voiceover, input.voice, input.delivery)
+      const wav = await denganBatasFinalisasi(buatVoiceover(batch.user_id, input.scenes[scene.idx].voiceover, input.voice, input.delivery), 'voice-over')
       let assText: string | undefined
       if (input.subtitle && input.subStyle !== 'none') {
         assText = buatAss(
@@ -989,15 +1037,18 @@ async function prosesScene(
       }
       let music: Buffer | undefined
       if (input.musicUrl) {
-        music = await ambilBuffer(input.musicUrl).catch(() => undefined)
+        music = await denganBatasFinalisasi(ambilBuffer(input.musicUrl, UNDUH_SCENE_TIMEOUT_MS), 'unduh musik').catch(() => undefined)
       }
-      akhirBuf = await tempelSuaraVideo(videoBuf, wav, { assText, music, musicVolume: input.musicVolume })
+      akhirBuf = await denganBatasFinalisasi(tempelSuaraVideo(videoBuf, wav, { assText, music, musicVolume: input.musicVolume }), 'tempel suara')
     }
 
-    // Simpan permanen dicoba ulang: gagal simpan sesaat (R2/disk) tidak
-    // boleh membuang video berbayar yang sudah terunduh. Bila tetap
-    // gagal, catch menandai error rekonsiliasi (usage/job/video_url utuh).
-    const finalUrl = await cobaUlang(3, () => simpanVideo(akhirBuf, 'animasi-batch'), (n) => 1_000 * 2 ** n)
+    // Simpan permanen satu percobaan terbatas 15 detik (storeMedia
+    // sendiri jatuh ke disk bila R2 gagal); pengulangan 3x120 detik
+    // dulu membuat finalisasi menggantung. Gagal simpan tetap error
+    // rekonsiliasi di catch (usage/job/video_url utuh, Retry finishing
+    // tanpa potong baru), video berwatermark tidak pernah disimpan.
+    const finalUrl = await denganBatasFinalisasi(simpanVideo(akhirBuf, 'animasi-batch'), 'simpan hasil')
+    console.log(`[animasi-worker] timing finalisasi scene ${scene.idx + 1} batch ${batch.id} mode=${input.mode}: total=${Date.now() - tMulaiFinalisasiScene}ms`)
     // Watermark sudah gerbang keras di atas; peringatan tersisa hanya
     // dialog yang benar-benar anomali sesudah retry.
     const peringatan = seamDiblur
