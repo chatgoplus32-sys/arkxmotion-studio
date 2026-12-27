@@ -1,6 +1,8 @@
 import { Router, Request, Response, raw } from 'express'
+import { createHash } from 'node:crypto'
 import fs from 'fs'
 import path from 'path'
+import { nexabotSaveJobs, type HasilJobSimpan } from '../lib/nexabotSaveJobs.js'
 import { authenticateToken, AuthRequest } from '../middleware/auth.js'
 import { MAX_UPLOAD_BYTES, resolveMediaType, sniffMediaType, takeUploadSlot } from '../lib/uploadGuards.js'
 import { diskPublicUrl, storeMedia } from '../lib/mediaStorage.js'
@@ -2729,30 +2731,25 @@ router.get('/download/:id', async (req: Request, res: Response) => {
  * (blob:) lalu mengunggahnya kembali ke /r2-upload. Dua kali lintas koneksi
  * member — untuk WAV/video besar ini yang bikin tahap "simpan ke CDN" makan
  * menit-menitan. Di sini file cuma sekali lewat: ARKX Nxbot → VPS → storage.
+ *
+ * Proses ini berjalan sebagai job latar (lihat simpanHasilJob di bawah):
+ * unduh + pembersihan watermark + simpan bisa makan menit-menitan, dan
+ * request HTTP sinkron selama itu diputus Cloudflare sebagai HTTP 524
+ * (insiden 27 Des 2026, video Omni 15 detik gagal simpan di 186 detik).
+ * Fungsi ini karena itu mengembalikan {status, body}, bukan menulis `res`.
+ * `req` di sini snapshot (body/user/host) — kredensial upstream diteruskan
+ * terpisah lewat `auth` dan tidak disimpan di registry job.
  */
-async function simpanHasilJob(
+async function prosesSimpanHasilJob(
   req: AuthRequest,
-  res: Response,
+  auth: ResolvedUpstreamAuth,
+  userId: number,
   jobId: string,
   upstreamUrl: string,
   opts: { kunciSaja?: boolean; cookieSaja?: boolean; pembersih?: 'standar' | 'python' | 'tidak' } = {},
-): Promise<Response | void> {
-  const auth = resolveUpstreamAuth(req, { bacaSaja: true, jobId, kunciSaja: opts.kunciSaja, cookieSaja: opts.cookieSaja })
-  if (jobId && !jobServerBolehDiakses(req, auth, jobId)) {
-    return res.status(404).json({ ok: false, error: 'Job ARKX Nxbot tidak ditemukan untuk akun ini' })
-  }
-  const userId = req.user?.id
-  if (!userId) {
-    return res.status(401).json({ ok: false, error: 'Login dulu untuk menyimpan hasil.' })
-  }
-  if (Object.keys(auth.headers).length === 0) {
-    return res.status(400).json({ ok: false, error: auth.error || 'Missing X-Api-Key / X-Nexabot-Cookie header' })
-  }
-  if (!jobId) {
-    return res.status(400).json({ ok: false, error: 'Missing job id' })
-  }
+): Promise<HasilJobSimpan> {
   if (!takeUploadSlot(userId)) {
-    return res.status(429).json({ ok: false, error: 'Terlalu banyak penyimpanan — coba lagi beberapa menit lagi' })
+    return { status: 429, body: { ok: false, error: 'Terlalu banyak penyimpanan — coba lagi beberapa menit lagi' } }
   }
 
   try {
@@ -2774,17 +2771,20 @@ async function simpanHasilJob(
       // Body HTML (halaman error Cloudflare upstream) jangan diteruskan
       // mentah ke klien — ringkas jadi penanda saja.
       const ringkas = errText.trim().startsWith('<') ? '(respons HTML upstream)' : errText.slice(0, 200)
-      return res.status(upstreamRes.status === 404 ? 404 : 502).json({
-        ok: false,
-        error: `ARKX Nxbot menolak unduhan: HTTP ${upstreamRes.status} ${ringkas}`,
-      })
+      return {
+        status: upstreamRes.status === 404 ? 404 : 502,
+        body: {
+          ok: false,
+          error: `ARKX Nxbot menolak unduhan: HTTP ${upstreamRes.status} ${ringkas}`,
+        },
+      }
     }
 
     const contentType = upstreamRes.headers.get('content-type') || ''
     if (contentType.includes('application/json')) {
       const errText = await upstreamRes.text().catch(() => '')
       const ringkas = errText.trim().startsWith('<') ? '(respons HTML upstream)' : errText.slice(0, 200)
-      return res.status(502).json({ ok: false, error: `ARKX Nxbot tidak mengirim file: ${ringkas}` })
+      return { status: 502, body: { ok: false, error: `ARKX Nxbot tidak mengirim file: ${ringkas}` } }
     }
 
     // Gerbang klaim awal; tipe simpan final dari magic bytes di bawah.
@@ -2800,11 +2800,11 @@ async function simpanHasilJob(
       total += value.byteLength
       if (total > MAX_UPLOAD_BYTES) {
         await reader.cancel().catch(() => {})
-        return res.status(413).json({ ok: false, error: 'Hasil terlalu besar untuk disimpan (maks 200 MB)' })
+        return { status: 413, body: { ok: false, error: 'Hasil terlalu besar untuk disimpan (maks 200 MB)' } }
       }
       chunks.push(Buffer.from(value))
     }
-    if (total === 0) return res.status(502).json({ ok: false, error: 'Hasil kosong' })
+    if (total === 0) return { status: 502, body: { ok: false, error: 'Hasil kosong' } }
 
     // Magic bytes: Content-Type upstream tidak dipercaya untuk penyimpanan
     // permanen (halaman error HTML berlabel video/mp4 tidak boleh tersimpan
@@ -2812,7 +2812,7 @@ async function simpanHasilJob(
     const bufferUnduhan = Buffer.concat(chunks)
     const sniffedHasil = sniffMediaType(bufferUnduhan)
     if (!sniffedHasil) {
-      return res.status(502).json({ ok: false, error: 'Hasil upstream bukan media yang dikenal' })
+      return { status: 502, body: { ok: false, error: 'Hasil upstream bukan media yang dikenal' } }
     }
 
     // Jalur server ARKX Animasi (sama seperti bulk Affiliate Automation):
@@ -2957,14 +2957,131 @@ async function simpanHasilJob(
     } catch { /* notifikasi tidak boleh menggagalkan simpan */ }
     if (markNexabotJobFinished(jobId)) console.log(`[nexabot-local] simpan ${jobId} sukses — kunci lane dilepas`)
     console.log(`[nexabot-local] save ${jobId} → ${stored.storage} ${(bufferHasil.length / 1024 / 1024).toFixed(1)} MB`)
-    return res.status(200).json({ ok: true, url, key: stored.key, storage: stored.storage, bytes: bufferHasil.length, watermark, ...(narasi ? { narasi } : {}) })
+    return { status: 200, body: { ok: true, url, key: stored.key, storage: stored.storage, bytes: bufferHasil.length, watermark, ...(narasi ? { narasi } : {}) } }
   } catch (err: any) {
     const cause = nexabotErrorCause(err)
     console.error(`[nexabot-local] save error:`, err.message, cause ? `(cause: ${cause})` : '')
-    if (res.headersSent) return gagalSetelahHeader(res)
-    return res.status(502).json({ ok: false, error: err.message || 'Simpan hasil gagal' })
+    return { status: 502, body: { ok: false, error: err.message || 'Simpan hasil gagal' } }
   }
 }
+
+/**
+ * Pintu masuk semua route simpan (`/save`, `/veo/save`, dst): validasi
+ * sinkron (login, kepemilikan job, kredensial), lalu daftarkan proses berat
+ * sebagai job latar dan jawab 202 seketika. Klien polling
+ * GET /save-status/:saveId. POST ulang dengan parameter sama idempoten —
+ * job yang sama dikembalikan, dan hasil yang sudah selesai langsung
+ * dijawab seperti respons sinkron lama.
+ */
+async function simpanHasilJob(
+  req: AuthRequest,
+  res: Response,
+  jobId: string,
+  upstreamUrl: string,
+  opts: { kunciSaja?: boolean; cookieSaja?: boolean; pembersih?: 'standar' | 'python' | 'tidak' } = {},
+): Promise<Response | void> {
+  const userId = req.user?.id
+  if (!userId) {
+    return res.status(401).json({ ok: false, error: 'Login dulu untuk menyimpan hasil.' })
+  }
+  if (!jobId) {
+    return res.status(400).json({ ok: false, error: 'Missing job id' })
+  }
+  const auth = resolveUpstreamAuth(req, { bacaSaja: true, jobId, kunciSaja: opts.kunciSaja, cookieSaja: opts.cookieSaja })
+  if (!jobServerBolehDiakses(req, auth, jobId)) {
+    return res.status(404).json({ ok: false, error: 'Job ARKX Nxbot tidak ditemukan untuk akun ini' })
+  }
+  if (Object.keys(auth.headers).length === 0) {
+    return res.status(400).json({ ok: false, error: auth.error || 'Missing X-Api-Key / X-Nexabot-Cookie header' })
+  }
+
+  const body = (req.body ?? {}) as Record<string, unknown>
+  const kunciIdempoten = createHash('sha256')
+    .update(JSON.stringify([
+      userId,
+      upstreamUrl,
+      body.filename ?? null,
+      body.narasi ?? null,
+      body.narasiStyle ?? null,
+      body.narasiAudioMode ?? null,
+      body.narasiModel ?? null,
+      body.aspect_ratio ?? null,
+      opts.pembersih ?? 'standar',
+      !!opts.kunciSaja,
+      !!opts.cookieSaja,
+    ]))
+    .digest('hex')
+
+  // Snapshot minimal untuk job latar: body + identitas + host publik.
+  // Header kredensial (Authorization/cookie/API key) TIDAK ikut disimpan.
+  const snapshotReq = {
+    body: { ...body },
+    user: req.user,
+    secure: req.secure,
+    headers: {
+      host: req.headers.host,
+      'x-forwarded-host': req.headers['x-forwarded-host'],
+      'x-forwarded-proto': req.headers['x-forwarded-proto'],
+    },
+  } as unknown as AuthRequest
+
+  let job: ReturnType<typeof nexabotSaveJobs.start>['job']
+  let created: boolean
+  try {
+    ;({ job, created } = nexabotSaveJobs.start({
+      key: kunciIdempoten,
+      userId,
+      run: () => prosesSimpanHasilJob(snapshotReq, auth, userId, jobId, upstreamUrl, opts),
+    }))
+  } catch (err: any) {
+    return res.status(429).json({ ok: false, error: err?.message || 'Antrean simpan hasil sedang penuh' })
+  }
+  if (job.status === 'done' && job.result) {
+    return res.status(job.result.status).json(job.result.body)
+  }
+  console.log(
+    `[nexabot-local] save ${jobId} ${created ? 'didaftarkan' : 'sudah berjalan'} sebagai job latar ${job.id} (${job.status})`,
+  )
+  return res.status(202).json({
+    ok: true,
+    processing: true,
+    save_id: job.id,
+    save_status: job.status,
+  })
+}
+
+// Status job simpan latar. Terikat pemilik; 404 berarti job tidak ada
+// (mis. server restart di tengah pembersihan) — klien mendaftar ulang.
+router.get('/save-status/:id', authenticateToken, (req: AuthRequest, res: Response) => {
+  const userId = req.user?.id
+  if (!userId) {
+    return res.status(401).json({ ok: false, error: 'Login dulu untuk menyimpan hasil.' })
+  }
+  const job = nexabotSaveJobs.get(String(req.params.id || ''), userId)
+  if (!job) {
+    return res.status(404).json({
+      ok: false,
+      code: 'save_job_not_found',
+      error: 'Job simpan tidak ditemukan (server mungkin restart) — simpan diulang otomatis',
+    })
+  }
+  if (job.status === 'queued' || job.status === 'running') {
+    return res.status(200).json({
+      ok: true,
+      processing: true,
+      save_id: job.id,
+      save_status: job.status,
+      created_at: job.createdAt,
+      updated_at: job.updatedAt,
+    })
+  }
+  const hasil = job.result ?? { status: 502, body: { ok: false, error: 'Simpan hasil gagal' } }
+  return res.status(hasil.status).json({
+    ...hasil.body,
+    save_id: job.id,
+    save_status: job.status,
+  })
+})
 
 router.post('/save/:id', authenticateToken, async (req: AuthRequest, res: Response) => {
   const jobId = String(req.params.id || '')

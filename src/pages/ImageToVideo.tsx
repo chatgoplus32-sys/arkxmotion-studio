@@ -4715,7 +4715,13 @@ export default function ImageToVideoPage() {
                 setStatus((s) => ({ ...s, pct: 90, text: isNexavidsModel ? 'Menyimpan hasil...' : 'Membersihkan watermark & menyimpan hasil...' }))
                 addLog(isNexavidsModel ? `[3/3] 📤 Menyimpan hasil permanen ke CDN (ARKXVids tanpa watermark, simpan langsung)...` : `[3/3] 📤 Menyimpan hasil permanen ke CDN (termasuk pembersihan watermark di server)...`, 'info', 'nexabot')
                 const saved = await saveNexabotResult(jobId, auth, hasilName, isVeo ? `/veo/save/${jobId}` : isPremiumWebModel ? `/premium-web/save/${jobId}` : isHappywanModel ? `/happywan/save/${jobId}` : isSeedance25FlashModel ? `/seedance25flash/save/${jobId}` : isNexavidsModel ? `/nexavids/save/${jobId}` : undefined,
-                  isNexavidsModel ? { aspectRatio: ratio } : undefined)
+                  {
+                    ...(isNexavidsModel ? { aspectRatio: ratio } : {}),
+                    // Simpan berjalan sebagai job latar di server (anti
+                    // HTTP 524): beri tanda hidup tiap 30 detik supaya
+                    // pembersihan watermark yang lama tidak dikira macet.
+                    onProgress: (detik) => addLog(`⏳ Masih membersihkan & menyimpan di server (${detik}s) — job sehat, jangan generate ulang...`, 'debug', 'nexabot'),
+                  })
                 if (saved.ok && saved.url) {
                   setStatus((s) => ({ ...s, pct: 100, text: '✅ Selesai!' }))
                   addLog(`[3/3] 📤 Hasil tersimpan permanen ✓`, 'success', 'nexabot')

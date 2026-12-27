@@ -2088,6 +2088,78 @@ export async function downloadNexabotResult(
  * bisa makan menit-menitan. Di sini server yang menarik hasil dari ARKX Nxbot dan
  * menuliskannya ke R2/disk, jadi member hanya menunggu satu arah.
  */
+export type HasilPollSimpanNexabot =
+  | { kind: 'done'; data: any }
+  | { kind: 'failed'; error: string }
+  | { kind: 'restart' }
+  | { kind: 'timeout'; error: string }
+
+/**
+ * Polling status job simpan latar di server (GET /save-status/:id).
+ *
+ * Simpan hasil sekarang async: POST /save menjawab 202 + save_id seketika,
+ * server mengunduh + membersihkan watermark + menyimpan di latar, dan
+ * fungsi ini menunggu hasilnya. Dulu semuanya sinkron dalam satu request
+ * dan Cloudflare memutusnya sebagai HTTP 524 setelah ~100 detik tanpa
+ * respons (insiden 27 Des 2026) — polling pendek seperti ini tidak pernah
+ * menabrak batas itu.
+ *
+ * - 404 `save_job_not_found` (server restart/deploy di tengah jalan) →
+ *   `restart`: pemanggil mendaftarkan ulang simpan-nya, hasil upstream
+ *   masih bisa diunduh jadi aman.
+ * - Gangguan sesaat saat polling (5xx/524/jaringan) ditunggu, bukan
+ *   menggagalkan simpan yang sedang berjalan di server.
+ */
+export async function pollNexabotSaveStatus(
+  saveId: string,
+  appToken: string,
+  deps?: {
+    fetchImpl?: typeof fetch
+    sleep?: (ms: number) => Promise<void>
+    now?: () => number
+    deadlineMs?: number
+    onProgress?: (detikBerjalan: number) => void
+  },
+): Promise<HasilPollSimpanNexabot> {
+  const fetchImpl = deps?.fetchImpl ?? fetch
+  const sleep = deps?.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)))
+  const now = deps?.now ?? Date.now
+  const deadlineMs = deps?.deadlineMs ?? 45 * 60 * 1000
+  const mulai = now()
+  let progressTerakhir = 0
+  for (;;) {
+    const berjalanMs = now() - mulai
+    if (berjalanMs >= deadlineMs) {
+      return {
+        kind: 'timeout',
+        error: `Simpan di server belum selesai setelah ${Math.round(deadlineMs / 60000)} menit — hasil tetap diproses server, cek Hasil Saya sebentar lagi`,
+      }
+    }
+    try {
+      const res = await fetchImpl(`${NEXABOT_BASE}/save-status/${encodeURIComponent(saveId)}`, {
+        headers: { Authorization: `Bearer ${appToken}` },
+      })
+      const data = await res.json().catch(() => null)
+      if (res.status === 404 && data?.code === 'save_job_not_found') {
+        return { kind: 'restart' }
+      }
+      if (data?.ok && data?.url) return { kind: 'done', data }
+      if (data?.save_status === 'failed' || (data?.ok === false && res.status < 500)) {
+        return { kind: 'failed', error: data?.error || `Simpan gagal: HTTP ${res.status}` }
+      }
+      // processing / antre, atau gangguan sesaat (5xx/524): tunggu lalu poll lagi.
+    } catch {
+      // Jaringan sesaat putus: job di server tidak terpengaruh, poll lagi.
+    }
+    const detik = Math.floor((now() - mulai) / 1000)
+    if (deps?.onProgress && detik >= 30 && detik - progressTerakhir >= 30) {
+      progressTerakhir = detik
+      deps.onProgress(detik)
+    }
+    await sleep(now() - mulai < 60_000 ? 2000 : 5000)
+  }
+}
+
 export async function saveNexabotResult(
   jobId: string,
   authOverride: NexabotAuth | string,
@@ -2096,7 +2168,7 @@ export async function saveNexabotResult(
   path?: string,
   /** Narasi affiliate: teks script+CTA + gaya campaign. Berorang =
    *  dialog asli Omni dipertahankan server; POV = voiceover native Omni dipertahankan. */
-  opts?: { narasi?: string; narasiStyle?: string; narasiAudioMode?: string; narasiModel?: string; aspectRatio?: string }
+  opts?: { narasi?: string; narasiStyle?: string; narasiAudioMode?: string; narasiModel?: string; aspectRatio?: string; onProgress?: (detikBerjalan: number) => void }
 ): Promise<{ ok: boolean; url?: string; error?: string; watermark?: { applied: boolean; via: string; terverifikasi?: boolean; peringatan?: string }; narasi?: { applied: boolean; sumber?: string; reason?: string; anomali?: boolean; tiketRetry?: number } }> {
   const auth = fillAuthFromStorage(normalizeAuth(authOverride))
   const { apiKey, cookies } = normalizeValues(auth)
@@ -2106,19 +2178,42 @@ export async function saveNexabotResult(
     const appToken = await getAppAuthToken()
     if (!appToken) return { ok: false, error: 'Sesi berakhir — login ulang untuk menyimpan hasil.' }
 
-    const res = await fetch(`${NEXABOT_BASE}${path ?? `/save/${jobId}`}`, {
-      method: 'POST',
-      headers: {
-        ...authHeaders(auth),
-        Authorization: `Bearer ${appToken}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({ filename: filename || undefined, narasi: opts?.narasi || undefined, narasiStyle: opts?.narasiStyle || undefined, narasiAudioMode: opts?.narasiAudioMode || undefined, narasiModel: opts?.narasiModel || undefined, aspect_ratio: opts?.aspectRatio || undefined }),
-    })
+    // POST /save mendaftarkan job simpan latar dan menjawab 202 + save_id
+    // (server lama yang masih sinkron menjawab URL langsung — keduanya
+    // ditangani). Bila server restart di tengah pembersihan, status job
+    // hilang (404) dan simpan didaftarkan ulang, maks 3 kali.
+    let data: any = null
+    let statusTerakhir = 0
+    for (let percobaan = 0; percobaan < 3; percobaan++) {
+      const res = await fetch(`${NEXABOT_BASE}${path ?? `/save/${jobId}`}`, {
+        method: 'POST',
+        headers: {
+          ...authHeaders(auth),
+          Authorization: `Bearer ${appToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ filename: filename || undefined, narasi: opts?.narasi || undefined, narasiStyle: opts?.narasiStyle || undefined, narasiAudioMode: opts?.narasiAudioMode || undefined, narasiModel: opts?.narasiModel || undefined, aspect_ratio: opts?.aspectRatio || undefined }),
+      })
+      statusTerakhir = res.status
+      data = await res.json().catch(() => null)
+      if (res.status === 202 && data?.processing && data?.save_id) {
+        const poll = await pollNexabotSaveStatus(String(data.save_id), appToken, {
+          onProgress: opts?.onProgress,
+        })
+        if (poll.kind === 'restart') {
+          if (percobaan === 2) {
+            return { ok: false, error: 'Server restart berulang saat menyimpan hasil — coba simpan lagi sebentar lagi' }
+          }
+          continue
+        }
+        if (poll.kind !== 'done') return { ok: false, error: poll.error }
+        data = poll.data
+      }
+      break
+    }
 
-    const data = await res.json().catch(() => null)
-    if (!res.ok || !data?.ok || !data?.url) {
-      return { ok: false, error: data?.error || `Simpan gagal: HTTP ${res.status}` }
+    if (!data?.ok || !data?.url) {
+      return { ok: false, error: data?.error || `Simpan gagal: HTTP ${statusTerakhir}` }
     }
     // Server relay membersihkan watermark video sebelum menyimpan (jalur yang
     // sama dengan bulk Affiliate Automation) — TAPI pembersih server bisa

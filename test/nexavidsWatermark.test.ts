@@ -6,7 +6,10 @@
 //  1. Buffer hasil benar-benar lewat pipeline; output pipeline yang dipakai.
 //  2. Pipeline gagal (exit ≠ 0 / tidak ada output) → buffer ASLI kembali,
 //     applied=false + alasan — simpan tidak pernah menggantung.
-//  3. Route simpan NexaVids meminta pembersih 'python' dengan fallback standar.
+//  3. Kebijakan 27 Des 2026: yang ber-watermark hanya Omni Flash 1.2
+//     (pembersih standar) dan premium-web (pipeline python); Veo/NexaVids/
+//     HappyWAN/Seedance bersih dari upstream dan disimpan langsung
+//     (pembersih: 'tidak') — membersihkannya hanya memicu HTTP 524.
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, readFileSync, writeFileSync, existsSync } from 'node:fs'
@@ -51,18 +54,19 @@ test('pipeline gagal: buffer asli kembali dengan alasan, bukan throw', async () 
   }
 })
 
-test('segel sumber: simpan NexaVids memakai pembersih python + fallback standar', () => {
+test('segel sumber: hanya Omni + premium-web dibersihkan, model lain simpan langsung', () => {
   const route = readFileSync(new URL('../server/routes/nexabot.ts', import.meta.url), 'utf8')
-  assert.match(route, /pembersih: 'python'/, 'route simpan NexaVids harus meminta pipeline python')
+  // Fallback pembersih standar tetap ada untuk jalur yang membersihkan.
   assert.match(route, /cleanVideoWithPython\(bufferHasil\)/)
-  assert.match(route, /bersih = await cleanVideoIfVideo\(bufferHasil, mimeType, ext(?:,|\))/, 'fallback pembersih standar tetap ada')
-  // NexaVids dan HappyWAN yang meminta pembersih python (kasus nyata
-  // 20 Des 2026: pembersih standar tercatat gemini-exact pada frame 480p
-  // HappyWAN, tapi logo masih terlihat — pipeline python yang membersihkan).
-  assert.ok(route.includes("/api/v1/premium/${jobId}/download`, { kunciSaja: true, pembersih: 'python' }"), 'simpan HappyWAN harus meminta pembersih python')
-  assert.ok(route.includes("/api/premium/jobs/${jobId}/download`, { cookieSaja: true, pembersih: 'python' }"), 'simpan premium-web (HappyWAN 45s/Seedance) harus meminta pembersih python yang sama')
-  // 4 sejak 23 Des 2026: Seedance 2.5 Flash juga lewat API Premium resmi.
+  assert.match(route, /bersih = await cleanVideoIfVideo\(bufferHasil, sniffedHasil\.mimeType, sniffedHasil\.ext, \{/, 'fallback pembersih standar tetap ada')
+  // Premium-web (HappyWan 45s/Seedance jalur web) tetap pipeline python:
+  // pembersih standar tercatat gemini-exact pada frame 480p tapi logo
+  // masih terlihat (kasus nyata 20 Des 2026).
+  assert.ok(route.includes("/api/premium/jobs/${jobId}/download`, { cookieSaja: true, pembersih: 'python' }"), 'simpan premium-web harus meminta pembersih python')
+  assert.equal((route.match(/pembersih: 'python'/g) || []).length, 1)
+  // Veo, NexaVids, HappyWAN, Seedance 2.5 Flash: bersih dari upstream,
+  // simpan langsung tanpa pembersihan (anti HTTP 524, 27 Des 2026).
+  assert.equal((route.match(/pembersih: 'tidak'/g) || []).length, 4)
   assert.ok(route.includes("/seedance25flash/save/:id"), 'route simpan Seedance 2.5 Flash ada')
-  assert.equal((route.match(/pembersih: 'python'/g) || []).length, 4)
   assert.ok(existsSync(new URL('../server/lib/watermarkPython.ts', import.meta.url)))
 })
