@@ -15,12 +15,13 @@ import { restoreMotionAudio } from '@/lib/motionAudio'
 // dimuat — galeri tidak butuh mesin itu sampai member menekan tombolnya.
 import { cleanupPathLabel, type CleanupVia } from '@/lib/watermark-labels'
 import { isLowConfidenceRejection } from '@/lib/watermark-engine'
+import { fetchNexabotActivityResults } from '@/lib/nexabotActivityResults'
 import { useToastStore } from '@/stores/toastStore'
 import { useAuthStore } from '@/stores/authStore'
 import { cn } from '@/lib/utils'
 
 type AssetKind = 'image' | 'video' | 'audio'
-type StoreId = 'results' | 'upscaler' | 'editimage' | 'createpulse' | 'dracin-server'
+type StoreId = 'results' | 'upscaler' | 'editimage' | 'createpulse' | 'dracin-server' | 'nexabot-server'
 type KindFilter = 'all' | AssetKind
 
 interface AssetRef {
@@ -377,7 +378,7 @@ export default function AssetsPage() {
   const sync = useCallback(() => {
     const lokal = collectAssets()
     setAssets((prev) => {
-      const server = prev.filter((a) => a.refs.some((r) => r.store === 'dracin-server'))
+      const server = prev.filter((a) => a.refs.some((r) => r.store === 'dracin-server' || r.store === 'nexabot-server'))
       const kunciLokal = new Set(lokal.map((a) => a.key))
       return [...server.filter((a) => !kunciLokal.has(a.key)), ...lokal]
     })
@@ -453,6 +454,41 @@ export default function AssetsPage() {
           return [...server, ...prev.filter((a) => !kunciServer.has(a.key) && !a.refs.some((r) => r.store === 'dracin-server'))]
         })
       } catch { /* Hasil Saya lokal tetap tampil */ }
+    })()
+    return () => { batal = true }
+  }, [])
+
+  // Hasil job antrean global (Admin/member, semua model) hidup di server,
+  // bukan localStorage — tanpa ini job selesai hanya tampil di Riwayat
+  // Generate. Job lama yang sudah selesai ikut tampil karena activity
+  // membaca riwayat job user dari DB, bukan data manual.
+  useEffect(() => {
+    let batal = false
+    void (async () => {
+      const hasilServer = await fetchNexabotActivityResults()
+      if (batal || hasilServer.length === 0) return
+      const map = new Map<string, AssetItem>()
+      for (const r of hasilServer) {
+        mergeAsset(map, {
+          url: r.url, kind: r.kind,
+          title: r.model, prompt: '',
+          source: 'Antrean Server', provider: 'ARKX Nxbot', model: r.model,
+          createdAt: r.createdAt,
+        }, { store: 'nexabot-server', id: r.id, url: r.url })
+      }
+      const server = [...map.values()]
+      setAssets((prev) => {
+        const kunciServer = new Set(server.map((a) => a.key))
+        const gabung = [...server, ...prev.filter((a) => !kunciServer.has(a.key) && !a.refs.some((r) => r.store === 'nexabot-server'))]
+        return gabung.sort((a, b) => {
+          const ta = a.createdAt ? Date.parse(a.createdAt) : NaN
+          const tb = b.createdAt ? Date.parse(b.createdAt) : NaN
+          if (Number.isFinite(ta) && Number.isFinite(tb) && ta !== tb) return tb - ta
+          if (Number.isFinite(ta) && !Number.isFinite(tb)) return -1
+          if (!Number.isFinite(ta) && Number.isFinite(tb)) return 1
+          return a.order - b.order
+        })
+      })
     })()
     return () => { batal = true }
   }, [])

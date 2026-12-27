@@ -13,6 +13,7 @@ import {
   type CompletedResult,
   type ResumeFailure,
 } from '@/lib/backgroundTasks'
+import { fetchNexabotActivityResults } from '@/lib/nexabotActivityResults'
 import { cn } from '@/lib/utils'
 
 const PAGE_META: Record<ActiveTask['page'], { href: string; label: string; icon: typeof Video }> = {
@@ -99,6 +100,23 @@ export function GenerationIndicator() {
     setResults(getResults().slice(0, RESULT_LIMIT))
     setFailures(getResumeFailures())
     setNow(Date.now())
+    // Hasil antrean global hidup di server, bukan localStorage: gabung
+    // supaya panel tidak kosong untuk job Admin/member jalur server.
+    void fetchNexabotActivityResults().then((server) => {
+      if (server.length === 0) return
+      setResults((prev) => {
+        const kunci = new Set(prev.map((r) => r.url))
+        const tambahan: CompletedResult[] = server
+          .filter((r) => !kunci.has(r.url))
+          .map((r) => ({
+            id: r.id, url: r.url, prompt: 'Antrean server', date: r.createdAt,
+            page: 'image-to-video' as const, kind: r.kind, provider: 'ARKX Nxbot', model: r.model,
+          }))
+        return [...prev, ...tambahan]
+          .sort((a, b) => Date.parse(b.date) - Date.parse(a.date))
+          .slice(0, RESULT_LIMIT)
+      })
+    })
   }, [])
 
   useEffect(() => {

@@ -3,7 +3,7 @@
 // Job yang sudah disubmit tidak pernah dipindah session di sini.
 import crypto from 'node:crypto'
 import db from '../db.js'
-import { getSession, listSessions, setHealth, type SessionView } from './nexabotSessionManager.js'
+import { getSession, listSessions, markSessionSuccess, setHealth, type SessionView } from './nexabotSessionManager.js'
 import { recordSessionUsage } from './nexabotUpstreamUsage.js'
 import { DISK_FILE_BASE, storeMedia } from './mediaStorage.js'
 import { sniffMediaType } from './uploadGuards.js'
@@ -446,6 +446,7 @@ async function routeOneJob(dilewati: number[]): Promise<boolean | 'skip'> {
         const storedUrl = await persistSynchronousResult(result.resultUrl)
         if (usageId) consumeChargeTicket(usageId, `sync-${job.id}`)
         markState(job.id, 'COMPLETED', { resultUrl: storedUrl, creditsCharged: charged })
+        try { markSessionSuccess(session.id) } catch { /* observability tidak boleh menggagalkan hasil */ }
         releaseSessionLock(session.id, token)
         return true
       }

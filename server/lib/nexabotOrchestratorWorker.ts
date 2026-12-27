@@ -6,7 +6,7 @@ import { markState, queueMaxWaitMs, type GlobalJob } from './nexabotGlobalQueue.
 import { laneKeyForCredential, routeNextJob } from './nexabotMultiSessionRouter.js'
 import { markNexabotJobFinished, touchNexabotJob } from '../../shared/nexabotProxy.js'
 import { runHealthChecks } from './nexabotSessionHealth.js'
-import { getSession, listSessions, setHealth } from './nexabotSessionManager.js'
+import { getSession, listSessions, markSessionSuccess, setHealth } from './nexabotSessionManager.js'
 import { lockForJob, recoverStaleLocks, releaseSessionLock, renewSessionLock } from './nexabotSessionLock.js'
 import { browserAdapter } from './nexabotBrowserAdapter.js'
 import { apiAdapter } from './nexabotApiAdapter.js'
@@ -320,6 +320,9 @@ async function doPollInFlightJobs(): Promise<number> {
         // apalagi lane-nya sudah diisi job berikutnya (activeJobs 2-3
         // per session adalah gejala counter ini, bukan render dobel).
         if (!row.upstream_done_at) markState(row.id, 'PROCESSING', { upstreamDoneAt: Date.now() })
+        // Sukses upstream tercatat di session: kartu admin tidak lagi
+        // menampilkan error lama sebagai keadaan sekarang.
+        try { markSessionSuccess(session.id) } catch { /* observability tidak boleh menggagalkan hasil */ }
         // Upstream sudah selesai: akun bebas SEKARANG. Lepas lane + dispatch
         // job berikutnya sebelum finalisasi (unduh/watermark bisa menit-an);
         // hasil job ini tetap bisa diunduh lewat session yang sama walau

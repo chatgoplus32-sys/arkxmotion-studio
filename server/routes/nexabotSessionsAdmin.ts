@@ -124,6 +124,7 @@ router.get('/health-summary', (_req, res: Response) => {
     healthStatus: session.healthStatus,
     lastErrorCode: session.lastErrorCode,
     lastErrorAt: session.lastErrorAt,
+    lastSuccessAt: session.lastSuccessAt,
     enabled: session.enabled,
     paused: session.paused,
     ...sessionStats(session.id, session.verifiedConcurrencyLimit),

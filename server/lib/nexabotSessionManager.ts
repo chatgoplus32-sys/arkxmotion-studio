@@ -114,6 +114,16 @@ export function getSession(id: string): StoredSession | null {
 export function listSessions(): SessionView[] {
   syncSessionsFromPool()
   const rows = db.prepare('SELECT * FROM nexabot_session ORDER BY id').all() as any[]
+  // Sukses lama sebelum markSessionSuccess ada: turunkan dari job selesai
+  // terakhir per session supaya kartu admin jujur tanpa ubah data manual.
+  let suksesTerakhir = new Map<string, number>()
+  try {
+    const jobRows = db.prepare(
+      `SELECT session_id, MAX(completed_at) AS terakhir FROM nexabot_global_job
+       WHERE queue_status = 'COMPLETED' AND session_id IS NOT NULL GROUP BY session_id`,
+    ).all() as any[]
+    suksesTerakhir = new Map(jobRows.map((r) => [String(r.session_id), Number(r.terakhir) || 0]))
+  } catch { /* tabel job belum ada di DB uji lama */ }
   return rows.map((row) => {
     const credentials = decode(row)
     return {
@@ -127,7 +137,7 @@ export function listSessions(): SessionView[] {
       enabled: !!row.enabled,
       paused: !!row.paused,
       lastAuthenticatedAt: row.last_authenticated_at ?? null,
-      lastSuccessAt: row.last_success_at ?? null,
+      lastSuccessAt: Math.max(Number(row.last_success_at) || 0, suksesTerakhir.get(row.id) || 0) || null,
       lastErrorAt: row.last_error_at ?? null,
       lastErrorCode: row.last_error_code ?? null,
       credentialFingerprint: credentialFingerprint(credentials.secret || credentials.apiKey),
@@ -146,6 +156,20 @@ export function setHealth(id: string, status: string, code?: string): void {
   // menampilkan penyebab terakhir walau session sekarang sehat.
   db.prepare('UPDATE nexabot_session SET health_status = ?, updated_at = ? WHERE id = ?')
     .run(status, Date.now(), id)
+}
+
+/**
+ * Catat job sukses di session ini. Dulu last_success_at tidak pernah
+ * ditulis siapa pun (hanya dibaca), jadi kartu admin selalu "Sukses
+ * terakhir —" dan error lama terlihat seperti keadaan sekarang walau
+ * job terus selesai. Error terakhir tidak dihapus: riwayat tetap ada,
+ * tampilan membandingkan waktunya.
+ */
+export function markSessionSuccess(id: string): void {
+  const now = Date.now()
+  db.prepare(
+    'UPDATE nexabot_session SET last_success_at = ?, health_status = ?, updated_at = ? WHERE id = ?',
+  ).run(now, 'VALID', now, id)
 }
 
 export function setAvailability(id: string, enabled: boolean, paused: boolean): void {

@@ -134,7 +134,7 @@ export default function AdminNexabotSessions() {
                 <dt className="text-muted-foreground">Job aktif</dt><dd className="font-semibold">{session?.activeJobs ?? 0}</dd>
                 <dt className="text-muted-foreground">Selesai / gagal</dt><dd className="font-semibold">{session?.completedJobs ?? 0} / <span className="text-red-300">{session?.failedJobs ?? 0}</span></dd>
                 <dt className="text-muted-foreground">Sukses terakhir</dt><dd className="flex items-center gap-1"><Clock className="h-3 w-3" /> {waktu(session?.lastSuccessAt ?? null)}</dd>
-                <dt className="text-muted-foreground">Error terakhir</dt><dd className="text-amber-300">{session?.lastErrorCode || '—'}</dd>
+                <dt className="text-muted-foreground">Error terakhir</dt><dd className="text-amber-300">{session?.lastErrorCode ? `${session.lastErrorCode}${session.lastSuccessAt && session.lastErrorAt && session.lastSuccessAt > session.lastErrorAt ? ' (sudah pulih)' : ''}` : '—'}</dd>
                 <dt className="text-muted-foreground">Sidik jari akun</dt><dd className="font-mono text-[11px]">{session?.credentialFingerprint || '—'}</dd>
                 <dt className="text-muted-foreground">Status sesi</dt>
                 <dd className="flex items-center gap-1">
