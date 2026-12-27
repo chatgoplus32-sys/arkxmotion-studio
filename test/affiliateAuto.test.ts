@@ -2458,7 +2458,10 @@ test('regresi 27 Des 2026: kata script Affiliate mudah semua, validator ketat, r
   }
   const tingkat = [1, 2, 3].map((t) => dialogSederhanaAffiliate({ ...lama, varian, durasiDetik: 15, seed: 3, tingkat: t, ...produkKaya }))
   const kataTingkat = tingkat.map((d) => hitungKataAffiliate(`${d.script} ${d.cta}`))
-  assert.ok(kataTingkat[0] >= 22 && kataTingkat[0] <= 25, `retry 1 terstruktur ${kataTingkat[0]} kata`)
+  // Retry 1 wajib beda + lebih pendek dari template penuh 22-25 kata:
+  // bukti live 27 Des 2026 retry 1 identik attempt awal membuat sapaan
+  // karangan berulang. Tetap terstruktur (hook+detail+varian+CTA).
+  assert.ok(kataTingkat[0] >= 19 && kataTingkat[0] <= 24, `retry 1 terstruktur ${kataTingkat[0]} kata`)
   assert.ok(kataTingkat[1] <= kataTingkat[0], `retry 2 tidak lebih panjang: ${kataTingkat}`)
   assert.ok(kataTingkat[2] >= 16 && kataTingkat[2] < kataTingkat[0], `retry 3 tetap terstruktur: ${kataTingkat}`)
   for (const d of tingkat) {
@@ -2467,4 +2470,35 @@ test('regresi 27 Des 2026: kata script Affiliate mudah semua, validator ketat, r
     assert.ok(d.script.indexOf('Kaos Hitam') < d.script.indexOf('Kaos Putih'), 'retry varian berurutan')
     assert.equal(d.cta, 'Klik keranjang sekarang jangan sampai habis.')
   }
+})
+
+test('regresi live 27 Des 2026 Varian42: retry 1 beda+lebih pendek dari attempt awal, CTA sekali, audit halo/81% ditolak', async () => {
+  const { dialogSederhanaAffiliate, dialogTerstrukturAffiliate, hitungKataAffiliate, ctaAffiliate } = await import('../shared/affiliatePov.ts')
+  const { alasanTranskripAffiliate } = await import('../server/lib/affiliateNarasi.ts')
+  const script = 'Awas salah ambil Kaos denim ini! Cocok buat jalan santai, bahan semi katun. Terus lanjut Kaos abu abu.'
+  const varian = ['Kaos denim', 'Kaos abu abu']
+  const awal = `${script} ${ctaAffiliate(15)}`
+  const tingkat = [1, 2, 3].map((t) => dialogSederhanaAffiliate({
+    script, cta: '', varian, gaya: 'Review Santai ala Pengguna',
+    namaProduk: 'Kaos pocket saku MBN pria semi katun premium',
+    durasiDetik: 15, seed: 42, tingkat: t,
+  }))
+  for (const [i, d] of tingkat.entries()) {
+    const dialog = dialogTerstrukturAffiliate({
+      script: d.script, cta: d.cta, varian, durasiDetik: 15, seed: 42,
+      tingkatSederhana: i + 1, namaProduk: 'Kaos pocket saku MBN pria semi katun premium',
+    })
+    assert.equal(dialog, `${d.script} ${d.cta}`, `dialog retry ${i + 1} dikutip apa adanya, sama dengan yang diaudit`)
+    assert.equal(dialog.split('Klik keranjang sekarang jangan sampai habis').length - 1, 1, 'CTA tepat sekali')
+    assert.notEqual(dialog, awal, `retry ${i + 1} tidak identik attempt awal`)
+  }
+  assert.ok(hitungKataAffiliate(`${tingkat[0].script} ${tingkat[0].cta}`) < hitungKataAffiliate(awal), 'retry 1 lebih pendek dari attempt awal')
+  // Audit tidak dilemahkan: sapaan karangan + cakupan 81-83% tetap anomali,
+  // transkrip persis script lolos.
+  assert.match(alasanTranskripAffiliate(`Halo ${awal}`, awal, { ketat: true })!, /sapaan karangan/)
+  assert.match(
+    alasanTranskripAffiliate('Awas salah ambil Kaos denim ini cocok jalan santai Terus lanjut Kaos abu abu Klik keranjang sekarang jangan sampai habis', awal, { ketat: true })!,
+    /cakupan urutan 8[13]%.*4 kata script hilang/,
+  )
+  assert.equal(alasanTranskripAffiliate(awal, awal, { ketat: true }), null)
 })

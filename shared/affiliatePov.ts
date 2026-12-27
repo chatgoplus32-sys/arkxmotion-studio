@@ -1338,13 +1338,19 @@ export function normalisasiTemplateDialogAffiliate(opts: {
   kategoriProduk?: string
   seed?: number
 }): HasilNormalisasiTemplateAffiliate {
-  const salahAwal = validasiTemplateDialogAffiliate(opts)
+  // CTA kosong/salah diisi frasa wajib DULU sebelum validasi: CTA tidak
+  // boleh bergantung field AI/manual, dan script yang sebenarnya valid
+  // tidak boleh dibangun ulang template hanya karena CTA-nya kosong
+  // (bangun ulang bisa gagal validasi sendiri, mis. varian "abu abu").
+  const ctaAwal = String(opts.cta || '').replace(/\s+/g, ' ').trim()
+  const ctaWajib = ctaAffiliate(opts.durasiDetik)
+  const salahAwal = validasiTemplateDialogAffiliate({ ...opts, cta: ctaWajib })
   const awal = {
     hook: String(opts.hook || '').replace(/\s+/g, ' ').trim(),
     script: String(opts.script || '').replace(/\s+/g, ' ').trim(),
-    cta: String(opts.cta || '').replace(/\s+/g, ' ').trim(),
+    cta: ctaWajib,
   }
-  if (!salahAwal.length) return { ...awal, dinormalisasi: false, salahAwal, salahAkhir: [] }
+  if (!salahAwal.length) return { ...awal, dinormalisasi: ctaAwal !== ctaWajib, salahAwal, salahAkhir: [] }
   const varian = parseVarianProdukAffiliate(opts.varian)
   const kalimatPertama = awal.script.match(/(?:[^.!?]|\.(?=\d))+[.!?…]?/)?.[0]?.trim() || ''
   const hookLama = awal.hook || kalimatPertama
@@ -1415,15 +1421,12 @@ export function dialogSederhanaAffiliate(opts: {
   const varian = parseVarianProdukAffiliate(opts.varian)
   const durasi = [5, 10, 15].includes(Number(opts.durasiDetik)) ? Number(opts.durasiDetik) : 15
   const cta = ctaAffiliate(durasi)
-  if (tingkat === 1) {
-    const normal = normalisasiTemplateDialogAffiliate({
-      script: opts.script, cta, varian, gaya: opts.gaya,
-      durasiDetik: durasi, seed: opts.seed, namaProduk: opts.namaProduk,
-      deskripsiProduk: opts.deskripsiProduk, kategoriProduk: opts.kategoriProduk,
-    })
-    const bersih = buangSapaanAffiliate(normal.script)
-    return { hook: buangSapaanAffiliate(normal.hook) || bersih, script: bersih, cta }
-  }
+  // Tingkat 1 WAJIB beda + lebih sederhana dari attempt awal. Bukti live
+  // 27 Des 2026: tingkat 1 lama = normalisasi script yang sudah valid,
+  // jadi dialog/prompt/tempo identik persis attempt awal dan sapaan
+  // karangan "halo" berulang di regen 1. Sekarang tingkat 1 dibangun
+  // ulang seperti tingkat 2/3 (hook baru + klausa detail terpendek),
+  // hanya hook-nya versi durasi penuh dan anggarannya paling longgar.
   const tpl = templateDialogAffiliate({
     gaya: opts.gaya, varian, durasiDetik: durasi, seed: (opts.seed || 0) + tingkat * 7,
     namaProduk: opts.namaProduk, deskripsiProduk: opts.deskripsiProduk, kategoriProduk: opts.kategoriProduk,
@@ -1438,8 +1441,8 @@ export function dialogSederhanaAffiliate(opts: {
   const kalimat = tpl.script.match(/(?:[^.!?]|\.(?=\d))+[.!?…]?/g)?.map((x) => x.trim()).filter(Boolean) || []
   const ekor = varian.length >= 2 && kalimat.length > 1 ? kalimat[kalimat.length - 1] : ''
   const hook = hookPenasaranAffiliate({
-    varian, durasiDetik: tingkat === 2 ? durasi - 5 : 5,
-    seed: (opts.seed || 0) + (tingkat === 2 ? 14 : 21), namaProduk: opts.namaProduk,
+    varian, durasiDetik: tingkat === 1 ? durasi : tingkat === 2 ? durasi - 5 : 5,
+    seed: (opts.seed || 0) + tingkat * 7, namaProduk: opts.namaProduk,
   })
   const pool = detailProdukAffiliate({
     namaProduk: opts.namaProduk, deskripsiProduk: opts.deskripsiProduk,
@@ -1449,7 +1452,7 @@ export function dialogSederhanaAffiliate(opts: {
   const tokenAda = new Set(`${hook} ${ekor} ${cta}`.toLowerCase().replace(/[^a-z\s-]/g, ' ').split(/[\s-]+/).filter(Boolean))
   const detail: string[] = []
   for (const calon of pool) {
-    if (detail.length >= (tingkat === 2 && durasi === 15 ? 2 : 1)) break
+    if (detail.length >= (tingkat <= 2 && durasi === 15 ? 2 : 1)) break
     const tokenCalon = calon.toLowerCase().split(/[\s-]+/).filter(Boolean)
     if (tokenCalon.some((k) => k.length >= 4 && tokenAda.has(k))) continue
     detail.push(calon)
@@ -1469,7 +1472,7 @@ export function dialogSederhanaAffiliate(opts: {
   // sampai muat — hook, sebutan varian, dan CTA tidak pernah dibuang.
   // Nama varian panjang yang memang tidak muat dibiarkan di minimum
   // wajibnya (tidak dipotong diam-diam).
-  const anggaranRetry = targetKataNarasiAffiliate(durasi).maks - (tingkat === 2 ? 1 : 2)
+  const anggaranRetry = targetKataNarasiAffiliate(durasi).maks - (tingkat - 1)
   while (detail.length && hitungKataAffiliate(`${script} ${cta}`) > anggaranRetry) {
     detail.pop()
     script = susunRetry(detail)
@@ -1820,14 +1823,15 @@ export function ucapanSatuKutipanAffiliate(dialog: string, durasiDetik?: number,
   const jendela: Record<number, Array<[number, number]>> = {
     5: [[0, 4.5], [0, 4.5], [0, 4.5], [0, 4.5]],
     10: [[0, 9], [0, 9], [0, 8.5], [0, 8]],
-    15: [[0, 14], [0, 14], [0, 13.5], [0, 13]],
+    15: [[0, 14], [0, 13.5], [0, 13.5], [0, 13]],
   }
   const [mulai, selesai] = jendela[durasi][tingkat]
   void mulai
-  // Tempo tingkat 0-1 = KATA_PER_DETIK_NARASI_AFFILIATE (1,8, satu
-  // sumber dengan target kata); retry tingkat 2-3 lebih pelan karena
-  // dialognya juga lebih pendek (dialogSederhanaAffiliate).
-  const tempo = ['1,8', '1,8', '1,7', '1,6'][tingkat]
+  // Tempo tingkat 0 = KATA_PER_DETIK_NARASI_AFFILIATE (1,8, satu
+  // sumber dengan target kata); retry tingkat 1-3 lebih pelan karena
+  // dialognya juga lebih pendek (dialogSederhanaAffiliate) — tingkat 1
+  // tidak boleh identik attempt awal (sapaan karangan berulang live).
+  const tempo = ['1,8', '1,7', '1,7', '1,6'][tingkat]
   // Larangan sapaan PALING KERAS ditaruh sebelum kutipan dialog dan
   // kata terlarangnya TIDAK ditulis literal: bukti live 27 Des 2026
   // gaya Pamer Berjalan tetap bocor sapaan karena prompt lama menulis
@@ -1870,7 +1874,11 @@ export function dialogTerstrukturAffiliate(opts: {
   if (!scriptBersih) return String(opts.cta || '').trim() ? ctaAffiliate(durasi) : ''
   const cta = ctaAffiliate(durasi)
   const dialog = `${/[.!?…]$/.test(scriptBersih) ? scriptBersih : `${scriptBersih}.`} ${cta}`
-  if ((opts.tingkatSederhana || 0) >= 2) return dialog
+  // Dialog retry tingkat 1-3 terstruktur by construction
+  // (dialogSederhanaAffiliate) dan WAJIB dikutip apa adanya: membangun
+  // ulang template di sini membuat dialog terkirim beda dari script
+  // yang diaudit transkripnya (anomali palsu).
+  if ((opts.tingkatSederhana || 0) >= 1) return dialog
   const varian = parseVarianProdukAffiliate(opts.varian)
   const salah = validasiTemplateDialogAffiliate({
     script: scriptBersih, cta, gaya: opts.gaya, varian, durasiDetik: durasi,

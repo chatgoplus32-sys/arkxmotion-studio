@@ -1206,6 +1206,56 @@ test('anomali terus: retry 3x makin sederhana lalu needs_retry, bukan done', asy
   assert.equal(varianDb(ids[0]).status, 'needs_retry', 'anomali final jangan ditandai done bersih')
   assert.match(varianDb(ids[0]).error, /perlu generate ulang manual/)
   assert.equal(calls.refund.length, 1, 'saldo direfund untuk generate manual')
+  // Regresi live 27 Des 2026: sesudah log anomali final panel tetap 0/1
+  // 12 menit karena finishing membersihkan watermark hasil yang wajib
+  // generate ulang. Run WAJIB terminal + tercatat gagal, tanpa bersih.
+  const akhir = ambilBulkRun(run.id) as BulkRunRow
+  assert.equal(akhir.status, 'done', 'run terminal sesudah anomali habis, tidak memblokir antrean berikutnya')
+  assert.equal(akhir.selesai, 1)
+  assert.equal(akhir.gagal, 1)
+  assert.equal(calls.bersihkan, 0, 'hasil anomali final tidak dibersihkan watermark-nya')
+})
+
+test('finishing: pembersihan watermark menggantung dibatasi waktu, run tetap terminal', async () => {
+  const { userId, campaignId, ids } = seedCampaign(1)
+  const run = buatBulkRun(userId, campaignId, 1)
+  const { deps, calls } = depsStub({
+    bersihkan: () => new Promise<never>(() => {}),
+    maksBersihMs: 50,
+  })
+  await prosesBulkRun(run.id, deps)
+  const akhir = ambilBulkRun(run.id) as BulkRunRow
+  assert.equal(akhir.status, 'done')
+  assert.equal(akhir.berhasil, 1)
+  assert.equal(calls.simpan, 1, 'video asli tetap disimpan sesudah timeout bersih')
+  assert.equal(varianDb(ids[0]).status, 'done')
+  assert.match(varianDb(ids[0]).error, /Peringatan: watermark belum berhasil dibersihkan/)
+})
+
+test('CTA kosong di DB: dialog terkirim + audit narasi tetap memuat CTA tepat sekali', async () => {
+  const { userId, campaignId, ids, productId } = seedCampaign(1)
+  db.prepare("UPDATE affiliate_auto_product SET name = 'Kaos pocket saku MBN pria semi katun premium' WHERE id = ?").run(productId)
+  db.prepare("UPDATE affiliate_auto_campaign SET style = 'Review Santai ala Pengguna', product_variants = ?, video_duration = 15 WHERE id = ?")
+    .run('Kaos denim, Kaos abu abu', campaignId)
+  db.prepare('UPDATE affiliate_auto_variant SET hook = ?, script = ?, cta = ? WHERE id = ?').run(
+    'Awas salah ambil Kaos denim ini!',
+    'Awas salah ambil Kaos denim ini! Cocok buat jalan santai, bahan semi katun. Terus lanjut Kaos abu abu.',
+    '',
+    ids[0],
+  )
+  const run = buatBulkRun(userId, campaignId, 1)
+  const promptTerkirim: string[] = []
+  const { deps, calls } = depsStub({
+    submit: async (payload: Record<string, unknown>) => {
+      promptTerkirim.push(String(payload.prompt || ''))
+      return { ok: true, upstreamTaskId: 'job-cta', accountId: 'acc-1', upstreamKind: 'job' as const }
+    },
+  })
+  await prosesBulkRun(run.id, deps)
+  assert.equal((ambilBulkRun(run.id) as BulkRunRow).status, 'done')
+  assert.equal(promptTerkirim.length, 1, bacaBulkRunUntukKlien(ambilBulkRun(run.id) as BulkRunRow).log_lines.join('\n'))
+  assert.equal(promptTerkirim[0].split('Klik keranjang sekarang jangan sampai habis').length - 1, 1, 'CTA tepat sekali di dialog prompt terkirim')
+  assert.ok(calls.narasi[0].includes('|Klik keranjang sekarang jangan sampai habis.|'), `audit narasi menerima CTA terisi: ${calls.narasi[0]}`)
 })
 
 test('run pilihan satu varian: hanya varian itu diproses, tick mulai cepat', async () => {

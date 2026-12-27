@@ -131,6 +131,13 @@ export const BULK_MAKS_RUN_MS = 12 * 60 * 60 * 1000
  *  peran api tidak menendang loop, jadi tick ini adalah latensi mulai bulk
  *  (rata-rata 15 dtk -> 2,5 dtk). Query tick hanya membaca id run aktif. */
 export const BULK_TICK_MS = 5_000
+/** Batas finishing pembersihan watermark per varian. Child cleaner punya
+ *  timeout internal sampai 30 menit (BATAS_PROSES_MS x3) — tanpa batas di
+ *  sini run bisa menggantung belasan menit sesudah log terakhir tanpa
+ *  kemajuan (bukti live 27 Des 2026: anomali final 11:35, panel masih
+ *  0/1 pada 11:47). Lewat batas: video asli disimpan + peringatan,
+ *  run tetap terminal. */
+export const BULK_MAKS_BERSIH_MS = 4 * 60 * 1000
 /** Foto referensi diambil server; tanpa kompres canvas, jadi dibatasi 3 MB
  *  per gambar (dua gambar -> ~8 juta karakter base64, masih di bawah batas
  *  total 10 juta karakter validasi Omni Flash). */
@@ -745,6 +752,8 @@ export interface BulkDeps {
   tidur: (ms: number) => Promise<void>
   jedaPollMs: number
   maksPollMs: number
+  /** Batas pembersihan watermark finishing (default BULK_MAKS_BERSIH_MS). */
+  maksBersihMs?: number
 }
 
 async function simpanHasilDefault(buf: Buffer, _nama: string): Promise<string> {
@@ -1310,7 +1319,9 @@ async function prosesSatuVarianBulkDalam(
         'UPDATE affiliate_auto_variant SET hook = ?, script = ?, cta = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND user_id = ?',
       ).run(normalBulk.hook, normalBulk.script, normalBulk.cta, variant.id, userId)
       variant.hook = normalBulk.hook; variant.script = normalBulk.script; variant.cta = normalBulk.cta
-      scriptAktif = variant.script; ctaAktif = variant.cta
+      // CTA tidak pernah kosong masuk dialog/audit: fallback frasa wajib
+      // per durasi (bukti live 27 Des 2026 field CTA tampil kosong).
+      scriptAktif = variant.script; ctaAktif = variant.cta?.trim() ? variant.cta : ctaAffiliate(durasiVarian)
       tambahLogBulkRun(runId, `Script lama dinormalisasi otomatis ke template dialog terkini: ${label}`)
     }
     const narasiLebih = narasiKepanjanganServer(variant.script, variant.cta, durasiVarian, kataMinimumWajibAffiliate(campaign.product_variants, durasiVarian, variant.cta))
@@ -1551,9 +1562,23 @@ async function prosesSatuVarianBulkDalam(
         // Bersihkan watermark SEBELUM disimpan sebagai hasil final — di
         // dalam semaphore unduhan yang sama. Gagal bersih BUKAN gagal
         // varian: video sudah dibayar, video asli tetap disimpan.
+        // Anomali final TIDAK dibersihkan: hasil wajib generate ulang,
+        // membersihkannya hanya menahan run (child cleaner bisa belasan
+        // menit) tanpa manfaat — bukti live 27 Des 2026 panel 0/1 selama
+        // 12 menit sesudah log anomali final, run tidak pernah terminal.
         let peringatanWatermark = ''
-        try {
-          const bersih = await deps.bersihkan(buf)
+        if (anomaliFinal) {
+          tambahLogBulkRun(runId, `Finishing: hasil anomali disimpan apa adanya tanpa pembersihan watermark (wajib generate ulang): ${label}`)
+        } else try {
+          tambahLogBulkRun(runId, `Finishing: membersihkan watermark lalu menyimpan hasil: ${label}`)
+          const maksBersihMs = deps.maksBersihMs ?? BULK_MAKS_BERSIH_MS
+          const bersih = await Promise.race([
+            deps.bersihkan(buf),
+            new Promise<never>((_, reject) => {
+              const t = setTimeout(() => reject(new Error(`pembersihan watermark melewati batas ${Math.round(maksBersihMs / 1000)} detik`)), maksBersihMs)
+              t.unref?.()
+            }),
+          ])
           buf = bersih.buffer
           // Seam/blur/sisa (terverifikasi:false) sama-sama ditandai
           // peringatan seperti gagal total: varian tidak diklaim bersih
