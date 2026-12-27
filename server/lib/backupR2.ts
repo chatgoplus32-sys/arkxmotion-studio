@@ -99,6 +99,7 @@ let lastAttemptAt: string | null = null
 let lastUploadAt: string | null = null
 let lastUploadKey: string | null = null
 let lastError: string | null = null
+let lastDrill: any = null
 
 export async function runBackup(): Promise<BackupRunResult> {
   const startTime = Date.now()
@@ -273,6 +274,24 @@ export function startBackupScheduler() {
   nextRunAt = new Date(Date.now() + 5 * 60 * 1000).toISOString()
   firstRunTimer = setTimeout(runScheduledBackup, 5 * 60 * 1000)
 
+  // Uji restore otomatis: 10 menit sesudah start, lalu mingguan.
+  // Hasilnya masuk notifikasi admin + status backup.
+  const jalankanDrill = () => {
+    runRestoreDrill()
+      .then((hasil: any) => {
+        try {
+          db.prepare(
+            `INSERT INTO notifications (title, message, type, target) VALUES ('Uji restore backup', ?, 'info', 'admins')`,
+          ).run(hasil.ok
+            ? `Restore drill OK: integrity ${hasil.integrity}, users ${hasil.baris?.users}, usage ${hasil.baris?.nexabot_usage}, umur backup ${hasil.umurBackupJam} jam, durasi ${hasil.durasiDetik} detik.`
+            : `Restore drill GAGAL: ${hasil.error || hasil.integrity || 'tidak diketahui'}`)
+        } catch { /* notifikasi opsional */ }
+      })
+      .catch((err: any) => console.error('[backup-r2] restore drill error:', err?.message || err))
+  }
+  setTimeout(jalankanDrill, 10 * 60 * 1000)
+  setInterval(jalankanDrill, 7 * 24 * 60 * 60 * 1000)
+
   // Recurring backup
   backupInterval = setInterval(() => {
     nextRunAt = new Date(Date.now() + intervalMs).toISOString()
@@ -326,6 +345,7 @@ export function getBackupStatus() {
       lastUploadAt,
       lastUploadKey,
       lastError,
+      lastDrill,
     },
     scheduler: {
       running: backupInterval !== null,
@@ -375,6 +395,7 @@ export async function runRestoreDrill() {
       durasiDetik: Math.round((Date.now() - mulai) / 100) / 10,
     }
     drill.close()
+    lastDrill = { ...hasil, pada: new Date().toISOString() }
     return hasil
   } finally {
     try { fs.unlinkSync(tmpPath) } catch { /* sudah hilang */ }
