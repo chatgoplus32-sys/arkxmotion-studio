@@ -16,6 +16,7 @@ import { restoreMotionAudio } from '@/lib/motionAudio'
 import { cleanupPathLabel, type CleanupVia } from '@/lib/watermark-labels'
 import { isLowConfidenceRejection } from '@/lib/watermark-engine'
 import { useToastStore } from '@/stores/toastStore'
+import { useAuthStore } from '@/stores/authStore'
 import { cn } from '@/lib/utils'
 
 type AssetKind = 'image' | 'video' | 'audio'
@@ -40,6 +41,9 @@ interface AssetItem {
   ratio?: string
   duration?: number
   createdAt?: string
+  // Scene Drama Cina yang belum terbukti bersih watermark: tampil
+  // sebagai status "perlu finishing" (tanpa URL unduh), bukan hilang.
+  perluFinishing?: boolean
   refs: AssetRef[]
   order: number
 }
@@ -383,23 +387,56 @@ export default function AssetsPage() {
     let batal = false
     void (async () => {
       try {
-        const token = localStorage.getItem('arkxmotion_token')
-        if (!token) return
-        const res = await fetch('/api/dracin/batches', { headers: { Authorization: `Bearer ${token}` } })
+        // Token akses berotasi: segarkan dulu bila mepet, dan ulangi
+        // sekali sesudah refresh bila server menjawab 401/403. Dulu
+        // fetch ini memakai token mentah tanpa timeout dan kegagalan
+        // ditelan diam-diam, jadi Hasil Saya bisa kosong tanpa sebab.
+        await useAuthStore.getState().refreshIfExpiring()
+        const ambil = () => {
+          const token = useAuthStore.getState().token || localStorage.getItem('arkxmotion_token')
+          if (!token) return null
+          return fetch('/api/dracin/batches', {
+            headers: { Authorization: `Bearer ${token}` },
+            signal: AbortSignal.timeout(15_000),
+          })
+        }
+        let res = await ambil()
+        if (!res) return
+        if (res.status === 401 || res.status === 403) {
+          if (await useAuthStore.getState().refresh()) res = await ambil()
+          if (!res) return
+        }
         const data = await res.json().catch(() => null)
         if (batal || !res.ok || !Array.isArray(data?.batches)) return
         const map = new Map<string, AssetItem>()
         for (const batch of data.batches) {
           const judul = batch.input?.episode?.cerita?.judul || batch.input?.episode?.cerita?.title || 'Drama Cina'
           ;(batch.scenes || []).forEach((sc: any, i: number) => {
-            if (sc.status !== 'done' || !sc.final_url) return
-            mergeAsset(map, {
-              url: sc.final_url, kind: 'video',
-              title: `${judul} — Scene ${i + 1}`,
-              prompt: batch.input?.scenes?.[i]?.voiceover || '',
-              source: 'Drama Cina', duration: 15,
-              createdAt: isoDate(batch.updated_at?.replace(' ', 'T') + 'Z'),
-            }, { store: 'dracin-server', id: `batch-${batch.id}-scene-${i}`, url: sc.final_url })
+            const dibuat = isoDate(batch.updated_at?.replace(' ', 'T') + 'Z')
+            if (sc.status === 'done' && sc.final_url) {
+              mergeAsset(map, {
+                url: sc.final_url, kind: 'video',
+                title: `${judul} — Scene ${i + 1}`,
+                prompt: batch.input?.scenes?.[i]?.voiceover || '',
+                source: 'Drama Cina', duration: 15,
+                createdAt: dibuat,
+              }, { store: 'dracin-server', id: `batch-${batch.id}-scene-${i}`, url: sc.final_url })
+              return
+            }
+            // Belum terbukti bersih: server menyembunyikan final_url
+            // berwatermark dan menandai scene error. Tampilkan sebagai
+            // "perlu finishing" supaya member/admin tahu hasilnya ada
+            // dan tinggal diselesaikan, bukan hilang diam-diam.
+            if (sc.watermark_bersih === false && /belum terbukti bersih/.test(String(sc.error || ''))) {
+              const pseudo = `dracin-finishing://batch-${batch.id}-scene-${i}`
+              mergeAsset(map, {
+                url: pseudo, kind: 'video',
+                title: `${judul} — Scene ${i + 1}`,
+                prompt: 'Perlu finishing — watermark belum terbukti bersih, selesaikan di Drama Cina tanpa potong saldo baru.',
+                source: 'Drama Cina', duration: 15,
+                createdAt: dibuat, perluFinishing: true,
+              }, { store: 'dracin-server', id: `batch-${batch.id}-scene-${i}-finishing`, url: pseudo })
+            }
           })
           if (batch.merged_url) {
             mergeAsset(map, {
@@ -661,7 +698,8 @@ export default function AssetsPage() {
       setConfirmHapusSemua(true)
       return
     }
-    const targets = filtered
+    // Item server perlu finishing tidak bisa dihapus dari galeri.
+    const targets = filtered.filter((a) => !a.perluFinishing)
     for (const a of targets) handleDelete(a, true)
     setConfirmHapusSemua(false)
     addToast(`${targets.length} hasil dihapus`, 'success')
@@ -861,11 +899,17 @@ export default function AssetsPage() {
               >
                 <button
                   type="button"
-                  onClick={() => setPreviewKey(asset.key)}
-                  aria-label={`Pratinjau ${asset.title}`}
+                  onClick={() => asset.perluFinishing ? navigate('/generate/dracin') : setPreviewKey(asset.key)}
+                  aria-label={asset.perluFinishing ? `Selesaikan finishing ${asset.title} di Drama Cina` : `Pratinjau ${asset.title}`}
                   className="relative block aspect-video w-full overflow-hidden bg-black/40 text-left"
                 >
-                  {isBroken ? (
+                  {asset.perluFinishing ? (
+                    <span className="flex h-full w-full flex-col items-center justify-center gap-1.5 bg-gradient-to-br from-amber-500/20 via-secondary to-background text-amber-500">
+                      <AlertTriangle className="h-5 w-5" />
+                      <span className="text-[10px] font-semibold">Perlu finishing</span>
+                      <span className="px-2 text-center text-[10px] text-muted-foreground">Watermark belum terbukti bersih</span>
+                    </span>
+                  ) : isBroken ? (
                     <span className="flex h-full w-full flex-col items-center justify-center gap-1.5 bg-gradient-to-br from-secondary to-background text-muted-foreground">
                       <AlertTriangle className="h-5 w-5" />
                       <span className="text-[10px]">Media tidak tersedia</span>
@@ -903,7 +947,7 @@ export default function AssetsPage() {
                       {timeAgo(asset.createdAt)}
                     </span>
                   )}
-                  {asset.kind === 'video' && !isBroken && (
+                  {asset.kind === 'video' && !isBroken && !asset.perluFinishing && (
                     <span className="pointer-events-none absolute inset-0 grid place-items-center">
                       <span className="grid h-10 w-10 place-items-center rounded-full bg-black/45 text-white backdrop-blur-sm transition duration-200 group-hover:scale-110 group-hover:bg-primary group-hover:text-primary-foreground">
                         <Play className="ml-0.5 h-4 w-4 fill-current" />
@@ -938,7 +982,7 @@ export default function AssetsPage() {
                     )}
                   </div>
                   <div className="mt-auto flex items-center justify-end gap-0.5 border-t border-border/60 pt-1.5">
-                    {canFixAudio(asset) && (
+                    {!asset.perluFinishing && canFixAudio(asset) && (
                       <button
                         type="button"
                         onClick={() => triggerFixAudio(asset)}
@@ -950,7 +994,16 @@ export default function AssetsPage() {
                         {fixing === asset.key ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <AudioLines className="h-3.5 w-3.5" />}
                       </button>
                     )}
-                    {asset.kind === 'video' && (
+                    {asset.perluFinishing && (
+                      <button
+                        type="button"
+                        onClick={() => navigate('/generate/dracin')}
+                        className="mr-auto rounded-lg bg-amber-500/10 px-2 py-1 text-[10px] font-semibold text-amber-500 transition hover:bg-amber-500/20"
+                      >
+                        Selesaikan di Drama Cina
+                      </button>
+                    )}
+                    {!asset.perluFinishing && asset.kind === 'video' && (
                       <>
                         <button
                           type="button"
@@ -975,6 +1028,7 @@ export default function AssetsPage() {
                         )}
                       </>
                     )}
+                    {!asset.perluFinishing && (<>
                     <button
                       type="button"
                       onClick={() => handleDownload(asset)}
@@ -1010,6 +1064,7 @@ export default function AssetsPage() {
                     >
                       {isConfirm ? <span className="text-[10px] font-semibold">Hapus?</span> : <Trash2 className="h-3.5 w-3.5" />}
                     </button>
+                    </>)}
                   </div>
                 </div>
               </li>

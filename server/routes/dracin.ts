@@ -256,12 +256,14 @@ router.post('/batches', authenticateToken, requireProDracin, (req: AuthRequest, 
 })
 
 router.get('/batches', authenticateToken, requireProDracin, (req: AuthRequest, res: Response) => {
-  const rows = db.prepare('SELECT * FROM animasi_batch WHERE user_id = ? ORDER BY id DESC LIMIT 20').all(req.user!.id) as any[]
-  // Hanya batch Drama Cina (tabel dipakai bersama ARKX Animasi).
-  const dracin = rows.filter((r) => {
-    try { return JSON.parse(r.input_json || '{}')?.mode === 'dracin' } catch { return false }
-  })
-  res.json({ batches: dracin.map(publik) })
+  // Filter mode di SQL SEBELUM LIMIT (tabel dipakai bersama ARKX
+  // Animasi): dulu 20 batch terakhir diambil lalu disaring di JS,
+  // jadi batch animasi yang lebih baru bisa mendorong episode Drama
+  // Cina keluar daftar dan Hasil Saya kosong padahal hasilnya ada.
+  const rows = db.prepare(
+    "SELECT * FROM animasi_batch WHERE user_id = ? AND json_extract(input_json, '$.mode') = 'dracin' ORDER BY id DESC LIMIT 20",
+  ).all(req.user!.id) as any[]
+  res.json({ batches: rows.map(publik) })
 })
 
 router.get('/batches/:id', authenticateToken, requireProDracin, (req: AuthRequest, res: Response) => {

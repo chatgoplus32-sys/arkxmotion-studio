@@ -147,3 +147,26 @@ test('LOCKED merge/download/Hasil Saya hanya dari bersih terverifikasi, paritas 
   }
   assert.match(baca('src/pages/Assets.tsx'), /sc\.final_url/, 'Hasil Saya hanya final_url dari API bersih')
 })
+
+// 11. Hasil Saya kosong padahal episode 6/6 bersih (live sesudah
+//     bfd0546): kolom watermark_bersih lahir default 0 tanpa backfill,
+//     jadi scene yang selesai sesudah gerbang keras tetapi sebelum
+//     kolom ada ikut disembunyikan. Backfill hanya scene pasca-gerbang
+//     tanpa peringatan watermark; scene belum bersih tampil "perlu
+//     finishing", bukan hilang; daftar batch menyaring mode di SQL
+//     sebelum LIMIT; fetch Hasil Saya segarkan token + bertimeout.
+test('LOCKED Hasil Saya: backfill bukti bersih, perlu finishing tampil, filter mode sebelum LIMIT', () => {
+  const db = baca('server/db.ts')
+  assert.match(db, /UPDATE animasi_batch_scene\s+SET watermark_bersih = 1/)
+  assert.match(db, /updated_at >= '2026-12-27 09:59:00'/, 'backfill hanya scene pasca gerbang keras')
+  assert.match(db, /error NOT LIKE '%Peringatan: watermark%'/, 'scene berperingatan watermark tidak dinaikkan')
+  const assets = baca('src/pages/Assets.tsx')
+  assert.match(assets, /perluFinishing/, 'scene belum bersih tampil perlu finishing')
+  assert.match(assets, /belum terbukti bersih/)
+  assert.match(assets, /refreshIfExpiring\(\)/, 'token disegarkan sebelum fetch dracin')
+  assert.match(assets, /AbortSignal\.timeout\(15_000\)/, 'fetch dracin bertimeout')
+  assert.match(baca('server/routes/dracin.ts'), /json_extract\(input_json, '\$\.mode'\) = 'dracin' ORDER BY id DESC LIMIT 20/,
+    'filter mode dracin di SQL sebelum LIMIT')
+  assert.match(baca('server/routes/animasi.ts'), /json_extract\(input_json, '\$\.mode'\)/,
+    'sibling animasi menyaring mode di SQL sebelum LIMIT')
+})

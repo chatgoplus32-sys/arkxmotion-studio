@@ -141,7 +141,11 @@ router.post('/batches', authenticateToken, requireProAnimasi, (req: AuthRequest,
 })
 
 router.get('/batches', authenticateToken, requireProAnimasi, (req: AuthRequest, res: Response) => {
-  const rows = db.prepare('SELECT * FROM animasi_batch WHERE user_id = ? ORDER BY id DESC LIMIT 20').all(req.user!.id) as any[]
+  // Sibling Drama Cina: filter mode di SQL sebelum LIMIT, batch dracin
+  // tidak ikut daftar animasi dan tidak mendorong batch animasi keluar.
+  const rows = db.prepare(
+    "SELECT * FROM animasi_batch WHERE user_id = ? AND COALESCE(json_extract(input_json, '$.mode'), 'animasi') <> 'dracin' ORDER BY id DESC LIMIT 20",
+  ).all(req.user!.id) as any[]
   res.json({ batches: rows.map(publik) })
 })
 

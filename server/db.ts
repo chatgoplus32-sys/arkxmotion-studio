@@ -953,13 +953,37 @@ for (const [col, ddl] of [
   ['klaim_token', "ALTER TABLE animasi_batch_scene ADD COLUMN klaim_token TEXT NOT NULL DEFAULT ''"],
   // Bukti gerbang watermark lolos (applied + terverifikasi bersih).
   // final_url lama sebelum gerbang keras (default 0) TIDAK boleh
-  // diunduh/digabung/ditampilkan — itulah hasil berwatermark yang
-  // masih terlihat pengguna. Scene seperti itu di-retry finishing
-  // (rekonsiliasi job sama) sampai flag ini 1.
+  // diunduh/digabung — itulah hasil berwatermark yang masih terlihat
+  // pengguna. Scene seperti itu di-retry finishing (rekonsiliasi job
+  // sama) sampai flag ini 1, dan tampil di Hasil Saya sebagai
+  // "perlu finishing", bukan hilang diam-diam.
   ['watermark_bersih', "ALTER TABLE animasi_batch_scene ADD COLUMN watermark_bersih INTEGER NOT NULL DEFAULT 0"],
 ] as const) {
   if (!sceneColumns.some((c) => c.name === col)) db.exec(ddl)
 }
+
+// Backfill bukti bersih untuk scene yang selesai SESUDAH gerbang keras
+// watermark live (deploy 7ec97c4, backend restart 2026-12-27 16:59 WIB
+// = 09:59 UTC) tetapi SEBELUM kolom watermark_bersih ada: sejak gerbang
+// itu, status done + final_url hanya ditulis sesudah cleaning applied
+// + terverifikasi, jadi buktinya ada di statusnya sendiri. Tanpa
+// backfill ini kolom default 0 menyembunyikan scene yang sudah terbukti
+// bersih dari Hasil Saya/download/gabungan (live: episode 6/6 bersih
+// 17:43 WIB tidak tampil di /hasil). Scene lebih lama TIDAK di-backfill:
+// era sebelum peringatan watermark ditulis (sebelum 2026-12-26 malam)
+// cleaning bisa gagal diam-diam, jadi scene itu tetap perlu finishing.
+// Idempoten: hanya menyentuh flag 0, scene berperingatan watermark
+// tidak pernah dinaikkan.
+db.exec(`
+  UPDATE animasi_batch_scene
+  SET watermark_bersih = 1
+  WHERE watermark_bersih = 0
+    AND status = 'done'
+    AND final_url <> ''
+    AND updated_at >= '2026-12-27 09:59:00'
+    AND error NOT LIKE '%Peringatan: watermark%'
+    AND error NOT LIKE '%watermark% belum berhasil dibersihkan%'
+`)
 
 db.exec(`
   CREATE TABLE IF NOT EXISTS muller_usage (
