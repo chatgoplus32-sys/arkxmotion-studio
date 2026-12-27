@@ -45,6 +45,7 @@ let s3Client: any = null
 let PutObjectCommand: any = null
 let ListObjectsV2Command: any = null
 let DeleteObjectCommand: any = null
+let GetObjectCommand: any = null
 
 async function getR2Client() {
   if (s3Client) return s3Client
@@ -57,6 +58,7 @@ async function getR2Client() {
     PutObjectCommand = mod.PutObjectCommand
     ListObjectsV2Command = mod.ListObjectsV2Command
     DeleteObjectCommand = mod.DeleteObjectCommand
+    GetObjectCommand = mod.GetObjectCommand
     s3Client = new mod.S3Client({
       region: 'auto',
       endpoint: `https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com`,
@@ -330,5 +332,51 @@ export function getBackupStatus() {
       intervalMs: Number(process.env.BACKUP_INTERVAL_MS) || 6 * 60 * 60 * 1000,
       nextRunAt,
     },
+  }
+}
+
+/**
+ * Uji restore tanpa menyentuh database produksi: unduh backup R2 terbaru
+ * ke file sementara, buka read-only, integrity_check, hitung baris tabel
+ * inti, lalu hapus file sementara. Membuktikan backup benar-benar bisa
+ * dipulihkan, bukan sekadar terunggah.
+ */
+export async function runRestoreDrill() {
+  const mulai = Date.now()
+  const client = await getR2Client()
+  if (!client) return { ok: false, error: 'R2 belum dikonfigurasi, tidak ada backup off-site untuk diuji' }
+  const listRes = await client.send(new ListObjectsV2Command({
+    Bucket: R2_BUCKET_NAME, Prefix: BACKUP_PREFIX + '/',
+  }))
+  const objects = (listRes.Contents || [])
+    .sort((a: any, b: any) => new Date(b.LastModified).getTime() - new Date(a.LastModified).getTime())
+  if (!objects.length) return { ok: false, error: 'Tidak ada backup di R2' }
+  const terbaru = objects[0]
+  const obj = await client.send(new GetObjectCommand({ Bucket: R2_BUCKET_NAME, Key: terbaru.Key }))
+  const bytes = Buffer.from(await obj.Body.transformToByteArray())
+  const tmpPath = path.join(BACKUP_DIR, `restore-drill-${Date.now()}.db`)
+  fs.mkdirSync(BACKUP_DIR, { recursive: true })
+  fs.writeFileSync(tmpPath, bytes)
+  try {
+    const Database = (await import('better-sqlite3')).default
+    const drill = new Database(tmpPath, { readonly: true })
+    const integrity = drill.pragma('integrity_check', { simple: true })
+    const hitung = (t: string) => {
+      try { return Number((drill.prepare(`SELECT COUNT(*) AS c FROM ${t}`).get() as any).c) }
+      catch { return null }
+    }
+    const hasil = {
+      ok: integrity === 'ok',
+      r2Key: terbaru.Key,
+      ukuranMB: Math.round(bytes.length / 1024 / 1024 * 100) / 100,
+      umurBackupJam: Math.round((Date.now() - new Date(terbaru.LastModified).getTime()) / 360000) / 10,
+      integrity,
+      baris: { users: hitung('users'), nexabot_usage: hitung('nexabot_usage'), nexabot_global_job: hitung('nexabot_global_job') },
+      durasiDetik: Math.round((Date.now() - mulai) / 100) / 10,
+    }
+    drill.close()
+    return hasil
+  } finally {
+    try { fs.unlinkSync(tmpPath) } catch { /* sudah hilang */ }
   }
 }

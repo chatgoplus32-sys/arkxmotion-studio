@@ -101,7 +101,7 @@ import publicFireflyRoutes from './routes/publicFirefly.js'
 import ttsRoutes from './routes/tts.js'
 import publicTiktokRoutes from './routes/publicTiktok.js'
 import { backupOnStartup, noteStartupBackupDisabled } from './backup.js'
-import { startBackupScheduler, getBackupStatus, runBackup } from './lib/backupR2.js'
+import { startBackupScheduler, getBackupStatus, runBackup, runRestoreDrill } from './lib/backupR2.js'
 import { authenticateToken, requireAdmin } from './middleware/auth.js'
 import chatgptRoutes from './routes/chatgpt.js'
 import markastoolsRoutes from './routes/markastools.js'
@@ -478,6 +478,14 @@ app.get("/api/backup/status/local", (req, res) => {
 app.post("/api/backup/run", authenticateToken, requireAdmin, async (_req, res) => {
   const result = await runBackup()
   res.json(result)
+})
+
+app.post("/api/backup/restore-drill", authenticateToken, requireAdmin, async (_req, res) => {
+  try {
+    res.json(await runRestoreDrill())
+  } catch (err: any) {
+    res.status(500).json({ ok: false, error: String(err?.message || err) })
+  }
 })
 
 // --- Production: serve built frontend ---
