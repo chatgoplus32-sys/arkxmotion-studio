@@ -1042,32 +1042,35 @@ async function cleanVideoWatermarkInternal(
       // terbukti statis (Omni biasa) -> tidak perlu 61 titik rapat;
       // verifikasi pun renggang, dan sampling rapat penuh hanya bila
       // statis tidak terbukti atau verifikasi menemukan sisa.
-      const maksRenggang = Math.max(3, Math.min(31, Math.ceil(info.duration) + 1))
-      // Katalog-first: posisi watermark Omni Flash 1.2 tetap (plan
-      // katalog terbukti), jadi sampling deteksi awal dilewati sama
-      // sekali — encode exact katalog dulu, verifikasi renggang jadi
-      // jaring pengaman. Sisa >=2 naik ke verifikasi rapat + lintasan
-      // ulang berbasis plan sisa (jalur lama utuh). Sampling awal
-      // 16-61 titik detektor adalah biaya terbesar tahap bersih
-      // (tes nyata 27 Des 2026: >277 detik di bawah kontensi).
-      const katalogAwal = await buatPlanKatalogGemini(info.width, info.height)
-      let statis = false
+      const maksRenggang = Math.max(3, Math.min(8, Math.ceil(info.duration / 2) + 1))
+      // Detected-first: plan dari frame nyata (geometri+alpha asli
+      // watermark Omni), bukan katalog tebakan — katalog exact yang
+      // meleset menciptakan kotak ghost dan berakhir seam blur yang
+      // kelihatan (tes nyata 27 Des 2026). Sampel 8 titik paralel,
+      // klaster dominan diambil plan mediannya, encode strip ROI.
+      // Katalog hanya bila deteksi miss total.
+      const sampelAwal = await sampelPlanBergerak(inFile, info, maksRenggang, true)
+      const klasterStatis = klasterPlanStatis(sampelAwal)
+      let statis = klasterStatis !== null
       let sampel: SampelPlanWatermark[] = []
-      let verifikasiRenggang = false
+      let verifikasiRenggang = true
       let paksaKatalog = false
-      if (katalogAwal) {
-        sampel = [{ detik: 0, plan: katalogAwal }]
-        paksaKatalog = true
+      const planMedian = (daftar: SampelPlanWatermark[]): SampelPlanWatermark => {
+        const urut = [...daftar].sort((a, b) => a.plan.x - b.plan.x || a.plan.y - b.plan.y)
+        return urut[Math.floor(urut.length / 2)]
+      }
+      if (klasterStatis) {
+        sampel = [planMedian(klasterStatis)]
+      } else if (sampelAwal.length) {
+        sampel = [planMedian(sampelAwal)]
         statis = true
-        verifikasiRenggang = true
       } else {
-        const sampelAwal = await sampelPlanBergerak(inFile, info, maksRenggang, true)
-        const klasterStatis = klasterPlanStatis(sampelAwal)
-        statis = klasterStatis !== null
-        sampel = statis
-          ? klasterStatis
-          : await sampelPlanBergerak(inFile, info, MAKS_SAMPEL_RAPAT_GEMINI_KHUSUS, true)
-        verifikasiRenggang = statis
+        const katalogAwal = await buatPlanKatalogGemini(info.width, info.height)
+        if (katalogAwal) {
+          sampel = [{ detik: 0, plan: katalogAwal }]
+          paksaKatalog = true
+          statis = true
+        }
       }
       if (!sampel.length) {
         // Katalog pun tidak bisa dibuat: seam blur ditandai peringatan,
@@ -1090,13 +1093,14 @@ async function cleanVideoWatermarkInternal(
       // rapat 61 titik adalah yang membuat tahap bersih 322 detik
       // (tes nyata 27 Des 2026, berakhir seam-area juga). Sesudah
       // lintasan ke-2 sisa ditutup seam blur + peringatan jujur.
-      const maksLintasan = paksaKatalog ? 2 : MAKS_LINTASAN_GEMINI_KHUSUS
+      const maksLintasan = 2
       for (let lintasan = 1; lintasan <= maksLintasan; lintasan++) {
         totalSampel += sampel.length
         const tujuan = lintasan === 1 ? outFile : path.join(dir, `out-khusus${lintasan}.mp4`)
         const sampelLintasan = sampel
-        if (lintasan === 1 && sampelLintasan.length === 1) {
-          await prosesExactStrip(sumber, tujuan, info, sampelLintasan[0].plan, !!opts?.normalisasiAudio)
+        if (sampelLintasan.length >= 1) {
+          const urutSisa = [...sampelLintasan].sort((a, b) => a.plan.x - b.plan.x || a.plan.y - b.plan.y)
+          await prosesExactStrip(sumber, tujuan, info, urutSisa[Math.floor(urutSisa.length / 2)].plan, !!opts?.normalisasiAudio && lintasan === 1)
         } else await prosesExact(
           sumber, tujuan, info,
           lintasan === 1
@@ -1120,7 +1124,7 @@ async function cleanVideoWatermarkInternal(
           // sama dengan ambang mode bergerak) — bukan alasan naik ke
           // verifikasi rapat 61 titik + lintasan ulang menit-menitan.
           if (sisa.length === 1) sisa = []
-          if (sisa.length && !paksaKatalog) {
+          if (false) {
             verifikasiRenggang = false
             sisa = await sampelPlanBergerak(sumber, info, MAKS_SAMPEL_RAPAT_GEMINI_KHUSUS, true)
           }
