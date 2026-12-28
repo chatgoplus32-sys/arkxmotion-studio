@@ -159,3 +159,56 @@ test('unduh hasil terminal di budgetnya: percobaan dibatasi sisa waktu, tidak me
   assert.ok(berlalu < 1_600, `terminal di budget unduh, bukan menggantung (${berlalu}ms)`)
   assert.ok(timeouts.length >= 2 && timeouts.every((t) => t <= 450), `timeout per percobaan dibatasi: ${timeouts}`)
 })
+
+// Insiden dracin 28 Des 2026 15:06 WIB: Scene 2/5/6 bersih, Scene 4
+// "unduhan upstream tidak tersedia", Scene 1/3 masih dibuat. Status
+// sukses tiba sebelum file siap; 3 percobaan jeda 1-2 detik langsung
+// vonis error dan user dipaksa Retry manual.
+test('unduh hasil menunggu file siap: 404 cepat diulang otomatis + URL disegarkan, tanpa Retry user', async () => {
+  const urutan: string[] = []
+  const jeda: number[] = []
+  let segar = 0
+  const buf = await unduhHasilScene({
+    hasilUrl: 'https://cdn.example/scene4.mp4',
+    tidur: async (ms) => { jeda.push(ms) },
+    segarkanHasilUrl: async () => { segar += 1; return 'https://cdn.example/scene4-baru.mp4' },
+    unduhUrl: async (url) => { urutan.push(`url:${url}`); throw new Error('HTTP 404') },
+    unduhSesi: async () => {
+      urutan.push('sesi')
+      if (urutan.filter((u) => u === 'sesi').length < 2) throw new Error('unduhan upstream tidak tersedia (HTTP 404)')
+      return Buffer.from('scene4-siap')
+    },
+  })
+  assert.equal(buf.toString(), 'scene4-siap')
+  assert.deepEqual(jeda, [2_000, 4_000, 8_000])
+  assert.ok(segar >= 1, 'URL hasil disegarkan lewat poll ulang')
+  assert.ok(urutan.some((u) => u.includes('scene4-baru')), 'URL segar dipakai')
+})
+
+test('unduh hasil tanpa URL awal: poll ulang mengisi URL lalu berhasil', async () => {
+  let segar = 0
+  const buf = await unduhHasilScene({
+    hasilUrl: '',
+    tidur: async () => {},
+    segarkanHasilUrl: async () => { segar += 1; return segar >= 1 ? 'https://cdn.example/segar.mp4' : '' },
+    unduhUrl: async () => Buffer.from('dari-url-segar'),
+    unduhSesi: async () => { throw new Error('unduhan upstream tidak tersedia (HTTP 409)') },
+  })
+  assert.equal(buf.toString(), 'dari-url-segar')
+})
+
+test('unduh hasil 404 persisten sesudah jendela tunggu: error HTTP 404 terminal untuk refund', async () => {
+  let percobaan = 0
+  await assert.rejects(
+    unduhHasilScene({
+      hasilUrl: 'https://cdn.example/hilang.mp4',
+      deadlineMs: 1_200,
+      percobaanTimeoutMs: 450,
+      tidur: async () => {},
+      unduhUrl: async () => { percobaan += 1; throw new Error('HTTP 404') },
+      unduhSesi: async () => { percobaan += 1; throw new Error('unduhan upstream tidak tersedia (HTTP 404)') },
+    }),
+    /HTTP 404/,
+  )
+  assert.ok(percobaan >= 6, `jendela tunggu file siap dilewati dulu, bukan vonis 3 percobaan (${percobaan})`)
+})

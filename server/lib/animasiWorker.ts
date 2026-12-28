@@ -145,6 +145,9 @@ export interface DepsUnduhHasilScene {
   unduhUrl: (url: string, timeoutMs: number) => Promise<Buffer>
   /** Unduh dari endpoint download sesi cookie dengan timeout per percobaan. */
   unduhSesi: (timeoutMs: number) => Promise<Buffer>
+  /** Poll ulang status upstream untuk URL hasil segar (status sukses bisa
+   *  tiba sebelum URL/file hasil siap diunduh). */
+  segarkanHasilUrl?: () => Promise<string>
   deadlineMs?: number
   percobaanTimeoutMs?: number
   tidur?: (ms: number) => Promise<void>
@@ -152,39 +155,59 @@ export interface DepsUnduhHasilScene {
 
 /**
  * Unduh buffer hasil scene yang sudah jadi di upstream, andal di dalam
- * budget unduh sendiri: maks 3 percobaan bergantian sumber, timeout
- * tiap percobaan = min(45 detik, sisa budget), jeda 1s/2s antar
- * percobaan, berhenti terminal begitu budget habis. Buffer kosong
- * dianggap gagal. Melempar error terakhir bila semua percobaan gagal;
- * pemanggil mempertahankan usage/job/video_url supaya Retry mengambil
- * job yang sama tanpa potong baru.
+ * budget unduh sendiri. Status sukses upstream bisa tiba SEBELUM file
+ * hasil siap diunduh (insiden dracin 28 Des 2026 15:06 WIB Scene 4:
+ * "unduhan upstream tidak tersedia" sementara Scene 2/5/6 bersih):
+ * percobaan gagal-cepat (404/409/kosong) bukan vonis terminal, jadi
+ * unduhan ditunggu + diulang otomatis bergantian sumber (URL hasil
+ * <-> endpoint sesi) dengan jeda membesar 2s/4s/8s/15s dan URL hasil
+ * disegarkan lewat poll ulang, sampai file siap atau budget habis.
+ * Dulu maks 3 percobaan jeda 1-2 detik: file belum siap beberapa detik
+ * saja langsung error dan user dipaksa Retry manual berulang.
+ * Timeout tiap percobaan = min(45 detik, sisa budget); unduhan lambat
+ * tapi sehat tetap muat, budget habis tetap terminal. Buffer kosong
+ * dianggap gagal. Melempar error terakhir (dengan sebab HTTP) bila
+ * semua percobaan gagal; pemanggil membedakan 404 persisten sesudah
+ * jendela tunggu penuh (job hilang, refund terminal) dari gangguan
+ * sesaat (Retry job yang sama tanpa potong baru).
  */
 export async function unduhHasilScene(deps: DepsUnduhHasilScene): Promise<Buffer> {
   const deadlineMs = deps.deadlineMs ?? UNDUH_HASIL_SCENE_DEADLINE_MS
   const percobaanTimeoutMs = deps.percobaanTimeoutMs ?? UNDUH_HASIL_SCENE_PERCOBAAN_TIMEOUT_MS
   const tidurFn = deps.tidur ?? tidur
   const mulai = Date.now()
-  // Sumber bergantian: URL hasil dulu (CDN, tanpa cookie), lalu endpoint
-  // sesi, lalu URL lagi. Tanpa hasilUrl, semua percobaan lewat sesi.
-  const sumber: Array<'url' | 'sesi'> = deps.hasilUrl ? ['url', 'sesi', 'url'] : ['sesi', 'sesi', 'sesi']
+  let hasilUrl = deps.hasilUrl
   // Sisa budget di bawah ambang ini tidak layak memulai percobaan baru.
   const ambangSisaMs = Math.min(5_000, deadlineMs / 4)
   let terakhir: unknown = new Error('unduhan upstream tidak tersedia')
-  for (let percobaan = 0; percobaan < sumber.length; percobaan++) {
+  const MAKS_PERCOBAAN = 8
+  for (let percobaan = 0; percobaan < MAKS_PERCOBAAN; percobaan++) {
     const sisaMs = deadlineMs - (Date.now() - mulai)
     if (sisaMs < ambangSisaMs) break
-    const timeoutMs = Math.min(percobaanTimeoutMs, sisaMs)
+    // Segarkan URL hasil sebelum percobaan ulang / bila belum ada:
+    // poll sukses pertama bisa tanpa URL atau URL-nya belum aktif.
+    if (percobaan > 0 && deps.segarkanHasilUrl) {
+      try {
+        const segar = await deps.segarkanHasilUrl()
+        if (segar) hasilUrl = segar
+      } catch { /* URL lama/sesi tetap dicoba */ }
+    }
+    const pakaiUrl = !!hasilUrl && percobaan % 2 === 0
+    const timeoutMs = Math.min(percobaanTimeoutMs, deadlineMs - (Date.now() - mulai))
+    if (timeoutMs < ambangSisaMs) break
     try {
-      const buf = sumber[percobaan] === 'url'
-        ? await deps.unduhUrl(deps.hasilUrl, timeoutMs)
+      const buf = pakaiUrl
+        ? await deps.unduhUrl(hasilUrl, timeoutMs)
         : await deps.unduhSesi(timeoutMs)
       if (buf.length > 0) return buf
       terakhir = new Error('unduhan upstream kosong')
     } catch (e) {
       terakhir = e
     }
-    if (percobaan < sumber.length - 1) {
-      const jedaMs = Math.min(1_000 * 2 ** percobaan, deadlineMs / 60)
+    if (percobaan < MAKS_PERCOBAAN - 1) {
+      // Jeda membesar menunggu file siap; diskalakan ke budget supaya
+      // test budget kecil tetap terminal cepat.
+      const jedaMs = Math.min(2_000 * 2 ** percobaan, 15_000, deadlineMs / 8)
       if (deadlineMs - (Date.now() - mulai) <= jedaMs + ambangSisaMs) break
       await tidurFn(jedaMs)
     }
@@ -972,10 +995,21 @@ async function prosesScene(
       if (pakaiFinalLama) throw new Error('job asli kedaluwarsa — pakai file final lama')
       videoBuf = await unduhHasilScene({
         hasilUrl,
+        segarkanHasilUrl: async () => {
+          const stSegar = await fetchNexabotOmniStatusSession(jobId, accountId)
+          if (stSegar.state === 'success' && stSegar.resultUrl) {
+            simpanScene(scene.id, { video_url: stSegar.resultUrl })
+            return stSegar.resultUrl
+          }
+          return ''
+        },
         unduhUrl: (url, timeoutMs) => ambilBuffer(url, timeoutMs),
         unduhSesi: async (timeoutMs) => {
-          const res = await fetchNexabotOmniDownloadSession(jobId, accountId, { timeoutMs, attempts: 1 })
-          if (!res || !res.ok) throw new Error('unduhan upstream tidak tersedia')
+          let statusHttp = 0
+          const res = await fetchNexabotOmniDownloadSession(jobId, accountId, {
+            timeoutMs, attempts: 1, onHttpStatus: (st) => { statusHttp = st },
+          })
+          if (!res || !res.ok) throw new Error(statusHttp ? `unduhan upstream tidak tersedia (HTTP ${statusHttp})` : 'unduhan upstream tidak tersedia')
           // Body dibaca di dalam sisa timeout percobaan yang sama:
           // header cepat tapi body macet tidak boleh menggantung.
           let timer: ReturnType<typeof setTimeout> | undefined

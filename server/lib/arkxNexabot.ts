@@ -1027,7 +1027,7 @@ export async function fetchNexabotDownload(
   upstreamTaskId: string,
   accountId: string,
   internalPath = '',
-  opts: { cookieOnly?: boolean; timeoutMs?: number; attempts?: number } = {},
+  opts: { cookieOnly?: boolean; timeoutMs?: number; attempts?: number; onHttpStatus?: (status: number) => void } = {},
 ): Promise<Response | null> {
   for (const candidate of candidateForAccount(accountId, opts)) {
     const url = internalPath
@@ -1057,6 +1057,7 @@ export async function fetchNexabotDownload(
         if (upstreamTaskId) markNexabotJobFinished(upstreamTaskId)
         return response
       }
+      opts.onHttpStatus?.(response.status)
       try { await response.body?.cancel() } catch { /* abaikan */ }
       // Sebab unduh gagal tidak boleh hilang jadi null bisu (insiden
       // dracin Retry gagal diunduh tanpa sebab terlihat): catat statusnya.
@@ -1078,7 +1079,7 @@ export async function fetchNexabotOmniDownload(upstreamTaskId: string, accountId
 export async function fetchNexabotOmniDownloadSession(
   upstreamTaskId: string,
   accountId: string,
-  opts: { timeoutMs?: number; attempts?: number } = {},
+  opts: { timeoutMs?: number; attempts?: number; onHttpStatus?: (status: number) => void } = {},
 ) {
   return fetchNexabotDownload('job', upstreamTaskId, accountId, '', { cookieOnly: true, ...opts })
 }
