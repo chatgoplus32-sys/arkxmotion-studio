@@ -166,15 +166,30 @@ ini adalah PR pemicu ulangnya; verifikasi lewat /api/health/deploy
 (commit harus berganti ke merge commit pemicu atau lebih baru) dan
 bundle live memuat perbaikan PR #245, bukan dari landing saja.
 
-## Pembaruan 28 Des 2026: conf nginx ikut disinkronkan saat deploy
+## Pembaruan 28 Des 2026: blok Studio nginx di-merge ke vhost live saat deploy
 
-`scripts/deploy-webhook.sh` menyinkronkan `nginx/arkxmotion-studio.conf`
-ke `/etc/nginx/sites-available/arkxmotion-studio` setiap deploy bila
-berbeda: conf lama di-backup (`*.bak-<timestamp>-<pid>`), conf repo
-dipasang, `nginx -t`, lalu reload. Gagal di tahap mana pun, conf lama
-dipulihkan + reload ulang dan deploy dinyatakan gagal. Latar: conf live
-yang basi pernah melayani `/studio/` (ARKX AUTO Studio) statis dari disk
-dengan CSP utama sehingga tampilannya rusak (putih, panel diagnostik
-kosong) dan gerbang Pro Node terlewati. Verifikasi sesudah deploy:
-`bash scripts/verify-nginx-csp.sh --live` harus lolos semua, termasuk
-`/studio/` tanpa login ditolak gerbang Pro.
+`scripts/deploy-webhook.sh` me-merge blok bertanda `>>> ARKX STUDIO` …
+`<<< ARKX STUDIO` dari `nginx/arkxmotion-studio.conf` ke vhost live
+(`/etc/nginx/sites-available/arkxmotion-studio`, atau berkas vhost yang
+ditemukan memuat `server_name arkxmotion-studio.win`) setiap deploy:
+blok Studio lama (bertanda maupun sisipan manual) diganti blok repo
+sebelum `location /` di server 443; TLS letsencrypt, quic/http2,
+snippet, dan location lain di vhost live tidak disentuh. Idempoten —
+sudah sama berarti tanpa backup/reload. Beda: vhost lama di-backup
+(`*.bak-<timestamp>-<pid>`), kandidat dipasang, `nginx -t`, lalu reload;
+gagal di tahap mana pun, conf lama dipulihkan + reload ulang dan deploy
+aplikasi tetap jalan (gagal-lembut + alert di log).
+
+Kenapa bukan salin conf repo utuh: conf repo menunjuk berkas yang tidak
+ada di VPS (`/etc/letsencrypt/options-ssl-nginx.conf`,
+`/etc/arkxmotion-studio/tls/*`) sehingga `nginx -t` gagal dan deploy
+594bc08 macet di tahap nginx; vhost live juga punya location tambahan
+(nexabot/v1/absensi-staging/staging/webhook) yang tidak ada di repo.
+Latar awalnya: conf live yang basi pernah melayani `/studio/` (ARKX
+AUTO Studio) statis dari disk dengan CSP utama sehingga tampilannya
+rusak (putih, panel diagnostik kosong) dan gerbang Pro Node terlewati;
+blok Studio dipasang manual di konsol VPS 28 Des 2026, merge otomatis
+ini yang menjaganya sesudah itu. Verifikasi sesudah deploy:
+`bash scripts/verify-nginx-csp.sh --live` (pemeriksaan Studio harus
+lolos, `/studio/` tanpa login ditolak gerbang Pro) dan
+`/api/health/deploy` menunjukkan commit terbaru live.

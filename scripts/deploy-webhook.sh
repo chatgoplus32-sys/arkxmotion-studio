@@ -25,9 +25,11 @@
 #    Kegagalan final = log jelas + alert webhook bila ALERT_WEBHOOK_URL ada.
 # 8. Semua perintah eksternal dibungkus timeout: tidak ada tahap yang bisa
 #    menggantung selamanya.
-# 9. Conf nginx repo disinkronkan ke VPS tiap deploy (backup + nginx -t +
-#    reload, pulihkan conf lama bila gagal): conf live basi pernah
-#    melayani /studio/ statis dengan CSP utama sampai tampilannya rusak.
+# 9. Blok Studio nginx repo di-merge ke vhost live tiap deploy (backup +
+#    nginx -t + reload, pulihkan conf lama bila gagal; TLS/location live
+#    lain tidak disentuh): conf live basi pernah melayani /studio/ statis
+#    dengan CSP utama sampai tampilannya rusak, dan salin-utuh conf repo
+#    gagal karena jalur berkas repo tidak ada di VPS.
 # Build hanya yang perlu (diff): frontend=vite ke dist-next tanpa restart,
 # backend=typecheck backend + pm2 restart, docs/test=tanpa build/restart,
 # npm ci hanya bila package-lock.json berubah.
@@ -127,14 +129,24 @@ health_ok() {
   return 1
 }
 
-# Sinkronkan conf nginx repo ke VPS setiap deploy. Conf repo TIDAK ikut
-# ter-deploy otomatis sebelumnya: conf live basi melayani /studio/ statis
-# dari disk dengan CSP utama (style/skrip inline studio terblokir -> halaman
-# putih, logo raksasa, panel diagnostik kosong; live 28 Des 2026) dan
-# melewati gerbang Pro Node. Di sini drift disembuhkan sendiri: beda ->
-# backup conf lama, pasang conf repo, `nginx -t`, reload; gagal di tahap
-# mana pun -> conf lama dipulihkan + reload ulang, deploy dinyatakan gagal
-# (bukan diam-diam "ok" padahal studio masih rusak).
+# Sinkronkan blok Studio nginx repo ke vhost LIVE setiap deploy — MERGE,
+# bukan salin conf utuh. Sejarahnya dua arah: (1) conf live basi melayani
+# /studio/ statis dari disk dengan CSP utama (style/skrip inline studio
+# terblokir -> halaman putih, logo raksasa, panel diagnostik kosong; live
+# 28 Des 2026) dan melewati gerbang Pro Node; (2) salin-utuh conf repo
+# GAGAL di VPS karena conf repo menunjuk berkas yang tidak ada di sana
+# (/etc/letsencrypt/options-ssl-nginx.conf, /etc/arkxmotion-studio/tls/*)
+# sedangkan vhost live punya TLS letsencrypt + quic/http2 + snippet +
+# location tambahan (nexabot/v1/absensi-staging/staging/webhook) yang
+# tidak ada di repo — menimpanya utuh akan merusak yang sudah jalan.
+# Jadi yang disinkronkan hanya blok bertanda ">>> ARKX STUDIO" ...
+# "<<< ARKX STUDIO" dari conf repo: blok lama (bertanda maupun sisipan
+# manual tanpa tanda) dibuang, blok repo disisipkan sebelum `location /`
+# di server 443. TLS/location lain vhost live tidak disentuh sama sekali.
+# Idempoten: hasil sama dengan vhost live -> tidak ada backup/reload.
+# Beda -> backup, pasang kandidat, `nginx -t`, reload; gagal di tahap
+# mana pun -> conf lama dipulihkan + reload ulang, fungsi return 1
+# (pemanggil: gagal-lembut + alert, deploy aplikasi tetap jalan).
 # Dilewati hanya bila conf tujuan tidak ada (dev/test, bukan VPS) atau conf
 # repo tidak ada di commit ini (rollback ke commit lama).
 sinkron_nginx() {
@@ -161,29 +173,71 @@ sinkron_nginx() {
     log "sinkron nginx dilewati: $dst tidak ada (bukan VPS produksi)"
     return 0
   fi
-  if cmp -s "$src" "$dst"; then
-    log "conf nginx sudah sama dengan repo"
-    return 0
-  fi
   if ! command -v "$bin" >/dev/null 2>&1; then
     log "sinkron nginx GAGAL: binary $bin tidak ditemukan padahal $dst ada"
     return 1
   fi
+  local blok="$dst.blok.$$" kandidat="$dst.tmp.$$"
+  # Ambil blok Studio bertanda dari conf repo (penanda ikut terbawa supaya
+  # jalan berikutnya mengenali + mengganti blok yang sama).
+  if ! awk '/# >>> ARKX STUDIO/{f=1} f{print} /# <<< ARKX STUDIO/{f=0}' "$src" > "$blok" \
+     || ! grep -q 'location \^~ /studio/' "$blok"; then
+    log "sinkron nginx GAGAL: blok ARKX STUDIO tidak ditemukan utuh di $src"
+    rm -f "$blok"
+    return 1
+  fi
+  # Bangun kandidat dari vhost live: buang blok Studio lama (bertanda,
+  # atau location /studio* sisipan manual tanpa tanda, dihitung kurungnya),
+  # sisipkan blok repo sebelum `location / {` pertama sesudah listen 443.
+  # Baris lain (TLS, snippet, location lain) disalin persis.
+  if ! awk '
+    FNR==NR { blok = blok $0 "\n"; next }
+    skip_mark { if ($0 ~ /# <<< ARKX STUDIO/) skip_mark=0; next }
+    /# >>> ARKX STUDIO/ { skip_mark=1; next }
+    skip_loc {
+      n=gsub(/\{/,"{"); m=gsub(/\}/,"}"); depth += n-m
+      if (depth<=0) skip_loc=0
+      next
+    }
+    /^[[:space:]]*location[[:space:]]+(=|\^~)?[[:space:]]*\/studio(\/index\.html|\/)?[[:space:]]*\{/ {
+      n=gsub(/\{/,"{"); m=gsub(/\}/,"}"); depth=n-m
+      if (depth>0) skip_loc=1
+      next
+    }
+    /^[[:space:]]*server[[:space:]]*\{/ { seen443=0 }
+    /^[[:space:]]*listen[[:space:]]+(\[::\]:)?443([[:space:];]|$)/ { seen443=1 }
+    seen443 && !inserted && /^[[:space:]]*location[[:space:]]+\/[[:space:]]*\{/ {
+      printf "%s", blok; inserted=1
+    }
+    { print }
+    END { if (!inserted) exit 3 }
+  ' "$blok" "$dst" > "$kandidat"; then
+    log "sinkron nginx GAGAL: tidak ada location / di server 443 pada $dst — vhost live tidak diubah"
+    rm -f "$blok" "$kandidat"
+    return 1
+  fi
+  rm -f "$blok"
+  if cmp -s "$kandidat" "$dst"; then
+    log "blok Studio nginx sudah sama dengan repo"
+    rm -f "$kandidat"
+    return 0
+  fi
   local backup="$dst.bak-$(date +%Y%m%d%H%M%S)-$$"
   if ! cp "$dst" "$backup"; then
     log "sinkron nginx GAGAL: backup $dst tidak bisa dibuat"
+    rm -f "$kandidat"
     return 1
   fi
-  log "conf nginx live beda dari repo — pasang conf repo (backup: $backup)"
-  if cp "$src" "$dst.tmp.$$" && chmod 644 "$dst.tmp.$$" && mv "$dst.tmp.$$" "$dst" \
+  log "blok Studio nginx beda — pasang blok repo ke vhost live (backup: $backup)"
+  if chmod 644 "$kandidat" && mv "$kandidat" "$dst" \
      && timeout -k 5 30 "$bin" -t \
      && { timeout -k 5 30 systemctl reload nginx 2>/dev/null \
           || timeout -k 5 30 "$bin" -s reload; }; then
-    log "conf nginx tersinkron + reload ok"
+    log "blok Studio nginx tersinkron + reload ok"
     return 0
   fi
   log "sinkron nginx GAGAL (pasang/-t/reload) — pulihkan conf lama dari $backup"
-  rm -f "$dst.tmp.$$"
+  rm -f "$kandidat"
   if cp "$backup" "$dst" && timeout -k 5 30 "$bin" -t; then
     timeout -k 5 30 systemctl reload nginx 2>/dev/null \
       || timeout -k 5 30 "$bin" -s reload || true
