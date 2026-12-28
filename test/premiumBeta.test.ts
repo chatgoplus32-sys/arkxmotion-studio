@@ -148,8 +148,9 @@ test('matriks 54 model x semua mode: body valid mock upstream + harga + label (t
       assert.equal(premiumUnitsForModel(nama), 4, nama)
       assert.ok(m.label.length > 0 && !/[<>]/.test(m.label), nama)
       const rule = nbMediaRule(nama)
-      assert.equal(rule.maxImages, m.maxImages, nama)
-      assert.equal(rule.maxVideos, m.maxVideos, nama)
+      // Batas sadar mode: t2v tanpa media, i2v/avatar tanpa video.
+      assert.equal(rule.maxImages, mode === 't2v' ? 0 : m.maxImages, nama)
+      assert.equal(rule.maxVideos, ['t2v', 'i2v', 'avatar'].includes(mode) ? 0 : m.maxVideos, nama)
       const res = m.resolutions[0]
       const aspect = m.aspectRatios.find((a) => a !== 'auto') || '16:9'
       const maks = premiumBetaDurationMaxPenuh(m, mode, res, aspect)
@@ -266,5 +267,62 @@ test('resume restart + lampiran avatar terkunci (kegagalan live 28 Des)', async 
   // UI: ganti foto tidak membuang audio avatar.
   const ui = fs.readFileSync(new URL('../src/pages/ImageToVideo.tsx', import.meta.url), 'utf8')
   assert.match(ui, /Audio avatar\/referensi WAJIB dipertahankan/)
-  assert.match(ui, /const sisa = \[video, audio\]/)
+  assert.match(ui, /nbLampiranGantiGambar\(nbLampiranRef\.current/)
+})
+
+test('lampiran avatar urutan upload apa pun terkunci (VEED live 28 Des)', async () => {
+  const {
+    nbLampiranGantiGambar, nbLampiranPasangAudio, nbLampiranPasangVideo,
+    nbLampiranHapusGambar, nbLampiranPangkasBeta,
+  } = await import('../src/lib/nexabotMediaRules.ts')
+  const foto = new File(['x'], 'foto.jpg', { type: 'image/jpeg' })
+  const foto2 = new File(['y'], 'foto2.jpg', { type: 'image/jpeg' })
+  const audio = new File(['a'], 'suara.mp3', { type: 'audio/mpeg' })
+  const video = new File(['v'], 'gerak.mp4', { type: 'video/mp4' })
+  const kosong = { files: [] as File[], urls: [] as string[] }
+  const jenis = (l: { files: File[] }) => l.files.map((f) => f.type.split('/')[0])
+
+  // Audio dulu, lalu foto: audio tetap terpasang (kegagalan live persis).
+  let l = nbLampiranPasangAudio(kosong, audio, 'blob:audio')
+  l = nbLampiranGantiGambar(l, [foto], ['blob:foto'])
+  assert.deepEqual(jenis(l), ['image', 'audio'])
+  assert.deepEqual(l.urls, ['blob:foto', 'blob:audio'])
+
+  // Foto dulu, lalu audio.
+  l = nbLampiranGantiGambar(kosong, [foto], ['blob:foto'])
+  l = nbLampiranPasangAudio(l, audio, 'blob:audio')
+  assert.deepEqual(jenis(l), ['image', 'audio'])
+
+  // Ganti foto sesudah audio terpasang: audio dipertahankan.
+  l = nbLampiranGantiGambar(l, [foto2], ['blob:foto2'])
+  assert.deepEqual(l.files.map((f) => f.name), ['foto2.jpg', 'suara.mp3'])
+
+  // Ganti audio + pasang video: foto dipertahankan, urutan invariant.
+  l = nbLampiranPasangVideo(l, video, 'blob:video')
+  assert.deepEqual(jenis(l), ['image', 'video', 'audio'])
+  l = nbLampiranGantiGambar(l, [foto], ['blob:foto'])
+  assert.deepEqual(jenis(l), ['image', 'video', 'audio'])
+
+  // Hapus foto tidak menyentuh audio; hapus audio lewat indeks gambar ditolak.
+  const tanpaFoto = nbLampiranHapusGambar(l, 0)
+  assert.deepEqual(jenis(tanpaFoto), ['video', 'audio'])
+  assert.equal(nbLampiranHapusGambar(l, 2), l)
+
+  // Switch model avatar -> avatar lain: foto + audio tetap; ke t2v dilepas.
+  const avatars = PREMIUM_BETA_MODELS.filter((m) => m.modes.includes('avatar'))
+  assert.ok(avatars.length >= 5)
+  const lampiranAvatar = { files: [foto, audio], urls: ['blob:foto', 'blob:audio'] }
+  for (const m of avatars) {
+    const p = nbLampiranPangkasBeta(lampiranAvatar, premiumBetaBillingName(m.id, 'avatar'))
+    assert.deepEqual(jenis(p), ['image', 'audio'], m.id)
+  }
+  const t2v = PREMIUM_BETA_MODELS.find((m) => m.modes.includes('t2v'))!
+  assert.deepEqual(nbLampiranPangkasBeta(lampiranAvatar, premiumBetaBillingName(t2v.id, 't2v')).files, [])
+
+  // UI: handler membaca cermin sinkron, bukan closure render.
+  const ui = fs.readFileSync(new URL('../src/pages/ImageToVideo.tsx', import.meta.url), 'utf8')
+  assert.match(ui, /nbLampiranRef\.current/)
+  assert.match(ui, /nbLampiranGantiGambar\(nbLampiranRef\.current/)
+  assert.match(ui, /nbLampiranPasangAudio\(nbLampiranRef\.current/)
+  assert.match(ui, /pangkasLampiranBeta\(value\)/)
 })

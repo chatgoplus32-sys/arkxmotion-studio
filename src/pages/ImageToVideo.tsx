@@ -75,7 +75,7 @@ import { useRunninghubPricing, rhModelPrice } from '@/lib/runninghubPricing'
 import { runNexabotJobWithSessionFallback } from './image-to-video/nexabotSessionFallback'
 import { runWithNexabotThrottleRetry, NexabotResultError, ensureNexabotResultCleaned } from '@/lib/nexabot'
 import { friendlyFetchErrorMessage } from '@/lib/nexabotRetry'
-import { nbMaxImages, nbValidateMedia } from '@/lib/nexabotMediaRules'
+import { nbMaxImages, nbValidateMedia, nbLampiranGantiGambar, nbLampiranPasangAudio, nbLampiranPasangVideo, nbLampiranHapusGambar, nbLampiranPangkasBeta, type NbLampiran } from '@/lib/nexabotMediaRules'
 import {
   ARKXVIDS_DURATION, ARKXVIDS_MEDIA_LIMITS, ARKXVIDS_MODES, ARKXVIDS_PROMPT_MAX,
   ARKXVIDS_PROMPT_PLACEHOLDER, ARKXVIDS_RATIOS, arkxvidsFileKind, arkxvidsIsModelValue,
@@ -250,6 +250,20 @@ export default function ImageToVideoPage() {
   const [startFrameUrl, setStartFrameUrl] = useState<string | null>(null)
   const [endFrameUrl, setEndFrameUrl] = useState<string | null>(null)
   const [refUrls, setRefUrls] = useState<string[]>([])
+  // Cermin sinkron lampiran Nxbot/Beta: handler upload membaca daftar
+  // TERBARU dari sini, bukan closure render. Upload foto yang tiba
+  // sebelum render audio commit tidak boleh membuang audio avatar
+  // (kegagalan live VEED Fabric 2.0 28 Des 2026, dua kali).
+  const nbLampiranRef = useRef<NbLampiran>({ files: [], urls: [] })
+  useEffect(() => { nbLampiranRef.current = { files: refFiles, urls: refUrls } }, [refFiles, refUrls])
+  const pasangNbLampiran = (next: NbLampiran) => {
+    nbLampiranRef.current.urls.forEach((u) => {
+      if (u.startsWith('blob:') && !next.urls.includes(u)) URL.revokeObjectURL(u)
+    })
+    nbLampiranRef.current = next
+    setRefFiles(next.files)
+    setRefUrls(next.urls)
+  }
   // Seedance 2.6 Replica (RunningHub): 1-5 gambar referensi karakter + storyboard.
   const [sd26Files, setSd26Files] = useState<File[]>([])
   const [sd26Urls, setSd26Urls] = useState<string[]>([])
@@ -1362,71 +1376,45 @@ export default function ImageToVideoPage() {
     })
   }
 
-  // ARKX Nxbot: ganti kumpulan gambar input (sfv = 1, i2v = 1-5).
-  // Video referensi (r2v) dipertahankan — urutan refFiles selalu [gambar…, video?].
+  // ARKX Nxbot/Beta: semua handler lampiran membaca daftar terbaru dari
+  // cermin sinkron nbLampiranRef + helper murni, jadi urutan upload apa
+  // pun (audio dulu / foto dulu / ganti foto) tidak membuang lampiran
+  // jenis lain. Audio avatar/referensi WAJIB dipertahankan saat foto
+  // diganti (kegagalan live VEED Fabric 2.0 28 Des 2026).
   const handleNbImagesChange = (files: FileList | null) => {
     if (!files || files.length === 0) return
     const max = nbMaxImages(nbApiModel) || 1
     const imgs = Array.from(files).filter((f) => f.type.startsWith('image/')).slice(0, max)
     if (imgs.length === 0) return
-    const video = refFiles.find((f) => f.type.startsWith('video/')) || null
-    const videoUrl = video ? nbVideoUrl : null
-    // Audio avatar/referensi WAJIB dipertahankan: mengganti foto sesudah
-    // upload audio tidak boleh membuang audionya diam-diam (kegagalan live
-    // VEED Fabric 2.0 28 Des 2026: form terpasang, submit tanpa audio).
-    const audioIdx = refFiles.findIndex((f) => f.type.startsWith('audio/'))
-    const audio = audioIdx >= 0 ? refFiles[audioIdx] : null
-    const audioUrl = audio ? refUrls[audioIdx] : null
-    const sisa = [video, audio].filter(Boolean) as File[]
-    const sisaUrls = [videoUrl, audioUrl].filter(Boolean) as string[]
-    setRefUrls((prev) => {
-      prev.forEach((u, i) => {
-        if (u.startsWith('blob:') && !sisa.includes(refFiles[i])) URL.revokeObjectURL(u)
-      })
-      return [...imgs.map((f) => URL.createObjectURL(f)), ...sisaUrls]
-    })
-    setRefFiles([...imgs, ...sisa])
+    pasangNbLampiran(nbLampiranGantiGambar(nbLampiranRef.current, imgs, imgs.map((f) => URL.createObjectURL(f))))
   }
 
   const removeNbImage = (index: number) => {
-    const target = refFiles[index]
-    if (target && (target.type.startsWith('video/') || target.type.startsWith('audio/'))) return // video/audio dihapus lewat tombol panelnya
-    setRefFiles((prev) => prev.filter((_, i) => i !== index))
-    setRefUrls((prev) => {
-      const target = prev[index]
-      if (target && target.startsWith('blob:')) URL.revokeObjectURL(target)
-      return prev.filter((_, i) => i !== index)
-    })
+    pasangNbLampiran(nbLampiranHapusGambar(nbLampiranRef.current, index))
   }
 
   const handleVideoRefChange = (files: FileList | null) => {
     const file = files?.[0]
     if (!file) return
-    const url = URL.createObjectURL(file)
-    const idx = refFiles.findIndex((f) => f.type.startsWith('video/'))
-    if (idx >= 0) {
-      setRefFiles((prev) => prev.map((f, i) => (i === idx ? file : f)))
-      setRefUrls((prev) => prev.map((u, i) => (i === idx ? url : u)))
-    } else {
-      // Sisipkan sebelum audio (invariant: [gambar..., video?, audio?]).
-      const audioIdx = refFiles.findIndex((f) => f.type.startsWith('audio/'))
-      const pos = audioIdx >= 0 ? audioIdx : refFiles.length
-      setRefFiles((prev) => [...prev.slice(0, pos), file, ...prev.slice(pos)])
-      setRefUrls((prev) => [...prev.slice(0, pos), url, ...prev.slice(pos)])
-    }
+    pasangNbLampiran(nbLampiranPasangVideo(nbLampiranRef.current, file, URL.createObjectURL(file)))
   }
 
   const handleBetaAudioChange = (files: FileList | null) => {
     const file = files?.[0]
     if (!file || !file.type.startsWith('audio/')) return
-    const url = URL.createObjectURL(file)
-    const idx = refFiles.findIndex((f) => f.type.startsWith('audio/'))
-    if (idx >= 0) {
-      setRefFiles((prev) => prev.map((f, i) => (i === idx ? file : f)))
-      setRefUrls((prev) => prev.map((u, i) => (i === idx ? url : u)))
-    } else {
-      setRefFiles((prev) => [...prev, file])
-      setRefUrls((prev) => [...prev, url])
+    pasangNbLampiran(nbLampiranPasangAudio(nbLampiranRef.current, file, URL.createObjectURL(file)))
+  }
+
+  // Switch model/mode Beta: pangkas lampiran mengikuti mode tujuan —
+  // avatar ke avatar foto+audio tetap terpasang, mode tanpa audio
+  // melepas audio dengan pemberitahuan, tidak hilang diam-diam.
+  const pangkasLampiranBeta = (value: string) => {
+    const apiModel = String(premiumBetaModels.find((m) => m.value === value)?.apiModel || '')
+    if (!apiModel) return
+    const next = nbLampiranPangkasBeta(nbLampiranRef.current, apiModel)
+    if (next.files.length !== nbLampiranRef.current.files.length) {
+      pasangNbLampiran(next)
+      addToast(`Lampiran disesuaikan dengan model Beta terpilih (${next.files.length} file dipertahankan, sisanya dilepas)`, 'info')
     }
   }
 
@@ -1465,6 +1453,7 @@ export default function ImageToVideoPage() {
         const opt = (QUALITY_OPTIONS.nexabot[value] || []).find((q) => q.value === beta.quality)
           || (QUALITY_OPTIONS.nexabot[value] || [])[0]
         if (opt) setQuality(opt.value)
+        pangkasLampiranBeta(value)
       } else if (modelPremiumTerakhir === 'seedance') {
         const sd = sd25TerakhirRef.current
         setModel(sd.model)
@@ -1539,6 +1528,7 @@ export default function ImageToVideoPage() {
       const opt = (QUALITY_OPTIONS.nexabot[value] || []).find((q) => q.value === beta.quality)
         || (QUALITY_OPTIONS.nexabot[value] || [])[0]
       if (opt) setQuality(opt.value)
+      pangkasLampiranBeta(value)
     } else if (m === 'seedance') {
       const sd = sd25TerakhirRef.current
       setModel(sd.model)
@@ -6113,6 +6103,7 @@ export default function ImageToVideoPage() {
               setModel(value)
               const opt = (QUALITY_OPTIONS.nexabot[value] || [])[0]
               if (opt) setQuality(opt.value)
+              pangkasLampiranBeta(value)
             }}
             models={premiumBetaModels.map((m) => ({
               value: m.value,
@@ -10254,7 +10245,7 @@ export default function ImageToVideoPage() {
               }>
                 {!isNbT2V && nbApiModel !== 'veo_t2v' && nbApiModel !== 'nexavids_t2v' && nbApiModel !== 'happywan_t2v' && !isNbPremiumWebT2V && !(isNbPremiumBeta && nbBetaMode === 't2v') && (
                   <>
-                    <input ref={inputRef} type="file" accept="image/*" multiple={isNbI2V || nbApiModel === 'happywan_i2v' || nbApiModel.endsWith('_r2v')} hidden onChange={(e) => handleNbImagesChange(e.target.files)} />
+                    <input ref={inputRef} type="file" accept="image/*" multiple={isNbI2V || nbApiModel === 'happywan_i2v' || nbApiModel.endsWith('_r2v')} hidden onChange={(e) => { handleNbImagesChange(e.target.files); e.target.value = '' }} />
                     {nbImageUrls.length > 0 ? (
                       <div className="grid grid-cols-3 gap-2">
                         {nbImageUrls.map((u, i) => (
@@ -10285,7 +10276,7 @@ export default function ImageToVideoPage() {
                 )}
                 {(isNbR2V || isNbKlingMotion || (isNbPremiumBeta && ['r2v', 'v2v', 'extend', 'motion'].includes(nbBetaMode))) && (
                   <div className="mt-3">
-                    <input ref={videoRefInputRef} type="file" accept="video/*" hidden onChange={(e) => handleVideoRefChange(e.target.files)} />
+                    <input ref={videoRefInputRef} type="file" accept="video/*" hidden onChange={(e) => { handleVideoRefChange(e.target.files); e.target.value = '' }} />
                     <div className="text-[11px] text-muted-foreground mb-1.5">{isNbKlingMotion ? '🎬 Video Gerakan (wajib, 3-30 dtk)' : isNbPremiumWeb ? '🎬 Video Referensi (opsional)' : '🎬 Video Referensi (wajib)'}</div>
                     {nbVideoUrl ? (
                       <div className="relative aspect-video rounded-2xl overflow-hidden border border-border">
@@ -10372,7 +10363,7 @@ export default function ImageToVideoPage() {
                 )}
                 {seaviVideoMode !== 'none' && (
                   <div className="mt-3">
-                    <input ref={videoRefInputRef} type="file" accept="video/*" hidden onChange={(e) => handleVideoRefChange(e.target.files)} />
+                    <input ref={videoRefInputRef} type="file" accept="video/*" hidden onChange={(e) => { handleVideoRefChange(e.target.files); e.target.value = '' }} />
                     <div className="text-[11px] text-muted-foreground mb-1.5">🎬 Video Referensi (opsional, maks {seaviSpec?.videoMax ?? 1})</div>
                     {nbVideoUrl ? (
                       <div className="relative aspect-video rounded-2xl overflow-hidden border border-border">
@@ -10473,7 +10464,7 @@ export default function ImageToVideoPage() {
                 )}
                 {(isNbOmniFlash || nbApiModel === 'nexavids_extend') && (
                   <div className="mt-3">
-                    <input ref={videoRefInputRef} type="file" accept="video/*" hidden onChange={(e) => handleVideoRefChange(e.target.files)} />
+                    <input ref={videoRefInputRef} type="file" accept="video/*" hidden onChange={(e) => { handleVideoRefChange(e.target.files); e.target.value = '' }} />
                     <div className="text-[11px] text-muted-foreground mb-1.5">🎬 Video Referensi (wajib)</div>
                     {nbVideoUrl ? (
                       <div className="relative aspect-video rounded-2xl overflow-hidden border border-border">

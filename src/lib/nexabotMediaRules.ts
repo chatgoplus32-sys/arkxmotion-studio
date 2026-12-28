@@ -71,11 +71,13 @@ export function nbMediaRule(mode: string): NbMediaRule {
   const beta = parsePremiumBetaBillingName(mode)
   if (beta) {
     const m = beta.model
+    // Batas per MODE, bukan per model: t2v tanpa media, i2v/avatar
+    // tanpa video — lampiran mode lama tidak ikut terkirim.
     return {
       minImages: ['i2v', 'motion', 'avatar'].includes(beta.mode) ? 1 : 0,
-      maxImages: m.maxImages,
+      maxImages: beta.mode === 't2v' ? 0 : m.maxImages,
       minVideos: ['extend', 'motion', 'v2v'].includes(beta.mode) ? 1 : 0,
-      maxVideos: m.maxVideos,
+      maxVideos: ['t2v', 'i2v', 'avatar'].includes(beta.mode) ? 0 : m.maxVideos,
     }
   }
   return NB_MEDIA_RULES[mode as NexabotMode] || NB_MEDIA_RULES.t2v
@@ -99,4 +101,93 @@ export function nbValidateMedia(mode: string, images: number, videos: number): s
       : `Mode ini butuh ${r.minVideos}-${r.maxVideos} video (sekarang ${videos})`
   }
   return null
+}
+
+/**
+ * Lampiran Nxbot/Beta sebagai pasangan file+url murni.
+ *
+ * Kegagalan live VEED Fabric 2.0 28 Des 2026 (dua kali): audio avatar
+ * terpasang, lalu upload foto membuat slot audio kosong lagi. Akarnya
+ * handler foto membaca state lampiran dari closure render dan menimpa
+ * state secara non-fungsional — upload foto yang tiba sebelum render
+ * audio commit membaca daftar lama tanpa audio. Helper murni ini selalu
+ * menerima daftar TERBARU (handler menyimpannya di ref sinkron) dan
+ * mempertahankan jenis lampiran lain apa pun urutan upload-nya.
+ * Invariant urutan: [gambar..., video?, audio?].
+ */
+export interface NbLampiran {
+  files: File[]
+  urls: string[]
+}
+
+const jenisLampiran = (f: File): 'image' | 'video' | 'audio' | 'lain' =>
+  f.type.startsWith('image/') ? 'image'
+    : f.type.startsWith('video/') ? 'video'
+      : f.type.startsWith('audio/') ? 'audio' : 'lain'
+
+/** Ganti kumpulan gambar; video + audio yang sudah terpasang dipertahankan. */
+export function nbLampiranGantiGambar(prev: NbLampiran, imgs: File[], imgUrls: string[]): NbLampiran {
+  const sisaIdx = prev.files
+    .map((f, i) => (jenisLampiran(f) === 'video' || jenisLampiran(f) === 'audio' ? i : -1))
+    .filter((i) => i >= 0)
+  return {
+    files: [...imgs, ...sisaIdx.map((i) => prev.files[i])],
+    urls: [...imgUrls, ...sisaIdx.map((i) => prev.urls[i])],
+  }
+}
+
+/** Pasang/ganti audio; gambar + video dipertahankan, audio selalu terakhir. */
+export function nbLampiranPasangAudio(prev: NbLampiran, file: File, url: string): NbLampiran {
+  const tanpaAudio = prev.files.map((f, i) => i).filter((i) => jenisLampiran(prev.files[i]) !== 'audio')
+  return {
+    files: [...tanpaAudio.map((i) => prev.files[i]), file],
+    urls: [...tanpaAudio.map((i) => prev.urls[i]), url],
+  }
+}
+
+/** Pasang/ganti video; gambar + audio dipertahankan, video sebelum audio. */
+export function nbLampiranPasangVideo(prev: NbLampiran, file: File, url: string): NbLampiran {
+  const imgs = prev.files.map((f, i) => i).filter((i) => jenisLampiran(prev.files[i]) === 'image')
+  const auds = prev.files.map((f, i) => i).filter((i) => jenisLampiran(prev.files[i]) === 'audio')
+  return {
+    files: [...imgs.map((i) => prev.files[i]), file, ...auds.map((i) => prev.files[i])],
+    urls: [...imgs.map((i) => prev.urls[i]), url, ...auds.map((i) => prev.urls[i])],
+  }
+}
+
+/** Hapus satu gambar; video/audio hanya lewat tombol panelnya sendiri. */
+export function nbLampiranHapusGambar(prev: NbLampiran, index: number): NbLampiran {
+  const target = prev.files[index]
+  if (!target || jenisLampiran(target) !== 'image') return prev
+  return {
+    files: prev.files.filter((_, i) => i !== index),
+    urls: prev.urls.filter((_, i) => i !== index),
+  }
+}
+
+/**
+ * Pangkas lampiran mengikuti model/mode Premium Beta tujuan saat switch
+ * model/mode: gambar/video/audio yang diterima mode tujuan dipertahankan
+ * (avatar ke avatar: foto + audio tetap terpasang), sisanya dilepas.
+ */
+export function nbLampiranPangkasBeta(prev: NbLampiran, apiModel: string): NbLampiran {
+  const beta = parsePremiumBetaBillingName(apiModel)
+  if (!beta) return prev
+  const terimaAudio = beta.mode === 'avatar' || (beta.mode === 'r2v' && beta.model.maxAudios > 0)
+  const rule = nbMediaRule(apiModel)
+  const batas: Record<string, number> = {
+    image: rule.maxImages,
+    video: rule.maxVideos,
+    audio: terimaAudio ? Math.max(1, beta.model.maxAudios) : 0,
+    lain: 0,
+  }
+  const hitung: Record<string, number> = { image: 0, video: 0, audio: 0, lain: 0 }
+  const keepIdx = prev.files.map((f, i) => i).filter((i) => {
+    const j = jenisLampiran(prev.files[i])
+    hitung[j] += 1
+    return hitung[j] <= batas[j]
+  })
+  const urut = (j: string) => keepIdx.filter((i) => jenisLampiran(prev.files[i]) === j)
+  const idx = [...urut('image'), ...urut('video'), ...urut('audio')]
+  return { files: idx.map((i) => prev.files[i]), urls: idx.map((i) => prev.urls[i]) }
 }
