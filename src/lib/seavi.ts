@@ -28,6 +28,11 @@
 import { isServerKey, relayAuthHeaders } from './providerServerKey.js'
 import { pairPendingCharge, clearResumeCharge } from './pendingCharges'
 import { overrideFor } from './effectivePricing.js'
+import {
+  extractSeaviError,
+  sanitizeSeaviErrorText,
+  SEAVI_UPSTREAM_GATEWAY_CODE,
+} from '../../shared/seaviUpstreamError.js'
 const SEAVI_PROXY = '/api/public/seavi'
 
 export interface SeaviModelSpec {
@@ -545,11 +550,13 @@ export async function fetchSeaviBalance(apiKey: string): Promise<{ ok: boolean; 
     let data: any
     try { data = JSON.parse(text) } catch { data = null }
     if (res.status === 401 || res.status === 403) {
-      const msg = data?.error?.message || data?.message || `HTTP ${res.status}`
-      return { ok: false, error: isServerKey(apiKey) ? String(msg) : `Kunci tidak valid: ${msg}` }
+      // extractSeaviError membersihkan HTML/error string dari relay lama —
+      // pesan ke member tidak pernah mengandung markup mentah.
+      const { message } = extractSeaviError(data, text, res.status)
+      return { ok: false, error: isServerKey(apiKey) ? message : `Kunci tidak valid: ${message}` }
     }
-    if (!res.ok || !data) {
-      return { ok: false, error: data?.error?.message || `HTTP ${res.status}` }
+    if (!res.ok || !data || typeof data !== 'object') {
+      return { ok: false, error: extractSeaviError(data, text, res.status).message }
     }
     return { ok: true, balance: typeof data.token_remaining === 'number' ? data.token_remaining : undefined, used: data.token_used }
   } catch (e: any) {
@@ -583,8 +590,8 @@ export async function generateSeaviImage(
       return String(url)
     }
     if (status === 'failed') {
-      const code = j.error?.code || 'GENERATION_FAILED'
-      const msg = j.error?.message || ''
+      const code = sanitizeSeaviErrorText(j.error?.code, 64) || 'GENERATION_FAILED'
+      const msg = sanitizeSeaviErrorText(j.error?.message)
       throw new Error(
         code === 'CONTENT_SAFETY_REJECTED'
           ? `Ditolak content safety ARKX SV labs — revisi prompt / ganti media referensi${msg ? ` (${msg})` : ''}`
@@ -611,18 +618,27 @@ export async function submitSeaviGeneration(
   const text = await res.text()
   let data: any
   try { data = JSON.parse(text) } catch { data = null }
-  if (!res.ok || !data) {
-    const code = data?.error?.code || ''
-    const msg = data?.error?.message || text.slice(0, 200) || `HTTP ${res.status}`
+  if (!res.ok || !data || typeof data !== 'object') {
+    // Defensif terhadap relay lama/upstream yang membalas HTML mentah
+    // (insiden 502 HTML 29 Des 2026): pesan error selalu bersih, tanpa
+    // markup. POST ini TIDAK di-retry — 502 gateway itu ambigu, job bisa
+    // sudah terbentuk di upstream dan retry berisiko biaya ganda.
+    const { code, message } = extractSeaviError(data, text, res.status)
     // Model yang dipensiunkan upstream menjawab 404 MODEL_NOT_FOUND. Tanpa
     // pesan khusus ini, member hanya melihat "ARKX SV labs 404" dan mengira aplikasinya rusak.
     if (code === 'MODEL_NOT_FOUND') {
       throw new Error(`Model ${payload.model} sudah tidak tersedia di ARKX SV labs — pilih model lain (token dikembalikan otomatis)`)
     }
-    throw new Error(`ARKX SV labs ${res.status}${code ? ` ${code}` : ''}: ${msg}`)
+    if (code === SEAVI_UPSTREAM_GATEWAY_CODE) {
+      throw new Error(message)
+    }
+    throw new Error(`ARKX SV labs ${res.status}${code ? ` ${code}` : ''}: ${message}`)
   }
   const id = data.id || data.request_id
-  if (!id) throw new Error(`ARKX SV labs: respons tanpa id — ${text.slice(0, 200)}`)
+  if (!id) {
+    const snippet = sanitizeSeaviErrorText(text)
+    throw new Error(`ARKX SV labs: respons tanpa id${snippet ? ` — ${snippet}` : ''}`)
+  }
   return String(id)
 }
 
@@ -661,8 +677,8 @@ export async function pollSeaviStatus(apiKey: string, id: string, opts: SeaviLog
       return { url, format: j.result?.format || 'mp4' }
     }
     if (status === 'failed') {
-      const code = j.error?.code || 'GENERATION_FAILED'
-      const msg = j.error?.message || ''
+      const code = sanitizeSeaviErrorText(j.error?.code, 64) || 'GENERATION_FAILED'
+      const msg = sanitizeSeaviErrorText(j.error?.message)
       throw new Error(
         code === 'CONTENT_SAFETY_REJECTED'
           ? `Ditolak content safety ARKX SV labs — revisi prompt / ganti media referensi${msg ? ` (${msg})` : ''}`

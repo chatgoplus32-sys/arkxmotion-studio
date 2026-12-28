@@ -1,4 +1,5 @@
 import type { VercelRequest, VercelResponse } from '../vercel-types.ts'
+import { normalizeSeaviUpstreamResponse } from '../../shared/seaviUpstreamError.js'
 
 const SEAVI_UPSTREAM = 'https://api.seavilabs.site/v1'
 
@@ -49,10 +50,19 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const text = await r.text()
     console.log(`[seavi-proxy] ${req.method} ${subpath} → ${r.status}`)
 
-    let data: any
-    try { data = JSON.parse(text) } catch { data = text }
-
-    return res.status(r.status).json(data)
+    // Sanitasi yang sama dengan relay server: body non-JSON/HTML dari
+    // gateway upstream tidak diteruskan mentah ke member. POST generate
+    // tidak di-retry — 502 ambigu bisa berarti job sudah terbentuk.
+    const consuming = String(req.method || '').toUpperCase() === 'POST' && subpath === 'generate'
+    const normalized = normalizeSeaviUpstreamResponse(r.status, text, { consuming })
+    if (normalized.sanitized) {
+      const snippet = text.replace(/\s+/g, ' ').trim().slice(0, 200)
+      console.error(
+        `[seavi-proxy] upstream non-JSON ${req.method} ${subpath} → HTTP ${r.status} ` +
+        `(diteruskan sebagai ${normalized.status}): ${snippet}`,
+      )
+    }
+    return res.status(normalized.status).json(normalized.body)
   } catch (err: any) {
     console.error(`[seavi-proxy] error:`, err.message)
     return res.status(502).json({ ok: false, error: err.message })
