@@ -25,6 +25,9 @@
 #    Kegagalan final = log jelas + alert webhook bila ALERT_WEBHOOK_URL ada.
 # 8. Semua perintah eksternal dibungkus timeout: tidak ada tahap yang bisa
 #    menggantung selamanya.
+# 9. Conf nginx repo disinkronkan ke VPS tiap deploy (backup + nginx -t +
+#    reload, pulihkan conf lama bila gagal): conf live basi pernah
+#    melayani /studio/ statis dengan CSP utama sampai tampilannya rusak.
 # Build hanya yang perlu (diff): frontend=vite ke dist-next tanpa restart,
 # backend=typecheck backend + pm2 restart, docs/test=tanpa build/restart,
 # npm ci hanya bila package-lock.json berubah.
@@ -121,6 +124,61 @@ health_ok() {
     fi
     sleep 0.5
   done
+  return 1
+}
+
+# Sinkronkan conf nginx repo ke VPS setiap deploy. Conf repo TIDAK ikut
+# ter-deploy otomatis sebelumnya: conf live basi melayani /studio/ statis
+# dari disk dengan CSP utama (style/skrip inline studio terblokir -> halaman
+# putih, logo raksasa, panel diagnostik kosong; live 28 Des 2026) dan
+# melewati gerbang Pro Node. Di sini drift disembuhkan sendiri: beda ->
+# backup conf lama, pasang conf repo, `nginx -t`, reload; gagal di tahap
+# mana pun -> conf lama dipulihkan + reload ulang, deploy dinyatakan gagal
+# (bukan diam-diam "ok" padahal studio masih rusak).
+# Dilewati hanya bila conf tujuan tidak ada (dev/test, bukan VPS) atau conf
+# repo tidak ada di commit ini (rollback ke commit lama).
+sinkron_nginx() {
+  local src="${NGINX_CONF_SRC:-nginx/arkxmotion-studio.conf}"
+  local dst="${NGINX_CONF_DST:-/etc/nginx/sites-available/arkxmotion-studio}"
+  local bin="${NGINX_BIN:-nginx}"
+  if [ ! -f "$src" ]; then
+    log "sinkron nginx dilewati: $src tidak ada di commit ini"
+    return 0
+  fi
+  if [ ! -f "$dst" ]; then
+    log "sinkron nginx dilewati: $dst tidak ada (bukan VPS produksi)"
+    return 0
+  fi
+  if cmp -s "$src" "$dst"; then
+    log "conf nginx sudah sama dengan repo"
+    return 0
+  fi
+  if ! command -v "$bin" >/dev/null 2>&1; then
+    log "sinkron nginx GAGAL: binary $bin tidak ditemukan padahal $dst ada"
+    return 1
+  fi
+  local backup="$dst.bak-$(date +%Y%m%d%H%M%S)-$$"
+  if ! cp "$dst" "$backup"; then
+    log "sinkron nginx GAGAL: backup $dst tidak bisa dibuat"
+    return 1
+  fi
+  log "conf nginx live beda dari repo — pasang conf repo (backup: $backup)"
+  if cp "$src" "$dst.tmp.$$" && chmod 644 "$dst.tmp.$$" && mv "$dst.tmp.$$" "$dst" \
+     && timeout -k 5 30 "$bin" -t \
+     && { timeout -k 5 30 systemctl reload nginx 2>/dev/null \
+          || timeout -k 5 30 "$bin" -s reload; }; then
+    log "conf nginx tersinkron + reload ok"
+    return 0
+  fi
+  log "sinkron nginx GAGAL (pasang/-t/reload) — pulihkan conf lama dari $backup"
+  rm -f "$dst.tmp.$$"
+  if cp "$backup" "$dst" && timeout -k 5 30 "$bin" -t; then
+    timeout -k 5 30 systemctl reload nginx 2>/dev/null \
+      || timeout -k 5 30 "$bin" -s reload || true
+    log "conf nginx lama dipulihkan"
+  else
+    log "PERINGATAN: pemulihan conf nginx lama pun gagal — cek nginx di VPS sekarang"
+  fi
   return 1
 }
 
@@ -273,6 +331,10 @@ deploy_sekali() {
           perlu_frontend=1; perlu_restart=1; perlu_cek_backend=1 ;;
         ecosystem.config.cjs|scripts/*)
           perlu_restart=1 ;;
+        nginx/*)
+          # Conf nginx disinkronkan sinkron_nginx di bawah; tidak perlu
+          # build frontend/restart hanya karena conf berubah.
+          ;;
         docs/*|test/*|*.md|.gitignore)
           ;;
         *)
@@ -288,6 +350,17 @@ deploy_sekali() {
   status_tulis "berjalan $TARGET $(date -Is) tahap=reset percobaan=$PERCOBAAN"
   coba 3 2 timeout -k 5 60 git reset --hard origin/main || return 1
   log "deploy $SEBELUM -> $TARGET percobaan $PERCOBAAN (frontend=$perlu_frontend restart=$perlu_restart cek_backend=$perlu_cek_backend)"
+
+  # Conf nginx disinkronkan sebelum build/swap: conf repo yang baru
+  # mem-proxy /studio/ ke Node versi yang sedang jalan pun sudah benar,
+  # dan kegagalan sinkron membatalkan deploy dengan versi lama utuh
+  # (conf lama dipulihkan sinkron_nginx, disk dikembalikan di sini).
+  STAGE="nginx"
+  status_tulis "berjalan $TARGET $(date -Is) tahap=nginx percobaan=$PERCOBAAN"
+  if ! sinkron_nginx; then
+    disk_balikin
+    return 1
+  fi
 
   lock_sesudah=$(md5sum package-lock.json 2>/dev/null | cut -d' ' -f1)
   # Lock sama saja belum tentu node_modules utuh: npm ci percobaan sebelumnya
