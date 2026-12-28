@@ -6,6 +6,7 @@ import { useProviderManager } from '@/stores/providerManager'
 import { useToastStore } from '@/stores/toastStore'
 import { GEMINI_MODELS, geminiModel, setGeminiModel } from '@/lib/geminiRotation'
 import { KeyRound, Plus, Trash2, ShieldCheck, RefreshCw, Loader2, AlertTriangle, Megaphone } from 'lucide-react'
+import { AFFILIATE_AUTOMATION_ENABLED } from '@/lib/featureFlags'
 
 const GEMINI_BASE = 'https://generativelanguage.googleapis.com'
 
@@ -134,11 +135,13 @@ export default function GeminiKeysPage() {
             </div>
           </Section>
 
+          {AFFILIATE_AUTOMATION_ENABLED && (
           <Section title="Dipakai di mana" icon={<Megaphone className="h-4 w-4" />}>
             <p className="text-sm text-muted-foreground">
               Generate script di <Link to="/generate/affiliate-automation" className="font-semibold text-primary underline">ARKX Affiliate Automation</Link> memakai key-key ini lebih dulu. Kalau semuanya gagal, sistem otomatis kembali ke AI ARKX supaya pekerjaan tidak berhenti.
             </p>
           </Section>
+          )}
         </div>
       </div>
     </PageContent>

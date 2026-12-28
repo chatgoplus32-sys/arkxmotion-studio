@@ -7,9 +7,10 @@ import { useAuthStore } from '@/stores/authStore'
 import { DEFAULT_PRO_FEE, getProFee } from '@/lib/pro'
 import { formatRp } from '@/lib/membership'
 import { ArrowRight, Crown, Lock } from 'lucide-react'
+import { AFFILIATE_AUTOMATION_ENABLED } from '@/lib/featureFlags'
 
 const FEATURES = [
-  'Affiliate Automation',
+  ...(AFFILIATE_AUTOMATION_ENABLED ? ['Affiliate Automation'] : []),
   'ARKX Animasi',
   'Drama Cina',
   'Shorts Studio',
@@ -80,7 +81,7 @@ export default function ProRoute({ children }: { children: ReactNode }) {
           <h2 className="text-xl font-display font-bold">Fitur premium terkunci</h2>
           <p className="text-sm text-muted-foreground mt-1.5 max-w-md">
             Akun Free kamu tetap bisa <b>Image to Video</b> dan <b>Edit Image</b>.
-            Upgrade Pro untuk membuka <b>semua fitur lain</b>: Affiliate Automation,
+            Upgrade Pro untuk membuka <b>semua fitur lain</b>:{AFFILIATE_AUTOMATION_ENABLED ? ' Affiliate Automation,' : ''}
             ARKX Animasi, Drama Cina, Shorts Studio, AUTO Studio, Motion Control,
             Buat Gambar AI, musik, voice over, dan lainnya.
           </p>

@@ -12,3 +12,14 @@
  * menghidupkan lagi begitu engine Nexabot aktif.
  */
 export const CLONE_VOICE_ENABLED = false
+
+/**
+ * Affiliate Automation dinonaktifkan sementara (28 Des 2026, keputusan
+ * operator): fitur dikembangkan terpisah dulu. Menu, command palette, dan
+ * tautan antarhalaman menyembunyikannya; rute menampilkan halaman
+ * dinonaktifkan; API /api/affiliate-auto ditutup di backend (cermin flag ini
+ * di server/lib/featureFlags.ts) supaya tidak ada generate/potong saldo baru.
+ * Kode, campaign, hasil, riwayat, dan saldo lama TIDAK dihapus — set true di
+ * kedua flag untuk menghidupkan lagi.
+ */
+export const AFFILIATE_AUTOMATION_ENABLED = false

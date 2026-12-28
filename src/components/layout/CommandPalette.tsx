@@ -12,7 +12,7 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import { trackCmdUse, topFrequent } from '@/lib/cmdUsage'
-import { CLONE_VOICE_ENABLED } from '@/lib/featureFlags'
+import { AFFILIATE_AUTOMATION_ENABLED, CLONE_VOICE_ENABLED } from '@/lib/featureFlags'
 
 interface CmdItem {
   id: string
@@ -62,7 +62,9 @@ const COMMANDS: CmdItem[] = [
   { id: 'video-edit', label: 'ARKX AUTO Studio', keywords: ['auto','studio','edit','video'], route: '/generate/video-edit', icon: Clapperboard, group: 'Generate', proOnly: true },
   { id: 'arkx-health', label: 'ARKX Animasi', keywords: ['health','animasi','kesehatan','video'], route: '/generate/arkx-health', icon: HeartPulse, group: 'Generate', proOnly: true },
   { id: 'dracin', label: 'Drama Cina', keywords: ['dracin','drama cina','cina','drama'], route: '/generate/dracin', icon: Drama, group: 'Generate', proOnly: true },
-  { id: 'affiliate-automation', label: 'ARKX Affiliate Automation', keywords: ['affiliate','produk','campaign','shopee','tokopedia','tiktok','video promosi'], route: '/generate/affiliate-automation', icon: Megaphone, group: 'Generate', proOnly: true },
+  ...(AFFILIATE_AUTOMATION_ENABLED
+    ? [{ id: 'affiliate-automation', label: 'ARKX Affiliate Automation', keywords: ['affiliate','produk','campaign','shopee','tokopedia','tiktok','video promosi'], route: '/generate/affiliate-automation', icon: Megaphone, group: 'Generate', proOnly: true }]
+    : []),
   { id: 'sml-studio', label: 'ARKX SML', keywords: ['sml','wan','seedance','foto','video','audio','referensi'], route: '/generate/sml', icon: Clapperboard, group: 'Generate' },
   { id: 'lip-sync', label: 'Lip Sync (ARKX Muller)', keywords: ['lipsync','lip sync','bibir','bicara','audio','muller','wajah'], route: '/generate/lip-sync', icon: Clapperboard, group: 'Generate' },
   { id: 'riset-tiktok', label: 'Riset TikTok Shop (ARKX Muller)', keywords: ['riset','tiktok','tiktok shop','produk laris','kreator','kalodata','affiliate','muller'], route: '/tools/riset-tiktok', icon: Clapperboard, group: 'Generate' },

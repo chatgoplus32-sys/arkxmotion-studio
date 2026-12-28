@@ -11,6 +11,7 @@ import { Section, Button, Badge, Input, Label, Select, EmptyState } from '@/comp
 import { useAuthStore } from '@/stores/authStore'
 import { mullerResearch, mullerResearchDeduct, mullerWallet, mullerRefund } from '@/lib/muller'
 import { Search, Loader2, AlertTriangle, ExternalLink, ChevronLeft, ChevronRight, TrendingUp, X } from 'lucide-react'
+import { AFFILIATE_AUTOMATION_ENABLED } from '@/lib/featureFlags'
 
 type TabId = 'produk' | 'kreator' | 'video' | 'live' | 'toko' | 'kategori'
 
@@ -912,9 +913,11 @@ export default function RisetTiktokPage() {
                     <Button size="sm" variant="outline" className="min-h-[32px]" onClick={() => void bukaAnalisis(detail.id)} disabled={analysis.loading}>
                       {analysis.loading ? 'Menganalisis…' : 'Analisis produk (300 Kredit)'}
                     </Button>
-                    <Link to="/generate/affiliate-automation" className="inline-flex min-h-[32px] items-center rounded-lg border border-border px-3 text-xs font-medium hover:bg-accent">
-                      Buat video affiliate →
-                    </Link>
+                    {AFFILIATE_AUTOMATION_ENABLED && (
+                      <Link to="/generate/affiliate-automation" className="inline-flex min-h-[32px] items-center rounded-lg border border-border px-3 text-xs font-medium hover:bg-accent">
+                        Buat video affiliate →
+                      </Link>
+                    )}
                   </div>
                   {renderAnalisis()}
                 </div>

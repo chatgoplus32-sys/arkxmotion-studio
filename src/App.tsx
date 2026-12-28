@@ -13,7 +13,7 @@ import ProRoute from '@/components/auth/ProRoute'
 import { ToastContainer } from '@/components/ui/Toast'
 import { ErrorBoundary } from '@/components/ErrorBoundary'
 import { lazyWithRetry } from '@/lib/lazyWithRetry'
-import { CLONE_VOICE_ENABLED } from '@/lib/featureFlags'
+import { AFFILIATE_AUTOMATION_ENABLED, CLONE_VOICE_ENABLED } from '@/lib/featureFlags'
 import { initChunkErrorInterceptor } from '@/lib/chunkInterceptor'
 import { useProviderManager } from '@/stores/providerManager'
 import { useToastStore } from '@/stores/toastStore'
@@ -456,7 +456,7 @@ export default function App() {
                         <Route path="/generate/video-edit" element={<ProRoute><StudioRedirectPage /></ProRoute>} />
                          <Route path="/generate/dracin" element={<ProRoute><DracinPage /></ProRoute>} />
                          <Route path="/generate/arkx-health" element={<ProRoute><HealthAnimPage /></ProRoute>} />
-                        <Route path="/generate/affiliate-automation" element={<ProRoute><AffiliateAutomationPage /></ProRoute>} />
+                        <Route path="/generate/affiliate-automation" element={AFFILIATE_AUTOMATION_ENABLED ? <ProRoute><AffiliateAutomationPage /></ProRoute> : <FeaturePausedPage title="Affiliate Automation sedang dinonaktifkan sementara" description="Fitur Affiliate Automation ditutup sementara untuk dikembangkan terpisah. Campaign, hasil video, riwayat, dan saldo kamu tetap tersimpan aman." />} />
                         <Route path="/generate/shorts" element={<ProRoute><ShortsStudioPage /></ProRoute>} />
                         <Route path="/tools/gemini-keys" element={<GeminiKeysPage />} />
                         <Route path="/generate/sml" element={<ProRoute><SmlStudioPage /></ProRoute>} />

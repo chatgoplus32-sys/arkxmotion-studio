@@ -21,6 +21,7 @@ import { runsWorkers } from '../lib/processRole.js'
 import { restorePremiumUsage } from '../lib/nexabotPremium.js'
 import { createNotificationOnce } from '../lib/notifications.js'
 import { requirePro } from '../middleware/requirePro.js'
+import { AFFILIATE_AUTOMATION_ENABLED } from '../lib/featureFlags.js'
 import { walletUserIdFor } from '../lib/effectiveWallet.js'
 import { canClientRefund } from '../lib/refundGuard.js'
 import { studioQuotaStatus } from '../lib/studioAi.js'
@@ -44,6 +45,17 @@ const router = Router()
 // ProRoute) — API-nya wajib sama: member Free tidak bisa memakai endpoint
 // ini langsung. Semua rute di bawah tetap authenticateToken sendiri;
 // router.use ini memastikan tidak ada rute yang terlewat gerbang Pro.
+// Dinonaktifkan sementara (28 Des 2026): tutup seluruh API sebelum auth dan
+// sebelum potong saldo apa pun. Data lama tidak dihapus; hidupkan lagi lewat
+// AFFILIATE_AUTOMATION_ENABLED di server/lib/featureFlags.ts + frontend.
+router.use((_req, res, next) => {
+  if (AFFILIATE_AUTOMATION_ENABLED) return next()
+  return res.status(503).json({
+    ok: false,
+    error: 'Affiliate Automation sedang dinonaktifkan sementara untuk dikembangkan terpisah. Campaign, hasil, riwayat, dan saldo kamu tetap tersimpan aman.',
+    code: 'AFFILIATE_AUTOMATION_DISABLED',
+  })
+})
 router.use(authenticateToken, requirePro('Affiliate Automation'))
 
 export const MARKETPLACES = ['shopee', 'tokopedia', 'tiktok', 'lazada', 'lainnya'] as const
