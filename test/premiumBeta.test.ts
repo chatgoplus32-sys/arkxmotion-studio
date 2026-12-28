@@ -148,9 +148,12 @@ test('matriks 54 model x semua mode: body valid mock upstream + harga + label (t
       assert.equal(premiumUnitsForModel(nama), 4, nama)
       assert.ok(m.label.length > 0 && !/[<>]/.test(m.label), nama)
       const rule = nbMediaRule(nama)
-      // Batas sadar mode: t2v tanpa media, i2v/avatar tanpa video.
-      assert.equal(rule.maxImages, mode === 't2v' ? 0 : m.maxImages, nama)
-      assert.equal(rule.maxVideos, ['t2v', 'i2v', 'avatar'].includes(mode) ? 0 : m.maxVideos, nama)
+      // Batas slot per PERAN options (bukan maks model): i2v hanya frame
+      // awal+akhir, r2v referensi, extend sumber+referensi, t2v kosong.
+      const { premiumBetaMediaSlots } = await import('../shared/premiumBetaSpec.ts')
+      const slots = premiumBetaMediaSlots(m, mode)
+      assert.equal(rule.maxImages, slots.filter((x) => x.kind === 'image').reduce((n, x) => n + x.max, 0), nama)
+      assert.equal(rule.maxVideos, slots.filter((x) => x.kind === 'video').reduce((n, x) => n + x.max, 0), nama)
       const res = m.resolutions[0]
       const aspect = m.aspectRatios.find((a) => a !== 'auto') || '16:9'
       const maks = premiumBetaDurationMaxPenuh(m, mode, res, aspect)

@@ -4100,18 +4100,25 @@ router.post('/premium-beta', async (req: Request, res: Response) => {
   const { spec, mode, prompt, upstreamBody } = valid
   const resolution = String(upstreamBody.resolution || '')
   const durationSec = Number(upstreamBody.duration_seconds || 0)
-  const images = Array.isArray(upstreamBody.images) ? upstreamBody.images : []
-  const videos = Array.isArray(upstreamBody.reference_videos) ? upstreamBody.reference_videos : []
-  const audios = Array.isArray(upstreamBody.reference_audios) ? upstreamBody.reference_audios : []
+  // Media upstream kini field peran kanonis (first_frame, source_video,
+  // reference_*, broll_*, motion_*, source_audio) — kumpulkan semua
+  // untuk validasi data URI sebelum tiket saldo dibuat.
+  const kumpul = (fields: string[]) => fields.flatMap((f) => {
+    const v = upstreamBody[f]
+    return Array.isArray(v) ? v : v ? [v] : []
+  })
+  const images = kumpul(['images', 'first_frame', 'last_frame', 'source_image', 'motion_image', 'reference_images', 'broll_images'])
+  const videos = kumpul(['reference_videos', 'source_video', 'motion_video', 'broll_videos'])
+  const audios = kumpul(['reference_audios', 'source_audio'])
   const MEDIA_MAKS = 140_000_000
   if (!images.every((v) => dataUriVideoAtauGambarValid(v, 'data:image/', MEDIA_MAKS))) {
-    return res.status(400).json({ ok: false, error: `${spec.label} menerima maks ${spec.maxImages} gambar data URI.` })
+    return res.status(400).json({ ok: false, error: `${spec.label} menerima gambar data URI yang valid saja.` })
   }
   if (!videos.every((v) => dataUriVideoAtauGambarValid(v, 'data:video/', MEDIA_MAKS))) {
-    return res.status(400).json({ ok: false, error: `${spec.label} menerima maks ${spec.maxVideos} video data URI.` })
+    return res.status(400).json({ ok: false, error: `${spec.label} menerima video data URI yang valid saja.` })
   }
   if (!audios.every((v) => dataUriVideoAtauGambarValid(v, 'data:audio/', MEDIA_MAKS))) {
-    return res.status(400).json({ ok: false, error: `${spec.label} menerima maks ${spec.maxAudios} audio data URI.` })
+    return res.status(400).json({ ok: false, error: `${spec.label} menerima audio data URI yang valid saja.` })
   }
 
   const auth = premiumBetaAuth(req, { membuatJob: true })

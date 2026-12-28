@@ -10,7 +10,7 @@
  *   extend video:1
  */
 import type { NexabotMode } from './nexabot'
-import { parsePremiumBetaBillingName } from '../../shared/premiumBetaSpec'
+import { parsePremiumBetaBillingName, premiumBetaMediaSlots } from '../../shared/premiumBetaSpec'
 
 export interface NbMediaRule {
   minImages: number
@@ -70,14 +70,17 @@ export const NB_MEDIA_RULES: Record<NexabotMode | 'img' | 'music' | 'tts' | 'veo
 export function nbMediaRule(mode: string): NbMediaRule {
   const beta = parsePremiumBetaBillingName(mode)
   if (beta) {
-    const m = beta.model
-    // Batas per MODE, bukan per model: t2v tanpa media, i2v/avatar
-    // tanpa video — lampiran mode lama tidak ikut terkirim.
+    // Slot per PERAN options Nexabot: i2v hanya frame awal+akhir (bukan
+    // maks gambar referensi model), r2v referensi, extend video sumber +
+    // referensi, avatar/motion tepat sepasang. Lihat premiumBetaMediaSlots.
+    const slots = premiumBetaMediaSlots(beta.model, beta.mode)
+    const jumlah = (kind: string, kunci: 'min' | 'max') =>
+      slots.filter((x) => x.kind === kind).reduce((n, x) => n + x[kunci], 0)
     return {
-      minImages: ['i2v', 'motion', 'avatar'].includes(beta.mode) ? 1 : 0,
-      maxImages: beta.mode === 't2v' ? 0 : m.maxImages,
-      minVideos: ['extend', 'motion', 'v2v'].includes(beta.mode) ? 1 : 0,
-      maxVideos: ['t2v', 'i2v', 'avatar'].includes(beta.mode) ? 0 : m.maxVideos,
+      minImages: jumlah('image', 'min'),
+      maxImages: jumlah('image', 'max'),
+      minVideos: jumlah('video', 'min'),
+      maxVideos: jumlah('video', 'max'),
     }
   }
   return NB_MEDIA_RULES[mode as NexabotMode] || NB_MEDIA_RULES.t2v
@@ -173,12 +176,12 @@ export function nbLampiranHapusGambar(prev: NbLampiran, index: number): NbLampir
 export function nbLampiranPangkasBeta(prev: NbLampiran, apiModel: string): NbLampiran {
   const beta = parsePremiumBetaBillingName(apiModel)
   if (!beta) return prev
-  const terimaAudio = beta.mode === 'avatar' || (beta.mode === 'r2v' && beta.model.maxAudios > 0)
-  const rule = nbMediaRule(apiModel)
+  const slots = premiumBetaMediaSlots(beta.model, beta.mode)
+  const maksKind = (kind: string) => slots.filter((x) => x.kind === kind).reduce((n, x) => n + x.max, 0)
   const batas: Record<string, number> = {
-    image: rule.maxImages,
-    video: rule.maxVideos,
-    audio: terimaAudio ? Math.max(1, beta.model.maxAudios) : 0,
+    image: maksKind('image'),
+    video: maksKind('video'),
+    audio: maksKind('audio'),
     lain: 0,
   }
   const hitung: Record<string, number> = { image: 0, video: 0, audio: 0, lain: 0 }
@@ -190,4 +193,35 @@ export function nbLampiranPangkasBeta(prev: NbLampiran, apiModel: string): NbLam
   const urut = (j: string) => keepIdx.filter((i) => jenisLampiran(prev.files[i]) === j)
   const idx = [...urut('image'), ...urut('video'), ...urut('audio')]
   return { files: idx.map((i) => prev.files[i]), urls: idx.map((i) => prev.urls[i]) }
+}
+
+/** Tambah gambar ke daftar (slot multi Beta), jenis lain dipertahankan. */
+export function nbLampiranTambahGambar(prev: NbLampiran, imgs: File[], imgUrls: string[], max: number): NbLampiran {
+  const lamaIdx = prev.files.map((f, i) => i).filter((i) => jenisLampiran(prev.files[i]) === 'image')
+  const sisaIdx = prev.files.map((f, i) => i).filter((i) => jenisLampiran(prev.files[i]) !== 'image')
+  const semua = [...lamaIdx.map((i) => ({ f: prev.files[i], u: prev.urls[i] })), ...imgs.map((f, i) => ({ f, u: imgUrls[i] }))].slice(0, Math.max(0, max))
+  return {
+    files: [...semua.map((x) => x.f), ...sisaIdx.map((i) => prev.files[i])],
+    urls: [...semua.map((x) => x.u), ...sisaIdx.map((i) => prev.urls[i])],
+  }
+}
+
+/** Tambah video/audio ke daftar sampai batas slot, urutan gambar-video-audio. */
+export function nbLampiranTambahMedia(prev: NbLampiran, files: File[], urls: string[], max: number): NbLampiran {
+  const kind = files[0] ? jenisLampiran(files[0]) : 'lain'
+  const lama = prev.files.map((f, i) => ({ f, u: prev.urls[i] })).filter((x) => jenisLampiran(x.f) === kind)
+  const gabung = [...lama, ...files.map((f, i) => ({ f, u: urls[i] }))].slice(0, Math.max(0, max))
+  const lain = prev.files.map((f, i) => ({ f, u: prev.urls[i] })).filter((x) => jenisLampiran(x.f) !== kind)
+  const urut = (j: string) => [...gabung, ...lain].filter((x) => jenisLampiran(x.f) === j)
+  const semua = [...urut('image'), ...urut('video'), ...urut('audio')]
+  return { files: semua.map((x) => x.f), urls: semua.map((x) => x.u) }
+}
+
+/** Hapus satu lampiran jenis apa pun berdasarkan indeks daftar. */
+export function nbLampiranHapus(prev: NbLampiran, index: number): NbLampiran {
+  if (!prev.files[index]) return prev
+  return {
+    files: prev.files.filter((_, i) => i !== index),
+    urls: prev.urls.filter((_, i) => i !== index),
+  }
 }

@@ -28,6 +28,12 @@ export interface PremiumBetaModel {
   maxAudios: number
   /** Batas total media referensi gabungan, null = tanpa batas total. */
   maxRefTotal: number | null
+  /** Peran media options (roles): firstFrame/lastFrame/referenceImage/
+   * referenceVideo/referenceAudio/sourceImage/sourceAudio/sourceVideo/
+   * motionImage/motionVideo/brollImage/brollVideo -> maks per peran. */
+  roles: Record<string, number>
+  refAudioNeedsVisual: boolean
+  lastFrameNeedsFirst: boolean
   special: string | null
 }
 
@@ -72,6 +78,9 @@ export const PREMIUM_BETA_MODELS: PremiumBetaModel[] = [
   "maxVideos": 5,
   "maxAudios": 5,
   "maxRefTotal": null,
+  "roles": {"firstFrame": 1, "lastFrame": 1, "referenceAudio": 5, "referenceImage": 10, "referenceVideo": 5},
+  "refAudioNeedsVisual": false,
+  "lastFrameNeedsFirst": true,
   "special": null
  },
  {
@@ -114,6 +123,9 @@ export const PREMIUM_BETA_MODELS: PremiumBetaModel[] = [
   "maxVideos": 5,
   "maxAudios": 5,
   "maxRefTotal": null,
+  "roles": {"firstFrame": 1, "lastFrame": 1, "referenceAudio": 5, "referenceImage": 10, "referenceVideo": 5},
+  "refAudioNeedsVisual": false,
+  "lastFrameNeedsFirst": true,
   "special": null
  },
  {
@@ -155,6 +167,9 @@ export const PREMIUM_BETA_MODELS: PremiumBetaModel[] = [
   "maxVideos": 10,
   "maxAudios": 10,
   "maxRefTotal": null,
+  "roles": {"firstFrame": 1, "lastFrame": 1, "referenceAudio": 10, "referenceImage": 50, "referenceVideo": 10},
+  "refAudioNeedsVisual": false,
+  "lastFrameNeedsFirst": false,
   "special": null
  },
  {
@@ -196,6 +211,9 @@ export const PREMIUM_BETA_MODELS: PremiumBetaModel[] = [
   "maxVideos": 10,
   "maxAudios": 10,
   "maxRefTotal": null,
+  "roles": {"firstFrame": 1, "lastFrame": 1, "referenceAudio": 10, "referenceImage": 50, "referenceVideo": 10},
+  "refAudioNeedsVisual": false,
+  "lastFrameNeedsFirst": false,
   "special": null
  },
  {
@@ -235,6 +253,9 @@ export const PREMIUM_BETA_MODELS: PremiumBetaModel[] = [
   "maxVideos": 0,
   "maxAudios": 0,
   "maxRefTotal": 9,
+  "roles": {"firstFrame": 1, "referenceImage": 9},
+  "refAudioNeedsVisual": false,
+  "lastFrameNeedsFirst": false,
   "special": null
  },
  {
@@ -275,6 +296,9 @@ export const PREMIUM_BETA_MODELS: PremiumBetaModel[] = [
   "maxVideos": 0,
   "maxAudios": 0,
   "maxRefTotal": 9,
+  "roles": {"firstFrame": 1, "referenceImage": 9},
+  "refAudioNeedsVisual": false,
+  "lastFrameNeedsFirst": false,
   "special": null
  },
  {
@@ -312,6 +336,9 @@ export const PREMIUM_BETA_MODELS: PremiumBetaModel[] = [
   "maxVideos": 0,
   "maxAudios": 0,
   "maxRefTotal": 5,
+  "roles": {"firstFrame": 1, "lastFrame": 1, "referenceImage": 5},
+  "refAudioNeedsVisual": false,
+  "lastFrameNeedsFirst": true,
   "special": null
  },
  {
@@ -348,6 +375,9 @@ export const PREMIUM_BETA_MODELS: PremiumBetaModel[] = [
   "maxVideos": 0,
   "maxAudios": 1,
   "maxRefTotal": null,
+  "roles": {"lastFrame": 1, "sourceAudio": 1, "sourceImage": 1},
+  "refAudioNeedsVisual": false,
+  "lastFrameNeedsFirst": true,
   "special": null
  },
  {
@@ -391,6 +421,9 @@ export const PREMIUM_BETA_MODELS: PremiumBetaModel[] = [
   "maxVideos": 0,
   "maxAudios": 0,
   "maxRefTotal": 7,
+  "roles": {"firstFrame": 1, "referenceImage": 7},
+  "refAudioNeedsVisual": false,
+  "lastFrameNeedsFirst": false,
   "special": null
  },
  {
@@ -432,6 +465,9 @@ export const PREMIUM_BETA_MODELS: PremiumBetaModel[] = [
   "maxVideos": 0,
   "maxAudios": 0,
   "maxRefTotal": null,
+  "roles": {"firstFrame": 1},
+  "refAudioNeedsVisual": false,
+  "lastFrameNeedsFirst": false,
   "special": null
  },
  {
@@ -470,6 +506,9 @@ export const PREMIUM_BETA_MODELS: PremiumBetaModel[] = [
   "maxVideos": 0,
   "maxAudios": 0,
   "maxRefTotal": null,
+  "roles": {"firstFrame": 1, "lastFrame": 1},
+  "refAudioNeedsVisual": false,
+  "lastFrameNeedsFirst": true,
   "special": null
  },
  {
@@ -511,6 +550,9 @@ export const PREMIUM_BETA_MODELS: PremiumBetaModel[] = [
   "maxVideos": 3,
   "maxAudios": 3,
   "maxRefTotal": 8,
+  "roles": {"firstFrame": 1, "referenceAudio": 3, "referenceImage": 8, "referenceVideo": 3},
+  "refAudioNeedsVisual": false,
+  "lastFrameNeedsFirst": false,
   "special": null
  },
  {
@@ -549,6 +591,9 @@ export const PREMIUM_BETA_MODELS: PremiumBetaModel[] = [
   "maxVideos": 0,
   "maxAudios": 0,
   "maxRefTotal": null,
+  "roles": {"firstFrame": 1, "lastFrame": 1},
+  "refAudioNeedsVisual": false,
+  "lastFrameNeedsFirst": true,
   "special": null
  },
  {
@@ -590,6 +635,9 @@ export const PREMIUM_BETA_MODELS: PremiumBetaModel[] = [
   "maxVideos": 0,
   "maxAudios": 0,
   "maxRefTotal": 7,
+  "roles": {"firstFrame": 1, "referenceImage": 7},
+  "refAudioNeedsVisual": false,
+  "lastFrameNeedsFirst": false,
   "special": null
  },
  {
@@ -634,6 +682,9 @@ export const PREMIUM_BETA_MODELS: PremiumBetaModel[] = [
   "maxVideos": 0,
   "maxAudios": 0,
   "maxRefTotal": 7,
+  "roles": {"firstFrame": 1, "referenceImage": 7},
+  "refAudioNeedsVisual": false,
+  "lastFrameNeedsFirst": false,
   "special": null
  },
  {
@@ -665,6 +716,9 @@ export const PREMIUM_BETA_MODELS: PremiumBetaModel[] = [
   "maxVideos": 1,
   "maxAudios": 10,
   "maxRefTotal": null,
+  "roles": {"referenceAudio": 10, "referenceImage": 50, "sourceVideo": 1},
+  "refAudioNeedsVisual": false,
+  "lastFrameNeedsFirst": false,
   "special": "extend"
  },
  {
@@ -696,6 +750,9 @@ export const PREMIUM_BETA_MODELS: PremiumBetaModel[] = [
   "maxVideos": 1,
   "maxAudios": 10,
   "maxRefTotal": null,
+  "roles": {"referenceAudio": 10, "referenceImage": 50, "sourceVideo": 1},
+  "refAudioNeedsVisual": false,
+  "lastFrameNeedsFirst": false,
   "special": "extend"
  },
  {
@@ -734,6 +791,9 @@ export const PREMIUM_BETA_MODELS: PremiumBetaModel[] = [
   "maxVideos": 0,
   "maxAudios": 1,
   "maxRefTotal": null,
+  "roles": {"sourceAudio": 1, "sourceImage": 1},
+  "refAudioNeedsVisual": false,
+  "lastFrameNeedsFirst": false,
   "special": "avatar"
  },
  {
@@ -763,6 +823,9 @@ export const PREMIUM_BETA_MODELS: PremiumBetaModel[] = [
   "maxVideos": 0,
   "maxAudios": 1,
   "maxRefTotal": null,
+  "roles": {"sourceAudio": 1, "sourceImage": 1},
+  "refAudioNeedsVisual": false,
+  "lastFrameNeedsFirst": false,
   "special": "avatar"
  },
  {
@@ -792,6 +855,9 @@ export const PREMIUM_BETA_MODELS: PremiumBetaModel[] = [
   "maxVideos": 0,
   "maxAudios": 1,
   "maxRefTotal": null,
+  "roles": {"sourceAudio": 1, "sourceImage": 1},
+  "refAudioNeedsVisual": false,
+  "lastFrameNeedsFirst": false,
   "special": "avatar"
  },
  {
@@ -839,6 +905,9 @@ export const PREMIUM_BETA_MODELS: PremiumBetaModel[] = [
   "maxVideos": 3,
   "maxAudios": 3,
   "maxRefTotal": 12,
+  "roles": {"firstFrame": 1, "referenceAudio": 3, "referenceImage": 9, "referenceVideo": 3},
+  "refAudioNeedsVisual": true,
+  "lastFrameNeedsFirst": false,
   "special": null
  },
  {
@@ -873,6 +942,9 @@ export const PREMIUM_BETA_MODELS: PremiumBetaModel[] = [
   "maxVideos": 0,
   "maxAudios": 0,
   "maxRefTotal": null,
+  "roles": {"firstFrame": 1, "lastFrame": 1},
+  "refAudioNeedsVisual": false,
+  "lastFrameNeedsFirst": true,
   "special": null
  },
  {
@@ -900,6 +972,9 @@ export const PREMIUM_BETA_MODELS: PremiumBetaModel[] = [
   "maxVideos": 1,
   "maxAudios": 0,
   "maxRefTotal": null,
+  "roles": {"motionImage": 1, "motionVideo": 1},
+  "refAudioNeedsVisual": false,
+  "lastFrameNeedsFirst": false,
   "special": "motion"
  },
  {
@@ -936,6 +1011,9 @@ export const PREMIUM_BETA_MODELS: PremiumBetaModel[] = [
   "maxVideos": 0,
   "maxAudios": 0,
   "maxRefTotal": null,
+  "roles": {"firstFrame": 1},
+  "refAudioNeedsVisual": false,
+  "lastFrameNeedsFirst": false,
   "special": null
  },
  {
@@ -975,6 +1053,9 @@ export const PREMIUM_BETA_MODELS: PremiumBetaModel[] = [
   "maxVideos": 1,
   "maxAudios": 0,
   "maxRefTotal": null,
+  "roles": {"firstFrame": 1, "lastFrame": 1, "referenceImage": 7, "referenceVideo": 1, "sourceVideo": 1},
+  "refAudioNeedsVisual": false,
+  "lastFrameNeedsFirst": true,
   "special": null
  },
  {
@@ -1015,6 +1096,9 @@ export const PREMIUM_BETA_MODELS: PremiumBetaModel[] = [
   "maxVideos": 5,
   "maxAudios": 0,
   "maxRefTotal": null,
+  "roles": {"firstFrame": 1, "lastFrame": 1, "referenceImage": 10, "referenceVideo": 5},
+  "refAudioNeedsVisual": false,
+  "lastFrameNeedsFirst": true,
   "special": null
  },
  {
@@ -1054,6 +1138,9 @@ export const PREMIUM_BETA_MODELS: PremiumBetaModel[] = [
   "maxVideos": 0,
   "maxAudios": 0,
   "maxRefTotal": null,
+  "roles": {"firstFrame": 1, "lastFrame": 1},
+  "refAudioNeedsVisual": false,
+  "lastFrameNeedsFirst": true,
   "special": null
  },
  {
@@ -1091,6 +1178,9 @@ export const PREMIUM_BETA_MODELS: PremiumBetaModel[] = [
   "maxVideos": 5,
   "maxAudios": 0,
   "maxRefTotal": null,
+  "roles": {"firstFrame": 1, "lastFrame": 1, "referenceImage": 10, "referenceVideo": 5},
+  "refAudioNeedsVisual": false,
+  "lastFrameNeedsFirst": true,
   "special": null
  },
  {
@@ -1130,6 +1220,9 @@ export const PREMIUM_BETA_MODELS: PremiumBetaModel[] = [
   "maxVideos": 0,
   "maxAudios": 0,
   "maxRefTotal": null,
+  "roles": {"firstFrame": 1, "lastFrame": 1},
+  "refAudioNeedsVisual": false,
+  "lastFrameNeedsFirst": false,
   "special": null
  },
  {
@@ -1167,6 +1260,9 @@ export const PREMIUM_BETA_MODELS: PremiumBetaModel[] = [
   "maxVideos": 5,
   "maxAudios": 5,
   "maxRefTotal": 20,
+  "roles": {"firstFrame": 1, "lastFrame": 1, "referenceAudio": 5, "referenceImage": 10, "referenceVideo": 5},
+  "refAudioNeedsVisual": false,
+  "lastFrameNeedsFirst": true,
   "special": null
  },
  {
@@ -1206,6 +1302,9 @@ export const PREMIUM_BETA_MODELS: PremiumBetaModel[] = [
   "maxVideos": 3,
   "maxAudios": 3,
   "maxRefTotal": null,
+  "roles": {"firstFrame": 1, "lastFrame": 1, "referenceAudio": 3, "referenceImage": 9, "referenceVideo": 3},
+  "refAudioNeedsVisual": true,
+  "lastFrameNeedsFirst": false,
   "special": null
  },
  {
@@ -1246,6 +1345,9 @@ export const PREMIUM_BETA_MODELS: PremiumBetaModel[] = [
   "maxVideos": 3,
   "maxAudios": 3,
   "maxRefTotal": null,
+  "roles": {"firstFrame": 1, "lastFrame": 1, "referenceAudio": 3, "referenceImage": 9, "referenceVideo": 3},
+  "refAudioNeedsVisual": true,
+  "lastFrameNeedsFirst": true,
   "special": null
  },
  {
@@ -1285,6 +1387,9 @@ export const PREMIUM_BETA_MODELS: PremiumBetaModel[] = [
   "maxVideos": 0,
   "maxAudios": 0,
   "maxRefTotal": null,
+  "roles": {"firstFrame": 1, "lastFrame": 1},
+  "refAudioNeedsVisual": false,
+  "lastFrameNeedsFirst": true,
   "special": null
  },
  {
@@ -1324,6 +1429,9 @@ export const PREMIUM_BETA_MODELS: PremiumBetaModel[] = [
   "maxVideos": 0,
   "maxAudios": 0,
   "maxRefTotal": null,
+  "roles": {"firstFrame": 1, "lastFrame": 1},
+  "refAudioNeedsVisual": false,
+  "lastFrameNeedsFirst": true,
   "special": null
  },
  {
@@ -1353,6 +1461,9 @@ export const PREMIUM_BETA_MODELS: PremiumBetaModel[] = [
   "maxVideos": 0,
   "maxAudios": 0,
   "maxRefTotal": null,
+  "roles": {"firstFrame": 1},
+  "refAudioNeedsVisual": false,
+  "lastFrameNeedsFirst": false,
   "special": null
  },
  {
@@ -1388,6 +1499,9 @@ export const PREMIUM_BETA_MODELS: PremiumBetaModel[] = [
   "maxVideos": 5,
   "maxAudios": 5,
   "maxRefTotal": null,
+  "roles": {"referenceAudio": 5, "referenceImage": 20, "referenceVideo": 5},
+  "refAudioNeedsVisual": false,
+  "lastFrameNeedsFirst": false,
   "special": null
  },
  {
@@ -1437,6 +1551,9 @@ export const PREMIUM_BETA_MODELS: PremiumBetaModel[] = [
   "maxVideos": 3,
   "maxAudios": 3,
   "maxRefTotal": 12,
+  "roles": {"firstFrame": 1, "lastFrame": 1, "referenceAudio": 3, "referenceImage": 9, "referenceVideo": 3},
+  "refAudioNeedsVisual": true,
+  "lastFrameNeedsFirst": false,
   "special": null
  },
  {
@@ -1467,6 +1584,9 @@ export const PREMIUM_BETA_MODELS: PremiumBetaModel[] = [
   "maxVideos": 0,
   "maxAudios": 0,
   "maxRefTotal": null,
+  "roles": {"sourceImage": 1},
+  "refAudioNeedsVisual": false,
+  "lastFrameNeedsFirst": false,
   "special": null
  },
  {
@@ -1512,6 +1632,9 @@ export const PREMIUM_BETA_MODELS: PremiumBetaModel[] = [
   "maxVideos": 5,
   "maxAudios": 5,
   "maxRefTotal": null,
+  "roles": {"firstFrame": 1, "referenceAudio": 5, "referenceImage": 30, "referenceVideo": 5},
+  "refAudioNeedsVisual": true,
+  "lastFrameNeedsFirst": false,
   "special": null
  },
  {
@@ -1543,6 +1666,9 @@ export const PREMIUM_BETA_MODELS: PremiumBetaModel[] = [
   "maxVideos": 0,
   "maxAudios": 0,
   "maxRefTotal": null,
+  "roles": {"firstFrame": 1},
+  "refAudioNeedsVisual": false,
+  "lastFrameNeedsFirst": false,
   "special": null
  },
  {
@@ -1581,6 +1707,9 @@ export const PREMIUM_BETA_MODELS: PremiumBetaModel[] = [
   "maxVideos": 3,
   "maxAudios": 3,
   "maxRefTotal": 9,
+  "roles": {"firstFrame": 1, "lastFrame": 1, "referenceAudio": 3, "referenceImage": 9, "referenceVideo": 3},
+  "refAudioNeedsVisual": true,
+  "lastFrameNeedsFirst": true,
   "special": null
  },
  {
@@ -1628,6 +1757,9 @@ export const PREMIUM_BETA_MODELS: PremiumBetaModel[] = [
   "maxVideos": 10,
   "maxAudios": 10,
   "maxRefTotal": null,
+  "roles": {"firstFrame": 1, "lastFrame": 1, "referenceAudio": 10, "referenceImage": 30, "referenceVideo": 10},
+  "refAudioNeedsVisual": false,
+  "lastFrameNeedsFirst": true,
   "special": null
  },
  {
@@ -1675,6 +1807,9 @@ export const PREMIUM_BETA_MODELS: PremiumBetaModel[] = [
   "maxVideos": 5,
   "maxAudios": 5,
   "maxRefTotal": null,
+  "roles": {"firstFrame": 1, "lastFrame": 1, "referenceAudio": 5, "referenceImage": 10, "referenceVideo": 5},
+  "refAudioNeedsVisual": false,
+  "lastFrameNeedsFirst": true,
   "special": null
  },
  {
@@ -1704,6 +1839,9 @@ export const PREMIUM_BETA_MODELS: PremiumBetaModel[] = [
   "maxVideos": 1,
   "maxAudios": 5,
   "maxRefTotal": null,
+  "roles": {"referenceAudio": 5, "referenceImage": 10, "sourceVideo": 1},
+  "refAudioNeedsVisual": false,
+  "lastFrameNeedsFirst": false,
   "special": "extend"
  },
  {
@@ -1733,6 +1871,9 @@ export const PREMIUM_BETA_MODELS: PremiumBetaModel[] = [
   "maxVideos": 1,
   "maxAudios": 10,
   "maxRefTotal": null,
+  "roles": {"referenceAudio": 10, "referenceImage": 30, "sourceVideo": 1},
+  "refAudioNeedsVisual": false,
+  "lastFrameNeedsFirst": false,
   "special": "extend"
  },
  {
@@ -1772,6 +1913,9 @@ export const PREMIUM_BETA_MODELS: PremiumBetaModel[] = [
   "maxVideos": 10,
   "maxAudios": 10,
   "maxRefTotal": null,
+  "roles": {"firstFrame": 1, "lastFrame": 1, "referenceAudio": 10, "referenceImage": 30, "referenceVideo": 10},
+  "refAudioNeedsVisual": false,
+  "lastFrameNeedsFirst": true,
   "special": null
  },
  {
@@ -1813,6 +1957,9 @@ export const PREMIUM_BETA_MODELS: PremiumBetaModel[] = [
   "maxVideos": 5,
   "maxAudios": 5,
   "maxRefTotal": null,
+  "roles": {"firstFrame": 1, "lastFrame": 1, "referenceAudio": 5, "referenceImage": 10, "referenceVideo": 5},
+  "refAudioNeedsVisual": false,
+  "lastFrameNeedsFirst": true,
   "special": null
  },
  {
@@ -1840,6 +1987,9 @@ export const PREMIUM_BETA_MODELS: PremiumBetaModel[] = [
   "maxVideos": 1,
   "maxAudios": 10,
   "maxRefTotal": null,
+  "roles": {"referenceAudio": 10, "referenceImage": 30, "sourceVideo": 1},
+  "refAudioNeedsVisual": false,
+  "lastFrameNeedsFirst": false,
   "special": "extend"
  },
  {
@@ -1878,6 +2028,9 @@ export const PREMIUM_BETA_MODELS: PremiumBetaModel[] = [
   "maxVideos": 3,
   "maxAudios": 3,
   "maxRefTotal": 9,
+  "roles": {"firstFrame": 1, "lastFrame": 1, "referenceAudio": 3, "referenceImage": 9, "referenceVideo": 3},
+  "refAudioNeedsVisual": true,
+  "lastFrameNeedsFirst": true,
   "special": null
  },
  {
@@ -1916,6 +2069,9 @@ export const PREMIUM_BETA_MODELS: PremiumBetaModel[] = [
   "maxVideos": 3,
   "maxAudios": 3,
   "maxRefTotal": 9,
+  "roles": {"firstFrame": 1, "lastFrame": 1, "referenceAudio": 3, "referenceImage": 9, "referenceVideo": 3},
+  "refAudioNeedsVisual": true,
+  "lastFrameNeedsFirst": true,
   "special": null
  },
  {
@@ -1947,6 +2103,9 @@ export const PREMIUM_BETA_MODELS: PremiumBetaModel[] = [
   "maxVideos": 0,
   "maxAudios": 1,
   "maxRefTotal": null,
+  "roles": {"sourceAudio": 1, "sourceImage": 1},
+  "refAudioNeedsVisual": false,
+  "lastFrameNeedsFirst": false,
   "special": "avatar"
  },
  {
@@ -1978,6 +2137,9 @@ export const PREMIUM_BETA_MODELS: PremiumBetaModel[] = [
   "maxVideos": 0,
   "maxAudios": 1,
   "maxRefTotal": null,
+  "roles": {"sourceAudio": 1, "sourceImage": 1},
+  "refAudioNeedsVisual": false,
+  "lastFrameNeedsFirst": false,
   "special": "avatar"
  },
  {
@@ -2012,6 +2174,9 @@ export const PREMIUM_BETA_MODELS: PremiumBetaModel[] = [
   "maxVideos": 3,
   "maxAudios": 0,
   "maxRefTotal": null,
+  "roles": {"brollImage": 10, "brollVideo": 3},
+  "refAudioNeedsVisual": false,
+  "lastFrameNeedsFirst": false,
   "special": "script"
  },
  {
@@ -2051,6 +2216,9 @@ export const PREMIUM_BETA_MODELS: PremiumBetaModel[] = [
   "maxVideos": 0,
   "maxAudios": 3,
   "maxRefTotal": null,
+  "roles": {"referenceAudio": 3, "referenceImage": 12},
+  "refAudioNeedsVisual": false,
+  "lastFrameNeedsFirst": false,
   "special": null
  }
 ]
@@ -2104,6 +2272,94 @@ export function premiumBetaDurationMaxPenuh(
   return maks
 }
 
+export interface PremiumBetaSlot {
+  role: string
+  label: string
+  kind: 'image' | 'video' | 'audio'
+  min: number
+  max: number
+  /** Field upstream kanonis persis media_fields options. */
+  field: string
+  /** true = field array (reference_* / broll_*), false = satu data URI. */
+  array: boolean
+}
+
+const SLOT_META: Record<string, { label: string; kind: PremiumBetaSlot['kind']; field: string; array: boolean }> = {
+  firstFrame: { label: 'Frame awal (start frame)', kind: 'image', field: 'first_frame', array: false },
+  lastFrame: { label: 'Frame akhir (end frame)', kind: 'image', field: 'last_frame', array: false },
+  sourceImage: { label: 'Gambar sumber', kind: 'image', field: 'source_image', array: false },
+  sourceAudio: { label: 'Audio suara', kind: 'audio', field: 'source_audio', array: false },
+  sourceVideo: { label: 'Video sumber', kind: 'video', field: 'source_video', array: false },
+  motionImage: { label: 'Gambar karakter', kind: 'image', field: 'motion_image', array: false },
+  motionVideo: { label: 'Video gerakan', kind: 'video', field: 'motion_video', array: false },
+  referenceImage: { label: 'Gambar referensi', kind: 'image', field: 'reference_images', array: true },
+  referenceVideo: { label: 'Video referensi', kind: 'video', field: 'reference_videos', array: true },
+  referenceAudio: { label: 'Audio referensi', kind: 'audio', field: 'reference_audios', array: true },
+  brollImage: { label: 'Gambar B-roll', kind: 'image', field: 'broll_images', array: true },
+  brollVideo: { label: 'Video B-roll', kind: 'video', field: 'broll_videos', array: true },
+}
+
+/**
+ * Slot unggah persis kebutuhan model+mode menurut roles options Nexabot:
+ * t2v tanpa media; i2v frame awal wajib + frame akhir opsional (atau
+ * gambar sumber); r2v media referensi; extend video sumber wajib +
+ * referensi opsional; avatar gambar+audio sumber wajib; motion gambar
+ * karakter + video gerakan wajib. Satu sumber UI + validasi + upstream.
+ */
+export function premiumBetaMediaSlots(m: PremiumBetaModel, mode: string): PremiumBetaSlot[] {
+  const r = m.roles || {}
+  const buat = (role: string, min: number): PremiumBetaSlot | null => {
+    const max = r[role]
+    if (!max) return null
+    const meta = SLOT_META[role]
+    return { role, label: meta.label, kind: meta.kind, min, max, field: meta.field, array: meta.array }
+  }
+  const daftar: Array<PremiumBetaSlot | null> = []
+  if (mode === 'i2v') {
+    daftar.push(buat('firstFrame', 1), buat('sourceImage', 1), buat('lastFrame', 0), buat('sourceAudio', 0))
+  } else if (mode === 'r2v') {
+    daftar.push(buat('referenceImage', 0), buat('referenceVideo', 0), buat('referenceAudio', 0), buat('brollImage', 0), buat('brollVideo', 0), buat('sourceVideo', 0))
+  } else if (mode === 'extend') {
+    daftar.push(buat('sourceVideo', 1), buat('referenceImage', 0), buat('referenceAudio', 0))
+  } else if (mode === 'avatar') {
+    daftar.push(buat('sourceImage', 1), buat('sourceAudio', 1))
+  } else if (mode === 'motion') {
+    daftar.push(buat('motionImage', 1), buat('motionVideo', 1))
+  }
+  return daftar.filter((s): s is PremiumBetaSlot => s !== null)
+}
+
+/** Cek hitungan media UI terhadap slot model+mode (sebelum potong saldo). */
+export function premiumBetaCekMedia(
+  m: PremiumBetaModel, mode: string,
+  hitung: { images: number; videos: number; audios: number },
+): string | null {
+  const slots = premiumBetaMediaSlots(m, mode)
+  const per = { image: hitung.images, video: hitung.videos, audio: hitung.audios }
+  for (const kind of ['image', 'video', 'audio'] as const) {
+    const min = slots.filter((x) => x.kind === kind).reduce((n, x) => n + x.min, 0)
+    const max = slots.filter((x) => x.kind === kind).reduce((n, x) => n + x.max, 0)
+    if (per[kind] < min) {
+      const wajib = slots.filter((x) => x.kind === kind && x.min > 0).map((x) => x.label).join(' + ')
+      return `${m.label} mode ${mode} butuh ${wajib} (wajib) — unggah dulu di panel media.`
+    }
+    if (per[kind] > max) {
+      return max === 0
+        ? `${m.label} mode ${mode} tidak menerima ${kind === 'image' ? 'gambar' : kind} — hapus unggahan itu atau pilih mode lain.`
+        : `${m.label} mode ${mode} menerima maks ${max} ${kind === 'image' ? 'gambar' : kind} (${slots.filter((x) => x.kind === kind).map((x) => `${x.label} maks ${x.max}`).join(', ')}).`
+    }
+  }
+  const total = hitung.images + hitung.videos + hitung.audios
+  if (m.maxRefTotal !== null && total > m.maxRefTotal) {
+    return `${m.label} menerima maks ${m.maxRefTotal} media referensi total (sekarang ${total}).`
+  }
+  if (mode === 'r2v' && total < 1) return `${m.label} mode r2v butuh minimal 1 media referensi — unggah dulu di panel media.`
+  if (m.refAudioNeedsVisual && hitung.audios > 0 && hitung.images + hitung.videos < 1) {
+    return `${m.label}: audio referensi harus disertai gambar/video referensi.`
+  }
+  return null
+}
+
 export interface PremiumBetaInput {
   model?: unknown
   mode?: unknown
@@ -2119,6 +2375,15 @@ export interface PremiumBetaInput {
   videos?: unknown
   reference_audios?: unknown
   audios?: unknown
+  first_frame?: unknown
+  last_frame?: unknown
+  source_image?: unknown
+  source_audio?: unknown
+  source_video?: unknown
+  motion_image?: unknown
+  motion_video?: unknown
+  broll_images?: unknown
+  broll_videos?: unknown
 }
 
 export type PremiumBetaHasilValidasi =
@@ -2170,33 +2435,64 @@ export function premiumBetaValidasiBody(body: PremiumBetaInput): PremiumBetaHasi
   if (!tanpaDurasi && (!Number.isFinite(durMentah) || (spec.durationMin !== null && durMentah < spec.durationMin) || (durMaks !== null && durMentah > durMaks))) {
     return { ok: false, error: `Durasi ${spec.label} harus ${spec.durationMin ?? '?'}–${durMaks ?? '?'} detik untuk mode ${mode}${resolution ? ` ${resolution}` : ''}.` }
   }
-  const ambil = (v: unknown): unknown[] => (Array.isArray(v) ? v : [])
-  const images = ambil(body.images ?? body.reference_images)
-  const videos = ambil(body.reference_videos ?? body.videos)
-  const audios = ambil(body.reference_audios ?? body.audios)
-  if (images.length > Math.max(spec.maxImages, 0)) {
-    return { ok: false, error: `${spec.label} menerima maks ${spec.maxImages} gambar.` }
+  // Media per PERAN (roles options): field kanonis per slot, atau array
+  // generik lama (images/reference_videos/reference_audios) yang dipetakan
+  // berurutan ke slot sejenis — urutan unggah UI = urutan slot.
+  const ambil = (v: unknown): unknown[] => (Array.isArray(v) ? v : v ? [v] : [])
+  const pool: Record<string, unknown[]> = {
+    image: [...ambil(body.images)],
+    video: [...ambil(body.videos)],
+    audio: [...ambil(body.audios)],
   }
-  if (videos.length > Math.max(spec.maxVideos, 0)) {
-    return { ok: false, error: `${spec.label} menerima maks ${spec.maxVideos} video.` }
+  // Array referensi eksplisit masuk pool hanya bila slot referensinya ada;
+  // bila tidak, itu media salah mode dan harus ditolak, bukan dibuang.
+  const slots = premiumBetaMediaSlots(spec, mode)
+  const adaSlot = (field: string) => slots.some((x) => x.field === field)
+  if (!adaSlot('reference_images')) pool.image.push(...ambil(body.reference_images))
+  if (!adaSlot('reference_videos')) pool.video.push(...ambil(body.reference_videos))
+  if (!adaSlot('reference_audios')) pool.audio.push(...ambil(body.reference_audios))
+  const perSlot = new Map<string, unknown[]>()
+  for (const slot of slots) {
+    const eksplisit = (body as Record<string, unknown>)[slot.field]
+    let nilai: unknown[]
+    if (eksplisit !== undefined) {
+      nilai = ambil(eksplisit)
+    } else if (slot.array && slot.field.startsWith('reference_')) {
+      nilai = ambil((body as Record<string, unknown>)[slot.field])
+      if (nilai.length === 0) nilai = pool[slot.kind].splice(0, slot.max)
+    } else {
+      nilai = pool[slot.kind].splice(0, slot.max)
+    }
+    if (nilai.length < slot.min) {
+      return { ok: false, error: `${spec.label} mode ${mode} butuh ${slot.label.toLowerCase()} (wajib) — unggah dulu.` }
+    }
+    if (nilai.length > slot.max) {
+      return { ok: false, error: `${spec.label} mode ${mode} menerima maks ${slot.max} ${slot.label.toLowerCase()}.` }
+    }
+    perSlot.set(slot.role, nilai)
   }
-  if (audios.length > Math.max(spec.maxAudios, 0)) {
-    return { ok: false, error: `${spec.label} menerima maks ${spec.maxAudios} audio.` }
+  const sisa = pool.image.length + pool.video.length + pool.audio.length
+  if (sisa > 0) {
+    return { ok: false, error: mode === 't2v'
+      ? `${spec.label} mode t2v tidak menerima media — kosongkan unggahan atau pilih mode lain.`
+      : `${spec.label} mode ${mode} tidak menerima media di luar slotnya (${slots.map((x) => x.label).join(', ') || 'tanpa media'}).` }
   }
-  if (spec.maxRefTotal !== null && images.length + videos.length + audios.length > spec.maxRefTotal) {
+  const totalMedia = [...perSlot.values()].reduce((n, v) => n + v.length, 0)
+  if (spec.maxRefTotal !== null && totalMedia > spec.maxRefTotal) {
     return { ok: false, error: `${spec.label} menerima maks ${spec.maxRefTotal} media referensi total.` }
   }
-  if (['i2v', 'motion', 'avatar'].includes(mode) && images.length < 1) {
-    return { ok: false, error: `${spec.label} mode ${mode} butuh minimal 1 gambar.` }
-  }
-  if (['extend', 'motion', 'v2v'].includes(mode) && videos.length < 1) {
-    return { ok: false, error: `${spec.label} mode ${mode} butuh minimal 1 video.` }
-  }
-  if (mode === 'avatar' && audios.length < 1) {
-    return { ok: false, error: `${spec.label} mode avatar butuh 1 audio suara.` }
-  }
-  if (mode === 'r2v' && images.length + videos.length + audios.length < 1) {
+  if (mode === 'r2v' && totalMedia < 1) {
     return { ok: false, error: `${spec.label} mode r2v butuh minimal 1 media referensi.` }
+  }
+  if (spec.refAudioNeedsVisual) {
+    const audioRef = (perSlot.get('referenceAudio') || []).length
+    const visual = slots.filter((x) => x.kind !== 'audio').reduce((n, x) => n + (perSlot.get(x.role) || []).length, 0)
+    if (audioRef > 0 && visual < 1) {
+      return { ok: false, error: `${spec.label}: audio referensi harus disertai gambar/video referensi.` }
+    }
+  }
+  if (spec.lastFrameNeedsFirst && (perSlot.get('lastFrame') || []).length > 0 && (perSlot.get('firstFrame') || []).length < 1) {
+    return { ok: false, error: `${spec.label}: frame akhir butuh frame awal.` }
   }
   const upstreamBody: Record<string, unknown> = { model: spec.id, mode }
   if (prompt || spec.promptMode === 'required') upstreamBody.prompt = prompt
@@ -2208,17 +2504,13 @@ export function premiumBetaValidasiBody(body: PremiumBetaInput): PremiumBetaHasi
     upstreamBody.duration_sec = durationSec
     upstreamBody.duration = durationSec
   }
-  if (images.length) upstreamBody.images = images
-  if (videos.length) upstreamBody.reference_videos = videos
-  if (audios.length) upstreamBody.reference_audios = audios
-  // Avatar (HeyGen/VEED): roles options adalah sourceImage+sourceAudio —
-  // field generik images/reference_audios dibaca upstream sebagai referensi,
-  // bukan sumber avatar, jadi job ditolak "butuh 1 gambar dan 1 audio"
-  // walau lampiran terpasang (kegagalan live VEED Fabric 2.0 28 Des 2026).
-  // Kirim field peran kanonisnya juga.
-  if (mode === 'avatar') {
-    if (images.length) upstreamBody.source_image = images[0]
-    if (audios.length) upstreamBody.source_audio = audios[0]
+  // Field peran kanonis persis media_fields options. Field generik
+  // images dibaca upstream sebagai referensi (kegagalan avatar live
+  // 28 Des), jadi frame/sumber TIDAK dikirim sebagai images.
+  for (const slot of slots) {
+    const nilai = perSlot.get(slot.role) || []
+    if (nilai.length === 0) continue
+    upstreamBody[slot.field] = slot.array ? nilai : nilai[0]
   }
   return { ok: true, spec, mode, prompt, upstreamBody }
 }

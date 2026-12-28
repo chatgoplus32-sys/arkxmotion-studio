@@ -44,7 +44,7 @@ import { uploadToCdn } from '@/lib/cdn'
 // (chunk ~1 MB) diimpor dinamis di dalam handler klik, bukan saat halaman
 // dimuat — halaman tidak butuh mesin itu sampai member menekan tombolnya.
 import { cleanupPathLabel } from '@/lib/watermark-labels'
-import { parsePremiumBetaBillingName } from '../../shared/premiumBetaSpec'
+import { parsePremiumBetaBillingName, premiumBetaMediaSlots, premiumBetaCekMedia, premiumBetaModel } from '../../shared/premiumBetaSpec'
 import { isLowConfidenceRejection } from '@/lib/watermark-engine'
 import { precheckProviderBalance } from '@/lib/balancePrecheck'
 import type { NexabotSessionInfo } from '@/lib/nexabot'
@@ -75,7 +75,7 @@ import { useRunninghubPricing, rhModelPrice } from '@/lib/runninghubPricing'
 import { runNexabotJobWithSessionFallback } from './image-to-video/nexabotSessionFallback'
 import { runWithNexabotThrottleRetry, NexabotResultError, ensureNexabotResultCleaned } from '@/lib/nexabot'
 import { friendlyFetchErrorMessage } from '@/lib/nexabotRetry'
-import { nbMaxImages, nbValidateMedia, nbLampiranGantiGambar, nbLampiranPasangAudio, nbLampiranPasangVideo, nbLampiranHapusGambar, nbLampiranPangkasBeta, type NbLampiran } from '@/lib/nexabotMediaRules'
+import { nbMaxImages, nbValidateMedia, nbLampiranGantiGambar, nbLampiranPasangAudio, nbLampiranPasangVideo, nbLampiranHapusGambar, nbLampiranPangkasBeta, nbLampiranTambahGambar, nbLampiranTambahMedia, type NbLampiran } from '@/lib/nexabotMediaRules'
 import {
   ARKXVIDS_DURATION, ARKXVIDS_MEDIA_LIMITS, ARKXVIDS_MODES, ARKXVIDS_PROMPT_MAX,
   ARKXVIDS_PROMPT_PLACEHOLDER, ARKXVIDS_RATIOS, arkxvidsFileKind, arkxvidsIsModelValue,
@@ -766,7 +766,10 @@ export default function ImageToVideoPage() {
   const nbBetaModeLabel = ({ t2v: 'Text to Video', i2v: 'Image to Video', r2v: 'Reference to Video', v2v: 'Video to Video', extend: 'Extend Video', motion: 'Motion Control', a2v: 'Audio to Video', avatar: 'Avatar' } as Record<string, string>)[nbBetaMode] || nbBetaMode.toUpperCase()
   const nbBetaSpec = isNbPremiumBeta ? parsePremiumBetaBillingName(nbApiModel) : null
   const nbBetaPromptOpsional = !!nbBetaSpec && nbBetaSpec.model.promptMode !== 'required'
-  const nbBetaButuhAudio = !!nbBetaSpec && (nbBetaMode === 'avatar' || (nbBetaMode === 'r2v' && nbBetaSpec.model.maxAudios > 0))
+  const nbBetaSlots = nbBetaSpec ? premiumBetaMediaSlots(nbBetaSpec.model, nbBetaMode) : []
+  const nbBetaMaksKind = (kind: string) => nbBetaSlots.filter((x) => x.kind === kind).reduce((n, x) => n + x.max, 0)
+  const nbBetaButuhAudio = nbBetaMaksKind('audio') > 0
+  const nbBetaSlotLabel = nbBetaSlots.map((x) => `${x.label} ${x.min > 0 ? '(wajib)' : `(opsional${x.max > 1 ? `, maks ${x.max}` : ''})`}`).join(' · ')
   const nbAudioFiles = refFiles.filter((f) => f.type.startsWith('audio/'))
   // NexaVids 2.0 Premium: apiModel nexavids_<mode> — mode efektifnya
   // t2v/i2v/r2v/extend yang sama dengan jalur Omni di halaman ini.
@@ -1386,7 +1389,13 @@ export default function ImageToVideoPage() {
     const max = nbMaxImages(nbApiModel) || 1
     const imgs = Array.from(files).filter((f) => f.type.startsWith('image/')).slice(0, max)
     if (imgs.length === 0) return
-    pasangNbLampiran(nbLampiranGantiGambar(nbLampiranRef.current, imgs, imgs.map((f) => URL.createObjectURL(f))))
+    const urls = imgs.map((f) => URL.createObjectURL(f))
+    // Beta slot multi (frame awal+akhir / referensi): tombol Tambah
+    // MENAMBAH, bukan mengganti yang sudah terpasang.
+    const sudahAda = nbLampiranRef.current.files.some((f) => f.type.startsWith('image/'))
+    pasangNbLampiran(isNbPremiumBeta && sudahAda && max > 1
+      ? nbLampiranTambahGambar(nbLampiranRef.current, imgs, urls, max)
+      : nbLampiranGantiGambar(nbLampiranRef.current, imgs, urls))
   }
 
   const removeNbImage = (index: number) => {
@@ -1394,15 +1403,27 @@ export default function ImageToVideoPage() {
   }
 
   const handleVideoRefChange = (files: FileList | null) => {
-    const file = files?.[0]
-    if (!file) return
-    pasangNbLampiran(nbLampiranPasangVideo(nbLampiranRef.current, file, URL.createObjectURL(file)))
+    if (!files || files.length === 0) return
+    const vids = Array.from(files).filter((f) => f.type.startsWith('video/'))
+    if (vids.length === 0) return
+    // Beta: video referensi bisa banyak sesuai slot model; slot tunggal
+    // (sumber/gerakan) tetap ganti. Non-Beta perilaku lama.
+    if (isNbPremiumBeta && nbBetaMaksKind('video') > 1) {
+      pasangNbLampiran(nbLampiranTambahMedia(nbLampiranRef.current, vids, vids.map((f) => URL.createObjectURL(f)), nbBetaMaksKind('video')))
+      return
+    }
+    pasangNbLampiran(nbLampiranPasangVideo(nbLampiranRef.current, vids[0], URL.createObjectURL(vids[0])))
   }
 
   const handleBetaAudioChange = (files: FileList | null) => {
-    const file = files?.[0]
-    if (!file || !file.type.startsWith('audio/')) return
-    pasangNbLampiran(nbLampiranPasangAudio(nbLampiranRef.current, file, URL.createObjectURL(file)))
+    if (!files || files.length === 0) return
+    const auds = Array.from(files).filter((f) => f.type.startsWith('audio/'))
+    if (auds.length === 0) return
+    if (nbBetaMaksKind('audio') > 1) {
+      pasangNbLampiran(nbLampiranTambahMedia(nbLampiranRef.current, auds, auds.map((f) => URL.createObjectURL(f)), nbBetaMaksKind('audio')))
+      return
+    }
+    pasangNbLampiran(nbLampiranPasangAudio(nbLampiranRef.current, auds[0], URL.createObjectURL(auds[0])))
   }
 
   // Switch model/mode Beta: pangkas lampiran mengikuti mode tujuan —
@@ -2543,6 +2564,13 @@ export default function ImageToVideoPage() {
       // Omni Nxbot: media hanya dari pool lampirannya sendiri (refFiles) —
       // imgFile/startFrameFile milik provider lain tidak boleh ikut terhitung.
       if (isOmniNxbot) return omniValidationError
+      if (isNbPremiumBeta && nbBetaSpec) {
+        return premiumBetaCekMedia(nbBetaSpec.model, nbBetaMode, {
+          images: refFiles.filter((f) => f.type.startsWith('image/')).length,
+          videos: refFiles.filter((f) => f.type.startsWith('video/')).length,
+          audios: refFiles.filter((f) => f.type.startsWith('audio/')).length,
+        })
+      }
       const nbImages = [imgFile, startFrameFile, ...refFiles].filter((f): f is File => !!f && f.type.startsWith('image/'))
       const nbVideo = refFiles.find((f) => f.type.startsWith('video/'))
       const nbMediaErr = nbValidateMedia(nbMode, nbImages.length, nbVideo ? 1 : 0)
@@ -4450,12 +4478,12 @@ export default function ImageToVideoPage() {
               }
               const videoFiles = refFiles.filter((f) => f.type.startsWith('video/'))
               if (isPremiumBetaModel) {
-                for (const af of refFiles.filter((f) => f.type.startsWith('audio/')).slice(0, 5)) {
+                for (const af of refFiles.filter((f) => f.type.startsWith('audio/')).slice(0, premiumBetaMediaSlots(premiumBetaModel(pbetaUpstream)!, pbetaMode).filter((x) => x.kind === 'audio').reduce((n, x) => n + x.max, 0) || 5)) {
                   nexRefAudios.push(await fileToBase64(af))
                 }
               }
               if (nvMode === 'r2v' || (isPremiumWebModel && (premiumWebMode === 'r2v' || premiumWebMode === 'motion')) || (isPremiumBetaModel && ['r2v', 'motion', 'extend', 'v2v'].includes(pbetaMode))) {
-                for (const vf of videoFiles.slice(0, 5)) {
+                for (const vf of videoFiles.slice(0, isPremiumBetaModel ? premiumBetaMediaSlots(premiumBetaModel(pbetaUpstream)!, pbetaMode).filter((x) => x.kind === 'video').reduce((n, x) => n + x.max, 0) : 5)) {
                   addLog(`[2/3] 🎬 Menyiapkan video referensi (${(vf.size / 1024 / 1024).toFixed(1)}MB)...`, 'info', 'nexabot')
                   const cv = await compressVideo(vf, 6, (msg, pct) => {
                     setStatus((s) => ({ ...s, text: msg, pct: Math.min(pct || 0, 10) }))
@@ -10088,6 +10116,7 @@ export default function ImageToVideoPage() {
                           <div key={i} className="relative aspect-square rounded-xl overflow-hidden border border-border">
                             <img src={u} alt={`gambar ${i + 1}`} className="w-full h-full object-cover" />
                             <button onClick={() => removeNbImage(i)} aria-label="Hapus gambar" className="absolute top-1 right-1 rounded-full h-10 w-10 bg-black/60 text-white text-base leading-none grid place-items-center hover:bg-black/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white">×</button>
+                            {isNbPremiumBeta && <div className="absolute bottom-0 inset-x-0 bg-black/65 text-white text-[10px] px-1.5 py-1 text-center">{nbBetaSlots.filter((x) => x.kind === 'image').flatMap((x) => Array.from({ length: x.max }, () => x.label))[i] || `Gambar ${i + 1}`}</div>}
                           </div>
                         ))}
                         {nbImageUrls.length < posbotImageMax && (
@@ -10229,7 +10258,7 @@ export default function ImageToVideoPage() {
               /* ARKX Nxbot: input mengikuti 4 jenis video-generator */
               <Section title={(isNbT2V || nbApiModel === 'veo_t2v' || nbApiModel === 'nexavids_t2v' || nbApiModel === 'happywan_t2v' || isNbPremiumWebT2V || (isNbPremiumBeta && nbBetaMode === 't2v')) ? '3 · Tanpa Unggahan — Text to Video' : isNbPremiumBeta ? `3 · Unggah Media — ${nbBetaModeLabel}` : '3 · Unggah Foto/Video'} sub={
                 isNbKlingMotion ? 'Kling Motion Control 3.0 — 1 gambar karakter + 1 video gerakan (3-30 dtk)'
-                : isNbPremiumBeta ? `${currentModel?.label || 'Premium Beta'} — ${nbBetaModeLabel}${nbBetaMode === 't2v' ? ' · tanpa input media' : ''}`
+                : isNbPremiumBeta ? `${currentModel?.label || 'Premium Beta'} — ${nbBetaModeLabel}${nbBetaMode === 't2v' ? ' · tanpa input media' : ` · ${nbBetaSlotLabel}`}`
                 : isNbPremiumWeb ? (nbApiModel.endsWith('_i2v') ? 'Image to Video Premium — 1-2 gambar (frame awal + akhir)'
                   : nbApiModel.endsWith('_r2v') ? `Reference to Video Premium — gambar/video referensi (maks total ${nbApiModel === 'happywan45_r2v' ? 20 : 10} lampiran)`
                   : 'Text to Video Premium — tanpa input media')
@@ -10245,7 +10274,7 @@ export default function ImageToVideoPage() {
               }>
                 {!isNbT2V && nbApiModel !== 'veo_t2v' && nbApiModel !== 'nexavids_t2v' && nbApiModel !== 'happywan_t2v' && !isNbPremiumWebT2V && !(isNbPremiumBeta && nbBetaMode === 't2v') && (
                   <>
-                    <input ref={inputRef} type="file" accept="image/*" multiple={isNbI2V || nbApiModel === 'happywan_i2v' || nbApiModel.endsWith('_r2v')} hidden onChange={(e) => { handleNbImagesChange(e.target.files); e.target.value = '' }} />
+                    <input ref={inputRef} type="file" accept="image/*" multiple={isNbI2V || nbApiModel === 'happywan_i2v' || nbApiModel.endsWith('_r2v') || (isNbPremiumBeta && nbBetaMaksKind('image') > 1)} hidden onChange={(e) => { handleNbImagesChange(e.target.files); e.target.value = '' }} />
                     {nbImageUrls.length > 0 ? (
                       <div className="grid grid-cols-3 gap-2">
                         {nbImageUrls.map((u, i) => (
@@ -10254,7 +10283,7 @@ export default function ImageToVideoPage() {
                             <button onClick={() => removeNbImage(i)} aria-label="Hapus gambar" className="absolute top-1 right-1 rounded-full h-10 w-10 bg-black/60 text-white text-base leading-none grid place-items-center hover:bg-black/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white">×</button>
                           </div>
                         ))}
-                        {(isNbI2V || nbApiModel === 'happywan_i2v' || nbApiModel.endsWith('_r2v')) && nbImageUrls.length < nbMaxImages(nbApiModel) && (
+                        {(isNbI2V || nbApiModel === 'happywan_i2v' || nbApiModel.endsWith('_r2v') || isNbPremiumBeta) && nbImageUrls.length < nbMaxImages(nbApiModel) && (
                           <button onClick={() => inputRef.current?.click()} className="aspect-square rounded-xl border border-dashed border-border/80 bg-card/30 grid place-items-center hover:border-primary/60 transition text-center">
                             <div>
                               <div className="text-2xl">➕</div>
@@ -10267,18 +10296,34 @@ export default function ImageToVideoPage() {
                       <button onClick={() => inputRef.current?.click()} className="w-full aspect-[9/16] rounded-2xl border border-dashed border-border/80 bg-card/30 grid place-items-center hover:border-primary/60 transition text-center px-4">
                         <div>
                           <div className="text-3xl">🖼️</div>
-                          <div className="text-sm mt-1">{isNbKlingMotion ? 'Gambar karakter (wajib)' : isNbR2V ? 'Gambar pendamping (opsional)' : 'Tap atau tarik gambar (wajib)'}</div>
+                          <div className="text-sm mt-1">{isNbPremiumBeta ? nbBetaSlots.filter((x) => x.kind === 'image').map((x) => `${x.label}${x.min > 0 ? ' (wajib)' : ` (opsional${x.max > 1 ? `, maks ${x.max}` : ''})`}`).join(' + ') : isNbKlingMotion ? 'Gambar karakter (wajib)' : isNbR2V ? 'Gambar pendamping (opsional)' : 'Tap atau tarik gambar (wajib)'}</div>
                           <div className="text-[11px] text-muted-foreground">{isNbKlingMotion ? '1 gambar karakter, badan atas terlihat jelas · JPG / PNG' : isNbPremiumWeb ? (nbApiModel.endsWith('_i2v') ? '1-2 gambar (frame awal + akhir) · JPG / PNG / WEBP' : 'Gambar referensi opsional · JPG / PNG / WEBP') : isNbI2V ? (nbApiModel === 'nexavids_i2v' ? '1-20 gambar · JPG / PNG / WEBP' : '1-5 gambar · JPG / PNG / WEBP') : nbApiModel === 'happywan_i2v' ? '1-2 gambar (frame awal + akhir) · JPG / PNG / WEBP' : 'JPG / PNG / WEBP'}</div>
                         </div>
                       </button>
                     )}
                   </>
                 )}
-                {(isNbR2V || isNbKlingMotion || (isNbPremiumBeta && ['r2v', 'v2v', 'extend', 'motion'].includes(nbBetaMode))) && (
+                {(isNbR2V || isNbKlingMotion || (isNbPremiumBeta && nbBetaMaksKind('video') > 0)) && (
                   <div className="mt-3">
-                    <input ref={videoRefInputRef} type="file" accept="video/*" hidden onChange={(e) => { handleVideoRefChange(e.target.files); e.target.value = '' }} />
-                    <div className="text-[11px] text-muted-foreground mb-1.5">{isNbKlingMotion ? '🎬 Video Gerakan (wajib, 3-30 dtk)' : isNbPremiumWeb ? '🎬 Video Referensi (opsional)' : '🎬 Video Referensi (wajib)'}</div>
-                    {nbVideoUrl ? (
+                    <input ref={videoRefInputRef} type="file" accept="video/*" multiple={isNbPremiumBeta && nbBetaMaksKind('video') > 1} hidden onChange={(e) => { handleVideoRefChange(e.target.files); e.target.value = '' }} />
+                    <div className="text-[11px] text-muted-foreground mb-1.5">{isNbPremiumBeta ? `🎬 ${nbBetaSlots.filter((x) => x.kind === 'video').map((x) => `${x.label} ${x.min > 0 ? '(wajib)' : `(opsional${x.max > 1 ? `, maks ${x.max}` : ''})`}`).join(' + ')}` : isNbKlingMotion ? '🎬 Video Gerakan (wajib, 3-30 dtk)' : isNbPremiumWeb ? '🎬 Video Referensi (opsional)' : '🎬 Video Referensi (wajib)'}</div>
+                    {isNbPremiumBeta && nbBetaMaksKind('video') > 1 ? (
+                      <div className="space-y-2">
+                        {refFiles.map((f, i) => f.type.startsWith('video/') ? (
+                          <div key={i} className="flex items-center gap-2 rounded-2xl border border-border px-4 py-3 text-sm">
+                            <span>🎬</span><span className="truncate">{f.name}</span>
+                            <button onClick={() => removeRef(i)} aria-label="Hapus video" className="ml-auto text-xs underline">Hapus</button>
+                          </div>
+                        ) : null)}
+                        {refFiles.filter((f) => f.type.startsWith('video/')).length < nbBetaMaksKind('video') && (
+                          <button onClick={() => videoRefInputRef.current?.click()} className="w-full rounded-2xl border border-dashed border-border/80 bg-card/30 px-4 py-5 text-center hover:border-primary/60 transition">
+                            <div className="text-2xl">🎬</div>
+                            <div className="text-sm mt-1">Tap untuk upload video ({refFiles.filter((f) => f.type.startsWith('video/')).length}/{nbBetaMaksKind('video')})</div>
+                            <div className="text-[11px] text-muted-foreground">MP4 / MOV</div>
+                          </button>
+                        )}
+                      </div>
+                    ) : nbVideoUrl ? (
                       <div className="relative aspect-video rounded-2xl overflow-hidden border border-border">
                         <video src={nbVideoUrl} className="w-full h-full object-cover" controls />
                         <button onClick={() => removeRef(nbVideoIdx)} className="absolute top-2 right-2 rounded-full h-10 w-10 bg-black/60 text-white text-base leading-none grid place-items-center hover:bg-black/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white">×</button>
@@ -10287,7 +10332,7 @@ export default function ImageToVideoPage() {
                       <button onClick={() => videoRefInputRef.current?.click()} className="w-full aspect-video rounded-2xl border border-dashed border-border/80 bg-card/30 grid place-items-center hover:border-primary/60 transition text-center px-4">
                         <div>
                           <div className="text-3xl">🎬</div>
-                          <div className="text-sm mt-1">{isNbKlingMotion ? 'Tap untuk upload video gerakan (wajib)' : isNbPremiumWeb ? 'Tap untuk upload video referensi (opsional)' : 'Tap untuk upload video referensi (wajib)'}</div>
+                          <div className="text-sm mt-1">{isNbPremiumBeta ? `Tap untuk upload ${nbBetaSlots.filter((x) => x.kind === 'video').map((x) => x.label.toLowerCase()).join(' / ')}${nbBetaSlots.some((x) => x.kind === 'video' && x.min > 0) ? ' (wajib)' : ' (opsional)'}` : isNbKlingMotion ? 'Tap untuk upload video gerakan (wajib)' : isNbPremiumWeb ? 'Tap untuk upload video referensi (opsional)' : 'Tap untuk upload video referensi (wajib)'}</div>
                           <div className="text-[11px] text-muted-foreground">MP4 / WEBM / MOV</div>
                         </div>
                       </button>
@@ -10296,20 +10341,23 @@ export default function ImageToVideoPage() {
                 )}
                 {isNbPremiumBeta && nbBetaButuhAudio && (
                   <div className="mt-3">
-                    <input ref={seaviAudioInputRef} type="file" accept="audio/*" hidden onChange={(e) => { handleBetaAudioChange(e.target.files); e.target.value = '' }} />
-                    <div className="text-[11px] text-muted-foreground mb-1.5">{nbBetaMode === 'avatar' ? '🎙️ Audio suara (wajib untuk avatar)' : '🎙️ Audio referensi (opsional)'}</div>
-                    {nbAudioFiles.length > 0 ? (
-                      <div className="flex items-center gap-2 rounded-2xl border border-border px-4 py-3 text-sm">
-                        <span className="truncate">{nbAudioFiles[0].name}</span>
-                        <button onClick={() => seaviAudioInputRef.current?.click()} className="ml-auto text-xs underline">Ganti</button>
-                      </div>
-                    ) : (
-                      <button onClick={() => seaviAudioInputRef.current?.click()} className="w-full rounded-2xl border border-dashed border-border/80 bg-card/30 px-4 py-6 text-center hover:border-primary/60 transition">
-                        <div className="text-3xl">🎙️</div>
-                        <div className="text-sm mt-1">Tap untuk upload audio{nbBetaMode === 'avatar' ? ' (wajib)' : ''}</div>
-                        <div className="text-[11px] text-muted-foreground">MP3 / WAV</div>
-                      </button>
-                    )}
+                    <input ref={seaviAudioInputRef} type="file" accept="audio/*" multiple={nbBetaMaksKind('audio') > 1} hidden onChange={(e) => { handleBetaAudioChange(e.target.files); e.target.value = '' }} />
+                    <div className="text-[11px] text-muted-foreground mb-1.5">🎙️ {nbBetaSlots.filter((x) => x.kind === 'audio').map((x) => `${x.label} ${x.min > 0 ? '(wajib)' : `(opsional${x.max > 1 ? `, maks ${x.max}` : ''})`}`).join(' + ')}</div>
+                    <div className="space-y-2">
+                      {refFiles.map((f, i) => f.type.startsWith('audio/') ? (
+                        <div key={i} className="flex items-center gap-2 rounded-2xl border border-border px-4 py-3 text-sm">
+                          <span>🎙️</span><span className="truncate">{f.name}</span>
+                          <button onClick={() => removeRef(i)} aria-label="Hapus audio" className="ml-auto text-xs underline">Hapus</button>
+                        </div>
+                      ) : null)}
+                      {nbAudioFiles.length < nbBetaMaksKind('audio') && (
+                        <button onClick={() => seaviAudioInputRef.current?.click()} className="w-full rounded-2xl border border-dashed border-border/80 bg-card/30 px-4 py-6 text-center hover:border-primary/60 transition">
+                          <div className="text-3xl">🎙️</div>
+                          <div className="text-sm mt-1">Tap untuk upload audio{nbBetaMaksKind('audio') > 1 ? ` (${nbAudioFiles.length}/${nbBetaMaksKind('audio')})` : nbBetaSlots.some((x) => x.kind === 'audio' && x.min > 0) ? ' (wajib)' : ' (opsional)'}</div>
+                          <div className="text-[11px] text-muted-foreground">MP3 / WAV</div>
+                        </button>
+                      )}
+                    </div>
                   </div>
                 )}
                 {(isNbT2V || nbApiModel === 'nexavids_t2v' || nbApiModel === 'happywan_t2v' || isNbPremiumWebT2V || (isNbPremiumBeta && nbBetaMode === 't2v')) && (
