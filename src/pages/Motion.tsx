@@ -133,6 +133,7 @@ const PROVIDERS = {
     { key: 'pb:motion_control_pro', label: 'Kling 2.6 Pro MC (ARKX PSbot)', cr: 2500 },
     { key: 'pb:betamotion_1080p_max', label: 'BetaMotion 1080p Max (ARKX PSbot)', cr: 3500 },
     { key: 'pb:kling_30_pro', label: 'Kling 3.0 MC Pro (ARKX PSbot)', cr: 3500 },
+    { key: 'pb:posbot_motion_1080p_20s', label: 'PosBot Motion 1080p 20 dtk (ARKX PSbot)', cr: 3000 },
   ]},
   // MarkasTools: dibayar lewat langganan MarkasTools (Rp 60rb/bulan) jadi cr = 0.
   // Token MF- didaftarkan sebagai akun "Markasflow" di MarkasTools (rotasi otomatis).
@@ -261,6 +262,7 @@ const SIMPLE_MODEL_LABELS: Record<string, string> = {
   'pb:betamotion_1080p_max': 'BetaMotion 1080p Max',
   'pb:kling_30_std': 'Kling 3.0 Std · maks 30 detik',
   'pb:kling_30_pro': 'Kling 3.0 Pro · maks 30 detik',
+  'pb:posbot_motion_1080p_20s': 'PosBot Motion 1080p · maks 20 detik',
   'wv:wvmc26': 'KLING V2.6 STANDARD · Weavy',
   'wv:wvmc26p': 'KLING V2.6 PRO · Weavy',
   'wv:wvmc30s': 'KLING V3.0 STANDARD · Weavy',

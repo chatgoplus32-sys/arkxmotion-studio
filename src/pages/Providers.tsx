@@ -140,7 +140,7 @@ const PROVIDER_LIST = [
   { key: 'nexabot', label: 'ARKX Nxbot', desc: 'ARKX Nxbot AI via nexabot.id – dua model video: Omni Flash 1.2, Omni Lama 10s. Member cukup top up saldo atau Paket Unlimited; generate memakai kunci server, tanpa API key.' },
   { key: 'markastools', label: 'MarkasTools', desc: 'MarkasTools via ai.markastools.id — Motion Control MarkasFlow. Token akun MF- (MarkasKeyTool) didaftarkan sebagai akun "Markasflow", lalu dipakai otomatis (rotasi oleh MarkasTools). Butuh langganan MarkasTools + cookie session.' },
   { key: 'freebeat', label: 'Freebeat AI', desc: '31 model gambar (Nano Banana 2, Z-Image Turbo, Kling Image V3, Qwen, Wan, Seedream, Flux, GPT-Image) via freebeat.ai — API key dari profil akun, kredit dipotong langsung di akun freebeat.' },
-  { key: 'posbot', label: 'ARKX PSbot', desc: 'ARKX PSbot Developer API v1 — 55+ model AI: gambar, video T2V/I2V/R2V, motion control, lipsync, TTS & musik. Saldo Rupiah dipotong per generate, job gagal direfund 100% otomatis.' },
+  { key: 'posbot', label: 'ARKX PSbot', desc: 'ARKX PSbot Developer API v1 — 120+ model AI: gambar, video T2V/I2V/R2V, motion control, lipsync, TTS & musik. Saldo Rupiah dipotong per generate, job gagal direfund 100% otomatis.' },
   { key: 'weavy', label: 'Weavy', desc: 'AI video generation platform (Kling, Sora, dan lainnya) — paste JWT token atau API key Weavy.' },
   { key: 'omni', label: 'Omni (Google Gemini)', desc: 'Omni (omni-1.2-flash) via freebeat.ai — generate video 15 detik dari teks. Kredit dipotong langsung di akun freebeat.' },
   { key: 'dirghi', label: 'ARKX Drghi', desc: 'Kling Motion Control, Grok, Wan 3.0, Wan Ref, dan MiniMax H3 — hanya model Ready. API key diatur admin; member top up saldo Rupiah.' },

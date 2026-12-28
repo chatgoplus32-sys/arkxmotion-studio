@@ -3024,7 +3024,7 @@ export default function ImageToVideoPage() {
           addLog(`[1/3] ✅ Video referensi terunggah ✓`, 'success', 'posbot')
         }
         let posbotAudioUrl: string | undefined
-        const posbotAudioFile = spec.audio ? refFiles.find((f) => f.type.startsWith('audio/')) : undefined
+        const posbotAudioFile = spec.audio || spec.audioOptional ? refFiles.find((f) => f.type.startsWith('audio/')) : undefined
         if (posbotAudioFile) {
           posbotAudioUrl = await uploadToCatbox(posbotAudioFile)
           addLog(`[1/3] ✅ Audio terunggah ✓`, 'success', 'posbot')

@@ -1,5 +1,6 @@
 // ARKX PSbot Developer API v1 — api.posbot.web.id via relay /api/public/posbot
-// Kontrak dari katalog LIVE /models + /models/status (dicek 14 Nov 2026).
+// Kontrak dari dokumen resmi PosBot Developer API v1 (unggahan pengguna 28 Des 2026)
+// + katalog LIVE /models + /models/status (dicek 14 Nov 2026 untuk model lama).
 // Kunci maintenance tetap terdaftar (harga latar), harga = tarif developer IDR.
 import { isServerKey, relayAuthHeaders } from './providerServerKey.js'
 import { overrideFor } from './effectivePricing.js'
@@ -74,6 +75,10 @@ export interface PosbotModelSpec {
   /** Video referensi opsional walau videoMode single (Omni Flash 1.1/1.2). */
   videoOptional?: boolean
   audio?: boolean
+  /** Audio opsional (Wan 3.0 Prime, HappyWan 15s) — boleh ada, tidak wajib. */
+  audioOptional?: boolean
+  /** Maks video referensi (default 1). */
+  videoMax?: number
   swap?: boolean
   lyrics?: boolean
   aspects?: string[]
@@ -140,6 +145,8 @@ interface VideoOpts {
   imageMin?: number
   video?: boolean
   videoOptional?: boolean
+  videoMax?: number
+  audioOptional?: boolean
   aspects?: string[]
   durations?: number[]
   sendDuration?: boolean
@@ -166,6 +173,8 @@ const videoSpec = (id: string, label: string, opts: VideoOpts): PosbotModelSpec 
     imageMax: image === 'none' ? 0 : imageCount,
     videoMode: opts.video ? 'single' : 'none',
     videoOptional: opts.videoOptional,
+    videoMax: opts.videoMax,
+    audioOptional: opts.audioOptional,
     aspects: opts.aspects ?? [],
     durations: opts.durations,
     sendDuration: opts.sendDuration,
@@ -203,6 +212,10 @@ const r2vSpec = (
     durations: number[]
     imageMin?: number
     videoOptional?: boolean
+    videoMax?: number
+    /** R2V tanpa video sama sekali (referensi gambar saja). */
+    noVideo?: boolean
+    sendMode?: boolean
     aspects?: string[]
     modes?: PosbotMode[]
   },
@@ -216,19 +229,21 @@ const r2vSpec = (
   imageMode: 'multi',
   imageMin: opts.imageMin ?? 1,
   imageMax: opts.images,
-  videoMode: 'single',
+  videoMode: opts.noVideo ? 'none' : 'single',
   videoOptional: opts.videoOptional,
+  videoMax: opts.videoMax,
   aspects: opts.aspects ?? [],
   durations: opts.durations,
   modes: opts.modes ?? ['r2v', 'v2v'],
+  sendMode: opts.sendMode,
 })
 
-const musicSpec = (id: string, label: string, price = 500, lyrics = true): PosbotModelSpec => ({
+const musicSpec = (id: string, label: string, price = 500, lyrics = true, promptMax = 2000): PosbotModelSpec => ({
   id,
   label,
   category: 'music',
   price,
-  promptMax: 2500,
+  promptMax,
   promptRequired: true,
   imageMode: 'none',
   imageMax: 0,
@@ -237,12 +252,12 @@ const musicSpec = (id: string, label: string, price = 500, lyrics = true): Posbo
   modes: ['music'],
 })
 
-const ttsSpec = (id: string, label: string, price = 500): PosbotModelSpec => ({
+const ttsSpec = (id: string, label: string, price = 500, promptMax = 2000): PosbotModelSpec => ({
   id,
   label,
   category: 'tts',
   price,
-  promptMax: 2500,
+  promptMax,
   promptRequired: true,
   imageMode: 'none',
   imageMax: 0,
@@ -280,6 +295,11 @@ export const POSBOT_MODELS: Record<string, PosbotModelSpec> = {
     imageGen('qwen_z_image_1k', 'Qwen Z-Image (1K)', { refs: 1, promptMax: 5000 }),
     imageGen('imagen4_ultra_2k', 'Imagen 4 Ultra (2K)', { t2iOnly: true, promptMax: 5000 }),
     imageGen('grok_image_2_1k', 'Grok Imagine Image 2.0 (1K)', { t2iOnly: true, promptMax: 5000 }),
+    // Dokumen 28 Des 2026: model gambar baru tarif Rp500.
+    imageGen('gpt_image_26_economy', 'GPT Image 2.6 Economy (2K)', { refs: 16, promptMax: 20000, price: 500 }),
+    imageGen('nano_banana_3', 'Nano Banana 3', { refs: 4, price: 500 }),
+    imageGen('flux_3_klein', 'FLUX 3 Klein (2K)', { refs: 4, price: 500 }),
+    imageGen('kling_image_4', 'Kling Image 4.0 (2K)', { refs: 4, price: 500 }),
   ]),
 
   // ── Image edit ──
@@ -301,6 +321,21 @@ export const POSBOT_MODELS: Record<string, PosbotModelSpec> = {
   upscale_4k: {
     id: 'upscale_4k',
     label: 'Upscale 4K',
+    category: 'image_edit',
+    price: 500,
+    promptMax: 2000,
+    promptRequired: false,
+    imageMode: 'single',
+    imageMin: 1,
+    imageMax: 1,
+    videoMode: 'none',
+    aspects: [],
+    modes: ['upscale'],
+  },
+
+  image_upscale: {
+    id: 'image_upscale',
+    label: 'Upscale Gambar',
     category: 'image_edit',
     price: 500,
     promptMax: 2000,
@@ -401,6 +436,154 @@ export const POSBOT_MODELS: Record<string, PosbotModelSpec> = {
       video: true, videoOptional: true, aspects: ['16:9', '9:16'], durations: [15],
       modes: ['t2v', 'sfv', 'i2v', 'r2v'], sendMode: true,
     }),
+
+    // ── Dokumen 28 Des 2026: video baru ──
+    videoSpec('magi_2_720p', 'Magi 2 720p · 20 dtk', {
+      price: 4500, promptMax: 15000, promptRequired: true, image: 'optional', images: 1,
+      aspects: ['9:16', '16:9'], durations: [20], modes: ['t2v', 'i2v'],
+    }),
+    videoSpec('seedance_2_5_15s', 'Seedance 2.5 · 15 dtk', {
+      price: 4500, promptMax: 2000, promptRequired: true, image: 'required', images: 9,
+      aspects: VIDEO_ASPECTS, durations: [15], modes: ['i2v'],
+    }),
+    videoSpec('seedance_2_15s', 'Seedance 2 · 15 dtk', {
+      price: 3000, promptMax: 2000, promptRequired: true, image: 'required', images: 2,
+      aspects: VIDEO_ASPECTS, durations: [15], modes: ['i2v'],
+    }),
+    videoSpec('kling_21_pro_10s', 'Kling 2.1 Pro · 10 dtk', {
+      price: 3000, promptMax: 2000, promptRequired: true, image: 'required', images: 2,
+      aspects: VIDEO_ASPECTS, durations: [10], modes: ['i2v'],
+    }),
+    videoSpec('kling_25_turbo_10s', 'Kling 2.5 Turbo · 10 dtk', {
+      price: 3000, promptMax: 2000, promptRequired: true, image: 'required', images: 2,
+      durations: [10], modes: ['i2v'],
+    }),
+    videoSpec('kling_3_10s', 'Kling 3.0 · 10 dtk', {
+      price: 3000, promptMax: 2000, promptRequired: true, image: 'required', images: 2,
+      aspects: VIDEO_ASPECTS, durations: [10], modes: ['i2v'],
+    }),
+    videoSpec('sora_2_10s', 'Sora 2 · 10 dtk', {
+      price: 3000, promptMax: 2000, promptRequired: true, image: 'required', images: 2,
+      durations: [10], modes: ['i2v'],
+    }),
+    videoSpec('wan_3_15s', 'Wan 3.0 · 15 dtk', {
+      price: 4500, promptMax: 1500, promptRequired: true, image: 'required', images: 10,
+      audioOptional: true, durations: [15], modes: ['i2v'],
+    }),
+    videoSpec('wan_3_omni_10s', 'Wan 3.0 Omni · 10 dtk', {
+      price: 3000, promptMax: 8000, promptRequired: true, image: 'required', images: 10,
+      video: true, videoOptional: true, videoMax: 2,
+      aspects: ['9:16', '16:9', '3:4', '4:3'], durations: [10], modes: ['i2v', 'r2v'],
+    }),
+    videoSpec('wan_3_prime_15s', 'Wan 3.0 Prime · 15 dtk', {
+      price: 4500, promptMax: 17000, promptRequired: true, image: 'required', images: 10,
+      video: true, videoOptional: true, audioOptional: true,
+      aspects: ['9:16', '16:9', '1:1', '3:4', '4:3'], durations: [15], modes: ['i2v', 'r2v'],
+    }),
+    videoSpec('wan_3_prime_30s', 'Wan 3.0 Prime · 30 dtk', {
+      price: 7500, promptMax: 17000, promptRequired: true, image: 'required', images: 10,
+      video: true, videoOptional: true, audioOptional: true,
+      aspects: ['9:16', '16:9', '1:1', '3:4', '4:3'], durations: [30], modes: ['i2v', 'r2v'],
+    }),
+    videoSpec('happywan_15s', 'HappyWan · 15 dtk', {
+      price: 4500, promptMax: 24000, image: 'required', images: 50,
+      video: true, videoOptional: true, audioOptional: true,
+      aspects: ['9:16', '16:9', '1:1', '3:4', '4:3'], durations: [15], modes: ['i2v', 'r2v'],
+    }),
+    videoSpec('grok_imagine_1_5_720p_15s', 'Grok Imagine 1.5 720p · 15 dtk', {
+      price: 2500, promptMax: 4096, promptRequired: true, image: 'required', images: 7,
+      aspects: VIDEO_ASPECTS, durations: [15], modes: ['i2v'],
+    }),
+    videoSpec('grok_imagine_1_5_480p_15s', 'Grok Imagine 1.5 480p · 15 dtk', {
+      price: 1500, promptMax: 4096, promptRequired: true, image: 'required', images: 7,
+      aspects: VIDEO_ASPECTS, durations: [15], modes: ['i2v'],
+    }),
+    videoSpec('veo_3_1_lite_720p_8s', 'Veo 3.1 Lite 720p · 8 dtk', {
+      price: 1500, promptMax: 4096, promptRequired: true, image: 'required',
+      aspects: VIDEO_ASPECTS, durations: [8], modes: ['i2v'],
+    }),
+    videoSpec('veo_3_1_fast_720p_8s', 'Veo 3.1 Fast 720p · 8 dtk', {
+      price: 2000, promptMax: 4096, promptRequired: true, image: 'required',
+      aspects: VIDEO_ASPECTS, durations: [8], modes: ['i2v'],
+    }),
+    videoSpec('veo_3_1_lite_1080p_8s', 'Veo 3.1 Lite 1080p · 8 dtk', {
+      price: 1500, promptMax: 4096, promptRequired: true, image: 'required',
+      aspects: VIDEO_ASPECTS, durations: [8], modes: ['i2v'],
+    }),
+    videoSpec('veo_3_1_fast_1080p_8s', 'Veo 3.1 Fast 1080p · 8 dtk', {
+      price: 2000, promptMax: 4096, promptRequired: true, image: 'required',
+      aspects: VIDEO_ASPECTS, durations: [8], modes: ['i2v'],
+    }),
+    videoSpec('wan_2_6_flash_720p_10s', 'Wan 2.6 Flash 720p · 10 dtk', {
+      price: 2500, promptMax: 1500, promptRequired: true, image: 'required',
+      durations: [10], modes: ['i2v'],
+    }),
+    videoSpec('muse_video_2_0_720p_13s', 'Muse 2.0 720p · 13 dtk', {
+      price: 2000, promptMax: 32000, promptRequired: true, image: 'required',
+      aspects: VIDEO_ASPECTS, durations: [13], modes: ['i2v'],
+    }),
+    videoSpec('pixverse_v7_480p_10s', 'PixVerse V7 480p · 10 dtk', {
+      price: 2000, promptMax: 20000, promptRequired: true, image: 'required',
+      durations: [10], modes: ['i2v'],
+    }),
+    videoSpec('seedance_2_mini_480p_15s', 'Seedance 2.0 Mini 480p · 15 dtk', {
+      price: 2000, promptMax: 20000, image: 'required',
+      aspects: VIDEO_ASPECTS, durations: [15], modes: ['i2v'],
+    }),
+    videoSpec('seedance_2_mini_720p_12s', 'Seedance 2.0 Mini 720p R2V · 12 dtk', {
+      price: 2500, promptMax: 20000, image: 'optional', images: 1, video: true,
+      aspects: VIDEO_ASPECTS, durations: [12], modes: ['r2v', 'v2v'],
+    }),
+    videoSpec('minimax_hailuo_2_3_768p_10s', 'MiniMax Hailuo 2.3 768p · 10 dtk', {
+      price: 2000, promptMax: 3000, promptRequired: true, image: 'required',
+      durations: [10], modes: ['i2v'],
+    }),
+    videoSpec('wan3_480p_30s', 'Wan 3.0 480p · 30 dtk', {
+      price: 4500, promptMax: 5000, promptRequired: true, image: 'optional', images: 2,
+      aspects: ['9:16', '16:9'], durations: [30], modes: ['t2v', 'sfv', 'f2f'], sendMode: true,
+    }),
+    videoSpec('wan3_720p_30s', 'Wan 3.0 720p · 30 dtk', {
+      price: 5500, promptMax: 5000, promptRequired: true, image: 'optional', images: 2,
+      aspects: ['9:16', '16:9'], durations: [30], modes: ['t2v', 'sfv', 'f2f'], sendMode: true,
+    }),
+    videoSpec('wan30prime_480p_30s', 'Wan 3.0 Prime 480p · 30 dtk', {
+      price: 4500, promptMax: 20000, promptRequired: true, image: 'optional', images: 2,
+      aspects: ['9:16', '16:9'], durations: [30], modes: ['t2v', 'sfv', 'f2f'], sendMode: true,
+    }),
+    videoSpec('wan30prime_720p_30s', 'Wan 3.0 Prime 720p · 30 dtk', {
+      price: 5500, promptMax: 20000, promptRequired: true, image: 'optional', images: 2,
+      aspects: ['9:16', '16:9'], durations: [30], modes: ['t2v', 'sfv', 'f2f'], sendMode: true,
+    }),
+    videoSpec('kling4_720p_20s', 'Kling 4.0 720p · 20 dtk', {
+      price: 4500, promptMax: 5000, promptRequired: true, image: 'optional', images: 2,
+      aspects: ['9:16', '16:9'], durations: [20], modes: ['t2v', 'sfv', 'f2f'], sendMode: true,
+    }),
+    videoSpec('happywan_480p_25s', 'HappyWan 480p · 25 dtk', {
+      price: 2500, promptMax: 2500, promptRequired: true, image: 'required',
+      aspects: ['9:16', '16:9'], durations: [25], modes: ['i2v'],
+    }),
+    videoSpec('happywan_480p_30s', 'HappyWan 480p · 30 dtk', {
+      price: 7000, promptMax: 20000, promptRequired: true, image: 'optional', images: 2,
+      aspects: ['9:16', '16:9'], durations: [30], modes: ['t2v', 'sfv', 'f2f'], sendMode: true,
+    }),
+    videoSpec('happywan_720p_30s', 'HappyWan 720p · 30 dtk', {
+      price: 9500, promptMax: 20000, promptRequired: true, image: 'optional', images: 2,
+      aspects: ['9:16', '16:9'], durations: [30], modes: ['t2v', 'sfv', 'f2f'], sendMode: true,
+    }),
+    videoSpec('happywan_480p_45s', 'HappyWan 480p · 45 dtk', {
+      price: 8000, promptMax: 20000, promptRequired: true, image: 'optional', images: 2,
+      aspects: ['9:16', '16:9'], durations: [45], modes: ['t2v', 'sfv', 'f2f'], sendMode: true,
+    }),
+    videoSpec('happywan_720p_45s', 'HappyWan 720p · 45 dtk', {
+      price: 10000, promptMax: 20000, promptRequired: true, image: 'optional', images: 2,
+      aspects: ['9:16', '16:9'], durations: [45], modes: ['t2v', 'sfv', 'f2f'], sendMode: true,
+    }),
+    videoSpec('kling4_flash_720p_15s', 'Kling 4.0 Flash 720p · 15 dtk', {
+      price: 4000, promptMax: 2500, image: 'required', durations: [15], modes: ['i2v'],
+    }),
+    videoSpec('kling4_720p_10s', 'Kling 4.0 720p · 10 dtk', {
+      price: 3500, promptMax: 2500, image: 'required', durations: [10], modes: ['i2v'],
+    }),
     videoSpec('watermark_remover', 'Remove Watermark', {
       price: 1500, promptMax: 2500, image: 'none', video: true, modes: ['v2v'],
     }),
@@ -448,6 +631,7 @@ export const POSBOT_MODELS: Record<string, PosbotModelSpec> = {
     motionSpec('motion_control_pro', 'Kling 2.6 Pro MC · 30 dtk', 2500),
     motionSpec('kling_30_std', 'Kling 3.0 MC Std', 2500, true),
     motionSpec('kling_30_pro', 'Kling 3.0 MC Pro', 3500, true),
+    motionSpec('posbot_motion_1080p_20s', 'PosBot Motion 1080p · 20 dtk', 3000),
   ]),
 
   // ── Video upscale ──
@@ -507,6 +691,57 @@ export const POSBOT_MODELS: Record<string, PosbotModelSpec> = {
     r2vSpec('minimax_h3_r2v', 'MiniMax H3 R2V HD · 15 dtk', 2500, {
       promptMax: 5000, promptRequired: false, images: 10, durations: [15],
     }),
+    r2vSpec('seedance_2_5_r2v_15s', 'Seedance 2.5 R2V · 15 dtk', 4500, {
+      promptMax: 20000, promptRequired: true, images: 9, durations: [15],
+      aspects: VIDEO_ASPECTS, modes: ['r2v'],
+    }),
+    r2vSpec('kling4_r2v_720p_10s', 'Kling 4.0 R2V 720p · 10 dtk', 4000, {
+      promptMax: 2500, promptRequired: false, images: 1, durations: [10],
+      noVideo: true, modes: ['r2v'],
+    }),
+    r2vSpec('wan3_ref_720p_30s', 'Wan 3.0 R2V 720p · 30 dtk', 5500, {
+      promptMax: 5000, promptRequired: true, images: 9, durations: [30],
+      imageMin: 0, videoOptional: true, videoMax: 5, aspects: ['9:16', '16:9'],
+      modes: ['r2v'], sendMode: true,
+    }),
+    r2vSpec('kling4_ref_720p_15s', 'Kling 4 R2V · 15 dtk', 4500, {
+      promptMax: 5000, promptRequired: true, images: 10, durations: [15],
+      videoOptional: true, videoMax: 5, aspects: ['9:16', '16:9'],
+      modes: ['r2v'], sendMode: true,
+    }),
+    r2vSpec('h3ref_720p_15s', 'MiniMax H3 Reference 720p · 15 dtk', 4500, {
+      promptMax: 20000, promptRequired: true, images: 10, durations: [15],
+      noVideo: true, aspects: ['9:16', '16:9'], modes: ['r2v'], sendMode: true,
+    }),
+    r2vSpec('sd26_720p_30s', 'Seedance 2.6 720p · 30 dtk', 10000, {
+      promptMax: 20000, promptRequired: true, images: 10, durations: [30],
+      imageMin: 0, noVideo: true, aspects: ['9:16', '16:9'],
+      modes: ['t2v', 'i2v', 'r2v'], sendMode: true,
+    }),
+    r2vSpec('sd26_flash_720p_30s', 'Seedance 2.6 Flash 720p · 30 dtk', 9000, {
+      promptMax: 20000, promptRequired: true, images: 1, durations: [30],
+      imageMin: 0, videoOptional: true, modes: ['i2v', 'v2v'], sendMode: true,
+    }),
+    r2vSpec('sd26_std_720p_30s', 'Seedance 2.6 Standard 720p · 30 dtk', 4500, {
+      promptMax: 20000, promptRequired: true, images: 1, durations: [30],
+      imageMin: 0, videoOptional: true, modes: ['i2v', 'v2v'], sendMode: true,
+    }),
+    r2vSpec('happywan_ref_480p_30s', 'HappyWan R2V 480p · 30 dtk', 7000, {
+      promptMax: 20000, promptRequired: true, images: 50, durations: [30],
+      noVideo: true, modes: ['r2v'],
+    }),
+    r2vSpec('happywan_ref_720p_30s', 'HappyWan R2V 720p · 30 dtk', 9500, {
+      promptMax: 20000, promptRequired: true, images: 50, durations: [30],
+      noVideo: true, modes: ['r2v'],
+    }),
+    r2vSpec('happywan_ref_480p_45s', 'HappyWan R2V 480p · 45 dtk', 8000, {
+      promptMax: 20000, promptRequired: true, images: 50, durations: [45],
+      noVideo: true, modes: ['r2v'],
+    }),
+    r2vSpec('happywan_ref_720p_45s', 'HappyWan R2V 720p · 45 dtk', 10000, {
+      promptMax: 20000, promptRequired: true, images: 50, durations: [45],
+      noVideo: true, modes: ['r2v'],
+    }),
   ]),
 
   // ── Audio, TTS & music ──
@@ -535,6 +770,9 @@ export const POSBOT_MODELS: Record<string, PosbotModelSpec> = {
     musicSpec('mureka_95', 'Mureka V9.5'),
     musicSpec('sonauto_3', 'Sonauto V3', 400),
     musicSpec('acestep_15', 'ACE STEP V1.5', 400, false),
+    musicSpec('suno_v6_1', 'Suno v6.1', 600, false, 3000),
+    musicSpec('suno_v6_1_wild', 'Suno v6.1 Wild', 600, false, 3000),
+    ttsSpec('voice_v4_tts', 'Voice V4 TTS', 600, 3000),
   ]),
 }
 
@@ -572,6 +810,7 @@ export interface PosbotPayloadInput {
   imageUrl?: string
   imageUrls?: string[]
   videoUrl?: string
+  videoUrls?: string[]
   audioUrl?: string
   swapImage?: string
   aspectRatio?: string
@@ -600,7 +839,12 @@ export function buildPosbotPayload(spec: PosbotModelSpec, media: PosbotPayloadIn
     const v = String(url || '').trim()
     if (v && !images.includes(v)) images.push(v)
   }
-  const video = String(media.videoUrl || '').trim()
+  const videos: string[] = []
+  for (const url of [media.videoUrl, ...(media.videoUrls || [])]) {
+    const v = String(url || '').trim()
+    if (v && !videos.includes(v)) videos.push(v)
+  }
+  const video = videos[0] || ''
   const audio = String(media.audioUrl || '').trim()
   const swap = String(media.swapImage || '').trim()
 
@@ -620,13 +864,16 @@ export function buildPosbotPayload(spec: PosbotModelSpec, media: PosbotPayloadIn
   // video
   if (spec.videoMode === 'single') {
     if (!spec.videoOptional && !video) throw new Error(`${spec.label} membutuhkan 1 video referensi`)
+    if (videos.length > (spec.videoMax ?? 1)) {
+      throw new Error(`${spec.label} menerima maks ${spec.videoMax ?? 1} video referensi (diterima: ${videos.length})`)
+    }
   } else if (video) {
     throw new Error(`${spec.label} tidak menerima video referensi`)
   }
 
   // audio & swap
   if (spec.audio && !audio) throw new Error(`${spec.label} membutuhkan file audio`)
-  if (!spec.audio && audio) throw new Error(`${spec.label} tidak menerima audio`)
+  if (!spec.audio && !spec.audioOptional && audio) throw new Error(`${spec.label} tidak menerima audio`)
   if (spec.swap && !swap) throw new Error(`${spec.label} membutuhkan gambar wajah sumber (swap)`)
   if (!spec.swap && swap) throw new Error(`${spec.label} tidak menerima parameter swap`)
 
@@ -654,16 +901,18 @@ export function buildPosbotPayload(spec: PosbotModelSpec, media: PosbotPayloadIn
     }
     if (mode === 'i2v') {
       if (images.length < 1) throw new Error('Mode i2v membutuhkan minimal 1 gambar')
-      if (video) throw new Error('Mode i2v tidak menerima video')
+      if (video && !spec.videoOptional) throw new Error('Mode i2v tidak menerima video')
     }
     if (mode === 'f2f') {
       if (images.length < 1) throw new Error('Mode f2f membutuhkan 1-2 gambar (frame awal & akhir)')
       if (video) throw new Error('Mode f2f tidak menerima video')
     }
     if (mode === 'r2v') {
-      if (!video) throw new Error('Mode r2v membutuhkan video referensi')
+      if (!video && spec.videoMode === 'single' && !['wan3_ref_720p_30s', 'kling4_ref_720p_15s'].includes(spec.id) && (!spec.videoOptional || spec.category === 'video' || (spec.modes?.length ?? 0) > 1 || spec.id === 'seedance_25_30s_strict_r2v')) {
+        throw new Error('Mode r2v membutuhkan video referensi')
+      }
       // Omni Flash r2v: 1 video gerakan + opsional 1 gambar pendamping.
-      if (spec.category === 'video' && images.length > 1) {
+      if (spec.id.startsWith('omni_flash') && images.length > 1) {
         throw new Error('Mode r2v menerima maksimal 1 gambar pendamping')
       }
     }
@@ -677,6 +926,7 @@ export function buildPosbotPayload(spec: PosbotModelSpec, media: PosbotPayloadIn
     if (images.length > 1) body.image_urls = images
   }
   if (video) body.video_url = video
+  if (videos.length > 1) body.video_urls = videos
   if (audio) body.audio_url = audio
   if (swap) body.swap_image = swap
   if (media.aspectRatio && spec.aspects && spec.aspects.includes(media.aspectRatio)) {
@@ -694,7 +944,7 @@ export function buildPosbotPayload(spec: PosbotModelSpec, media: PosbotPayloadIn
     body.duration = media.duration
   }
   if (spec.lyrics && media.lyrics) body.lyrics = media.lyrics
-  if (spec.lyrics && typeof media.instrumental === 'boolean') body.instrumental = media.instrumental
+  if ((spec.lyrics || spec.id.startsWith('suno_v6_1')) && typeof media.instrumental === 'boolean') body.instrumental = media.instrumental
   if (spec.cover) {
     if (media.style) body.style = media.style
     if (media.title) body.title = media.title
@@ -1004,6 +1254,7 @@ export interface PosbotGenerateOptions extends PosbotLogOpts {
   imageUrl?: string
   imageUrls?: string[]
   videoUrl?: string
+  videoUrls?: string[]
   audioUrl?: string
   swapImage?: string
   aspectRatio?: string
@@ -1028,6 +1279,7 @@ export async function generateWithPosbot(opts: PosbotGenerateOptions): Promise<s
     imageUrl: opts.imageUrl,
     imageUrls: opts.imageUrls,
     videoUrl: opts.videoUrl,
+    videoUrls: opts.videoUrls,
     audioUrl: opts.audioUrl,
     swapImage: opts.swapImage,
     aspectRatio: opts.aspectRatio,

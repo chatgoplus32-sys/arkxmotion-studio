@@ -316,7 +316,7 @@ export const PROVIDER_CONFIGS: Record<ProviderId, ProviderConfig> = {
     id: 'posbot',
     name: 'ARKX PSbot',
     icon: '🤖',
-    description: 'ARKX PSbot Developer API — 55+ model AI (gambar, video, motion, lipsync, musik) dengan saldo Rupiah',
+    description: 'ARKX PSbot Developer API — 120+ model AI (gambar, video, motion, lipsync, musik) dengan saldo Rupiah',
     keyPlaceholder: 'pb_live_...',
     keyFormat: 'Developer API key dari bot Telegram ARKX PSbot → menu Developer API',
     minCredits: 0,

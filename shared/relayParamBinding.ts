@@ -125,6 +125,64 @@ export const POSBOT_PARAM_SPECS: Record<string, RelayParamSpec> = {
   'mureka_95': { modes: ['music'], imageMax: 0, lyrics: true },
   'sonauto_3': { modes: ['music'], imageMax: 0, lyrics: true },
   'acestep_15': { modes: ['music'], imageMax: 0 },
+  // Dokumen PosBot 28 Des 2026
+  'gpt_image_26_economy': { aspects: A1, modes: ['t2i', 'i2i'], imageMax: 16 },
+  'nano_banana_3': { aspects: A1, modes: ['t2i', 'i2i'], imageMax: 4 },
+  'flux_3_klein': { aspects: A1, modes: ['t2i', 'i2i'], imageMax: 4 },
+  'kling_image_4': { aspects: A1, modes: ['t2i', 'i2i'], imageMax: 4 },
+  'image_upscale': { modes: ['upscale'], imageMax: 1 },
+  'magi_2_720p': { durations: [20], aspects: A3, modes: ['t2v', 'i2v'], imageMax: 1 },
+  'seedance_2_5_15s': { durations: [15], aspects: A2, modes: ['i2v'], imageMax: 9 },
+  'seedance_2_15s': { durations: [15], aspects: A2, modes: ['i2v'], imageMax: 2 },
+  'kling_21_pro_10s': { durations: [10], aspects: A2, modes: ['i2v'], imageMax: 2 },
+  'kling_25_turbo_10s': { durations: [10], modes: ['i2v'], imageMax: 2 },
+  'kling_3_10s': { durations: [10], aspects: A2, modes: ['i2v'], imageMax: 2 },
+  'sora_2_10s': { durations: [10], modes: ['i2v'], imageMax: 2 },
+  'wan_3_15s': { durations: [15], modes: ['i2v'], imageMax: 10, audio: true },
+  'wan_3_omni_10s': { durations: [10], aspects: A7, modes: ['i2v', 'r2v'], imageMax: 10, video: true, videoMax: 2 },
+  'wan_3_prime_15s': { durations: [15], aspects: A6, modes: ['i2v', 'r2v'], imageMax: 10, video: true, audio: true },
+  'wan_3_prime_30s': { durations: [30], aspects: A6, modes: ['i2v', 'r2v'], imageMax: 10, video: true, audio: true },
+  'happywan_15s': { durations: [15], aspects: A6, modes: ['i2v', 'r2v'], imageMax: 50, video: true, audio: true },
+  'grok_imagine_1_5_720p_15s': { durations: [15], aspects: A2, modes: ['i2v'], imageMax: 7 },
+  'grok_imagine_1_5_480p_15s': { durations: [15], aspects: A2, modes: ['i2v'], imageMax: 7 },
+  'veo_3_1_lite_720p_8s': { durations: [8], aspects: A2, modes: ['i2v'], imageMax: 1 },
+  'veo_3_1_fast_720p_8s': { durations: [8], aspects: A2, modes: ['i2v'], imageMax: 1 },
+  'veo_3_1_lite_1080p_8s': { durations: [8], aspects: A2, modes: ['i2v'], imageMax: 1 },
+  'veo_3_1_fast_1080p_8s': { durations: [8], aspects: A2, modes: ['i2v'], imageMax: 1 },
+  'wan_2_6_flash_720p_10s': { durations: [10], modes: ['i2v'], imageMax: 1 },
+  'muse_video_2_0_720p_13s': { durations: [13], aspects: A2, modes: ['i2v'], imageMax: 1 },
+  'pixverse_v7_480p_10s': { durations: [10], modes: ['i2v'], imageMax: 1 },
+  'seedance_2_mini_480p_15s': { durations: [15], aspects: A2, modes: ['i2v'], imageMax: 1 },
+  'seedance_2_mini_720p_12s': { durations: [12], aspects: A2, modes: ['r2v', 'v2v'], imageMax: 1, video: true },
+  'minimax_hailuo_2_3_768p_10s': { durations: [10], modes: ['i2v'], imageMax: 1 },
+  'wan3_480p_30s': { durations: [30], aspects: A3, modes: ['t2v', 'sfv', 'f2f'], sendMode: true, imageMax: 2 },
+  'wan3_720p_30s': { durations: [30], aspects: A3, modes: ['t2v', 'sfv', 'f2f'], sendMode: true, imageMax: 2 },
+  'wan30prime_480p_30s': { durations: [30], aspects: A3, modes: ['t2v', 'sfv', 'f2f'], sendMode: true, imageMax: 2 },
+  'wan30prime_720p_30s': { durations: [30], aspects: A3, modes: ['t2v', 'sfv', 'f2f'], sendMode: true, imageMax: 2 },
+  'kling4_720p_20s': { durations: [20], aspects: A3, modes: ['t2v', 'sfv', 'f2f'], sendMode: true, imageMax: 2 },
+  'happywan_480p_25s': { durations: [25], aspects: A3, modes: ['i2v'], imageMax: 1 },
+  'happywan_480p_30s': { durations: [30], aspects: A3, modes: ['t2v', 'sfv', 'f2f'], sendMode: true, imageMax: 2 },
+  'happywan_720p_30s': { durations: [30], aspects: A3, modes: ['t2v', 'sfv', 'f2f'], sendMode: true, imageMax: 2 },
+  'happywan_480p_45s': { durations: [45], aspects: A3, modes: ['t2v', 'sfv', 'f2f'], sendMode: true, imageMax: 2 },
+  'happywan_720p_45s': { durations: [45], aspects: A3, modes: ['t2v', 'sfv', 'f2f'], sendMode: true, imageMax: 2 },
+  'kling4_flash_720p_15s': { durations: [15], modes: ['i2v'], imageMax: 1 },
+  'kling4_720p_10s': { durations: [10], modes: ['i2v'], imageMax: 1 },
+  'posbot_motion_1080p_20s': { modes: ['v2v'], imageMax: 1, video: true },
+  'seedance_2_5_r2v_15s': { durations: [15], aspects: A2, modes: ['r2v'], imageMax: 9, video: true },
+  'kling4_r2v_720p_10s': { durations: [10], modes: ['r2v'], imageMax: 1 },
+  'wan3_ref_720p_30s': { durations: [30], aspects: A3, modes: ['r2v'], sendMode: true, imageMax: 9, video: true, videoMax: 5 },
+  'kling4_ref_720p_15s': { durations: [15], aspects: A3, modes: ['r2v'], sendMode: true, imageMax: 10, video: true, videoMax: 5 },
+  'h3ref_720p_15s': { durations: [15], aspects: A3, modes: ['r2v'], sendMode: true, imageMax: 10 },
+  'sd26_720p_30s': { durations: [30], aspects: A3, modes: ['t2v', 'i2v', 'r2v'], sendMode: true, imageMax: 10 },
+  'sd26_flash_720p_30s': { durations: [30], modes: ['i2v', 'v2v'], sendMode: true, imageMax: 1, video: true },
+  'sd26_std_720p_30s': { durations: [30], modes: ['i2v', 'v2v'], sendMode: true, imageMax: 1, video: true },
+  'happywan_ref_480p_30s': { durations: [30], modes: ['r2v'], imageMax: 50 },
+  'happywan_ref_720p_30s': { durations: [30], modes: ['r2v'], imageMax: 50 },
+  'happywan_ref_480p_45s': { durations: [45], modes: ['r2v'], imageMax: 50 },
+  'happywan_ref_720p_45s': { durations: [45], modes: ['r2v'], imageMax: 50 },
+  'suno_v6_1': { modes: ['music'], imageMax: 0 },
+  'suno_v6_1_wild': { modes: ['music'], imageMax: 0 },
+  'voice_v4_tts': { modes: ['tts'], imageMax: 0, tts: true },
 }
 
 export const SEAVI_PARAM_SPECS: Record<string, RelayParamSpec> = {
@@ -176,7 +234,7 @@ function jumlahMedia(v: unknown): number | null {
 }
 
 const POSBOT_FIELDS = new Set([
-  'model', 'notify_telegram', 'prompt', 'image_url', 'image_urls', 'video_url',
+  'model', 'notify_telegram', 'prompt', 'image_url', 'image_urls', 'video_url', 'video_urls',
   'audio_url', 'swap_image', 'aspect_ratio', 'mode', 'duration', 'lyrics',
   'instrumental', 'style', 'title', 'fps', 'negative_prompt', 'voice',
 ])
@@ -211,8 +269,12 @@ export function validatePosbotSubmitParams(raw: unknown): string | null {
   }
   const gambar = Math.max(jumlahMedia(raw.image_url) ?? 99, jumlahMedia(raw.image_urls) ?? 99)
   if (gambar > spec.imageMax) return `Model ${model} menerima maks ${spec.imageMax} gambar referensi.`
-  if (raw.video_url != null && raw.video_url !== '' && !spec.video) {
+  const videoJumlah = Math.max(jumlahMedia(raw.video_url) ?? 99, jumlahMedia(raw.video_urls) ?? 99)
+  if (videoJumlah > 0 && !spec.video) {
     return `Model ${model} tidak menerima video referensi.`
+  }
+  if (videoJumlah > (spec.videoMax ?? 1)) {
+    return `Model ${model} menerima maks ${spec.videoMax ?? 1} video referensi.`
   }
   if (raw.audio_url != null && raw.audio_url !== '' && !spec.audio) {
     return `Model ${model} tidak menerima audio.`
@@ -220,7 +282,7 @@ export function validatePosbotSubmitParams(raw: unknown): string | null {
   if (raw.swap_image != null && raw.swap_image !== '' && !spec.swap) {
     return `Model ${model} tidak menerima parameter swap.`
   }
-  if ((raw.lyrics != null || raw.instrumental != null) && !spec.lyrics && !spec.cover) {
+  if ((raw.lyrics != null && !spec.lyrics && !spec.cover) || (raw.instrumental != null && !spec.lyrics && !spec.cover && !model.startsWith('suno_v6_1'))) {
     return `Model ${model} tidak menerima parameter lirik.`
   }
   if ((raw.style != null || raw.title != null) && !spec.cover) {

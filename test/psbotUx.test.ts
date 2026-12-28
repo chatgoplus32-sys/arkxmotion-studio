@@ -30,16 +30,16 @@ import {
 
 const PAGE = readFileSync(new URL('../src/pages/ImageToVideo.tsx', import.meta.url), 'utf8')
 
-test('katalog PSbot: 29 model, value sama persis dengan katalog halaman', () => {
-  assert.equal(PSBOT_CATALOG.length, 29)
+test('katalog PSbot: 77 model, value sama persis dengan katalog halaman', () => {
+  assert.equal(PSBOT_CATALOG.length, 77)
   assert.deepEqual(
     PSBOT_CATALOG.map((m) => m.value).sort(),
     PROVIDER_MODELS.posbot.map((m) => m.value).sort(),
   )
-  // Kelompok kemampuan: teks-foto 9, foto 14, referensi 6.
+  // Kelompok kemampuan: teks-foto 20, foto 39, referensi 18.
   assert.deepEqual(
     PSBOT_GROUPS.map((g) => psbotModelsInGroup(g.id).length),
-    [9, 14, 6],
+    [20, 39, 18],
   )
   // Tidak ada nama tampil yang sama persis (duplikat dibedakan).
   const labels = PSBOT_CATALOG.map((m) => m.label)
@@ -58,23 +58,25 @@ test('harga/durasi/mode tiap model mengikuti spec katalog (bukan karangan)', () 
     assert.equal(opts.length, 1, entry.value)
     assert.equal(opts[0].duration, meta.duration, entry.value)
     assert.equal(opts[0].cr, meta.price, entry.value)
-    // Mode UI adalah subset mode spec (v2v duplikat r2v tidak ditawarkan).
+    // Mode UI adalah subset mode spec (v2v hanya Seedance 2.6 Flash/Standard).
     for (const mode of meta.modes) assert.ok(spec.modes?.includes(mode), `${entry.value} mode ${mode}`)
-    assert.ok(!meta.modes.includes('v2v'), entry.value)
+    if (!['pb:sd26_flash_720p_30s', 'pb:sd26_std_720p_30s'].includes(entry.value)) {
+      assert.ok(!meta.modes.includes('v2v'), entry.value)
+    }
     // Kelompok sesuai kemampuan nyata.
     if (entry.group === 'teks-foto') assert.ok(meta.modes.includes('t2v'), entry.value)
     if (entry.group === 'referensi') {
       // Kategori r2v, kecuali Omni Flash R2V (kategori video, mode r2v saja).
-      assert.ok(meta.spec.category === 'r2v' || meta.modes.every((m) => m === 'r2v'), entry.value)
+      assert.ok(meta.spec.category === 'r2v' || meta.modes.every((m) => m === 'r2v' || m === 'v2v'), entry.value)
     }
     if (entry.group === 'foto') {
       assert.ok(!meta.modes.includes('t2v'), entry.value)
-      assert.equal(meta.spec.videoMode, 'none', entry.value)
+      assert.ok(meta.spec.videoMode === 'none' || meta.spec.videoOptional, entry.value)
     }
   }
   const prices = PSBOT_CATALOG.map((m) => psbotMetaOfValue(m.value)!.price)
   assert.equal(Math.min(...prices), 1000)
-  assert.equal(Math.max(...prices), 6000)
+  assert.equal(Math.max(...prices), 10000)
 })
 
 test('aturan lampiran per mode cermin buildPosbotPayload', () => {

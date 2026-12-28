@@ -130,17 +130,17 @@ test('only explicit failed status confirms job failure', async () => {
 
 // ── Katalog ────────────────────────────────────────────────────────────────
 
-test('katalog: 77 model terdaftar per kategori, id unik (sinkron LIVE 14 Nov 2026; lipsync_pro dihapus)', () => {
-  assert.equal(listPosbotModelIds().length, 77)
+test('katalog: 134 model terdaftar per kategori, id unik (dokumen 28 Des 2026 + LIVE 14 Nov 2026)', () => {
+  assert.equal(listPosbotModelIds().length, 134)
   assert.equal(listPosbotModelIds().length, new Set(listPosbotModelIds()).size)
-  assert.equal(posbotModelsByCategory('image').length, 23)
-  assert.equal(posbotModelsByCategory('image_edit').length, 2)
-  assert.equal(posbotModelsByCategory('video').length, 24)
+  assert.equal(posbotModelsByCategory('image').length, 27)
+  assert.equal(posbotModelsByCategory('image_edit').length, 3)
+  assert.equal(posbotModelsByCategory('video').length, 60)
   assert.equal(posbotModelsByCategory('lipsync').length, 2)
-  assert.equal(posbotModelsByCategory('motion').length, 8)
+  assert.equal(posbotModelsByCategory('motion').length, 9)
   assert.equal(posbotModelsByCategory('upscale').length, 2)
-  assert.equal(posbotModelsByCategory('r2v').length, 6)
-  assert.equal(posbotModelsByCategory('tts', 'music').length, 10)
+  assert.equal(posbotModelsByCategory('r2v').length, 18)
+  assert.equal(posbotModelsByCategory('tts', 'music').length, 13)
 })
 
 // Detail per model: setiap model wajib punya matriks mode, termasuk R2V & V2V
