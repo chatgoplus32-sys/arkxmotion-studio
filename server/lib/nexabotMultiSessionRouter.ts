@@ -31,6 +31,7 @@ import { recordProviderJobOwner } from './providerChargeTicket.js'
 import { isAdminUser } from './nexabotChargeTicket.js'
 import { potongSaldoNexabotServer, refundChargeForJob } from '../routes/nexabotWallet.js'
 import { isOmniR2vPayload, normalizeOmniR2vPayload } from '../../shared/nexabotOmniR2v.js'
+import { isNexabotStockEmptyText } from './nexabotStock.js'
 
 /** Pointer Round Robin: nomor pool (1..4) yang terakhir mendapat job. */
 const POOL_SETTING = 'last_assigned_pool'
@@ -488,7 +489,7 @@ async function routeOneJob(dilewati: number[]): Promise<boolean | 'skip'> {
         if (usageId) releaseChargeTicket(usageId)
         continue
       }
-      if (err?.status === 429) {
+      if (err?.status === 429 && !isNexabotStockEmptyText(String(err?.message || ''))) {
         // Rate limit akun ini: pasang cooldown lane bersama (candidateSessions
         // dan relay lama sama-sama melewatinya) dan majukan pointer rotasi,
         // supaya job berikutnya mulai dari akun sehat berikutnya, bukan
@@ -511,7 +512,11 @@ async function routeOneJob(dilewati: number[]): Promise<boolean | 'skip'> {
         if (usageId) releaseChargeTicket(usageId)
         continue
       }
-      if (err?.status === 402) {
+      if (err?.status === 402 || isNexabotStockEmptyText(String(err?.message || ''))) {
+        // Kuota/kredit session ini habis (termasuk "Server quota is
+        // currently exhausted" yang bisa datang sebagai 429/503, insiden
+        // #2187): tandai session, lepas reservasi, pindah lane sehat
+        // berikutnya sekarang — bukan cooldown lalu menembak lane sama.
         // Akun ini kehabisan kredit: hentikan session sampai admin top up /
         // reauth, refund member, dan biarkan pool lain mencoba. Job tetap di
         // antrean bila semua pool bermasalah.

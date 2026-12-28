@@ -113,8 +113,9 @@ export function jedaPollBulkBerikutnya(msBerlalu: number, jedaDasar: number = BU
   if (msBerlalu < 180_000) return Math.min(6_000, jedaDasar)
   return jedaDasar
 }
-/** Batas poll satu varian — sama dengan polling frontend (20 menit). */
-export const BULK_MAKS_POLL_MS = 20 * 60 * 1000
+/** Batas poll satu varian 10 menit: render sehat <4 menit, lebih lama
+ *  hampir pasti antre kuota upstream (insiden #2187) — refund terminal. */
+export const BULK_MAKS_POLL_MS = 10 * 60 * 1000
 /** Batas menunggu lane ARKX Nxbot bebas per varian (pre-check + retry submit
  *  MODEL_BUSY digabung). Sesudah ini varian digagalkan + refund — lane yang
  *  macet tidak boleh menahan slot konkurensi selamanya. */

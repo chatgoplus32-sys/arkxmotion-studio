@@ -12,6 +12,7 @@ import {
   type NexabotAdapter,
   type NexabotSubmitResult,
 } from '../../shared/nexabotEndpointAuth.js'
+import { isNexabotStockEmptyText } from './nexabotStock.js'
 
 const baseUrl = () => (process.env.NEXABOT_BASE || 'https://nexabot.id').replace(/\/+$/, '')
 
@@ -73,7 +74,16 @@ export function jobStatusFromBody(bodyText: string): JobStatus {
     job.storage_url ?? job.url ?? job.result_url ?? job.video_url ?? job.image_url ?? job.output?.url
     ?? data?.url ?? data?.result_url ?? undefined
   if (['done', 'completed', 'success', 'succeeded'].includes(raw)) return { state: 'completed', resultUrl }
-  if (['failed', 'error', 'cancelled', 'canceled'].includes(raw)) {
+  // Kuota upstream habis bisa datang saat status masih queued/processing
+  // (insiden job #2187: PROCESSING 17m53s lalu FAILED "Server quota is
+  // currently exhausted"). Begitu teks kuota muncul job ini tidak akan
+  // render — gagalkan sekarang supaya lane pindah/refund cepat, bukan
+  // ditahan PROCESSING menit-menitan menunggu upstream menyerah sendiri.
+  const teksGalat = String(job.error || job.message || job.detail || data?.error || data?.message || '')
+  if (teksGalat && isNexabotStockEmptyText(teksGalat)) {
+    return { state: 'failed', error: teksGalat.slice(0, 200) }
+  }
+  if (['failed', 'error', 'cancelled', 'canceled', 'quota_exhausted', 'exhausted'].includes(raw)) {
     return { state: 'failed', error: String(job.error || job.message || raw) }
   }
   return { state: raw ? 'processing' : 'pending', resultUrl }

@@ -73,7 +73,10 @@ export function jedaPollSceneBerikutnya(msBerlalu: number): number {
   if (msBerlalu < 180_000) return 4_000
   return POLL_MS
 }
-const MAKS_POLL_MS = 20 * 60 * 1000
+// 10 menit, bukan 20: render sehat terukur <4 menit; lebih lama hampir
+// pasti antre kuota upstream (insiden #2187 17m53s). Terminal + refund
+// cepat lebih baik daripada scene menggantung lalu gagal juga.
+const MAKS_POLL_MS = 10 * 60 * 1000
 const POLL_GAGAL_MAKS = 12
 const SUBMIT_TENGGAT_MS = 10 * 60 * 1000
 const tidur = (ms: number) => new Promise<void>((r) => setTimeout(r, Math.max(0, ms)))
@@ -946,7 +949,8 @@ async function prosesScene(
       }
       if (Date.now() - mulaiPoll > MAKS_POLL_MS) {
         if (finishingUlang) { pakaiFinalLama = true; break }
-        simpanScene(scene.id, { status: 'error', error: `Batas waktu pantau habis; job ${jobId} mungkin tetap selesai di ARKX Nxbot. Saldo belum direfund — tekan Retry untuk memeriksa job yang sama tanpa potong saldo baru.` })
+        refund(usageId)
+        simpanScene(scene.id, { status: 'error', error: `Render scene melewati batas 10 menit di provider (kemungkinan antre kuota upstream) — saldo scene ini dikembalikan, tekan Ulangi untuk generate ulang.` })
         return
       }
       await tidur(jedaPollSceneBerikutnya(Date.now() - mulaiPoll))
@@ -1004,7 +1008,17 @@ async function prosesScene(
         if (!bufFallback) { pulihkanFinishingUlang('hasil job asli gagal diunduh dari upstream'); return }
         videoBuf = bufFallback
       } else {
-        simpanScene(scene.id, { status: 'error', error: 'Hasil sudah jadi di ARKX Nxbot tetapi gagal diunduh. Saldo belum direfund — tekan Retry untuk mengambil job yang sama tanpa potong saldo baru.' })
+        // Sebab persis wajib tampil (insiden Retry dracin 08:20 gagal
+        // tanpa sebab terlihat): HTTP/timeout/kuota membedakan job
+        // hilang (404 terminal + refund) dari gangguan sesaat (Retry
+        // job yang sama tanpa potong baru).
+        const sebabUnduh = String(eUnduh?.message || eUnduh).slice(0, 160)
+        if (/HTTP 404/.test(sebabUnduh)) {
+          refund(usageId)
+          simpanScene(scene.id, { status: 'error', error: `Hasil job upstream sudah tidak tersedia (${sebabUnduh}) — saldo scene ini dikembalikan, tekan Ulangi untuk generate ulang.` })
+        } else {
+          simpanScene(scene.id, { status: 'error', error: `Hasil sudah jadi di ARKX Nxbot tetapi gagal diunduh (${sebabUnduh}). Saldo belum direfund — tekan Retry untuk mengambil job yang sama tanpa potong saldo baru.` })
+        }
         return
       }
     }

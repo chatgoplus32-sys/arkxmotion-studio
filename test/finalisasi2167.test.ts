@@ -36,7 +36,9 @@ test('orchestrator finalisasi deadline 60 detik + retry hanya dalam jendela', ()
   assert.match(src, /FINALIZE_DEADLINE_MS = 60_000/)
   assert.match(src, /Promise\.race\(\[\s*finalizeCompletedJobDalam/)
   assert.match(src, /umurFinalisasiMs > FINALIZE_DEADLINE_MS/)
-  assert.match(src, /AbortSignal\.timeout\(15_000\)/)
+  // Unduh hasil budget 45 detik/percobaan bergantian sumber (seperti
+  // dracin c5e2cac), simpan tetap 15 detik, total race tetap 60 detik.
+  assert.match(src, /AbortSignal\.timeout\(45_000\)/)
   assert.match(src, /timeoutMs: 15_000/)
   // Watermark gate tetap: applied=false tidak pernah disimpan.
   assert.match(src, /if \(!bersih\.applied\)/)

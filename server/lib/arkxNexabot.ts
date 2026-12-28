@@ -834,7 +834,7 @@ export async function submitNexabotFeature(
       // Akun yang kosong TIDAK boleh menggagalkan submit: lanjut ke kandidat
       // berikutnya (kasus nyata batch Drama Cina 8, 16 Des 2026 — scene
       // 4–6 gagal di akun 402 padahal akun unlimited lain tersedia).
-      if (response.status === 402 || (response.status !== 429 && isNexabotStockEmptyText(text))) {
+      if (response.status === 402 || isNexabotStockEmptyText(text)) {
         logNexabotKreditKosong(candidate.account.label, `${response.status} ${text}`)
         sawStockEmpty = true
         continue
@@ -989,7 +989,14 @@ export async function fetchNexabotStatus(
       ).trim()
       return { state: 'success', resultUrl: /^https?:\/\//i.test(resultUrl) ? resultUrl : '' }
     }
-    if (['failed', 'error', 'cancelled', 'canceled', 'completed_with_error'].includes(status)) {
+    // Kuota habis saat status masih queued/processing (insiden #2187
+    // PROCESSING 17m53s): gagalkan sekarang, jangan ditahan menit-menitan.
+    const teksGalat = String(job?.error || job?.message || job?.detail || data?.error || data?.message || '')
+    if (teksGalat && isNexabotStockEmptyText(teksGalat)) {
+      markNexabotJobFinished(upstreamTaskId)
+      return { state: 'failed', error: teksGalat.slice(0, 200) }
+    }
+    if (['failed', 'error', 'cancelled', 'canceled', 'completed_with_error', 'quota_exhausted', 'exhausted'].includes(status)) {
       markNexabotJobFinished(upstreamTaskId)
       return {
         state: 'failed',
@@ -1051,8 +1058,12 @@ export async function fetchNexabotDownload(
         return response
       }
       try { await response.body?.cancel() } catch { /* abaikan */ }
+      // Sebab unduh gagal tidak boleh hilang jadi null bisu (insiden
+      // dracin Retry gagal diunduh tanpa sebab terlihat): catat statusnya.
+      console.warn(`[nexabot] unduh job ${String(upstreamTaskId).slice(0, 16)} HTTP ${response.status} dari kandidat ${candidate.account.id}`)
       if (![401, 403, 404].includes(response.status)) return null
-    } catch {
+    } catch (e: any) {
+      console.warn(`[nexabot] unduh job ${String(upstreamTaskId).slice(0, 16)} gagal koneksi: ${String(e?.message || e).slice(0, 120)}`)
       return null
     }
   }

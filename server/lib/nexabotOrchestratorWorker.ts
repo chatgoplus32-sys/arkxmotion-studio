@@ -17,6 +17,7 @@ import { refundNexabotUsageId } from './nexabotPremium.js'
 import { cleanVideoIfVideo } from './watermarkCleaner.js'
 import { DISK_FILE_BASE, storeMedia } from './mediaStorage.js'
 import { NEXABOT_ADAPTER_TIMEOUTS, NexabotAdapterError, type JobStatus, type NexabotAdapter } from '../../shared/nexabotEndpointAuth.js'
+import { isNexabotStockEmptyText } from './nexabotStock.js'
 
 /** Flag dibaca setiap tick supaya bisa dimatikan tanpa restart. */
 export function orchestratorEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
@@ -30,8 +31,13 @@ export function dispatchBatchSize(): number {
 }
 /** Submit yang terputus (worker mati) tidak boleh diulang buta setelah ini. */
 const SUBMITTING_STALE_MS = 10 * 60 * 1000
-/** Job provider yang tidak kunjung terminal dipindah ke FAILED agar terlihat admin. */
-const PROCESSING_MAX_AGE_MS = 45 * 60 * 1000
+/** Job provider yang tidak kunjung terminal dipindah ke FAILED + refund.
+ *  10 menit, bukan 45: render Omni sehat 43-214 detik terukur; job yang
+ *  PROCESSING lebih lama dari ini hampir pasti antre kuota upstream
+ *  (insiden #2187: 17m53s lalu FAILED kuota habis, #2189 5 menit belum
+ *  FINALIZING). Menahan member menit-menitan lalu gagal juga lebih buruk
+ *  daripada gagal terminal cepat + refund + lane bebas. */
+export const PROCESSING_MAX_AGE_MS = 10 * 60 * 1000
 /** Job ASSIGNED yang kehilangan worker-nya dipulihkan setelah ini. */
 const ASSIGNED_ORPHAN_MS = 5 * 60 * 1000
 
@@ -208,13 +214,32 @@ async function finalizeCompletedJobDalam(
   status: JobStatus,
 ): Promise<string> {
   const tMulaiFinalisasi = Date.now()
-  const sourceUrl = status.resultUrl || await adapter.downloadResult(row.provider_job_id, session.id)
-  const response = await fetch(sourceUrl, { signal: AbortSignal.timeout(15_000) })
-  if (!response.ok) {
-    throw new NexabotAdapterError(`Unduh hasil HTTP ${response.status}`, { status: response.status })
+  // Unduh hasil budget sendiri seperti dracin c5e2cac: timeout 15 detik
+  // membunuh file 15 detik yang sehat saat lane lain ikut unduh.
+  // Maks 3 percobaan 45 detik bergantian URL hasil <-> endpoint sesi,
+  // total unduh <=120 detik; cleaning+simpan tetap dibatasi race 60
+  // detik di finalizeCompletedJob (clock-nya mulai sesudah unduh di
+  // pemanggil? tidak — race membungkus fungsi ini, jadi unduh lambat
+  // tetap terminal di 60 detik total finalisasi, bukan menggantung).
+  let buffer: Buffer | null = null
+  let mimeType = 'video/mp4'
+  let galatUnduh: unknown = new Error('unduhan upstream tidak tersedia')
+  const sumberUrl: Array<() => Promise<string>> = status.resultUrl
+    ? [async () => status.resultUrl!, () => adapter.downloadResult(row.provider_job_id, session.id), async () => status.resultUrl!]
+    : [() => adapter.downloadResult(row.provider_job_id, session.id)]
+  for (const ambilUrl of sumberUrl) {
+    try {
+      const sourceUrl = await ambilUrl()
+      const response = await fetch(sourceUrl, { signal: AbortSignal.timeout(45_000) })
+      if (!response.ok) throw new NexabotAdapterError(`Unduh hasil HTTP ${response.status}`, { status: response.status })
+      mimeType = (response.headers.get('content-type') || '').split(';')[0].trim().toLowerCase() || 'video/mp4'
+      buffer = Buffer.from(await response.arrayBuffer())
+      if (buffer.length > 0) break
+      galatUnduh = new Error('unduhan upstream kosong')
+      buffer = null
+    } catch (e) { galatUnduh = e }
   }
-  const mimeType = (response.headers.get('content-type') || '').split(';')[0].trim().toLowerCase() || 'video/mp4'
-  const buffer = Buffer.from(await response.arrayBuffer())
+  if (!buffer) throw galatUnduh instanceof Error ? galatUnduh : new Error(String(galatUnduh))
   const msUnduh = Date.now() - tMulaiFinalisasi
   if (buffer.length === 0) throw new NexabotAdapterError('Hasil upstream kosong', { status: 502 })
   if (buffer.length > MAX_RESULT_BYTES) throw new NexabotAdapterError('Hasil upstream terlalu besar', { status: 413 })
@@ -404,6 +429,12 @@ async function doPollInFlightJobs(): Promise<number> {
           }
         }
       } else if (status.state === 'failed') {
+        // Kuota session ini habis: tandai supaya job berikutnya langsung
+        // pindah lane sehat, bukan menembak session kosong yang sama.
+        if (isNexabotStockEmptyText(String(status.error || ''))) {
+          try { setHealth(session.id, 'UNHEALTHY', 'NO_CREDIT') } catch { /* abaikan */ }
+          console.warn(`[nexabot-orchestrator] job #${row.id} gagal kuota di session ${session.id}: ${String(status.error).slice(0, 120)}`)
+        }
         // Gagal terminal terverifikasi poll server: refund otomatis walau
         // tiket sudah consumed (job memang lahir, tapi tidak menghasilkan
         // video). Idempoten lewat status usage 'used' sekali.
@@ -421,17 +452,19 @@ async function doPollInFlightJobs(): Promise<number> {
         )
         finished++
       } else if (Date.now() - Number(row.started_at || 0) > PROCESSING_MAX_AGE_MS) {
-        // Provider tidak pernah terminal: lepas slot, tandai untuk admin.
-        // Tidak direfund otomatis karena job bisa saja masih jalan upstream.
-        markState(row.id, 'FAILED', { errorMessage: 'Job provider melewati batas waktu 45 menit — periksa upstream sebelum refund' })
+        // Provider tidak terminal dalam 10 menit: hampir pasti antre
+        // kuota upstream. Terminal + refund sekarang, lane bebas —
+        // bukan menggantung 45 menit (insiden #2187/#2189).
+        const refundTimeout = row.charge_usage_id ? refundNexabotUsageId(Number(row.charge_usage_id)) : null
+        markState(row.id, 'FAILED', { errorMessage: 'Render provider melewati batas 10 menit (kemungkinan antre kuota upstream) — saldo dikembalikan, silakan generate lagi.' })
         lepasLaneLaluDispatch(row.id, row.provider_job_id)
-        notifyAdmin('Job Nexabot timeout', `Job #${row.id} (${row.model}) tidak terminal dalam 45 menit. Cek provider lalu putuskan refund.`)
+        notifyAdmin('Job Nexabot timeout', `Job #${row.id} (${row.model}) tidak terminal dalam 10 menit di session ${session.id}. Diterminalkan + refund otomatis.`)
         notify(
           Number(row.user_id),
-          'warning',
-          'Generate belum ada kabar — jangan generate ulang dulu',
-          `Job #${row.id} (${row.model}) belum selesai/gagal dalam 45 menit dan sedang diperiksa admin. ` +
-            'Jangan generate ulang dulu supaya saldo/kredit tidak terpotong dua kali; hubungi admin bila saldo belum kembali.',
+          'error',
+          'Generate gagal — saldo dikembalikan',
+          `Job #${row.id} (${row.model}) tidak selesai dalam 10 menit di provider (kemungkinan antre kuota). ` +
+            (refundTimeout?.refunded ? 'Saldo sudah dikembalikan otomatis — aman generate lagi.' : 'Cek saldo sebelum generate ulang.'),
         )
         finished++
       }
@@ -446,9 +479,10 @@ async function doPollInFlightJobs(): Promise<number> {
       // berubah): melewati batas umur yang sama, job diterminalkan dan
       // lane dilepas untuk job berikutnya. Tidak refund otomatis.
       if (Date.now() - Number(row.started_at || 0) > PROCESSING_MAX_AGE_MS) {
-        markState(row.id, 'FAILED', { errorMessage: 'Job provider melewati batas waktu 45 menit dan polling terus gagal — periksa upstream sebelum refund' })
+        if (row.charge_usage_id) refundNexabotUsageId(Number(row.charge_usage_id))
+        markState(row.id, 'FAILED', { errorMessage: 'Render provider melewati batas 10 menit dan polling terus gagal — saldo dikembalikan, silakan generate lagi.' })
         lepasLaneLaluDispatch(row.id, row.provider_job_id)
-        notifyAdmin('Job Nexabot timeout', `Job #${row.id} (${row.model}) tidak terminal dalam 45 menit dan polling gagal. Cek provider lalu putuskan refund.`)
+        notifyAdmin('Job Nexabot timeout', `Job #${row.id} (${row.model}) tidak terminal dalam 10 menit dan polling gagal. Diterminalkan + refund otomatis.`)
         finished++
       }
       // Gangguan sementara lain (timeout/5xx/429) tidak mengubah status job.

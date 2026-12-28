@@ -55,5 +55,5 @@ export function logNexabotKreditKosong(label: string, detail: string, now = Date
  */
 export function isNexabotStockEmptyText(text: string): boolean {
   const t = String(text || '')
-  return /insufficient|not\s+enough|no\s+credit|credits?\s*(?:exhausted|habis)|quota\s*(?:exceeded|habis)|saldo\s*(?:tidak cukup|habis)|kredit\s*(?:tidak cukup|habis)|402/i.test(t)
+  return /insufficient|not\s+enough|no\s+credit|credits?\s*(?:exhausted|habis)|quota[^.]{0,40}(?:exhausted|exceeded|habis)|server\s+quota|saldo\s*(?:tidak cukup|habis)|kredit\s*(?:tidak cukup|habis)|402/i.test(t)
 }
