@@ -22,6 +22,8 @@ import {
   cariKandidatTemplateSparkle,
   lebarTargetDeteksiSkalaWatermark,
   snapPlanKeKatalogWatermark,
+  refinePlanGeometriWatermark,
+  skorOutlineRingPlanWatermark,
   watermarkExactTerverifikasi,
   dimensiTampilWatermark,
   AMBANG_SKOR_TEMPLATE_WATERMARK,
@@ -805,4 +807,51 @@ test('dimensiTampilWatermark: rotasi +-90 menukar dimensi berkode', () => {
   assert.deepEqual(dimensiTampilWatermark(720, 1280, 0), { width: 720, height: 1280 })
   assert.deepEqual(dimensiTampilWatermark(720, 1280, 180), { width: 720, height: 1280 })
   assert.deepEqual(dimensiTampilWatermark(720, 1280, undefined), { width: 720, height: 1280 })
+})
+
+// Insiden dracin 28 Des 2026 16:32 WIB Scene 3: plan terdeteksi
+// 72x72@(864,1704) skor lintas 61 -> sisa 18 (= ambang) ring 16,
+// gagal bersih berulang. Sparkle nyata 76@(862,1702), pusat sama.
+// Refine simulasi residu harus memilih geometri yang sesudah
+// reverse-alpha benar-benar bersih, bukan plan 72 kekecilan.
+test('refine plan 72 kekecilan: simulasi residu memilih geometri bersih terverifikasi', async () => {
+  const W = 1080
+  const H = 1920
+  const katalog = await buatPlanKatalogGemini(W, H)
+  assert.ok(katalog)
+  const alpha76 = resampleAlphaBilinear(katalog.alphaMap, 96, 96, 76, 76)
+  const frame = new Uint8Array(W * H * 4)
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const i = (y * W + x) * 4
+      const v = 90 + ((x * 7 + y * 13) % 50)
+      frame[i] = v; frame[i + 1] = v + 8; frame[i + 2] = v + 16; frame[i + 3] = 255
+    }
+  }
+  for (let py = 0; py < 76; py++) {
+    for (let px = 0; px < 76; px++) {
+      const a = Math.min(0.99, Math.abs(alpha76[py * 76 + px]) * 0.85)
+      const i = ((1702 + py) * W + 862 + px) * 4
+      for (let c = 0; c < 3; c++) frame[i + c] = Math.round(frame[i + c] * (1 - a) + 255 * a)
+    }
+  }
+  const plan72 = {
+    x: 864, y: 1704, width: 72, height: 72,
+    alphaMap: resampleAlphaBilinear(katalog.alphaMap, 96, 96, 72, 72),
+    alphaGain: 1,
+  }
+  const refined = refinePlanGeometriWatermark(plan72, [frame, frame, frame], W, H)
+  assert.equal(refined.width, 76, `geometri refine ${refined.width} harus 76 (sparkle nyata)`)
+  assert.deepEqual([refined.x, refined.y], [862, 1702])
+  const hasil = new Uint8Array(frame)
+  applyReverseAlphaToFrame(hasil, W, refined)
+  repairContourPadaFrame(hasil, W, refined)
+  const sisa = Math.max(
+    skorTemplatePlanWatermark(hasil, W, refined),
+    skorTemplatePlanWatermark(hasil, W, katalog),
+  )
+  assert.ok(sisa < AMBANG_SKOR_TEMPLATE_WATERMARK && sisa > -25, `sisa ${sisa} lolos gerbang`)
+  assert.ok(skorOutlineRingPlanWatermark(hasil, W, H, refined) < 22, 'ring lolos gerbang portrait')
+  // Gerbang tidak dilonggarkan: sparkle utuh tetap di atas ambang.
+  assert.ok(skorTemplatePlanWatermark(frame, W, refined) >= AMBANG_SKOR_TEMPLATE_WATERMARK)
 })

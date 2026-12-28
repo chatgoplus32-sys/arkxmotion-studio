@@ -601,6 +601,80 @@ export function skorOutlineRingPlanWatermark(
 /** Ambang ring di atasnya hasil exact dinilai masih menyisakan outline. */
 export const AMBANG_RING_OUTLINE_WATERMARK = 22
 
+/**
+ * Refine geometri+gain plan terdeteksi SEBELUM encode dengan simulasi
+ * reverse-alpha+contour pada crop frame sampel nyata. Insiden dracin
+ * 28 Des 2026 16:32 WIB Scene 3: plan terdeteksi 72x72@(864,1704)
+ * skor lintas 61, sesudah encode sisa 18 (= ambang, gagal) ring 16.
+ * Sparkle nyata portrait 1080p adalah 76@(862,1702) — pusat sama,
+ * plan 72 kekecilan 4px dan alpha resample-nya lebih tajam sehingga
+ * menyisakan outline/residu. Skor template mentah justru sedikit
+ * lebih tinggi di 72 daripada 76 (sintetis 62,7 vs 62,5), jadi
+ * peringkat skor tidak bisa membedakan; yang membedakan adalah
+ * residu+ring SESUDAH reverse-alpha (sintetis plan 72 ring 46-69,
+ * plan 76 ring ~1, sisa ~0). Simulasi ini memilih kandidat
+ * ukuran/gain dengan prediksi residu terburuk terkecil, lalu tetap
+ * SATU encode geometri terbaik (logika menu terkunci) dan gerbang
+ * verifikasi sesudah encode tidak dilonggarkan sama sekali.
+ */
+export function refinePlanGeometriWatermark(
+  plan: FramePlan,
+  frames: Uint8Array[],
+  frameWidth: number,
+  frameHeight: number,
+): FramePlan {
+  if (!frames.length || plan.width !== plan.height) return plan
+  const margin = 48
+  const cx = plan.x + plan.width / 2
+  const cy = plan.y + plan.height / 2
+  const rx = Math.max(0, Math.floor(plan.x - margin))
+  const ry = Math.max(0, Math.floor(plan.y - margin))
+  const rw = Math.min(frameWidth - rx, plan.width + margin * 2)
+  const rh = Math.min(frameHeight - ry, plan.height + margin * 2)
+  if (rw < plan.width || rh < plan.height) return plan
+  const crops = frames.slice(0, 3).map((rgba) => {
+    const crop = new Uint8Array(rw * rh * 4)
+    for (let y = 0; y < rh; y++) {
+      const src = ((ry + y) * frameWidth + rx) * 4
+      crop.set(rgba.subarray(src, src + rw * 4), y * rw * 4)
+    }
+    return crop
+  })
+  let terbaik = plan
+  let biayaTerbaik = Infinity
+  for (const delta of [-8, -4, 0, 4, 8]) {
+    const size = plan.width + delta
+    if (size < 24 || size > 192) continue
+    const x = Math.round(cx - size / 2)
+    const y = Math.round(cy - size / 2)
+    if (x < 0 || y < 0 || x + size > frameWidth || y + size > frameHeight) continue
+    for (const faktorGain of [0.85, 1, 1.15]) {
+      const kandidat = {
+        ...planSkala(plan, x, y, size),
+        alphaGain: Math.min(1.5, Math.max(0.3, plan.alphaGain * faktorGain)),
+      }
+      let biaya = -Infinity
+      for (const crop of crops) {
+        const salinan = new Uint8Array(crop)
+        const planCrop = { ...kandidat, x: kandidat.x - rx, y: kandidat.y - ry }
+        applyReverseAlphaToFrame(salinan, rw, planCrop)
+        repairContourPadaFrame(salinan, rw, planCrop)
+        const sisa = skorTemplatePlanWatermark(salinan, rw, planCrop)
+        const ring = skorOutlineRingPlanWatermark(salinan, rw, rh, planCrop)
+        // Sisa positif = sparkle masih ada; sisa negatif besar =
+        // diamond hitam overshoot. Keduanya kegagalan, ring outline
+        // kegagalan ketiga. Biaya = yang terburuk di semua sampel.
+        biaya = Math.max(biaya, sisa, -sisa * 0.7, ring)
+      }
+      if (biaya < biayaTerbaik) {
+        biayaTerbaik = biaya
+        terbaik = kandidat
+      }
+    }
+  }
+  return terbaik
+}
+
 export interface KandidatTemplateSparkle {
   x: number
   y: number
@@ -1823,6 +1897,21 @@ async function cleanVideoWatermarkInternal(
       // Lintasan statis: coba geometri terbaik dulu; gagal verifikasi ->
       // geometri berikutnya dari buffer ASLI (bukan menimpa hasil gagal,
       // yang justru menumpuk artefak diamond).
+      // Refine geometri+gain plan terbaik via simulasi residu pada
+      // frame sampel (plan 72 kekecilan dari sparkle 76 menyisakan
+      // sisa 18 = ambang, insiden Scene 3 28 Des 2026 16:32 WIB).
+      // Tetap satu encode; gerbang verifikasi di bawah utuh.
+      if (ranked.length) {
+        const planRefine = refinePlanGeometriWatermark(
+          ranked[0].plan,
+          frameSampel.map((f) => f.rgba),
+          info.width,
+          info.height,
+        )
+        if (planRefine !== ranked[0].plan) {
+          ranked[0] = { ...ranked[0], plan: planRefine, skorLintas: skorLintasDari(planRefine) }
+        }
+      }
       const upaya = ranked.slice(0, 1) // satu geometri terbaik (logika menu terkunci); 3 geometri = 3x encode menit-menitan (#2167)
       let bufferTerbaik: Buffer | null = null
       let reasonTerbaik = ''
