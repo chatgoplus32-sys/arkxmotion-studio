@@ -3,6 +3,7 @@ import { Router, Request, Response } from 'express'
 import { decideCredential, isConsumingRequest, jobIdFromRelayBody, relayUpstreamUrl, settleTicket, statusJobIdFromSubpath } from '../lib/providerRelay.js'
 import { canAccessProviderJob, pesanJobTidakDitemukan, recordProviderJobOwner } from '../lib/providerChargeTicket.js'
 import { validateSeaviSubmitParams } from '../../shared/relayParamBinding.js'
+import { normalizeSeaviUpstreamResponse } from '../../shared/seaviUpstreamError.js'
 import { userIdFromToken } from '../lib/appToken.js'
 import { isAdminUser, providerLabel } from '../lib/providerMasterKey.js'
 
@@ -87,9 +88,20 @@ router.all('/', async (req: Request, res: Response) => {
       })
     }
 
-    let data: any
-    try { data = JSON.parse(text) } catch { data = text }
-    return res.status(r.status).json(data)
+    // Body non-JSON/HTML dari gateway upstream (insiden 502 HTML 29 Des 2026)
+    // tidak diteruskan mentah ke member: diganti JSON terstruktur bersih.
+    // settleTicket di atas tetap memakai status+body asli, jadi kebijakan
+    // refund tidak berubah — 502 ambigu tidak diklaim pasti refund seketika,
+    // dan POST generate tidak di-retry (job bisa sudah terbentuk upstream).
+    const normalized = normalizeSeaviUpstreamResponse(r.status, text, { consuming })
+    if (normalized.sanitized) {
+      const snippet = text.replace(/\s+/g, ' ').trim().slice(0, 200)
+      console.error(
+        `[seavi-proxy] upstream non-JSON ${req.method} ${subpath} → HTTP ${r.status} ` +
+        `(diteruskan sebagai ${normalized.status}): ${snippet}`,
+      )
+    }
+    return res.status(normalized.status).json(normalized.body)
   } catch (err: any) {
     // `cause` dari undici sering satu-satunya petunjuk (ENOTFOUND vs ECONNRESET
     // berarti dua hal berbeda untuk saldo member), jadi jangan dibuang.
