@@ -126,7 +126,7 @@ const I2V_PROVIDER_HINTS: Partial<Record<ProviderId, { tagline: string; recommen
   nexabot: { tagline: 'Paling mudah untuk pemula — Omni Flash dari teks, foto, bahan gambar, referensi video, sampai lanjutkan video.', recommended: true },
   seavi: { tagline: 'Banyak model populer (Kling, Seedance, Wan) — bayar pakai token, 1–2 token per video.' },
   posbot: { tagline: 'Banyak pilihan model (Grok, Seedance, Wan, Kling, Omni Flash) — bayar saldo Rupiah per video, harga jelas di tiap model.' },
-  dirghi: { tagline: 'Grok, Wan video panjang, dan MiniMax H3 5 cara pakai — bayar saldo Rupiah per video, harga jelas di tiap model.' },
+  dirghi: { tagline: 'MiniMax H3 5 cara pakai, LipSync, dan R2V Kling/Wan — bayar saldo Rupiah per video, harga jelas di tiap model.' },
   universeai: { tagline: '33 model (Seedance, HappyWAN, Wan, Kling, PixVerse, OmniFlash) — bayar saldo Rupiah, harga persis tampil sebelum generate.' },
   muller: { tagline: 'Katalog model video live dari Muller — bayar saldo Rupiah, harga terlihat di tiap model sebelum generate.' },
 }
@@ -2425,6 +2425,7 @@ export default function ImageToVideoPage() {
           mode: dirghiModeSpec.id,
           imageUrls: refFiles.filter((f) => f.type.startsWith('image/')).map((_, i) => `https://example.com/dirghi-image-${i}.jpg`),
           videoUrls: refFiles.filter((f) => f.type.startsWith('video/')).map((_, i) => `https://example.com/dirghi-video-${i}.mp4`),
+          audioUrl: refFiles.some((f) => f.type.startsWith('audio/')) ? 'https://example.com/dirghi-audio.mp3' : undefined,
           prompt: prompt.trim(), aspectRatio: ratio, duration: currentQuality?.duration,
         })
       } catch (e: any) { return e?.message || 'Media input tidak sesuai model ARKX Drghi' }
@@ -3151,10 +3152,13 @@ export default function ImageToVideoPage() {
           dirghiUploadedVideoUrls.push(await uploadToCatbox(f))
           addLog(`[1/3] ✅ Video referensi terunggah ✓`, 'success', 'dirghi')
         }
+        const dirghiAudioFile = refFiles.find((x) => x.type.startsWith('audio/'))
+        const dirghiAudioUrl = dirghiAudioFile ? await uploadToCatbox(dirghiAudioFile) : undefined
+        if (dirghiAudioUrl) addLog(`[1/3] ✅ Audio terunggah ✓`, 'success', 'dirghi')
         let payload: ReturnType<typeof buildDirghiPayload>
         try {
           payload = buildDirghiPayload(spec, {
-            mode: dirghiModeSpec.id, imageUrls: dirghiImageUrls, videoUrls: dirghiUploadedVideoUrls,
+            mode: dirghiModeSpec.id, imageUrls: dirghiImageUrls, videoUrls: dirghiUploadedVideoUrls, audioUrl: dirghiAudioUrl,
             prompt: prompt.trim(), aspectRatio: ratio, duration: currentQuality?.duration,
           })
         } catch (e: any) { throw new Error(e?.message || 'Media input tidak sesuai model ARKX Drghi') }
@@ -5661,7 +5665,7 @@ export default function ImageToVideoPage() {
                     ) : pid === 'posbot' ? (
                       <>29 model AI · <b className="text-foreground">Rp1.000–6.000</b>/video</>
                     ) : pid === 'dirghi' ? (
-                      <>10 model AI · <b className="text-foreground">Rp1.000–3.500</b>/video</>
+                      <>6 model AI · <b className="text-foreground">Rp1.000–3.000</b>/video</>
                     ) : pid === 'universeai' ? (
                       <>33 model AI · <b className="text-foreground">mulai Rp180</b>/video</>
                     ) : pid === 'muller' ? (

@@ -148,10 +148,9 @@ const PROVIDERS = {
     ...AA2_MOTION_MODELS.filter(m => m.provider === 'kie').map(m => ({ key: m.key, label: m.label, cr: m.cr })),
   ] },
   dirghi: { name: 'ARKX Drghi', models: [
-    { key: 'dg:kling_2.6_std', label: 'Kling MC 2.6 Standard · 720p · 30 dtk (ARKX Drghi)', cr: 1500 },
-    { key: 'dg:kling_2.6_pro', label: 'Kling MC 2.6 Pro · 1080p · 30 dtk (ARKX Drghi)', cr: 1500 },
-    { key: 'dg:kling_3.0_mc_std', label: 'Kling MC 3.0 Standard · 720p · 30 dtk (ARKX Drghi)', cr: 1500 },
-    { key: 'dg:kling_3.0_mc_pro', label: 'Kling MC 3.0 Pro · 1080p · 30 dtk (ARKX Drghi)', cr: 1500 },
+    { key: 'dg:dirghi_motion', label: 'Dirghi Motion · 30 dtk (ARKX Drghi)', cr: 1500 },
+    { key: 'dg:dirghi_motion_v2', label: 'Dirghi Motion v2 (Veo Omni Motion) · 30 dtk (ARKX Drghi)', cr: 1500 },
+    { key: 'dg:kling_mc_hd_1080p', label: 'Kling Motion Control HD · 1080p · 30 dtk (ARKX Drghi)', cr: 1500 },
   ] },
   muller: { name: 'ARKX Muller', models: [{ key: 'mlr:muller-motion', label: 'Muller Motion (ARKX Muller)', cr: 250 }] },
   // ARKX Studio (UniverseAI): cr = harga Rupiah combo motion termurah model itu.
@@ -221,7 +220,7 @@ const MOTION_RECOMMENDED_MODEL: Record<MotionProviderId | 'runninghub', string> 
   seavi: 'sv:motion_control_v3_server19_15dtk',
   posbot: 'pb:motion_control_std',
   kie: 'kie:kling-2.6-motion',
-  dirghi: 'dg:kling_3.0_mc_std',
+  dirghi: 'dg:dirghi_motion',
   universeai: 'ua:kmc_26_std:image-to-video',
   muller: 'mlr:muller-motion',
 }
@@ -267,10 +266,9 @@ const SIMPLE_MODEL_LABELS: Record<string, string> = {
   'wv:wvmc26p': 'KLING V2.6 PRO · Weavy',
   'wv:wvmc30s': 'KLING V3.0 STANDARD · Weavy',
   'wv:wvmc30p': 'KLING V3.0 PRO · Weavy',
-  'dg:kling_2.6_std': 'Kling MC 2.6 Standard · 720p · 30 detik',
-  'dg:kling_2.6_pro': 'Kling MC 2.6 Pro · 1080p · 30 detik',
-  'dg:kling_3.0_mc_std': 'Kling MC 3.0 Standard · 720p · 30 detik',
-  'dg:kling_3.0_mc_pro': 'Kling MC 3.0 Pro · 1080p · 30 detik',
+  'dg:dirghi_motion': 'Dirghi Motion · 30 detik',
+  'dg:dirghi_motion_v2': 'Dirghi Motion v2 · 30 detik',
+  'dg:kling_mc_hd_1080p': 'Kling Motion Control HD · 1080p · 30 detik',
 }
 
 /** Terapkan override harga admin ke daftar model ARKX SV labs/ARKX PSbot/Kie di menu ini. */

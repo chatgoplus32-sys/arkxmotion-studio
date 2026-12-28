@@ -69,8 +69,8 @@ export interface ArkxApiModel {
 
 export const ARKX_API_MODELS: ArkxApiModel[] = [
   {
-    id: 'kling_2.6_std',
-    label: 'Kling MC 2.6 Standard',
+    id: 'dirghi_motion',
+    label: 'Dirghi Motion',
     category: 'Motion Control',
     provider: 'dirghi',
     kind: 'video',
@@ -81,20 +81,8 @@ export const ARKX_API_MODELS: ArkxApiModel[] = [
     status: 'ready',
   },
   {
-    id: 'kling_2.6_pro',
-    label: 'Kling MC 2.6 Pro',
-    category: 'Motion Control',
-    provider: 'dirghi',
-    kind: 'video',
-    resolution: '1080p',
-    maxDurationSeconds: 30,
-    aspectRatios: ['9:16', '16:9'],
-    basePrice: 2500,
-    status: 'ready',
-  },
-  {
-    id: 'kling_3.0_mc_std',
-    label: 'Kling MC 3.0 Standard',
+    id: 'dirghi_motion_v2',
+    label: 'Dirghi Motion v2 (Veo Omni Motion)',
     category: 'Motion Control',
     provider: 'dirghi',
     kind: 'video',
@@ -105,15 +93,15 @@ export const ARKX_API_MODELS: ArkxApiModel[] = [
     status: 'ready',
   },
   {
-    id: 'kling_3.0_mc_pro',
-    label: 'Kling MC 3.0 Pro',
+    id: 'kling_mc_hd_1080p',
+    label: 'Kling Motion Control HD',
     category: 'Motion Control',
     provider: 'dirghi',
     kind: 'video',
     resolution: '1080p',
     maxDurationSeconds: 30,
     aspectRatios: ['9:16', '16:9'],
-    basePrice: 2500,
+    basePrice: 1500,
     status: 'ready',
   },
   {

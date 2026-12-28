@@ -15,7 +15,7 @@
  * hanya memberi nama bersih, pengelompokan, dan penjelasan bahasa
  * Indonesia. Value katalog (`dg:*`), apiModel, tarif, dan billing
  * tidak berubah. Model motion (Kling MC) tidak ada di halaman ini —
- * itu halaman Motion; yang ditata di sini 10 model kategori video.
+ * itu halaman Motion; yang ditata di sini 6 model kategori video Ready (docs 28 Des 2026).
  */
 import { getDirghiSpec, type DirghiModelSpec, type DirghiModeSpec } from './dirghi.js'
 
@@ -35,8 +35,8 @@ export const DRGHI_GROUPS: DrghiGroup[] = [
   },
   {
     id: 'foto',
-    label: '📷 Foto Jadi Video (Wan 3.0)',
-    desc: 'Wajib upload tepat 1 foto — foto itu yang dihidupkan jadi video panjang 14–30 detik.',
+    label: '📷 Foto + Audio Jadi Video (LipSync)',
+    desc: 'Upload tepat 1 foto wajah + 1 audio (maks 30 detik) — bibirnya mengikuti suara.',
   },
   {
     id: 'referensi',
@@ -70,17 +70,13 @@ const CONTOH_REF = 'Contoh: tiru gerakan dari video referensi, orangnya tetap se
  */
 export const DRGHI_CATALOG: DrghiCatalogEntry[] = [
   // ── Teks atau foto jadi video (bisa tanpa foto) ──
-  { value: 'dg:grok_imagine', group: 'teks-foto', label: 'Grok Imagine Video', pembeda: '15 detik · 720p · tanpa foto, atau 1 foto referensi', promptPlaceholder: CONTOH_TEKS },
   { value: 'dg:minimax_h3_480p', group: 'teks-foto', label: 'MiniMax H3 · 480p', pembeda: '5–15 detik · 5 cara pakai: kreasi bebas, subjek, foto awal+akhir, edit video, multi-referensi', badge: 'Paling murah', promptPlaceholder: CONTOH_MULTI },
   { value: 'dg:minimax_h3_768p', group: 'teks-foto', label: 'MiniMax H3 · 768p', pembeda: '5–15 detik · lebih tajam dari 480p · 5 cara pakai yang sama', promptPlaceholder: CONTOH_MULTI },
   { value: 'dg:minimax_h3_1080p', group: 'teks-foto', label: 'MiniMax H3 · 1080p', pembeda: '5–15 detik · paling tajam · 5 cara pakai yang sama', promptPlaceholder: CONTOH_MULTI },
-  // ── Foto jadi video (Wan 3.0, wajib tepat 1 foto) ──
-  { value: 'dg:wan_3.0', group: 'foto', label: 'Wan 3.0', pembeda: '14–30 detik · 480/720p · tepat 1 foto', badge: 'Paling murah di Wan', promptPlaceholder: CONTOH_FOTO },
-  { value: 'dg:wan_3.0_prime_720p_14s', group: 'foto', label: 'Wan 3.0 Prime · 14 detik', pembeda: '720p · tepat 1 foto', promptPlaceholder: CONTOH_FOTO },
-  { value: 'dg:wan_3.0_720p_20s', group: 'foto', label: 'Wan 3.0 HD · 20 detik', pembeda: '720p · tepat 1 foto', promptPlaceholder: CONTOH_FOTO },
-  { value: 'dg:wan_3.0_prime_480p_29s', group: 'foto', label: 'Wan 3.0 Prime · 29 detik', pembeda: '480p · video lebih panjang · tepat 1 foto', promptPlaceholder: CONTOH_FOTO },
-  { value: 'dg:wan_3.0_480p_30s', group: 'foto', label: 'Wan 3.0 Standard · 30 detik', pembeda: '480p · paling panjang di Wan foto · tepat 1 foto', promptPlaceholder: CONTOH_FOTO },
+  // ── Foto + audio jadi video (LipSync) ──
+  { value: 'dg:lipsync_v2', group: 'foto', label: 'LipSync v2', pembeda: '1 foto wajah + 1 audio maks 30 detik · bibir mengikuti suara', promptPlaceholder: CONTOH_FOTO },
   // ── Referensi video ──
+  { value: 'dg:kling_4.0_r2v', group: 'referensi', label: 'Kling 4.0 R2V', pembeda: '15 detik · 720p · 1 video wajib + 1–6 foto', promptPlaceholder: CONTOH_REF },
   { value: 'dg:wan_3.0_ref', group: 'referensi', label: 'Wan 3.0 Referensi Video', pembeda: '15 detik · 720p · 1 video wajib + 1–6 foto', promptPlaceholder: CONTOH_REF },
 ]
 
@@ -104,6 +100,10 @@ export const DRGHI_MODE_META: Record<string, DrghiModeMeta> = {
   r2v: {
     mode: 'r2v', labelId: 'Referensi Video', labelEn: 'Reference to Video',
     desc: 'Gerakan/gaya video referensi ditiru, subjeknya dari foto kamu.',
+  },
+  lipsync: {
+    mode: 'lipsync', labelId: 'LipSync', labelEn: 'LipSync',
+    desc: 'Foto wajah berbicara mengikuti audio yang kamu upload (maks 30 detik).',
   },
   free_creation: {
     mode: 'free_creation', labelId: 'Kreasi Bebas', labelEn: 'Free Creation',
@@ -189,12 +189,6 @@ export function drghiModeSpecOf(meta: DrghiModelMeta, mode: string): DirghiModeS
 
 /** Label mode yang jujur untuk model ini (i2v Grok ≠ i2v Wan). */
 export function drghiModeMetaOf(meta: DrghiModelMeta, mode: string): DrghiModeMeta {
-  if (mode === 'i2v' && meta.apiModel === 'grok_imagine') {
-    return {
-      mode: 'i2v', labelId: 'Teks atau Foto Jadi Video', labelEn: 'Text / Image to Video',
-      desc: 'Tanpa foto: video dibuat dari prompt saja. Dengan 1 foto: foto itu jadi referensi/awal videonya.',
-    }
-  }
   return DRGHI_MODE_META[mode] ?? { mode, labelId: mode, labelEn: mode, desc: '' }
 }
 
@@ -288,8 +282,8 @@ export function drghiCaraPakai(meta: DrghiModelMeta, mode: string): string[] {
       lines.push(`Video referensi boleh ditambah sampai ${lim.maxVideos} (opsional).`)
     }
   }
-  if (meta.apiModel === 'grok_imagine') {
-    lines.push('Prompt boleh dikosongkan asal ada foto; tanpa foto, prompt wajib diisi.')
+  if (mode === 'lipsync') {
+    lines.push('Siapkan 1 audio suara (maks 30 detik) — bibir di foto mengikuti audio itu. Prompt boleh dikosongkan.')
   } else if (mode === 'multi_ref') {
     lines.push('Prompt boleh dikosongkan asal ada foto/video referensi; tanpa referensi, prompt wajib diisi.')
   } else {
@@ -334,7 +328,11 @@ export function drghiValidate(
 ): string | null {
   const lim = drghiModeLimits(meta, mode)
   const modeLabel = drghiModeMetaOf(meta, mode).labelId
-  if (counts.audios > 0) {
+  const modeSpec = drghiModeSpecOf(meta, mode)
+  if (modeSpec.audio === 'required' && counts.audios !== 1) {
+    return `Mode ${modeLabel} butuh tepat 1 audio (maks 30 detik) — lampirkan dulu di langkah 6.`
+  }
+  if (modeSpec.audio !== 'required' && counts.audios > 0) {
     return `${meta.label} tidak memakai audio referensi. Hapus audionya di langkah 6.`
   }
   if (counts.images < lim.minImages) {
@@ -361,9 +359,6 @@ export function drghiValidate(
     return `${meta.label} mode ${modeLabel} menerima maks ${lim.maxVideos} video (sekarang ${counts.videos}). Hapus kelebihannya di langkah 6.`
   }
   const teks = prompt.trim()
-  if (meta.apiModel === 'grok_imagine' && counts.images === 0 && !teks) {
-    return 'Grok Imagine butuh foto atau prompt — lampirkan foto di langkah 6, atau tulis prompt di langkah 7.'
-  }
   if (mode === 'multi_ref' && counts.images === 0 && counts.videos === 0 && !teks) {
     return 'Mode Multi-Referensi butuh prompt atau media referensi — lampirkan di langkah 6, atau tulis prompt di langkah 7.'
   }

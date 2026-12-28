@@ -36,7 +36,7 @@ export default function PortalDocsPage() {
       .catch(() => setCatalogueState('error'))
   }, [])
   useEffect(() => { loadCatalogue() }, [loadCatalogue])
-  const exampleModel = models[0]?.id || 'kling_2.6_std'
+  const exampleModel = models[0]?.id || 'dirghi_motion'
 
   // Satu file .txt berisi seluruh dokumentasi (termasuk tabel harga dari
   // katalog live) supaya reseller tidak perlu menyalin contoh satu per satu.

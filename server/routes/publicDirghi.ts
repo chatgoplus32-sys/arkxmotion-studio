@@ -11,10 +11,10 @@ import { DIRGHI_MODEL_CREDITS, isDirghiReadyModel, normalizeDirghiModel } from '
 const router = Router()
 const DIRGHI_UPSTREAM = (process.env.DIRGHI_BASE || 'https://dirghi-studio.web.id').replace(/\/+$/, '')
 
-const MOTION_MODELS = new Set(['kling_2.6_std', 'kling_2.6_pro', 'kling_3.0_mc_std', 'kling_3.0_mc_pro'])
+const MOTION_MODELS = new Set(['dirghi_motion', 'dirghi_motion_v2', 'kling_mc_hd_1080p'])
 const MINIMAX_MODES = new Set(['free_creation', 'subject', 'first_last', 'video_edit', 'multi_ref'])
 const ALLOWED_FIELDS = new Set([
-  'model', 'mode', 'image_url', 'image_urls', 'video_url', 'prompt', 'end_image_url',
+  'model', 'mode', 'image_url', 'image_urls', 'video_url', 'audio_url', 'prompt', 'end_image_url',
   'aspect_ratio', 'resolution', 'video_quality', 'duration', 'multi_image_urls', 'multi_video_urls',
 ])
 
@@ -56,6 +56,7 @@ export function validateDirghiPayload(raw: unknown): { ok: true; payload: Record
 
   const imageUrl = body.image_url
   const videoUrl = body.video_url
+  const audioUrl = body.audio_url
   const endImageUrl = body.end_image_url
   const imageUrls = stringArray(body.image_urls)
   const multiImages = stringArray(body.multi_image_urls)
@@ -65,6 +66,8 @@ export function validateDirghiPayload(raw: unknown): { ok: true; payload: Record
   }
   if (imageUrl != null && imageUrl !== '' && !isHttpUrl(imageUrl)) return { ok: false, error: 'image_url tidak valid' }
   if (videoUrl != null && videoUrl !== '' && !isHttpUrl(videoUrl)) return { ok: false, error: 'video_url tidak valid' }
+  if (audioUrl != null && audioUrl !== '' && !isHttpUrl(audioUrl)) return { ok: false, error: 'audio_url tidak valid' }
+  if (model !== 'lipsync_v2' && audioUrl) return { ok: false, error: 'audio_url hanya untuk LipSync v2' }
   if (endImageUrl != null && endImageUrl !== '' && !isHttpUrl(endImageUrl)) return { ok: false, error: 'end_image_url tidak valid' }
 
   const isMinimax = model.startsWith('minimax_h3_')
@@ -84,11 +87,20 @@ export function validateDirghiPayload(raw: unknown): { ok: true; payload: Record
     return { ok: true, payload }
   }
 
-  if (model === 'wan_3.0_ref') {
+  if (model === 'lipsync_v2') {
+    if (!isHttpUrl(imageUrl) || !isHttpUrl(audioUrl)) return { ok: false, error: 'LipSync v2 membutuhkan foto wajah dan audio (maks 30 detik)' }
+    if (imageUrls.length || videoUrl || endImageUrl) return { ok: false, error: 'LipSync v2 hanya menerima satu foto dan satu audio' }
+    payload.image_url = imageUrl
+    payload.audio_url = audioUrl
+    return { ok: true, payload }
+  }
+
+  if (model === 'wan_3.0_ref' || model === 'kling_4.0_r2v') {
+    const nama = model === 'wan_3.0_ref' ? 'Wan 3.0 Ref' : 'Kling 4.0 R2V'
     const images = imageUrls.length ? imageUrls : isHttpUrl(imageUrl) ? [imageUrl] : []
-    if (images.length < 1 || images.length > 6) return { ok: false, error: 'Wan 3.0 Ref membutuhkan 1-6 foto referensi' }
-    if (!isHttpUrl(videoUrl)) return { ok: false, error: 'Wan 3.0 Ref membutuhkan video referensi' }
-    if (endImageUrl) return { ok: false, error: 'Wan 3.0 Ref tidak menerima end_image_url' }
+    if (images.length < 1 || images.length > 6) return { ok: false, error: `${nama} membutuhkan 1-6 foto referensi` }
+    if (!isHttpUrl(videoUrl)) return { ok: false, error: `${nama} membutuhkan video referensi` }
+    if (endImageUrl) return { ok: false, error: `${nama} tidak menerima end_image_url` }
     payload.image_urls = images
     payload.video_url = videoUrl
     return { ok: true, payload }
@@ -133,14 +145,7 @@ export function validateDirghiPayload(raw: unknown): { ok: true; payload: Record
     return { ok: true, payload }
   }
 
-  // Grok/Wan pure I2V; Grok also supports T2V.
-  if (imageUrls.length) return { ok: false, error: `${model} hanya menerima satu foto utama` }
-  if (videoUrl) return { ok: false, error: `${model} tidak menerima video referensi` }
-  if (model !== 'grok_imagine' && !isHttpUrl(imageUrl)) return { ok: false, error: `${model} membutuhkan foto utama` }
-  if (model === 'grok_imagine' && !isHttpUrl(imageUrl) && !prompt) return { ok: false, error: 'Grok Imagine membutuhkan foto atau prompt' }
-  if (isHttpUrl(imageUrl)) payload.image_url = imageUrl
-  if (isHttpUrl(endImageUrl)) payload.end_image_url = endImageUrl
-  return { ok: true, payload }
+  return { ok: false, error: 'Model ARKX Drghi tidak tersedia (hanya model Ready yang didukung)' }
 }
 
 function appUserId(req: Request): number | null {

@@ -2,7 +2,7 @@
 // Ritme Citra: pilih model AI → kebutuhan/mode → ukuran/durasi →
 // lampirkan → prompt → periksa & buat. Provider lain (Nxbot, SV labs,
 // PSbot, Studio, Muller), jalur ARKXVids Premium, backend/billing/tarif
-// tidak diganggu. Yang dikunci: 10 model + pengelompokan kemampuan +
+// tidak diganggu. Yang dikunci: 6 model Ready + pengelompokan kemampuan +
 // aturan lampiran/mode/harga dari spec katalog (termasuk harga per
 // resolusi MiniMax H3), validasi cermin buildDirghiPayload sebelum
 // saldo Rupiah dipotong, prompt boleh kosong, dan segel sumber urutan
@@ -32,16 +32,16 @@ import {
 
 const PAGE = readFileSync(new URL('../src/pages/ImageToVideo.tsx', import.meta.url), 'utf8')
 
-test('katalog Drghi: 10 model video, value sama persis dengan katalog halaman', () => {
-  assert.equal(DRGHI_CATALOG.length, 10)
+test('katalog Drghi: 6 model video, value sama persis dengan katalog halaman', () => {
+  assert.equal(DRGHI_CATALOG.length, 6)
   assert.deepEqual(
     DRGHI_CATALOG.map((m) => m.value).sort(),
     PROVIDER_MODELS.dirghi.map((m) => m.value).sort(),
   )
-  // Kelompok kemampuan: teks-foto 4 (Grok + 3 MiniMax), foto Wan 5, referensi 1.
+  // Kelompok kemampuan: teks-foto 3 MiniMax, foto+audio LipSync 1, referensi 2.
   assert.deepEqual(
     DRGHI_GROUPS.map((g) => drghiModelsInGroup(g.id).length),
-    [4, 5, 1],
+    [3, 1, 2],
   )
   // Tidak ada nama tampil yang sama persis (MiniMax dibedakan resolusi).
   const labels = DRGHI_CATALOG.map((m) => m.label)
@@ -85,7 +85,7 @@ test('harga/durasi/resolusi tiap model mengikuti spec katalog (bukan karangan)',
   }
   const prices = DRGHI_CATALOG.map((m) => drghiMetaOfValue(m.value)!.price)
   assert.equal(Math.min(...prices), 1000)
-  assert.equal(Math.max(...prices), 3500)
+  assert.equal(Math.max(...prices), 3000)
 })
 
 test('MiniMax H3: harga berubah menurut resolusi, 5 mode, durasi pilihan 5/10/15', () => {
@@ -118,24 +118,19 @@ test('MiniMax H3: harga berubah menurut resolusi, 5 mode, durasi pilihan 5/10/15
   assert.match(drghiModeButuh(h480, 'multi_ref'), /foto opsional maks 9 \+ video opsional maks 3/)
 })
 
-test('aturan lampiran Grok/Wan/Referensi cermin buildDirghiPayload', () => {
-  const grok = drghiMetaOfValue('dg:grok_imagine')!
-  assert.deepEqual(drghiModeLimits(grok, 'i2v'), { minImages: 0, maxImages: 1, video: 'none', maxVideos: 0 })
-  assert.equal(drghiModeMetaOf(grok, 'i2v').labelId, 'Teks atau Foto Jadi Video')
-  const wan = drghiMetaOfValue('dg:wan_3.0_720p_20s')!
-  assert.deepEqual(drghiModeLimits(wan, 'i2v'), { minImages: 1, maxImages: 1, video: 'none', maxVideos: 0 })
-  assert.equal(drghiModeMetaOf(wan, 'i2v').labelId, 'Foto Jadi Video')
+test('aturan lampiran LipSync/Referensi cermin buildDirghiPayload', () => {
+  const lipsync = drghiMetaOfValue('dg:lipsync_v2')!
+  assert.deepEqual(drghiModeLimits(lipsync, 'lipsync'), { minImages: 1, maxImages: 1, video: 'none', maxVideos: 0 })
+  assert.equal(drghiModeMetaOf(lipsync, 'lipsync').labelId, 'LipSync')
   const ref = drghiMetaOfValue('dg:wan_3.0_ref')!
   assert.deepEqual(drghiModeLimits(ref, 'r2v'), { minImages: 1, maxImages: 6, video: 'required', maxVideos: 1 })
+  const kling = drghiMetaOfValue('dg:kling_4.0_r2v')!
+  assert.deepEqual(drghiModeLimits(kling, 'r2v'), { minImages: 1, maxImages: 6, video: 'required', maxVideos: 1 })
 
-  // Payload builder menerima tepat batas yang ditampilkan UI.
   const img = (n: number) => Array.from({ length: n }, (_, i) => `https://x/${i}.jpg`)
   const vid = (n: number) => Array.from({ length: n }, (_, i) => `https://x/${i}.mp4`)
-  assert.doesNotThrow(() => buildDirghiPayload(grok.spec, { mode: 'i2v', prompt: 'kota malam' }))
-  assert.doesNotThrow(() => buildDirghiPayload(grok.spec, { mode: 'i2v', imageUrls: img(1) }))
-  assert.throws(() => buildDirghiPayload(grok.spec, { mode: 'i2v' }), /foto atau prompt/)
-  assert.doesNotThrow(() => buildDirghiPayload(wan.spec, { mode: 'i2v', imageUrls: img(1) }))
-  assert.throws(() => buildDirghiPayload(wan.spec, { mode: 'i2v', imageUrls: img(2) }), /membutuhkan 1-1 foto/)
+  assert.doesNotThrow(() => buildDirghiPayload(lipsync.spec, { mode: 'lipsync', imageUrls: img(1), audioUrl: 'https://x/a.mp3' }))
+  assert.throws(() => buildDirghiPayload(lipsync.spec, { mode: 'lipsync', imageUrls: img(1) }), /audio/)
   assert.doesNotThrow(() => buildDirghiPayload(ref.spec, { mode: 'r2v', imageUrls: img(6), videoUrls: vid(1) }))
   assert.throws(() => buildDirghiPayload(ref.spec, { mode: 'r2v', imageUrls: img(1) }), /tepat 1 video/)
   const h3 = drghiMetaOfValue('dg:minimax_h3_768p')!
@@ -147,42 +142,32 @@ test('aturan lampiran Grok/Wan/Referensi cermin buildDirghiPayload', () => {
 })
 
 test('validasi sebelum charge: media, prompt boleh kosong, batas prompt', () => {
-  const grok = drghiMetaOfValue('dg:grok_imagine')!
-  const wan = drghiMetaOfValue('dg:wan_3.0')!
+  const lipsync = drghiMetaOfValue('dg:lipsync_v2')!
   const h3 = drghiMetaOfValue('dg:minimax_h3_480p')!
   const ref = drghiMetaOfValue('dg:wan_3.0_ref')!
-  // Prompt kosong sah asal syarat media terpenuhi (pengecualian Drghi).
-  assert.equal(drghiValidate(wan, 'i2v', '', { images: 1, videos: 0, audios: 0 }), null)
-  assert.equal(drghiValidate(grok, 'i2v', '', { images: 1, videos: 0, audios: 0 }), null)
-  assert.equal(drghiValidate(grok, 'i2v', 'kota malam', { images: 0, videos: 0, audios: 0 }), null)
-  assert.match(drghiValidate(grok, 'i2v', '', { images: 0, videos: 0, audios: 0 })!, /butuh foto atau prompt/)
-  assert.match(drghiValidate(wan, 'i2v', '', { images: 0, videos: 0, audios: 0 })!, /tepat 1 foto/)
-  assert.match(drghiValidate(wan, 'i2v', '', { images: 2, videos: 0, audios: 0 })!, /maks 1 foto/)
+  assert.equal(drghiValidate(lipsync, 'lipsync', '', { images: 1, videos: 0, audios: 1 }), null)
+  assert.match(drghiValidate(lipsync, 'lipsync', '', { images: 1, videos: 0, audios: 0 })!, /tepat 1 audio/)
+  assert.match(drghiValidate(lipsync, 'lipsync', '', { images: 0, videos: 0, audios: 1 })!, /tepat 1 foto/)
   assert.match(drghiValidate(ref, 'r2v', '', { images: 1, videos: 0, audios: 0 })!, /1 video referensi/)
   assert.match(drghiValidate(h3, 'first_last', '', { images: 1, videos: 0, audios: 0 })!, /tepat 2 foto/)
   assert.match(drghiValidate(h3, 'multi_ref', '', { images: 0, videos: 0, audios: 0 })!, /prompt atau media/)
   assert.equal(drghiValidate(h3, 'multi_ref', '', { images: 0, videos: 1, audios: 0 }), null)
   assert.match(drghiValidate(h3, 'multi_ref', '', { images: 10, videos: 0, audios: 0 })!, /maks 9 foto/)
   assert.match(drghiValidate(h3, 'multi_ref', '', { images: 0, videos: 4, audios: 0 })!, /maks 3 video/)
-  assert.match(drghiValidate(wan, 'i2v', '', { images: 1, videos: 0, audios: 1 })!, /tidak memakai audio/)
-  assert.match(drghiValidate(wan, 'i2v', 'x'.repeat(10001), { images: 1, videos: 0, audios: 0 })!, /maks 10\.000/)
-  assert.match(drghiValidate(grok, 'i2v', 'x'.repeat(2501), { images: 0, videos: 0, audios: 0 })!, /maks 2\.500/)
+  assert.match(drghiValidate(h3, 'free_creation', '', { images: 0, videos: 0, audios: 1 })!, /tidak memakai audio/)
+  assert.match(drghiValidate(lipsync, 'lipsync', 'x'.repeat(2501), { images: 1, videos: 0, audios: 1 })!, /maks 2\.500/)
 })
 
-test('badge + cara pakai jujur (tanpa klaim audio)', () => {
-  const grok = drghiMetaOfValue('dg:grok_imagine')!
-  assert.ok(drghiInputBadges(grok).some((b) => b.includes('bisa tanpa foto')))
+test('badge + cara pakai jujur', () => {
+  const lipsync = drghiMetaOfValue('dg:lipsync_v2')!
+  assert.ok(drghiInputBadges(lipsync).some((b) => b.includes('1 foto wajib')))
+  assert.match(drghiCaraPakai(lipsync, 'lipsync').join(' '), /audio/)
   const h3 = drghiMetaOfValue('dg:minimax_h3_1080p')!
   assert.ok(drghiInputBadges(h3).some((b) => b.includes('video referensi')))
-  const wan = drghiMetaOfValue('dg:wan_3.0_480p_30s')!
-  assert.ok(drghiInputBadges(wan).some((b) => b.includes('1 foto wajib')))
-  for (const entry of DRGHI_CATALOG) {
-    const meta = drghiMetaOfValue(entry.value)!
-    const teks = [...drghiInputBadges(meta), ...drghiCaraPakai(meta, drghiDefaultMode(meta))].join(' ')
-    assert.doesNotMatch(teks, /audio/i, entry.value)
-  }
+  assert.ok(drghiInputBadges(h3).some((b) => b.includes('bisa tanpa foto')))
   assert.match(drghiCaraPakai(h3, 'free_creation').join(' '), /5 cara pakai/)
-  assert.match(drghiCaraPakai(wan, 'i2v').join(' '), /terkunci/)
+  const ref = drghiMetaOfValue('dg:wan_3.0_ref')!
+  assert.match(drghiCaraPakai(ref, 'r2v').join(' '), /terkunci/)
 })
 
 test('segel sumber: ritme Drghi berurutan, grid lama + provider lain + Premium utuh', () => {
@@ -209,7 +194,7 @@ test('segel sumber: ritme Drghi berurutan, grid lama + provider lain + Premium u
   assert.match(PAGE, /\{isDrghiUx && dgMeta && dgLimits && \(/)
   assert.match(PAGE, /\{!isOmniNxbot && !isSvLabs && !isPsbot && !isDrghiUx && !isStudioUx && !isMullerUx && !isSd25Premium && \(/)
   // Kartu layanan + panel saldo jujur, top up rute yang ada.
-  assert.ok(PAGE.includes('10 model AI · <b className="text-foreground">Rp1.000–3.500</b>/video'))
+  assert.ok(PAGE.includes('6 model AI · <b className="text-foreground">Rp1.000–3.000</b>/video'))
   assert.ok(PAGE.includes('href="/topup/dirghi"'))
   assert.ok(PAGE.includes('Top Up Saldo ARKX Drghi →'))
   // Validasi panel dipakai validateGenerate sebelum charge; builder tetap gerbang.

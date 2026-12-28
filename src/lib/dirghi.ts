@@ -16,6 +16,7 @@ export interface DirghiModeSpec {
   imageMax: number
   video: 'none' | 'optional' | 'required'
   videoMax?: number
+  audio?: 'none' | 'required'
   promptRequired?: boolean
 }
 
@@ -35,8 +36,7 @@ export interface DirghiModelSpec {
 }
 
 const motionMode: DirghiModeSpec = { id: 'motion', label: 'Motion Control', imageMin: 1, imageMax: 1, video: 'required' }
-const i2vMode: DirghiModeSpec = { id: 'i2v', label: 'Image to Video', imageMin: 1, imageMax: 1, video: 'none' }
-const grokMode: DirghiModeSpec = { id: 'i2v', label: 'Text / Image to Video', imageMin: 0, imageMax: 1, video: 'none' }
+const lipsyncMode: DirghiModeSpec = { id: 'lipsync', label: 'LipSync', imageMin: 1, imageMax: 1, video: 'none', audio: 'required' }
 const refMode: DirghiModeSpec = { id: 'r2v', label: 'Reference to Video', imageMin: 1, imageMax: 6, video: 'required' }
 const minimaxModes: DirghiModeSpec[] = [
   { id: 'free_creation', label: 'Kreasi Bebas', imageMin: 0, imageMax: 1, video: 'none' },
@@ -52,20 +52,15 @@ const spec = (input: Omit<DirghiModelSpec, 'aspects'> & { aspects?: string[] }):
 })
 
 export const DIRGHI_MODELS: Record<string, DirghiModelSpec> = {
-  'kling_2.6_std': spec({ id: 'kling_2.6_std', label: 'Kling MC 2.6 Standard · 720p · 30 dtk', category: 'motion', credits: 1.2, price: 1500, resolution: '720p', durationLabel: '30 dtk', promptMax: 2500, modes: [motionMode] }),
-  'kling_2.6_pro': spec({ id: 'kling_2.6_pro', label: 'Kling MC 2.6 Pro · 1080p · 30 dtk', category: 'motion', credits: 2, price: 1500, resolution: '1080p', durationLabel: '30 dtk', promptMax: 2500, modes: [motionMode] }),
-  'kling_3.0_mc_std': spec({ id: 'kling_3.0_mc_std', label: 'Kling MC 3.0 Standard · 720p · 30 dtk', category: 'motion', credits: 2, price: 1500, resolution: '720p', durationLabel: '30 dtk', promptMax: 2500, modes: [motionMode] }),
-  'kling_3.0_mc_pro': spec({ id: 'kling_3.0_mc_pro', label: 'Kling MC 3.0 Pro · 1080p · 30 dtk', category: 'motion', credits: 2, price: 1500, resolution: '1080p', durationLabel: '30 dtk', promptMax: 2500, modes: [motionMode] }),
-  grok_imagine: spec({ id: 'grok_imagine', label: 'Grok Imagine Video · 720p · 15 dtk', category: 'video', credits: 2, price: 2000, resolution: '720p', durationLabel: '15 dtk', promptMax: 2500, modes: [grokMode] }),
-  'wan_3.0_480p_30s': spec({ id: 'wan_3.0_480p_30s', label: 'Wan 3.0 Standard · 480p · 30 dtk', category: 'video', credits: 3.5, price: 3500, resolution: '480p', durationLabel: '30 dtk', promptMax: 10000, modes: [i2vMode] }),
-  'wan_3.0_720p_20s': spec({ id: 'wan_3.0_720p_20s', label: 'Wan 3.0 HD · 720p · 20 dtk', category: 'video', credits: 3.5, price: 3500, resolution: '720p', durationLabel: '20 dtk', promptMax: 10000, modes: [i2vMode] }),
-  'wan_3.0_prime_720p_14s': spec({ id: 'wan_3.0_prime_720p_14s', label: 'Wan 3.0 Prime · 720p · 14 dtk', category: 'video', credits: 3.5, price: 3500, resolution: '720p', durationLabel: '14 dtk', promptMax: 10000, modes: [i2vMode] }),
-  'wan_3.0_prime_480p_29s': spec({ id: 'wan_3.0_prime_480p_29s', label: 'Wan 3.0 Prime · 480p · 29 dtk', category: 'video', credits: 3.5, price: 3500, resolution: '480p', durationLabel: '29 dtk', promptMax: 10000, modes: [i2vMode] }),
-  'wan_3.0': spec({ id: 'wan_3.0', label: 'Wan 3.0 · 480/720p · 14–30 dtk', category: 'video', credits: 3, price: 3000, resolution: '480/720p', durationLabel: '14–30 dtk', promptMax: 10000, modes: [i2vMode] }),
+  dirghi_motion: spec({ id: 'dirghi_motion', label: 'Dirghi Motion · 30 dtk', category: 'motion', credits: 3, price: 1500, resolution: '720p', durationLabel: '30 dtk', promptMax: 2500, modes: [motionMode] }),
+  dirghi_motion_v2: spec({ id: 'dirghi_motion_v2', label: 'Dirghi Motion v2 (Veo Omni Motion) · 30 dtk', category: 'motion', credits: 3, price: 1500, resolution: '720p', durationLabel: '30 dtk', promptMax: 2500, modes: [motionMode] }),
+  kling_mc_hd_1080p: spec({ id: 'kling_mc_hd_1080p', label: 'Kling Motion Control HD · 1080p · 30 dtk', category: 'motion', credits: 3, price: 1500, resolution: '1080p', durationLabel: '30 dtk', promptMax: 2500, modes: [motionMode] }),
+  lipsync_v2: spec({ id: 'lipsync_v2', label: 'LipSync v2 · foto + audio maks 30 dtk', category: 'video', credits: 3, price: 3000, resolution: '720p', durationLabel: '30 dtk', promptMax: 2500, modes: [lipsyncMode] }),
+  'kling_4.0_r2v': spec({ id: 'kling_4.0_r2v', label: 'Kling 4.0 R2V · 720p · 15 dtk', category: 'video', credits: 3, price: 3000, resolution: '720p', durationLabel: '15 dtk', promptMax: 2500, modes: [refMode] }),
   minimax_h3_480p: spec({ id: 'minimax_h3_480p', label: 'MiniMax H3 · 480p · 5–15 dtk', category: 'video', credits: 1, price: 1000, resolution: '480p', durationLabel: '5–15 dtk', durations: [5, 10, 15], promptMax: 5000, modes: minimaxModes, sendMode: true }),
   minimax_h3_768p: spec({ id: 'minimax_h3_768p', label: 'MiniMax H3 · 768p · 5–15 dtk', category: 'video', credits: 1.5, price: 1500, resolution: '768p', durationLabel: '5–15 dtk', durations: [5, 10, 15], promptMax: 5000, modes: minimaxModes, sendMode: true }),
   minimax_h3_1080p: spec({ id: 'minimax_h3_1080p', label: 'MiniMax H3 · 1080p · 5–15 dtk', category: 'video', credits: 2, price: 2000, resolution: '1080p', durationLabel: '5–15 dtk', durations: [5, 10, 15], promptMax: 5000, modes: minimaxModes, sendMode: true }),
-  'wan_3.0_ref': spec({ id: 'wan_3.0_ref', label: 'Wan 3.0 Ref · 720p · 15 dtk', category: 'video', credits: 3.5, price: 3500, resolution: '720p', durationLabel: '15 dtk', promptMax: 10000, modes: [refMode] }),
+  'wan_3.0_ref': spec({ id: 'wan_3.0_ref', label: 'Wan 3.0 Ref · 720p · 15 dtk', category: 'video', credits: 2.5, price: 2500, resolution: '720p', durationLabel: '15 dtk', promptMax: 10000, modes: [refMode] }),
 }
 
 export function getDirghiSpec(id: string): DirghiModelSpec | undefined {
@@ -85,6 +80,7 @@ export interface DirghiPayloadInput {
   imageUrls?: string[]
   videoUrl?: string
   videoUrls?: string[]
+  audioUrl?: string
   prompt?: string
   aspectRatio?: string
   duration?: number
@@ -108,8 +104,11 @@ export function buildDirghiPayload(modelSpec: DirghiModelSpec, input: DirghiPayl
   if (videos.length > videoMax) {
     throw new Error(`${modelSpec.label} mode ${mode.label} maksimal ${videoMax} video referensi`)
   }
-  if (modelSpec.id === 'grok_imagine' && !images.length && !prompt) {
-    throw new Error('Grok Imagine membutuhkan foto atau prompt')
+  if (mode.audio === 'required' && !input.audioUrl) {
+    throw new Error(`${modelSpec.label} membutuhkan 1 audio (maks 30 detik)`)
+  }
+  if (mode.audio !== 'required' && input.audioUrl) {
+    throw new Error(`${modelSpec.label} mode ${mode.label} tidak menerima audio referensi`)
   }
   if (mode.id === 'multi_ref' && !images.length && !videos.length && !prompt) {
     throw new Error('MiniMax multi_ref membutuhkan prompt atau media referensi')
@@ -135,7 +134,10 @@ export function buildDirghiPayload(modelSpec: DirghiModelSpec, input: DirghiPayl
   if (modelSpec.category === 'motion') {
     payload.image_url = images[0]
     payload.video_url = videos[0]
-  } else if (modelSpec.id === 'wan_3.0_ref') {
+  } else if (modelSpec.id === 'lipsync_v2') {
+    payload.image_url = images[0]
+    payload.audio_url = input.audioUrl
+  } else if (modelSpec.id === 'wan_3.0_ref' || modelSpec.id === 'kling_4.0_r2v') {
     payload.image_urls = images
     payload.video_url = videos[0]
   } else if (modelSpec.sendMode) {
@@ -233,6 +235,11 @@ export function dirghiErrorMessage(status: number, data: any): string {
   if (code === 'INSUFFICIENT_CREDITS' || status === 402) return upstream || 'Kredit ARKX Drghi milik server tidak cukup — hubungi admin.'
   if (code === 'CONCURRENCY_LIMIT_REACHED' || status === 429) return 'Antrean ARKX Drghi penuh — coba lagi sebentar.'
   if (code === 'TASK_NOT_FOUND' || status === 404) return 'Task ARKX Drghi tidak ditemukan.'
+  if (code === 'MODEL_MAINTENANCE') return 'Model ARKX Drghi sedang maintenance di penyedia — saldo tidak terpotong, coba model lain atau lagi nanti.'
+  if (code === 'PUBLIC_POOL_BUSY') return 'Antrean publik ARKX Drghi sedang penuh — saldo tidak terpotong, coba lagi sebentar.'
+  if (code === 'MISSING_IMAGE') return 'Foto wajib belum terlampir untuk model ARKX Drghi ini.'
+  if (code === 'MISSING_MOTION_VIDEO') return 'Video referensi wajib belum terlampir untuk model ARKX Drghi ini.'
+  if (code === 'PROMPT_TOO_LONG') return 'Prompt terlalu panjang untuk model ARKX Drghi ini.'
   return upstream || `ARKX Drghi HTTP ${status}`
 }
 

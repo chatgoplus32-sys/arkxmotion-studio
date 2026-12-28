@@ -259,7 +259,7 @@ const applyBody = {
   integrationPlan: 'Motion control untuk pengguna bot',
 }
 const generateBody = {
-  model: 'kling_2.6_std',
+  model: 'dirghi_motion',
   image_url: 'https://example.com/foto.jpg',
   video_url: 'https://example.com/referensi.mp4',
   aspect_ratio: '9:16',
@@ -277,10 +277,9 @@ test('katalog: portal/docs/API satu sumber, semua fitur NexaBot + harga + paket'
     ARKX_API_MODELS.map((m) => [m.id, m.basePrice]),
   )
   assert.deepEqual(Object.fromEntries(catalogue.data.models.map((m: any) => [m.id, m.price])), {
-    'kling_2.6_std': 1500,
-    'kling_2.6_pro': 2500,
-    'kling_3.0_mc_std': 1500,
-    'kling_3.0_mc_pro': 2500,
+    dirghi_motion: 1500,
+    dirghi_motion_v2: 1500,
+    kling_mc_hd_1080p: 1500,
     omni_flash: 500,
     omni_lama: 150,
     nexabot_image: 150,
@@ -623,15 +622,15 @@ test('penolakan eksplisit upstream: refund tepat sekali', async () => {
   upstreamMode = 'success'
 })
 
-test('Motion Control Pro reseller: potong Rp2.500', async () => {
+test('Motion Control HD reseller: potong Rp1.500', async () => {
   const balanceBefore = (await call('GET', '/api/v1/user/balance', { apiKey })).data.balance
   const generated = await call('POST', '/api/v1/video/generate', {
     apiKey,
-    body: { ...generateBody, model: 'kling_3.0_mc_pro' },
+    body: { ...generateBody, model: 'kling_mc_hd_1080p' },
   })
   assert.equal(generated.status, 202)
-  assert.equal(generated.data.charge_amount, 2500)
-  assert.equal(balanceBefore - (await call('GET', '/api/v1/user/balance', { apiKey })).data.balance, 2500)
+  assert.equal(generated.data.charge_amount, 1500)
+  assert.equal(balanceBefore - (await call('GET', '/api/v1/user/balance', { apiKey })).data.balance, 1500)
   upstreamStatus = 'success'
   const status = await call('GET', `/api/v1/video/status/${generated.data.task_id}`, { apiKey })
   assert.equal(status.data.status, 'success')
