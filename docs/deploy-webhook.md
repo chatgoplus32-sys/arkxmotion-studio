@@ -193,3 +193,5 @@ ini yang menjaganya sesudah itu. Verifikasi sesudah deploy:
 `bash scripts/verify-nginx-csp.sh --live` (pemeriksaan Studio harus
 lolos, `/studio/` tanpa login ditolak gerbang Pro) dan
 `/api/health/deploy` menunjukkan commit terbaru live.
+
+Deploy pemicu sesudah merge-blok masuk: deploy berikutnya adalah yang pertama menjalankan sinkronisasi merge dari disk VPS (script menyalin dirinya sebelum reset), jadi verifikasi blok bertanda di vhost live sesudah deploy pemicu itu, bukan sesudah commit merge-nya sendiri.
