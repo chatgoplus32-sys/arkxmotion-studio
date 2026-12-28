@@ -68,6 +68,16 @@ const POLL_MS = 8_000
 /** Jeda poll adaptif sama seperti Affiliate/Generate: rapat di awal supaya
  *  scene selesai terdeteksi cepat (poll rata 8 detik menambah jeda mati
  *  rata-rata 4 detik per scene), melonggar bila render memang lama. */
+/** Pekerja scene = lane pool + ruang finalisasi. Pekerja memegang scene
+ *  selama poll+unduh+cleaning+simpan; bila pekerja persis sebanyak lane,
+ *  scene berikutnya baru submit sesudah scene sebelumnya SELESAI
+ *  finalisasi padahal lane render-nya sudah bebas sejak upstream done
+ *  (episode 6 scene 4 lane terasa lemot bergelombang). +2 pekerja ekstra
+ *  menunggu lane lewat latch submit yang sama, jadi lane kosong langsung
+ *  terisi tanpa oversubmit. Admin = member, Animasi = Dracin. */
+export function konkurensiPekerjaScene(pool: number, totalScene: number): number {
+  return Math.max(1, Math.min(Math.max(1, pool) + 2, Math.max(1, totalScene)))
+}
 export function jedaPollSceneBerikutnya(msBerlalu: number): number {
   if (msBerlalu < 60_000) return 2_000
   if (msBerlalu < 180_000) return 4_000
@@ -1433,7 +1443,7 @@ async function prosesBatch(batch: BatchRow): Promise<void> {
   // Scene paralel sebanyak akun cookie pool (4 akun = 4 scene jalan
   // bersamaan di akun berbeda), bukan cap tetap 3 yang menyisakan satu
   // lane menganggur. Lane sibuk tetap ditunggu di prosesScene.
-  const konkurensi = Math.max(1, Math.min(nexabotSessionParallelism() || 1, input.scenes.length || 1))
+  const konkurensi = konkurensiPekerjaScene(nexabotSessionParallelism() || 1, input.scenes.length || 1)
   const jalankanScene = async (scene: SceneRow): Promise<'selesai' | 'milik-lain'> => {
     if (batchBerhenti(batch.id)) return 'selesai'
     // Klaim sungguhan sebelum proses: scene antre hanya dimenangkan satu
