@@ -113,15 +113,81 @@ export async function cobaUlang<T>(
 
 /** Batas keras finalisasi per scene Animasi + Drama Cina (samakan dengan
  *  Generate Omni commit 5b2a5d8, insiden #2167 FINALIZING >4 menit):
- *  unduh + bersihkan watermark + verifikasi/suara + simpan total <=60
- *  detik, lewat itu terminal jujur (error retry finishing job yang sama
- *  tanpa potong baru), tidak menggantung, tidak simpan berwatermark.
- *  Lapisan di dalamnya juga dibatasi: unduh/simpan 15 detik, cleaning
- *  satu lintasan (slot child 5s + child 40s + engine 30s di
- *  watermarkCleaner), satu geometri terbaik. */
+ *  bersihkan watermark + verifikasi/suara + simpan total <=60 detik,
+ *  lewat itu terminal jujur (error retry finishing job yang sama tanpa
+ *  potong baru), tidak menggantung, tidak simpan berwatermark.
+ *  Lapisan di dalamnya juga dibatasi: simpan 15 detik, cleaning satu
+ *  lintasan (slot child 5s + child 40s + engine 30s di
+ *  watermarkCleaner), satu geometri terbaik.
+ *
+ *  Unduh hasil upstream SENGAJA di luar budget 60 detik itu (insiden
+ *  dracin 28 Des 2026 08:08 WIB: Scene 1,2,4,5 "hasil sudah jadi
+ *  tetapi gagal diunduh"): scene 1080p 15 detik belasan MB dan 4-6
+ *  scene selesai bersamaan berebut bandwidth upstream, jadi timeout
+ *  unduh 15 detik per percobaan di dalam budget 60 detik membunuh
+ *  unduhan yang sebenarnya sehat (sebelum ee44e7f unduh 60s x3).
+ *  Unduh dapat budget sendiri yang realistis tapi tetap terminal:
+ *  total <=120 detik, per percobaan <=45 detik, maks 3 percobaan
+ *  bergantian sumber (URL hasil <-> endpoint download sesi) supaya
+ *  satu sumber lambat tidak menelan semua percobaan. */
 export const FINALISASI_SCENE_DEADLINE_MS = 60_000
 export const UNDUH_SCENE_TIMEOUT_MS = 15_000
 export const SIMPAN_SCENE_TIMEOUT_MS = 15_000
+export const UNDUH_HASIL_SCENE_DEADLINE_MS = 120_000
+export const UNDUH_HASIL_SCENE_PERCOBAAN_TIMEOUT_MS = 45_000
+
+export interface DepsUnduhHasilScene {
+  hasilUrl: string
+  /** Unduh dari URL hasil upstream dengan timeout per percobaan. */
+  unduhUrl: (url: string, timeoutMs: number) => Promise<Buffer>
+  /** Unduh dari endpoint download sesi cookie dengan timeout per percobaan. */
+  unduhSesi: (timeoutMs: number) => Promise<Buffer>
+  deadlineMs?: number
+  percobaanTimeoutMs?: number
+  tidur?: (ms: number) => Promise<void>
+}
+
+/**
+ * Unduh buffer hasil scene yang sudah jadi di upstream, andal di dalam
+ * budget unduh sendiri: maks 3 percobaan bergantian sumber, timeout
+ * tiap percobaan = min(45 detik, sisa budget), jeda 1s/2s antar
+ * percobaan, berhenti terminal begitu budget habis. Buffer kosong
+ * dianggap gagal. Melempar error terakhir bila semua percobaan gagal;
+ * pemanggil mempertahankan usage/job/video_url supaya Retry mengambil
+ * job yang sama tanpa potong baru.
+ */
+export async function unduhHasilScene(deps: DepsUnduhHasilScene): Promise<Buffer> {
+  const deadlineMs = deps.deadlineMs ?? UNDUH_HASIL_SCENE_DEADLINE_MS
+  const percobaanTimeoutMs = deps.percobaanTimeoutMs ?? UNDUH_HASIL_SCENE_PERCOBAAN_TIMEOUT_MS
+  const tidurFn = deps.tidur ?? tidur
+  const mulai = Date.now()
+  // Sumber bergantian: URL hasil dulu (CDN, tanpa cookie), lalu endpoint
+  // sesi, lalu URL lagi. Tanpa hasilUrl, semua percobaan lewat sesi.
+  const sumber: Array<'url' | 'sesi'> = deps.hasilUrl ? ['url', 'sesi', 'url'] : ['sesi', 'sesi', 'sesi']
+  // Sisa budget di bawah ambang ini tidak layak memulai percobaan baru.
+  const ambangSisaMs = Math.min(5_000, deadlineMs / 4)
+  let terakhir: unknown = new Error('unduhan upstream tidak tersedia')
+  for (let percobaan = 0; percobaan < sumber.length; percobaan++) {
+    const sisaMs = deadlineMs - (Date.now() - mulai)
+    if (sisaMs < ambangSisaMs) break
+    const timeoutMs = Math.min(percobaanTimeoutMs, sisaMs)
+    try {
+      const buf = sumber[percobaan] === 'url'
+        ? await deps.unduhUrl(deps.hasilUrl, timeoutMs)
+        : await deps.unduhSesi(timeoutMs)
+      if (buf.length > 0) return buf
+      terakhir = new Error('unduhan upstream kosong')
+    } catch (e) {
+      terakhir = e
+    }
+    if (percobaan < sumber.length - 1) {
+      const jedaMs = Math.min(1_000 * 2 ** percobaan, deadlineMs / 60)
+      if (deadlineMs - (Date.now() - mulai) <= jedaMs + ambangSisaMs) break
+      await tidurFn(jedaMs)
+    }
+  }
+  throw terakhir instanceof Error ? terakhir : new Error(String(terakhir))
+}
 
 export function buatBatasFinalisasiScene(
   deadlineMs: number = FINALISASI_SCENE_DEADLINE_MS,
@@ -887,30 +953,43 @@ async function prosesScene(
     }
 
     // ── Unduh hasil upstream ──
-    // Dicoba ulang beberapa kali (URL hasil dulu, lalu endpoint download
-    // sesi) sebelum menyerah: kegagalan jaringan sesaat tidak boleh
-    // mengubah scene berbayar yang sudah jadi menjadi error. Buffer
-    // kosong dianggap gagal. Bila tetap gagal, usage/job/video_url utuh
-    // dan Retry merekonsiliasi job yang sama tanpa charge dobel.
-    const tMulaiFinalisasiScene = Date.now()
-    const denganBatasFinalisasi = buatBatasFinalisasiScene(FINALISASI_SCENE_DEADLINE_MS, tMulaiFinalisasiScene)
+    // Budget unduh SENDIRI (total <=120 detik, per percobaan <=45 detik,
+    // maks 3 percobaan bergantian URL hasil <-> endpoint sesi), di luar
+    // budget finalisasi cleaning 60 detik di bawah: file scene 1080p
+    // belasan MB yang selesai bersamaan 4-6 scene tidak muat di timeout
+    // unduh 15 detik (insiden dracin 08:08 WIB Scene 1,2,4,5 gagal
+    // diunduh padahal hasil sudah jadi). Kegagalan jaringan sesaat tidak
+    // boleh mengubah scene berbayar yang sudah jadi menjadi error.
+    // Bila tetap gagal, usage/job/video_url utuh dan Retry
+    // merekonsiliasi job yang sama tanpa charge dobel.
+    const tMulaiUnduhHasil = Date.now()
     let videoBuf: Buffer
     try {
       if (pakaiFinalLama) throw new Error('job asli kedaluwarsa — pakai file final lama')
-      videoBuf = await denganBatasFinalisasi(cobaUlang(3, async () => {
-        if (hasilUrl) {
+      videoBuf = await unduhHasilScene({
+        hasilUrl,
+        unduhUrl: (url, timeoutMs) => ambilBuffer(url, timeoutMs),
+        unduhSesi: async (timeoutMs) => {
+          const res = await fetchNexabotOmniDownloadSession(jobId, accountId, { timeoutMs, attempts: 1 })
+          if (!res || !res.ok) throw new Error('unduhan upstream tidak tersedia')
+          // Body dibaca di dalam sisa timeout percobaan yang sama:
+          // header cepat tapi body macet tidak boleh menggantung.
+          let timer: ReturnType<typeof setTimeout> | undefined
           try {
-            const buf = await ambilBuffer(hasilUrl, UNDUH_SCENE_TIMEOUT_MS)
-            if (buf.length > 0) return buf
-          } catch { /* lanjut ke endpoint download sesi */ }
-        }
-        const res = await fetchNexabotOmniDownloadSession(jobId, accountId)
-        if (!res || !res.ok) throw new Error('unduhan upstream tidak tersedia')
-        const buf = Buffer.from(await res.arrayBuffer())
-        if (buf.length === 0) throw new Error('unduhan upstream kosong')
-        return buf
-      }, (n) => 1_000 * 2 ** n), 'unduh hasil')
-    } catch {
+            return Buffer.from(await Promise.race([
+              res.arrayBuffer(),
+              new Promise<never>((_, reject) => {
+                timer = setTimeout(() => reject(new Error(`unduh sesi melewati ${Math.round(timeoutMs / 1000)} detik`)), timeoutMs)
+              }),
+            ]))
+          } finally {
+            if (timer) clearTimeout(timer)
+          }
+        },
+      })
+      console.log(`[animasi-worker] unduh hasil scene ${scene.idx + 1} batch ${batch.id}: ${(videoBuf.length / 1024 / 1024).toFixed(1)}MB dalam ${Date.now() - tMulaiUnduhHasil}ms`)
+    } catch (eUnduh: any) {
+      console.warn(`[animasi-worker] unduh hasil scene ${scene.idx + 1} batch ${batch.id} gagal sesudah ${Date.now() - tMulaiUnduhHasil}ms: ${String(eUnduh?.message || eUnduh).slice(0, 200)}`)
       if (finishingUlang) {
         // Job asli upstream kedaluwarsa tidak bisa diunduh lagi (insiden
         // batch 23 live 27 Des 2026): finishing ulang jatuh ke file final
@@ -919,7 +998,7 @@ async function prosesScene(
         // terverifikasi bersih, selain itu file lama dipulihkan jujur.
         let bufFallback: Buffer | null = null
         try {
-          const buf = await denganBatasFinalisasi(ambilBuffer(finalLama, UNDUH_SCENE_TIMEOUT_MS), 'unduh file final lama')
+          const buf = await ambilBuffer(finalLama, UNDUH_HASIL_SCENE_PERCOBAAN_TIMEOUT_MS)
           if (buf.length > 0) bufFallback = buf
         } catch { /* pulihkan di bawah */ }
         if (!bufFallback) { pulihkanFinishingUlang('hasil job asli gagal diunduh dari upstream'); return }
@@ -929,6 +1008,10 @@ async function prosesScene(
         return
       }
     }
+
+    // Clock finalisasi cleaning mulai SESUDAH buffer hasil di tangan.
+    const tMulaiFinalisasiScene = Date.now()
+    const denganBatasFinalisasi = buatBatasFinalisasiScene(FINALISASI_SCENE_DEADLINE_MS, tMulaiFinalisasiScene)
 
     // ── Bersihkan watermark upstream: remover khusus Gemini ──
     // ARKX Animasi & Drama Cina memakai Omni Flash 1.2 ARKX Nxbot, jadi

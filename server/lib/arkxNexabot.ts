@@ -1020,7 +1020,7 @@ export async function fetchNexabotDownload(
   upstreamTaskId: string,
   accountId: string,
   internalPath = '',
-  opts: { cookieOnly?: boolean } = {},
+  opts: { cookieOnly?: boolean; timeoutMs?: number; attempts?: number } = {},
 ): Promise<Response | null> {
   for (const candidate of candidateForAccount(accountId, opts)) {
     const url = internalPath
@@ -1034,7 +1034,17 @@ export async function fetchNexabotDownload(
       const { response } = await fetchNexabotUpstream(
         url,
         { method: 'GET', headers: { ...headersFor(candidate), Accept: '*/*' }, redirect: 'follow' },
-        { action: 'download' },
+        // Pemanggil berbudget (finalisasi scene) boleh membatasi timeout
+        // + percobaan header unduhan; default policy download 180s x3
+        // terlalu longgar untuk budget finalisasi dan percobaan ulangnya
+        // menelan sisa waktu sebelum body sempat dibaca.
+        {
+          action: 'download',
+          policy: {
+            ...(opts.timeoutMs ? { timeoutMs: opts.timeoutMs } : {}),
+            ...(opts.attempts ? { attempts: opts.attempts } : {}),
+          },
+        },
       )
       if (response.ok) {
         if (upstreamTaskId) markNexabotJobFinished(upstreamTaskId)
@@ -1054,8 +1064,12 @@ export async function fetchNexabotOmniDownload(upstreamTaskId: string, accountId
 }
 
 /** Unduh hasil khusus session cookie — pasangan submitNexabotOmniSession. */
-export async function fetchNexabotOmniDownloadSession(upstreamTaskId: string, accountId: string) {
-  return fetchNexabotDownload('job', upstreamTaskId, accountId, '', { cookieOnly: true })
+export async function fetchNexabotOmniDownloadSession(
+  upstreamTaskId: string,
+  accountId: string,
+  opts: { timeoutMs?: number; attempts?: number } = {},
+) {
+  return fetchNexabotDownload('job', upstreamTaskId, accountId, '', { cookieOnly: true, ...opts })
 }
 
 /** Unduh hasil Veo 3.1 khusus session cookie — dipakai finalisasi server

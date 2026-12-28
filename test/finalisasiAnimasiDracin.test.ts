@@ -5,8 +5,11 @@ import fs from 'node:fs'
 import {
   FINALISASI_SCENE_DEADLINE_MS,
   SIMPAN_SCENE_TIMEOUT_MS,
+  UNDUH_HASIL_SCENE_DEADLINE_MS,
+  UNDUH_HASIL_SCENE_PERCOBAAN_TIMEOUT_MS,
   UNDUH_SCENE_TIMEOUT_MS,
   buatBatasFinalisasiScene,
+  unduhHasilScene,
 } from '../server/lib/animasiWorker.ts'
 
 after(() => bersihkanTempDb())
@@ -16,10 +19,14 @@ after(() => bersihkanTempDb())
 // Animasi + Drama Cina. Audit: keduanya satu worker (animasiWorker),
 // tapi lapisannya masih longgar — unduh 60s x3 coba, cleaning diulang
 // 2x penuh, simpan R2 120s x3 coba.
-test('batas finalisasi scene Animasi+Dracin sama dengan Generate: total 60s, unduh/simpan 15s', () => {
+test('batas finalisasi scene Animasi+Dracin sama dengan Generate: cleaning total 60s, simpan 15s', () => {
   assert.equal(FINALISASI_SCENE_DEADLINE_MS, 60_000)
-  assert.ok(UNDUH_SCENE_TIMEOUT_MS <= 15_000, `unduh ${UNDUH_SCENE_TIMEOUT_MS}ms`)
+  assert.ok(UNDUH_SCENE_TIMEOUT_MS <= 15_000, `unduh musik ${UNDUH_SCENE_TIMEOUT_MS}ms`)
   assert.ok(SIMPAN_SCENE_TIMEOUT_MS <= 15_000, `simpan ${SIMPAN_SCENE_TIMEOUT_MS}ms`)
+  // Unduh hasil budget sendiri di luar cleaning: total 120s, per
+  // percobaan 45s (insiden dracin 08:08 WIB gagal diunduh 15s).
+  assert.equal(UNDUH_HASIL_SCENE_DEADLINE_MS, 120_000)
+  assert.equal(UNDUH_HASIL_SCENE_PERCOBAAN_TIMEOUT_MS, 45_000)
 })
 
 test('deadline finalisasi memutus tahap lambat dan tidak bisa diulang cobaUlang', async () => {
@@ -42,9 +49,16 @@ test('jalur scene: satu lintasan cleaning, semua tahap finalisasi berbatas, gerb
   // Cleaning tidak lagi diulang penuh 2x.
   assert.doesNotMatch(src, /upayaBersih < 2/)
   assert.match(src, /denganBatasFinalisasi\(\s*cleanVideoWatermark\(videoBuf, \{ bergerak: true, geminiKhusus: true \}\)/)
-  // Unduh hasil + file final lama + musik dibatasi 15 detik.
-  assert.match(src, /ambilBuffer\(hasilUrl, UNDUH_SCENE_TIMEOUT_MS\)/)
-  assert.match(src, /ambilBuffer\(finalLama, UNDUH_SCENE_TIMEOUT_MS\)/)
+  // Unduh hasil lewat budget unduh sendiri, bukan deadline cleaning;
+  // file final lama timeout percobaan unduh, musik tetap 15 detik.
+  assert.match(src, /videoBuf = await unduhHasilScene\(\{/)
+  assert.match(src, /ambilBuffer\(finalLama, UNDUH_HASIL_SCENE_PERCOBAAN_TIMEOUT_MS\)/)
+  assert.match(src, /ambilBuffer\(input\.musicUrl, UNDUH_SCENE_TIMEOUT_MS\)/)
+  // Clock finalisasi mulai sesudah unduh selesai.
+  assert.ok(
+    src.indexOf('videoBuf = await unduhHasilScene') < src.indexOf('const tMulaiFinalisasiScene = Date.now()'),
+    'clock finalisasi harus mulai sesudah unduh hasil',
+  )
   // Simpan scene satu percobaan berbatas, bukan 3x storeMedia 120 detik.
   assert.doesNotMatch(src, /cobaUlang\(3, \(\) => simpanVideo\(akhirBuf/)
   assert.match(src, /timeoutMs: SIMPAN_SCENE_TIMEOUT_MS/)
@@ -78,4 +92,70 @@ test('deteksi sampel geminiKhusus paralel + skala-turun 720, engine dibatasi sis
   // Error child menyebut sinyal, bukan "keluar null" membingungkan.
   assert.match(src, /child\.on\('close', \(code, signal\)/)
   assert.doesNotMatch(src, /child pembersih keluar \$\{code\}:/)
+})
+
+// Insiden dracin 28 Des 2026 08:08 WIB: Scene 1,2,4,5 "hasil sudah
+// jadi di ARKX Nxbot tetapi gagal diunduh". Scene 1080p 15 detik
+// belasan MB selesai bersamaan, timeout unduh 15 detik per percobaan
+// di dalam budget finalisasi 60 detik membunuh unduhan sehat.
+// Skala test 1:100 (deadline 1200ms, per percobaan 450ms).
+test('unduh hasil lambat tapi sehat (>timeout lama) berhasil di budget unduh sendiri', async () => {
+  const timeouts: number[] = []
+  const buf = await unduhHasilScene({
+    hasilUrl: 'https://cdn.example/scene.mp4',
+    deadlineMs: 1_200,
+    percobaanTimeoutMs: 450,
+    tidur: async () => {},
+    unduhUrl: async (_url, timeoutMs) => {
+      timeouts.push(timeoutMs)
+      // 300ms di skala test = 30 detik nyata: lewat timeout lama 15s,
+      // muat di timeout percobaan baru 45s.
+      await new Promise((r) => setTimeout(r, 300))
+      return Buffer.from('video-1080p')
+    },
+    unduhSesi: async () => { throw new Error('sesi tidak boleh dipakai bila URL berhasil') },
+  })
+  assert.equal(buf.toString(), 'video-1080p')
+  assert.deepEqual(timeouts, [450])
+})
+
+test('unduh hasil retry bergantian sumber: URL gagal cepat, sesi berhasil', async () => {
+  const urutan: string[] = []
+  const buf = await unduhHasilScene({
+    hasilUrl: 'https://cdn.example/scene.mp4',
+    deadlineMs: 1_200,
+    percobaanTimeoutMs: 450,
+    tidur: async () => {},
+    unduhUrl: async () => { urutan.push('url'); throw new Error('HTTP 502') },
+    unduhSesi: async () => { urutan.push('sesi'); return Buffer.from('dari-sesi') },
+  })
+  assert.equal(buf.toString(), 'dari-sesi')
+  assert.deepEqual(urutan, ['url', 'sesi'])
+})
+
+test('unduh hasil terminal di budgetnya: percobaan dibatasi sisa waktu, tidak menggantung', async () => {
+  const timeouts: number[] = []
+  const mulai = Date.now()
+  await assert.rejects(
+    unduhHasilScene({
+      hasilUrl: 'https://cdn.example/scene.mp4',
+      deadlineMs: 1_200,
+      percobaanTimeoutMs: 450,
+      tidur: async () => {},
+      unduhUrl: async (_url, timeoutMs) => {
+        timeouts.push(timeoutMs)
+        await new Promise((r) => setTimeout(r, timeoutMs))
+        throw new Error('timeout unduh')
+      },
+      unduhSesi: async (timeoutMs) => {
+        timeouts.push(timeoutMs)
+        await new Promise((r) => setTimeout(r, timeoutMs))
+        throw new Error('timeout sesi')
+      },
+    }),
+    /timeout/,
+  )
+  const berlalu = Date.now() - mulai
+  assert.ok(berlalu < 1_600, `terminal di budget unduh, bukan menggantung (${berlalu}ms)`)
+  assert.ok(timeouts.length >= 2 && timeouts.every((t) => t <= 450), `timeout per percobaan dibatasi: ${timeouts}`)
 })
