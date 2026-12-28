@@ -288,10 +288,18 @@ test('Cek Limit & Status membaca /api/v1/credits dengan cookie tersimpan', async
   assert.equal(hasil.status, 200)
   assert.ok(!cek.text.includes('RAHASIA'), 'nilai cookie ikut di hasil cek')
 
-  const panggilan = terakhir()
-  assert.equal(panggilan.url, '/api/v1/credits')
+  // Cek menembak credits + auth/me paralel dengan cookie yang sama;
+  // mock auth/me di file ini tidak membawa sinyal paket, jadi field paket
+  // di atas tetap dari credits.
+  const duaTerakhir = diterima.slice(-2)
+  const panggilan = duaTerakhir.find((p) => p.url === '/api/v1/credits')
+  assert.ok(panggilan, 'credits tetap dipanggil')
   assert.equal(panggilan.cookie, COOKIE_STORE)
   assert.equal(panggilan.apiKey, null)
+  const panggilanAuth = duaTerakhir.find((p) => p.url === '/api/auth/me')
+  assert.ok(panggilanAuth, 'auth/me ikut dipanggil untuk status paket')
+  assert.equal(panggilanAuth.cookie, COOKIE_STORE)
+  assert.equal(panggilanAuth.apiKey, null)
 })
 
 test('member Unlimited memakai sesi server lewat /api/v1/generate tanpa kunci', async () => {

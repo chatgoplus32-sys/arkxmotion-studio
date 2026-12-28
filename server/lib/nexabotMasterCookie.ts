@@ -190,12 +190,27 @@ const KOSONG: MasterCookieCheck = {
 }
 
 /**
- * Probe status sesi tersimpan lewat GET /api/v1/credits (endpoint yang sama
- * dipakai klien saat memeriksa cookie sendiri). Parsing memakai parser
- * bersama yang defensif (shared/nexabotCreditsStatus.ts): bentuk respons
- * web ARKX Nxbot bisa berubah, jadi field yang tidak dikenali dibiarkan
- * null dan panel admin menampilkannya sebagai "tidak terdeteksi", plus
- * `response_keys` (nama kunci saja) untuk diagnostik bentuk berikutnya.
+ * Probe status sesi tersimpan lewat dua endpoint upstream sekaligus:
+ *   • GET /api/v1/credits — otoritas validitas sesi + saldo kredit biasa.
+ *     Bentuk live-nya terbukti hanya {ok, telegram_id, registered, credit},
+ *     tanpa field paket sama sekali.
+ *   • GET /api/auth/me — profil sesi; sumber status paket Unlimited.
+ *     Tanpa sesi endpoint ini menjawab {ok:false, authenticated:false}.
+ *
+ * Semantik gabung (sengaja konservatif):
+ *   • `ok`/`active`/`status`/`error`/`transient` SELALU dari credits,
+ *     persis seperti sebelum auth/me ditambahkan. Credits 401/403 tetap
+ *     "cookie ditolak" walau auth/me bilang authenticated — probe ini tidak
+ *     boleh menutupi cookie mati, dan fallback kunci API di saldo penyedia
+ *     bergantung pada `ok:false` itu.
+ *   • Field paket (unlimited/plan/until/expired) dari auth/me menang bila
+ *     auth/me punya sinyal paket apa pun (flag/nama/masa berlaku); bila
+ *     tidak, field paket credits dipakai seperti dulu.
+ *   • Saldo kredit biasa dan Premium Credit tetap dari credits.
+ *   • Kegagalan auth/me (network/401/JSON rusak/tidak authenticated) tidak
+ *     pernah menggagalkan cek yang credits-nya berhasil.
+ *   • `response_keys`: kunci credits apa adanya + kunci auth/me berprefix
+ *     `auth.`, nama kunci saja, kunci mirip rahasia disaring parser.
  *
  * `cookieOverride` dipakai panel admin untuk memeriksa SATU akun dari pool
  * tanpa mengubah sesi akun utama.
@@ -242,58 +257,118 @@ export async function checkMasterCookie(
     return hasil
   }
 
+  const headers = { Cookie: cookies, Origin: NEXABOT_BASE, Referer: `${NEXABOT_BASE}/`, Accept: 'application/json' }
+  const ambil = (jalur: string) => fetch(`${NEXABOT_BASE}${jalur}`, {
+    method: 'GET',
+    headers,
+    signal: AbortSignal.timeout(timeoutMs),
+  })
+
+  // auth/me jalan paralel dan kegagalannya selalu ditelan: ia hanya
+  // memperkaya field paket + diagnostik, tidak menentukan ok/tidaknya cek.
+  const authPromise = (async () => {
+    try {
+      const res = await ambil('/api/auth/me')
+      if (!res.ok) return null
+      const raw = await res.json().catch(() => null) as any
+      if (!raw || typeof raw !== 'object') return null
+      const parsed = parseNexabotCreditsStatus(raw, now)
+      // authenticated:false eksplisit = tidak ada sesi; jangan pakai
+      // field paket apa pun dari respons itu.
+      if (parsed.authenticated === false) return null
+      return parsed
+    } catch {
+      return null
+    }
+  })()
+
+  const gabungKunci = (creditsKeys: string[], auth: ReturnType<typeof parseNexabotCreditsStatus> | null): string[] => {
+    const hasil = [...creditsKeys]
+    if (auth) {
+      for (const k of auth.responseKeys) {
+        if (hasil.length >= 60) break
+        hasil.push(`auth.${k}`)
+      }
+    }
+    return hasil.slice(0, 60)
+  }
+
   try {
-    const res = await fetch(`${NEXABOT_BASE}/api/v1/credits`, {
-      method: 'GET',
-      headers: { Cookie: cookies, Origin: NEXABOT_BASE, Referer: `${NEXABOT_BASE}/`, Accept: 'application/json' },
-      signal: AbortSignal.timeout(timeoutMs),
-    })
+    const res = await ambil('/api/v1/credits')
     if (res.status === 401 || res.status === 403) {
+      const auth = await authPromise
       return simpanCache({
         ...KOSONG,
         status: res.status,
+        response_keys: gabungKunci([], auth),
         error: 'Cookie sesi ditolak / kedaluwarsa — login ulang di nexabot.id lalu paste cookie baru',
       })
     }
     if (!res.ok) {
+      const auth = await authPromise
       return simpanCache({
         ...KOSONG,
+        // Paket dari auth/me tetap dilaporkan untuk diagnostik, tapi ok
+        // tetap false: credits adalah otoritas validitas sesi.
+        unlimited: auth?.unlimited ?? false,
+        plan: auth?.plan ?? null,
+        until: auth?.until ?? null,
+        expired: auth?.expired ?? false,
         status: res.status,
         transient: res.status === 408 || res.status === 429 || res.status >= 500,
+        response_keys: gabungKunci([], auth),
         error: `Cek sesi gagal: HTTP ${res.status}`,
       })
     }
 
     const raw = await res.json().catch(() => null) as any
     if (!raw || raw.ok === false) {
-      return simpanCache({ ...KOSONG, status: res.status, error: (raw as any)?.error || 'Respons sesi tidak dikenali' })
+      const auth = await authPromise
+      return simpanCache({
+        ...KOSONG,
+        status: res.status,
+        response_keys: gabungKunci([], auth),
+        error: (raw as any)?.error || 'Respons sesi tidak dikenali',
+      })
     }
 
     // Parser bersama server/klien: snake_case lama + camelCase live +
     // premium_credit{balance,active,until} dari docs publik. Lihat
     // shared/nexabotCreditsStatus.ts.
     const status = parseNexabotCreditsStatus(raw, now)
+    const auth = await authPromise
+    // auth/me menang untuk field paket bila ia punya sinyal paket apa pun;
+    // tanpa sinyal, field paket credits dipakai seperti sebelum patch ini.
+    const authPunyaPaket = !!auth
+      && (auth.unlimitedFlag !== null || auth.plan !== null || auth.until !== null || auth.expired)
+    const paket = authPunyaPaket ? auth : status
     return simpanCache({
       ok: true,
-      active: !status.expired,
-      unlimited: status.unlimited,
-      plan: status.plan,
-      until: status.until,
+      active: !paket.expired,
+      unlimited: paket.unlimited,
+      plan: paket.plan,
+      until: paket.until,
       balance: status.balance,
-      email: status.email,
-      telegram_id: status.telegramId,
+      email: status.email ?? auth?.email ?? null,
+      telegram_id: status.telegramId ?? auth?.telegramId ?? null,
       status: res.status,
-      expired: status.expired,
+      expired: paket.expired,
       premium_balance: status.premiumBalance,
       premium_active: status.premiumActive,
       premium_until: status.premiumUntil,
-      response_keys: status.responseKeys,
+      response_keys: gabungKunci(status.responseKeys, auth),
     })
   } catch (err: any) {
     const timeout = err?.name === 'TimeoutError' || err?.name === 'AbortError'
+    const auth = await authPromise
     return simpanCache({
       ...KOSONG,
+      unlimited: auth?.unlimited ?? false,
+      plan: auth?.plan ?? null,
+      until: auth?.until ?? null,
+      expired: auth?.expired ?? false,
       transient: true,
+      response_keys: gabungKunci([], auth),
       error: timeout ? 'Cek sesi timeout — upstream tidak menjawab' : `Cek sesi gagal: ${err?.message || err}`,
     })
   }
