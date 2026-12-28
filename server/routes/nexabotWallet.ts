@@ -301,20 +301,37 @@ function simpanCachePremiumServer(data: { balance: number; active: boolean; unti
   } catch { /* cache persisten opsional */ }
 }
 
+let refreshPremiumBerjalan: Promise<void> | null = null
+
 export async function serverPremiumUpstream(): Promise<{ balance: number; active: boolean; until: number | null } | null> {
   muatCachePremiumServer()
   const now = Date.now()
   if (cacheServerPremium.data && now - cacheServerPremium.at < 60_000) return cacheServerPremium.data
   if (now - cacheServerPremium.lastTry < 15_000) return cacheServerPremium.data
-  cacheServerPremium.lastTry = now
+  // Stale-while-revalidate: nilai terakhir langsung dikembalikan, refresh
+  // jalan di latar. Insiden 28 Des: endpoint kredit upstream timeout
+  // 2x10dtk+1dtk = jeda 21 detik sebelum submit admin (wallet segar
+  // ditunggu halaman generate) — saldo tampilan tidak boleh menahan generate.
+  if (cacheServerPremium.data) {
+    if (!refreshPremiumBerjalan) {
+      refreshPremiumBerjalan = refreshServerPremium().finally(() => { refreshPremiumBerjalan = null })
+    }
+    return cacheServerPremium.data
+  }
+  await refreshServerPremium()
+  return cacheServerPremium.data
+}
+
+async function refreshServerPremium(): Promise<void> {
+  cacheServerPremium.lastTry = Date.now()
   const key = serverAccounts().find((a) => !!a.apiKey)?.apiKey || null
-  if (!key) return cacheServerPremium.data
+  if (!key) return
   const base = (process.env.NEXABOT_BASE || 'https://nexabot.id').replace(/\/+$/, '')
   for (let percobaan = 0; percobaan < 2; percobaan++) {
     try {
       const res = await fetch(`${base}/api/v1/api/credit`, {
         headers: { 'x-api-key': key, Accept: 'application/json' },
-        signal: AbortSignal.timeout(10_000),
+        signal: AbortSignal.timeout(3_000),
       })
       if (res.ok) {
         const j = await res.json().catch(() => null) as any
@@ -323,13 +340,12 @@ export async function serverPremiumUpstream(): Promise<{ balance: number; active
           const data = { balance: p.balance, active: p.active !== false, until: typeof p.until === 'number' ? p.until : null }
           cacheServerPremium = { at: Date.now(), lastTry: cacheServerPremium.lastTry, loaded: true, data }
           simpanCachePremiumServer(data)
-          return data
+          return
         }
       }
     } catch { /* coba sekali lagi, lalu jatuh ke nilai terakhir */ }
     if (percobaan === 0) await new Promise((r) => setTimeout(r, 1000))
   }
-  return cacheServerPremium.data
 }
 
 /** Test helper: kosongkan cache memori saldo premium server (cache persisten tetap, untuk uji muat ulang). */

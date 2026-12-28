@@ -99,3 +99,36 @@ test('cacat live 28 Des terkunci: antrean, Hasil/Riwayat, label, panel (terkunci
   const indikator = fs.readFileSync(new URL('../src/components/layout/GenerationIndicator.tsx', import.meta.url), 'utf8')
   assert.match(indikator, /modeLabelDariJudul\(task\.model, meta\.label\)/)
 })
+
+test('504 gateway HappyWan 29dtk terkunci: durasi valid, rekonsiliasi, HTML bersih, wallet cepat', async () => {
+  // Durasi insiden valid menurut spec options: HappyWan 1.0 Beta 480p maks 29.
+  const hw = premiumBetaModel('happywan-beta')!
+  assert.equal(premiumBetaDurationMax(hw, 'i2v', '480p'), 29)
+  assert.equal(premiumBetaDurationMax(hw, 'i2v', '720p'), 14)
+  const { bodyBukanJson, cariJobRekonsiliasi, pesanGatewayBersih, petakanDaftarJobUpstream } =
+    await import('../server/lib/premiumBetaGateway.ts')
+  assert.equal(bodyBukanJson('<!DOCTYPE html><html>504</html>'), true)
+  assert.equal(bodyBukanJson('{"ok":false}'), false)
+  assert.doesNotMatch(pesanGatewayBersih(504), /</)
+  const mulai = Date.parse('2026-12-28T00:43:55Z')
+  const jobs = petakanDaftarJobUpstream(JSON.stringify({ jobs: [
+    { job_id: 'lama', model: 'happywan-beta', mode: 'i2v', status: 'running', created_at: '2026-12-28T00:40:00Z' },
+    { job_id: 'dikenal', model: 'happywan-beta', mode: 'i2v', status: 'running', created_at: '2026-12-28T00:44:00Z' },
+    { job_id: 'baru', model: 'happywan-beta', mode: 'i2v', status: 'queued', created_at: '2026-12-28T00:44:05Z' },
+    { job_id: 'gagal', model: 'happywan-beta', mode: 'i2v', status: 'failed', created_at: '2026-12-28T00:44:01Z' },
+  ] }))
+  const cocok = cariJobRekonsiliasi(jobs, {
+    model: 'happywan-beta', mode: 'i2v', submitMulaiMs: mulai, jobDikenal: new Set(['dikenal']),
+  })
+  assert.equal(cocok?.jobId, 'baru')
+  assert.equal(cariJobRekonsiliasi([], { model: 'happywan-beta', mode: 'i2v', submitMulaiMs: mulai, jobDikenal: new Set() }), null)
+  const route = fs.readFileSync(new URL('../server/routes/nexabot.ts', import.meta.url), 'utf8')
+  assert.match(route, /rekonsiliasiGateway/)
+  assert.match(route, /job_tidak_terbentuk/)
+  assert.match(route, /Idempotency-Key/)
+  const klien = fs.readFileSync(new URL('../src/lib/nexabot.ts', import.meta.url), 'utf8')
+  assert.doesNotMatch(klien, /Premium Beta HTTP \$\{res\.status\}: \$\{errText/)
+  const wallet = fs.readFileSync(new URL('../server/routes/nexabotWallet.ts', import.meta.url), 'utf8')
+  assert.match(wallet, /Stale-while-revalidate/)
+  assert.doesNotMatch(wallet, /AbortSignal\.timeout\(10_000\)/)
+})

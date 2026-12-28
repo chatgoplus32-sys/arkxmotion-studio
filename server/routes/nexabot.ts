@@ -1,5 +1,5 @@
 import { Router, Request, Response, raw } from 'express'
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import fs from 'fs'
 import path from 'path'
 import { nexabotSaveJobs, type HasilJobSimpan } from '../lib/nexabotSaveJobs.js'
@@ -69,7 +69,8 @@ import { cropGambarKeRasio, cropGambarListKeRasio, normalisasiGambarKeJpeg, norm
 import { recordUpstreamUsage, userIdFromRequest, type ResolvedCredential } from '../lib/nexabotUpstreamUsage.js'
 import { walletUserIdFor } from '../lib/effectiveWallet.js'
 import { premiumBetaBillingName, premiumBetaDurationMax, premiumBetaModel } from '../../shared/premiumBetaSpec.js'
-import { catatPremiumBetaJob, simpanHasilPremiumBeta, tandaiPremiumBetaGagal } from '../lib/premiumBetaJobs.js'
+import { catatPremiumBetaJob, idJobPremiumBetaDikenal, simpanHasilPremiumBeta, tandaiPremiumBetaGagal } from '../lib/premiumBetaJobs.js'
+import { bodyBukanJson, cariJobRekonsiliasi, pesanGatewayBersih, petakanDaftarJobUpstream } from '../lib/premiumBetaGateway.js'
 import { canAccessProviderJob, providerJobOwnerId, recordProviderJobOwner } from '../lib/providerChargeTicket.js'
 import { getNexabotSubmitQueueConfig } from '../lib/nexabotQueueSettings.js'
 import { cookieSedangDitolak, tandaiCookieDitolak } from '../lib/nexabotCookieReject.js'
@@ -184,6 +185,14 @@ async function relayUpstream(
      * record sibuk tanpa kredit disimpan — docs Premium Generator).
      */
     cobaCadanganSaatStatus?: number[]
+    /**
+     * Submit yang dibalas gateway timeout (502/503/504 non-JSON): respons
+     * hilang, job mungkin sudah terbentuk. Callback rekonsiliasi memeriksa
+     * daftar job upstream; job cocok diadopsi (200 sintetis), retry submit
+     * sekali hanya bila callback membuktikan tidak ada job baru. Tanpa
+     * callback ini submit TIDAK diulang (risiko job/kredit ganda).
+     */
+    rekonsiliasiGateway?: () => Promise<{ jobId: string } | null>
   } = {},
 ): Promise<RelayHasil | null> {
   const { label } = NEXABOT_PROXY_POLICY[action]
@@ -312,6 +321,45 @@ async function relayUpstream(
       akunTerpakai = cadangan.accountId ?? akunTerpakai
       catatPercobaan()
     }
+    // Gateway timeout saat submit (504 HTML insiden Premium Beta 28 Des):
+    // rekonsiliasi dulu — adopsi job yang ternyata terbentuk, retry sekali
+    // hanya bila terbukti tidak ada job baru. Header Idempotency-Key yang
+    // sama ikut terkirim ulang (init tidak berubah antar percobaan).
+    let jobTidakTerbentuk = false
+    if (
+      opts.rekonsiliasiGateway &&
+      [502, 503, 504].includes(response.status) &&
+      bodyBukanJson(text)
+    ) {
+      console.warn(`[nexabot-local] ${action}: gateway HTTP ${response.status} non-JSON — rekonsiliasi daftar job upstream sebelum retry`)
+      await new Promise((r) => setTimeout(r, 3000))
+      const adopsi = await opts.rekonsiliasiGateway().catch(() => null)
+      if (adopsi?.jobId) {
+        console.warn(`[nexabot-local] ${action}: job ${adopsi.jobId.slice(0, 16)} ditemukan di upstream — diadopsi, tanpa submit ulang`)
+        text = JSON.stringify({ ok: true, job_id: adopsi.jobId, status: 'queued', reconciled: true })
+        response = new globalThis.Response(text, { status: 200, headers: { 'Content-Type': 'application/json' } }) as typeof response
+      } else {
+        console.warn(`[nexabot-local] ${action}: tidak ada job baru di upstream — submit ulang sekali`)
+        const ulang = await kirim()
+        response = ulang.response
+        attempts = ulang.attempts
+        shared = ulang.shared
+        text = await response.text()
+        if ([502, 503, 504].includes(response.status) && bodyBukanJson(text)) {
+          await new Promise((r) => setTimeout(r, 3000))
+          const adopsi2 = await opts.rekonsiliasiGateway().catch(() => null)
+          if (adopsi2?.jobId) {
+            text = JSON.stringify({ ok: true, job_id: adopsi2.jobId, status: 'queued', reconciled: true })
+            response = new globalThis.Response(text, { status: 200, headers: { 'Content-Type': 'application/json' } }) as typeof response
+          } else {
+            // Dua gateway timeout + dua rekonsiliasi kosong: job terbukti
+            // tidak terbentuk — tiket member boleh direfund (lihat
+            // selesaikanTiket), bukan menggantung.
+            jobTidakTerbentuk = true
+          }
+        }
+      }
+    }
     tandaiBilaCookieDitolak()
 
     // Job baru yang sah MENGUNCI lane sampai selesai (akun Unlimited hanya
@@ -377,7 +425,18 @@ async function relayUpstream(
         : null
     // Catatan rute (mis. label akun premium) ditempel ke error JSON upstream
     // supaya admin tahu akun mana yang menolak, tanpa mengubah statusnya.
+    // Body error non-JSON (HTML gateway Cloudflare dll) tidak pernah bocor
+    // ke user: ganti pesan manusia bersih, cuplikan mentah hanya di log server.
     let bodyUpstream = ringkasanGagal ?? text
+    if (!ringkasanGagal && response.status >= 400 && bodyBukanJson(text)) {
+      console.warn(`[nexabot-local] ${action}: body error upstream non-JSON HTTP ${response.status}: ${text.slice(0, 160).replace(/\s+/g, ' ')}`)
+      bodyUpstream = JSON.stringify({
+        ok: false,
+        error: pesanGatewayBersih(response.status),
+        ...(jobTidakTerbentuk ? { job_tidak_terbentuk: true } : {}),
+      })
+      text = bodyUpstream
+    }
     if (!ditolakKredensialServer && response.status >= 400 && opts.tambahanPesanError) {
       const catatan = opts.tambahanPesanError(response.status, text, akunTerpakai)
       if (catatan) {
@@ -1205,7 +1264,14 @@ function upstreamMenolakSebelumJob(status: number, bodyText: string): boolean {
   if ([400, 401, 402, 403, 404, 409, 422].includes(status)) return true
   // "… belum dikonfigurasi" adalah penolakan eksplisit sebelum job dibuat,
   // walau statusnya 503 — saldo member harus kembali, bukan menggantung.
-  return status === 503 && (/coba lagi dalam/i.test(bodyText) || /belum dikonfigurasi|voice engine belum tersedia/i.test(bodyText))
+  if (status === 503 && (/coba lagi dalam/i.test(bodyText) || /belum dikonfigurasi|voice engine belum tersedia/i.test(bodyText))) return true
+  // Gateway timeout yang sudah direkonsiliasi dua kali tanpa job baru:
+  // relay menandai job_tidak_terbentuk — refund aman, bukan tebakan.
+  try {
+    return JSON.parse(bodyText)?.job_tidak_terbentuk === true
+  } catch {
+    return false
+  }
 }
 
 /** Catat hasil relay pada tiket: hanguskan kalau job dibuat, lepas kalau ditolak. */
@@ -4057,15 +4123,31 @@ router.post('/premium-beta', async (req: Request, res: Response) => {
   if (videos.length) upstreamBody.reference_videos = videos
   if (audios.length) upstreamBody.reference_audios = audios
   console.log(`[nexabot-local] POST premium-beta (model: ${spec.id}, mode: ${mode}, ${durationSec}s ${resolution}, img ${images.length} vid ${videos.length} aud ${audios.length})`)
+  const submitMulaiMs = Date.now()
   const kirim = (url: string) => relayUpstream(res, 'submit', url, {
     method: 'POST',
-    headers: { ...auth.headers, 'Content-Type': 'application/json', 'Accept': 'application/json' },
+    headers: {
+      ...auth.headers, 'Content-Type': 'application/json', 'Accept': 'application/json',
+      // Kunci sama pada retry gateway: upstream yang menghormatinya tidak
+      // membuat job kedua; yang tidak, dijaga rekonsiliasi di bawah.
+      'Idempotency-Key': `arkx-beta-${randomUUID()}`,
+    },
     body: JSON.stringify(upstreamBody),
   }, {
     kredensialServer: auth.credential?.source === 'master',
     credential: auth.credential,
     accountId: auth.accountId,
     cadangan: auth.cadangan && { ...auth.cadangan, url, body: JSON.stringify(upstreamBody) },
+    rekonsiliasiGateway: async () => {
+      const daftar = await fetchNexabotUpstream(`${NEXABOT_BASE}/api/v1/premium/jobs?limit=20&offset=0`, {
+        method: 'GET',
+        headers: { ...auth.headers, Accept: 'application/json' },
+      }, { action: 'job' })
+      const cocok = cariJobRekonsiliasi(petakanDaftarJobUpstream(await daftar.response.text()), {
+        model: spec.id, mode, submitMulaiMs, jobDikenal: idJobPremiumBetaDikenal(),
+      })
+      return cocok ? { jobId: cocok.jobId } : null
+    },
   })
   // Path terbukti existing premium resmi (nexavids/happywan/seedance25flash):
   // POST /api/v1/premium. Docs menyebut /generate — relay mengirim respons

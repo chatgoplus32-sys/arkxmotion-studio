@@ -4915,7 +4915,9 @@ export default function ImageToVideoPage() {
           // Paket menanggung biaya generate ini: biaya upstream dibayar kunci
           // server. API key pribadi member yang kosong tidak boleh menggagalkan
           // generate yang sudah dia bayar lewat paket.
-          addLog('🏦 Menjalankan job lewat server dengan session cookie ARKX Nxbot milik server...', 'info', 'nexabot')
+          addLog(isNbPremiumBeta || isNbNexavids
+            ? '🏦 Menjalankan job lewat server dengan kunci Premium ARKX Nxbot milik server...'
+            : '🏦 Menjalankan job lewat server dengan session cookie ARKX Nxbot milik server...', 'info', 'nexabot')
           nexabotResult = await runNexabotJob(null, null, true)
         } else if (hasActiveKey) {
           const rotation = await withTokenRotation<string>(

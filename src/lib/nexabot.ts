@@ -1466,7 +1466,10 @@ export async function submitNexabotPremiumBeta(
         continue
       }
       if (res.status === 402) throw new Error(jsonErrorMessage(errText) || 'Premium Credit ARKX Nxbot tidak cukup untuk Premium Beta (0,75 kredit) — top up di nexabot.id/credits#premium-credit.')
-      throw new Error(jsonErrorMessage(errText) || `ARKX Nxbot Premium Beta HTTP ${res.status}: ${errText.slice(0, 200)}`)
+      // Body non-JSON (HTML gateway) tidak pernah ditampilkan mentah.
+      throw new Error(jsonErrorMessage(errText) || (res.status >= 500
+        ? 'Server penyedia sedang sibuk/timeout sesaat — coba lagi, saldo yang terpotong dikembalikan otomatis bila job tidak terbentuk.'
+        : `Premium Beta ditolak penyedia (HTTP ${res.status}) — coba lagi.`))
     }
     const data = await res.json()
     if (!data.ok) throw new Error(data.error || 'ARKX Nxbot Premium Beta: submit gagal')

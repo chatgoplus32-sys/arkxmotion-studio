@@ -104,6 +104,16 @@ export function daftarPremiumBetaJobs(userId: number, limit = 50): PremiumBetaJo
   }
 }
 
+/** Id job Beta yang sudah tercatat — rekonsiliasi 504 tidak mengadopsi job yang sudah dikenal. */
+export function idJobPremiumBetaDikenal(): Set<string> {
+  try {
+    const rows = db.prepare('SELECT upstream_job_id FROM premium_beta_job ORDER BY id DESC LIMIT 500').all() as any[]
+    return new Set(rows.map((r) => String(r.upstream_job_id)))
+  } catch {
+    return new Set()
+  }
+}
+
 /** Label mode manusia untuk Riwayat/Hasil (bukan label halaman). */
 export function premiumBetaModeLabel(mode: string): string {
   const map: Record<string, string> = {
