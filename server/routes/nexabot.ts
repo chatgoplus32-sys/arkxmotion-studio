@@ -68,9 +68,9 @@ import { SHORTS_DEFAULT_VOICE_ID, SHORTS_DEFAULT_VOICES } from '../../shared/sho
 import { cropGambarKeRasio, cropGambarListKeRasio, normalisasiGambarKeJpeg, normalisasiHasilKeRasio } from '../lib/aspectCrop.js'
 import { recordUpstreamUsage, userIdFromRequest, type ResolvedCredential } from '../lib/nexabotUpstreamUsage.js'
 import { walletUserIdFor } from '../lib/effectiveWallet.js'
-import { premiumBetaBillingName, premiumBetaDurationMax, premiumBetaModel } from '../../shared/premiumBetaSpec.js'
+import { premiumBetaBillingName, premiumBetaValidasiBody } from '../../shared/premiumBetaSpec.js'
 import { catatPremiumBetaJob, idJobPremiumBetaDikenal, simpanHasilPremiumBeta, tandaiPremiumBetaGagal } from '../lib/premiumBetaJobs.js'
-import { bodyBukanJson, cariJobRekonsiliasi, pesanGatewayBersih, petakanDaftarJobUpstream } from '../lib/premiumBetaGateway.js'
+import { bodyBukanJson, cariJobRekonsiliasi, pesanErrorUpstreamBersih, pesanGatewayBersih, petakanDaftarJobUpstream } from '../lib/premiumBetaGateway.js'
 import { canAccessProviderJob, providerJobOwnerId, recordProviderJobOwner } from '../lib/providerChargeTicket.js'
 import { getNexabotSubmitQueueConfig } from '../lib/nexabotQueueSettings.js'
 import { cookieSedangDitolak, tandaiCookieDitolak } from '../lib/nexabotCookieReject.js'
@@ -428,6 +428,13 @@ async function relayUpstream(
     // Body error non-JSON (HTML gateway Cloudflare dll) tidak pernah bocor
     // ke user: ganti pesan manusia bersih, cuplikan mentah hanya di log server.
     let bodyUpstream = ringkasanGagal ?? text
+    if (!ringkasanGagal && response.status >= 400 && !bodyBukanJson(text) && action === 'submit') {
+      // Error JSON upstream (400/401/402/404/409/422/429/5xx) tidak bocor
+      // mentah: pesan manusia bersih per status, detail validasi aman saja.
+      const bersih = pesanErrorUpstreamBersih(response.status, text)
+      bodyUpstream = JSON.stringify({ ok: false, error: bersih, ...(jobTidakTerbentuk ? { job_tidak_terbentuk: true } : {}) })
+      text = bodyUpstream
+    }
     if (!ringkasanGagal && response.status >= 400 && bodyBukanJson(text)) {
       console.warn(`[nexabot-local] ${action}: body error upstream non-JSON HTTP ${response.status}: ${text.slice(0, 160).replace(/\s+/g, ' ')}`)
       bodyUpstream = JSON.stringify({
@@ -4049,53 +4056,26 @@ function premiumBetaAuth(req: Request, opts: { membuatJob?: boolean; bacaSaja?: 
 
 router.post('/premium-beta', async (req: Request, res: Response) => {
   const body = req.body ?? {}
-  const spec = premiumBetaModel(String(body.model || ''))
-  if (!spec) return res.status(400).json({ ok: false, error: 'Model Premium Beta tidak dikenal — pilih dari katalog Beta.' })
-  const mode = String(body.mode || spec.modes[0]).trim().toLowerCase()
-  if (!spec.modes.includes(mode)) {
-    return res.status(400).json({ ok: false, error: `${spec.label} hanya mendukung mode ${spec.modes.join('/')}.` })
-  }
-  const prompt = typeof body.prompt === 'string' ? body.prompt.trim() : ''
-  if (!prompt) return res.status(400).json({ ok: false, error: `Prompt ${spec.label} wajib diisi.` })
-  if (prompt.length > spec.promptMaxChars) {
-    return res.status(400).json({ ok: false, error: `Prompt ${spec.label} maks ${spec.promptMaxChars} karakter.` })
-  }
-  let aspectRatio = typeof body.aspect_ratio === 'string' ? body.aspect_ratio.trim() : ''
-  if (!aspectRatio) aspectRatio = spec.aspectRatios.find((a) => a !== 'auto') || '16:9'
-  if (spec.aspectRatios.length && !spec.aspectRatios.includes(aspectRatio)) {
-    return res.status(400).json({ ok: false, error: `Rasio ${spec.label} harus salah satu: ${spec.aspectRatios.join(', ')}.` })
-  }
-  let resolution = typeof body.resolution === 'string' ? body.resolution.trim().toLowerCase() : ''
-  if (!resolution) resolution = spec.resolutions[0] || ''
-  if (spec.resolutions.length && !spec.resolutions.includes(resolution)) {
-    return res.status(400).json({ ok: false, error: `Resolusi ${spec.label} harus salah satu: ${spec.resolutions.join(', ')}.` })
-  }
-  const durMentah = Number(body.duration_seconds ?? body.duration_sec ?? body.duration ?? spec.durationDefault ?? spec.durationMin ?? 5)
-  const durMaks = premiumBetaDurationMax(spec, mode, resolution || undefined)
-  if (!Number.isFinite(durMentah) || (spec.durationMin !== null && durMentah < spec.durationMin) || (durMaks !== null && durMentah > durMaks)) {
-    return res.status(400).json({ ok: false, error: `Durasi ${spec.label} harus ${spec.durationMin ?? '?'}–${durMaks ?? '?'} detik untuk mode ${mode}${resolution ? ` ${resolution}` : ''}.` })
-  }
-  const durationSec = Math.round(durMentah)
-  const ambilMedia = (v: unknown): unknown[] => (Array.isArray(v) ? v : [])
-  const images = ambilMedia(body.images ?? body.reference_images)
-  const videos = ambilMedia(body.reference_videos ?? body.videos)
-  const audios = ambilMedia(body.reference_audios ?? body.audios)
+  // Validasi + body upstream dari spec options (shared, teruji matriks
+  // 54 model): prompt avatar, aspect terlarang per mode, durasi per
+  // resolusi/rasio, total referensi, media wajib per mode.
+  const valid = premiumBetaValidasiBody(body)
+  if (valid.ok === false) return res.status(400).json({ ok: false, error: valid.error })
+  const { spec, mode, prompt, upstreamBody } = valid
+  const resolution = String(upstreamBody.resolution || '')
+  const durationSec = Number(upstreamBody.duration_seconds || 0)
+  const images = Array.isArray(upstreamBody.images) ? upstreamBody.images : []
+  const videos = Array.isArray(upstreamBody.reference_videos) ? upstreamBody.reference_videos : []
+  const audios = Array.isArray(upstreamBody.reference_audios) ? upstreamBody.reference_audios : []
   const MEDIA_MAKS = 140_000_000
-  if (images.length > Math.max(spec.maxImages, 0) || !images.every((v) => dataUriVideoAtauGambarValid(v, 'data:image/', MEDIA_MAKS))) {
+  if (!images.every((v) => dataUriVideoAtauGambarValid(v, 'data:image/', MEDIA_MAKS))) {
     return res.status(400).json({ ok: false, error: `${spec.label} menerima maks ${spec.maxImages} gambar data URI.` })
   }
-  if (videos.length > Math.max(spec.maxVideos, 0) || !videos.every((v) => dataUriVideoAtauGambarValid(v, 'data:video/', MEDIA_MAKS))) {
+  if (!videos.every((v) => dataUriVideoAtauGambarValid(v, 'data:video/', MEDIA_MAKS))) {
     return res.status(400).json({ ok: false, error: `${spec.label} menerima maks ${spec.maxVideos} video data URI.` })
   }
-  if (audios.length > Math.max(spec.maxAudios, 0) || !audios.every((v) => dataUriVideoAtauGambarValid(v, 'data:audio/', MEDIA_MAKS))) {
+  if (!audios.every((v) => dataUriVideoAtauGambarValid(v, 'data:audio/', MEDIA_MAKS))) {
     return res.status(400).json({ ok: false, error: `${spec.label} menerima maks ${spec.maxAudios} audio data URI.` })
-  }
-  const butuhGambar = ['i2v', 'motion', 'avatar'].includes(mode)
-  const butuhVideo = ['extend', 'motion', 'v2v'].includes(mode)
-  if (butuhGambar && images.length < 1) return res.status(400).json({ ok: false, error: `${spec.label} mode ${mode} butuh minimal 1 gambar.` })
-  if (butuhVideo && videos.length < 1) return res.status(400).json({ ok: false, error: `${spec.label} mode ${mode} butuh minimal 1 video.` })
-  if (mode === 'r2v' && images.length + videos.length + audios.length < 1) {
-    return res.status(400).json({ ok: false, error: `${spec.label} mode r2v butuh minimal 1 media referensi.` })
   }
 
   const auth = premiumBetaAuth(req, { membuatJob: true })
@@ -4109,19 +4089,6 @@ router.post('/premium-beta', async (req: Request, res: Response) => {
     lepasReservasi(auth.accountId)
     return res.status(tiket.status ?? 402).json({ ok: false, error: tiket.reason })
   }
-  const upstreamBody: Record<string, any> = {
-    model: spec.id,
-    mode,
-    prompt,
-    aspect_ratio: aspectRatio,
-    duration_seconds: durationSec,
-    duration_sec: durationSec,
-    duration: durationSec,
-  }
-  if (resolution) upstreamBody.resolution = resolution
-  if (images.length) upstreamBody.images = images
-  if (videos.length) upstreamBody.reference_videos = videos
-  if (audios.length) upstreamBody.reference_audios = audios
   console.log(`[nexabot-local] POST premium-beta (model: ${spec.id}, mode: ${mode}, ${durationSec}s ${resolution}, img ${images.length} vid ${videos.length} aud ${audios.length})`)
   const submitMulaiMs = Date.now()
   const kirim = (url: string) => relayUpstream(res, 'submit', url, {

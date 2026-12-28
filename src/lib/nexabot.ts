@@ -15,6 +15,7 @@ import {
 import { cleanupPathLabel, type CleanupVia } from './watermark-labels.js'
 import { buildVoicePayload, DEFAULT_VOICE_SETTINGS, type VoiceFacets, type VoiceSettings } from './voiceGenerator.js'
 import { normalizeOmniR2vPayload } from '../../shared/nexabotOmniR2v.js'
+import { premiumBetaModel } from '../../shared/premiumBetaSpec.js'
 
 const NEXABOT_BASE = '/api/public/nexabot'
 
@@ -1432,7 +1433,7 @@ export async function submitNexabotPremiumBeta(
       : 'ARKX Nxbot: tidak ada API key yang valid — cek halaman Providers')
   }
   const prompt = String(params.prompt || '').trim()
-  if (!prompt) throw new Error('Premium Beta: prompt wajib diisi.')
+  if (!prompt && premiumBetaModel(params.model)?.promptMode === 'required') throw new Error('Premium Beta: prompt wajib diisi.')
   const body: Record<string, any> = {
     model: params.model,
     mode: params.mode,

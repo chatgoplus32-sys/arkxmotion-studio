@@ -132,3 +132,101 @@ test('504 gateway HappyWan 29dtk terkunci: durasi valid, rekonsiliasi, HTML bers
   assert.match(wallet, /Stale-while-revalidate/)
   assert.doesNotMatch(wallet, /AbortSignal\.timeout\(10_000\)/)
 })
+
+test('matriks 54 model x semua mode: body valid mock upstream + harga + label (terkunci)', async () => {
+  const { premiumBetaValidasiBody, premiumBetaDurationMaxPenuh } = await import('../shared/premiumBetaSpec.ts')
+  const { nbMediaRule } = await import('../src/lib/nexabotMediaRules.ts')
+  const img = 'data:image/png;base64,iVBORw0KGgo='
+  const vid = 'data:video/mp4;base64,AAAA'
+  const aud = 'data:audio/mpeg;base64,AAAA'
+  let kombinasi = 0
+  for (const m of PREMIUM_BETA_MODELS) {
+    for (const mode of m.modes) {
+      kombinasi++
+      const nama = premiumBetaBillingName(m.id, mode)
+      assert.equal(nexabotPriceForModel(nama, 150), 1000, nama)
+      assert.equal(premiumUnitsForModel(nama), 4, nama)
+      assert.ok(m.label.length > 0 && !/[<>]/.test(m.label), nama)
+      const rule = nbMediaRule(nama)
+      assert.equal(rule.maxImages, m.maxImages, nama)
+      assert.equal(rule.maxVideos, m.maxVideos, nama)
+      const res = m.resolutions[0]
+      const aspect = m.aspectRatios.find((a) => a !== 'auto') || '16:9'
+      const maks = premiumBetaDurationMaxPenuh(m, mode, res, aspect)
+      const dur = m.durationDefault ?? m.durationMin ?? 5
+      const input: any = {
+        model: m.id, mode, resolution: res, aspect_ratio: aspect,
+        prompt: m.promptMode === 'required' ? 'uji matriks premium beta' : '',
+        duration_seconds: maks !== null ? Math.min(dur, maks) : dur,
+      }
+      if (['i2v', 'motion', 'avatar'].includes(mode)) input.images = [img]
+      if (['extend', 'motion', 'v2v'].includes(mode)) input.reference_videos = [vid]
+      if (mode === 'avatar') input.reference_audios = [aud]
+      if (mode === 'r2v') input.images = [img]
+      const hasil = premiumBetaValidasiBody(input)
+      assert.equal(hasil.ok, true, `${nama}: ${hasil.ok ? '' : hasil.error}`)
+      if (hasil.ok) {
+        const b: any = hasil.upstreamBody
+        assert.equal(b.model, m.id, nama)
+        assert.equal(b.mode, mode, nama)
+        if (m.aspectUnavailableModes.includes(mode)) assert.equal(b.aspect_ratio, undefined, nama)
+        else assert.equal(b.aspect_ratio, aspect, nama)
+        if (m.durationMin === null && m.durationMax === null) assert.equal(b.duration_seconds, undefined, nama)
+        else {
+          assert.ok(b.duration_seconds >= (m.durationMin ?? 0), nama)
+          if (maks !== null) assert.ok(b.duration_seconds <= maks, nama)
+        }
+        if (m.promptMode === 'empty') assert.equal(b.prompt, undefined, nama)
+      }
+      // Invalid selalu ditolak pesan bersih.
+      const buruk = premiumBetaValidasiBody({ ...input, mode: 'mode-ngawur' })
+      assert.equal(buruk.ok, false, nama)
+      if (!buruk.ok) assert.doesNotMatch(buruk.error, /[<>]/, nama)
+      const resBuruk = premiumBetaValidasiBody({ ...input, resolution: '9999p' })
+      assert.equal(resBuruk.ok, false, nama)
+      if (m.promptMode === 'required') {
+        assert.equal(premiumBetaValidasiBody({ ...input, prompt: '' }).ok, false, nama)
+        assert.equal(premiumBetaValidasiBody({ ...input, prompt: 'x'.repeat(m.promptMaxChars + 1) }).ok, false, nama)
+      }
+      if (['i2v', 'motion', 'avatar'].includes(mode)) {
+        assert.equal(premiumBetaValidasiBody({ ...input, images: [] }).ok, false, nama)
+      }
+      if (mode === 'avatar') {
+        assert.equal(premiumBetaValidasiBody({ ...input, reference_audios: [] }).ok, false, nama)
+      }
+      if (m.maxRefTotal !== null && mode === 'r2v') {
+        const banyak = Array.from({ length: m.maxRefTotal + 1 }, () => img)
+        assert.equal(premiumBetaValidasiBody({ ...input, images: banyak }).ok, false, nama)
+      }
+    }
+  }
+  assert.equal(kombinasi, PREMIUM_BETA_MODELS.reduce((n, m) => n + m.modes.length, 0))
+  assert.ok(kombinasi >= 110, `kombinasi ${kombinasi}`)
+  // Batas per-rasio Seedance 2.5 480p 4:3 maks 13 (options live).
+  const sd = premiumBetaModel('seedance_v2_5')!
+  assert.equal(premiumBetaDurationMaxPenuh(sd, 't2v', '480p', '4:3'), 13)
+  assert.equal(premiumBetaValidasiBody({
+    model: sd.id, mode: 't2v', prompt: 'uji', resolution: '480p', aspect_ratio: '4:3', duration_seconds: 14,
+  }).ok, false)
+})
+
+test('jalur error upstream semua status pesan manusia bersih (terkunci)', async () => {
+  const { pesanErrorUpstreamBersih, pesanGatewayBersih } = await import('../server/lib/premiumBetaGateway.ts')
+  for (const status of [400, 401, 402, 404, 409, 422, 429, 500, 502, 503, 504]) {
+    for (const body of ['<!DOCTYPE html><html>error</html>', '{"error":"Traceback stack exception ECONNRESET"}', '']) {
+      const pesan = pesanErrorUpstreamBersih(status, body)
+      assert.doesNotMatch(pesan, /[<>]|Traceback|ECONN/i, `${status}`)
+      assert.ok(pesan.length > 10, `${status}`)
+    }
+    assert.doesNotMatch(pesanGatewayBersih(status), /[<>]/)
+  }
+  // Detail validasi pendek aman dipertahankan.
+  assert.match(pesanErrorUpstreamBersih(400, '{"error":"duration_seconds melebihi maksimum"}'), /duration_seconds/)
+  const route = fs.readFileSync(new URL('../server/routes/nexabot.ts', import.meta.url), 'utf8')
+  assert.match(route, /premiumBetaValidasiBody\(body\)/)
+  assert.match(route, /pesanErrorUpstreamBersih\(response\.status, text\)/)
+  const ui = fs.readFileSync(new URL('../src/pages/ImageToVideo.tsx', import.meta.url), 'utf8')
+  assert.match(ui, /nbBetaPromptOpsional/)
+  assert.match(ui, /handleBetaAudioChange/)
+  assert.match(ui, /referenceAudios: nexRefAudios/)
+})

@@ -16,10 +16,19 @@ export interface PremiumBetaModel {
   durationDefault: number | null
   durationMaxByResolution: Record<string, number> | null
   durationMaxByMode: Record<string, number> | null
+  /** Batas durasi per resolusi+rasio, mis. Seedance 480p 4:3 maks 13. */
+  durationMaxByAspect: Record<string, Record<string, number>> | null
+  /** Mode yang menolak aspect_ratio (rasio mengikuti media sumber). */
+  aspectUnavailableModes: string[]
+  /** required | optional | empty (avatar HeyGen prompt harus kosong). */
+  promptMode: string
   promptMaxChars: number
   maxImages: number
   maxVideos: number
   maxAudios: number
+  /** Batas total media referensi gabungan, null = tanpa batas total. */
+  maxRefTotal: number | null
+  special: string | null
 }
 
 export const PREMIUM_BETA_MODELS: PremiumBetaModel[] = [
@@ -55,10 +64,15 @@ export const PREMIUM_BETA_MODELS: PremiumBetaModel[] = [
   "durationMaxByMode": {
    "r2v": 15
   },
+  "durationMaxByAspect": null,
+  "aspectUnavailableModes": [],
+  "promptMode": "required",
   "promptMaxChars": 20000,
   "maxImages": 10,
   "maxVideos": 5,
-  "maxAudios": 5
+  "maxAudios": 5,
+  "maxRefTotal": null,
+  "special": null
  },
  {
   "id": "wan3-prime-beta",
@@ -92,10 +106,15 @@ export const PREMIUM_BETA_MODELS: PremiumBetaModel[] = [
   "durationMaxByMode": {
    "r2v": 15
   },
+  "durationMaxByAspect": null,
+  "aspectUnavailableModes": [],
+  "promptMode": "required",
   "promptMaxChars": 20000,
   "maxImages": 10,
   "maxVideos": 5,
-  "maxAudios": 5
+  "maxAudios": 5,
+  "maxRefTotal": null,
+  "special": null
  },
  {
   "id": "happywan-beta",
@@ -128,10 +147,15 @@ export const PREMIUM_BETA_MODELS: PremiumBetaModel[] = [
    "1080p": 7
   },
   "durationMaxByMode": null,
+  "durationMaxByAspect": null,
+  "aspectUnavailableModes": [],
+  "promptMode": "required",
   "promptMaxChars": 25000,
   "maxImages": 50,
   "maxVideos": 10,
-  "maxAudios": 10
+  "maxAudios": 10,
+  "maxRefTotal": null,
+  "special": null
  },
  {
   "id": "happywan-prime-beta",
@@ -164,10 +188,15 @@ export const PREMIUM_BETA_MODELS: PremiumBetaModel[] = [
    "1080p": 5
   },
   "durationMaxByMode": null,
+  "durationMaxByAspect": null,
+  "aspectUnavailableModes": [],
+  "promptMode": "required",
   "promptMaxChars": 25000,
   "maxImages": 50,
   "maxVideos": 10,
-  "maxAudios": 10
+  "maxAudios": 10,
+  "maxRefTotal": null,
+  "special": null
  },
  {
   "id": "alibaba_happy_horse_v1",
@@ -198,10 +227,15 @@ export const PREMIUM_BETA_MODELS: PremiumBetaModel[] = [
    "1080p": 6
   },
   "durationMaxByMode": null,
+  "durationMaxByAspect": null,
+  "aspectUnavailableModes": [],
+  "promptMode": "required",
   "promptMaxChars": 5000,
   "maxImages": 9,
   "maxVideos": 0,
-  "maxAudios": 0
+  "maxAudios": 0,
+  "maxRefTotal": 9,
+  "special": null
  },
  {
   "id": "alibaba_happy_horse_v1_1",
@@ -233,10 +267,15 @@ export const PREMIUM_BETA_MODELS: PremiumBetaModel[] = [
    "1080p": 8
   },
   "durationMaxByMode": null,
+  "durationMaxByAspect": null,
+  "aspectUnavailableModes": [],
+  "promptMode": "required",
   "promptMaxChars": 5000,
   "maxImages": 9,
   "maxVideos": 0,
-  "maxAudios": 0
+  "maxAudios": 0,
+  "maxRefTotal": 9,
+  "special": null
  },
  {
   "id": "alibaba_wan_2_7",
@@ -265,10 +304,15 @@ export const PREMIUM_BETA_MODELS: PremiumBetaModel[] = [
    "1080p": 9
   },
   "durationMaxByMode": null,
+  "durationMaxByAspect": null,
+  "aspectUnavailableModes": [],
+  "promptMode": "required",
   "promptMaxChars": 5000,
   "maxImages": 5,
   "maxVideos": 0,
-  "maxAudios": 0
+  "maxAudios": 0,
+  "maxRefTotal": 5,
+  "special": null
  },
  {
   "id": "fal_ltx_2_3",
@@ -296,10 +340,15 @@ export const PREMIUM_BETA_MODELS: PremiumBetaModel[] = [
    "2160p": 6
   },
   "durationMaxByMode": null,
+  "durationMaxByAspect": null,
+  "aspectUnavailableModes": [],
+  "promptMode": "required",
   "promptMaxChars": 5000,
   "maxImages": 1,
   "maxVideos": 0,
-  "maxAudios": 1
+  "maxAudios": 1,
+  "maxRefTotal": null,
+  "special": null
  },
  {
   "id": "fal_pixverse_c1",
@@ -334,10 +383,15 @@ export const PREMIUM_BETA_MODELS: PremiumBetaModel[] = [
    "1080p": 11
   },
   "durationMaxByMode": null,
+  "durationMaxByAspect": null,
+  "aspectUnavailableModes": [],
+  "promptMode": "required",
   "promptMaxChars": 2048,
   "maxImages": 7,
   "maxVideos": 0,
-  "maxAudios": 0
+  "maxAudios": 0,
+  "maxRefTotal": 7,
+  "special": null
  },
  {
   "id": "fal_pixverse_v6",
@@ -370,10 +424,15 @@ export const PREMIUM_BETA_MODELS: PremiumBetaModel[] = [
    "1080p": 12
   },
   "durationMaxByMode": null,
+  "durationMaxByAspect": null,
+  "aspectUnavailableModes": [],
+  "promptMode": "required",
   "promptMaxChars": 2048,
   "maxImages": 1,
   "maxVideos": 0,
-  "maxAudios": 0
+  "maxAudios": 0,
+  "maxRefTotal": null,
+  "special": null
  },
  {
   "id": "flux_3",
@@ -403,10 +462,15 @@ export const PREMIUM_BETA_MODELS: PremiumBetaModel[] = [
    "1080p": 5
   },
   "durationMaxByMode": null,
+  "durationMaxByAspect": null,
+  "aspectUnavailableModes": [],
+  "promptMode": "required",
   "promptMaxChars": 4096,
   "maxImages": 1,
   "maxVideos": 0,
-  "maxAudios": 0
+  "maxAudios": 0,
+  "maxRefTotal": null,
+  "special": null
  },
  {
   "id": "flux_3_1_video",
@@ -439,10 +503,15 @@ export const PREMIUM_BETA_MODELS: PremiumBetaModel[] = [
    "2k": 6
   },
   "durationMaxByMode": null,
+  "durationMaxByAspect": null,
+  "aspectUnavailableModes": [],
+  "promptMode": "required",
   "promptMaxChars": 4096,
   "maxImages": 8,
   "maxVideos": 3,
-  "maxAudios": 3
+  "maxAudios": 3,
+  "maxRefTotal": 8,
+  "special": null
  },
  {
   "id": "flux_3_max",
@@ -472,10 +541,15 @@ export const PREMIUM_BETA_MODELS: PremiumBetaModel[] = [
    "1080p": 5
   },
   "durationMaxByMode": null,
+  "durationMaxByAspect": null,
+  "aspectUnavailableModes": [],
+  "promptMode": "required",
   "promptMaxChars": 4096,
   "maxImages": 1,
   "maxVideos": 0,
-  "maxAudios": 0
+  "maxAudios": 0,
+  "maxRefTotal": null,
+  "special": null
  },
  {
   "id": "grok_imagine_video",
@@ -508,10 +582,15 @@ export const PREMIUM_BETA_MODELS: PremiumBetaModel[] = [
   "durationMaxByMode": {
    "r2v": 10
   },
+  "durationMaxByAspect": null,
+  "aspectUnavailableModes": [],
+  "promptMode": "required",
   "promptMaxChars": 4096,
   "maxImages": 7,
   "maxVideos": 0,
-  "maxAudios": 0
+  "maxAudios": 0,
+  "maxRefTotal": 7,
+  "special": null
  },
  {
   "id": "grok_imagine_video_1_5",
@@ -547,10 +626,15 @@ export const PREMIUM_BETA_MODELS: PremiumBetaModel[] = [
   "durationMaxByMode": {
    "r2v": 10
   },
+  "durationMaxByAspect": null,
+  "aspectUnavailableModes": [],
+  "promptMode": "required",
   "promptMaxChars": 4096,
   "maxImages": 7,
   "maxVideos": 0,
-  "maxAudios": 0
+  "maxAudios": 0,
+  "maxRefTotal": 7,
+  "special": null
  },
  {
   "id": "happywan_1_0_prime_video_extended",
@@ -573,10 +657,15 @@ export const PREMIUM_BETA_MODELS: PremiumBetaModel[] = [
    "1080p": 3
   },
   "durationMaxByMode": null,
+  "durationMaxByAspect": null,
+  "aspectUnavailableModes": [],
+  "promptMode": "required",
   "promptMaxChars": 25000,
   "maxImages": 50,
   "maxVideos": 1,
-  "maxAudios": 10
+  "maxAudios": 10,
+  "maxRefTotal": null,
+  "special": "extend"
  },
  {
   "id": "happywan_1_0_video_extended",
@@ -599,10 +688,15 @@ export const PREMIUM_BETA_MODELS: PremiumBetaModel[] = [
    "1080p": 4
   },
   "durationMaxByMode": null,
+  "durationMaxByAspect": null,
+  "aspectUnavailableModes": [],
+  "promptMode": "required",
   "promptMaxChars": 25000,
   "maxImages": 50,
   "maxVideos": 1,
-  "maxAudios": 10
+  "maxAudios": 10,
+  "maxRefTotal": null,
+  "special": "extend"
  },
  {
   "id": "heygen_avatar_5",
@@ -632,10 +726,15 @@ export const PREMIUM_BETA_MODELS: PremiumBetaModel[] = [
    "4k": 21
   },
   "durationMaxByMode": null,
+  "durationMaxByAspect": null,
+  "aspectUnavailableModes": [],
+  "promptMode": "empty",
   "promptMaxChars": 4096,
   "maxImages": 1,
   "maxVideos": 0,
-  "maxAudios": 1
+  "maxAudios": 1,
+  "maxRefTotal": null,
+  "special": "avatar"
  },
  {
   "id": "heygen_avatar_6",
@@ -656,10 +755,15 @@ export const PREMIUM_BETA_MODELS: PremiumBetaModel[] = [
    "2k": 10
   },
   "durationMaxByMode": null,
+  "durationMaxByAspect": null,
+  "aspectUnavailableModes": [],
+  "promptMode": "empty",
   "promptMaxChars": 1200,
   "maxImages": 1,
   "maxVideos": 0,
-  "maxAudios": 1
+  "maxAudios": 1,
+  "maxRefTotal": null,
+  "special": "avatar"
  },
  {
   "id": "heygen_avatar_6_turbo",
@@ -680,10 +784,15 @@ export const PREMIUM_BETA_MODELS: PremiumBetaModel[] = [
    "2k": 16
   },
   "durationMaxByMode": null,
+  "durationMaxByAspect": null,
+  "aspectUnavailableModes": [],
+  "promptMode": "empty",
   "promptMaxChars": 1200,
   "maxImages": 1,
   "maxVideos": 0,
-  "maxAudios": 1
+  "maxAudios": 1,
+  "maxRefTotal": null,
+  "special": "avatar"
  },
  {
   "id": "heygen_video_1",
@@ -720,10 +829,17 @@ export const PREMIUM_BETA_MODELS: PremiumBetaModel[] = [
   "durationMaxByMode": {
    "r2v": 15
   },
+  "durationMaxByAspect": null,
+  "aspectUnavailableModes": [
+   "i2v"
+  ],
+  "promptMode": "required",
   "promptMaxChars": 16000,
   "maxImages": 9,
   "maxVideos": 3,
-  "maxAudios": 3
+  "maxAudios": 3,
+  "maxRefTotal": 12,
+  "special": null
  },
  {
   "id": "kling_ai_v3",
@@ -749,10 +865,15 @@ export const PREMIUM_BETA_MODELS: PremiumBetaModel[] = [
    "1080p · Pro": 8
   },
   "durationMaxByMode": null,
+  "durationMaxByAspect": null,
+  "aspectUnavailableModes": [],
+  "promptMode": "required",
   "promptMaxChars": 2500,
   "maxImages": 1,
   "maxVideos": 0,
-  "maxAudios": 0
+  "maxAudios": 0,
+  "maxRefTotal": null,
+  "special": null
  },
  {
   "id": "kling_ai_v3_motion_control",
@@ -771,10 +892,15 @@ export const PREMIUM_BETA_MODELS: PremiumBetaModel[] = [
    "720p · Std": null
   },
   "durationMaxByMode": null,
+  "durationMaxByAspect": null,
+  "aspectUnavailableModes": [],
+  "promptMode": "required",
   "promptMaxChars": 2500,
   "maxImages": 1,
   "maxVideos": 1,
-  "maxAudios": 0
+  "maxAudios": 0,
+  "maxRefTotal": null,
+  "special": "motion"
  },
  {
   "id": "kling_ai_v3_turbo",
@@ -800,10 +926,17 @@ export const PREMIUM_BETA_MODELS: PremiumBetaModel[] = [
    "1080p": 10
   },
   "durationMaxByMode": null,
+  "durationMaxByAspect": null,
+  "aspectUnavailableModes": [
+   "i2v"
+  ],
+  "promptMode": "required",
   "promptMaxChars": 2500,
   "maxImages": 1,
   "maxVideos": 0,
-  "maxAudios": 0
+  "maxAudios": 0,
+  "maxRefTotal": null,
+  "special": null
  },
  {
   "id": "kling_v3_omni",
@@ -832,10 +965,17 @@ export const PREMIUM_BETA_MODELS: PremiumBetaModel[] = [
    "4k": 3
   },
   "durationMaxByMode": null,
+  "durationMaxByAspect": null,
+  "aspectUnavailableModes": [
+   "i2v"
+  ],
+  "promptMode": "required",
   "promptMaxChars": 2500,
   "maxImages": 7,
   "maxVideos": 1,
-  "maxAudios": 0
+  "maxAudios": 0,
+  "maxRefTotal": null,
+  "special": null
  },
  {
   "id": "kling_v4",
@@ -867,10 +1007,15 @@ export const PREMIUM_BETA_MODELS: PremiumBetaModel[] = [
    "1080p · HDR": 5
   },
   "durationMaxByMode": null,
+  "durationMaxByAspect": null,
+  "aspectUnavailableModes": [],
+  "promptMode": "required",
   "promptMaxChars": 11000,
   "maxImages": 10,
   "maxVideos": 5,
-  "maxAudios": 0
+  "maxAudios": 0,
+  "maxRefTotal": null,
+  "special": null
  },
  {
   "id": "kling_v4_5_preview",
@@ -899,10 +1044,17 @@ export const PREMIUM_BETA_MODELS: PremiumBetaModel[] = [
    "1080p": 5
   },
   "durationMaxByMode": null,
+  "durationMaxByAspect": null,
+  "aspectUnavailableModes": [
+   "i2v"
+  ],
+  "promptMode": "required",
   "promptMaxChars": 22000,
   "maxImages": 1,
   "maxVideos": 0,
-  "maxAudios": 0
+  "maxAudios": 0,
+  "maxRefTotal": null,
+  "special": null
  },
  {
   "id": "kling_v4_flash",
@@ -931,10 +1083,15 @@ export const PREMIUM_BETA_MODELS: PremiumBetaModel[] = [
    "720p": 15
   },
   "durationMaxByMode": null,
+  "durationMaxByAspect": null,
+  "aspectUnavailableModes": [],
+  "promptMode": "required",
   "promptMaxChars": 11000,
   "maxImages": 10,
   "maxVideos": 5,
-  "maxAudios": 0
+  "maxAudios": 0,
+  "maxRefTotal": null,
+  "special": null
  },
  {
   "id": "luma_ray_3_2",
@@ -965,10 +1122,15 @@ export const PREMIUM_BETA_MODELS: PremiumBetaModel[] = [
   "durationMaxByMode": {
    "i2v": 5
   },
+  "durationMaxByAspect": null,
+  "aspectUnavailableModes": [],
+  "promptMode": "required",
   "promptMaxChars": 4096,
   "maxImages": 1,
   "maxVideos": 0,
-  "maxAudios": 0
+  "maxAudios": 0,
+  "maxRefTotal": null,
+  "special": null
  },
  {
   "id": "magi_2",
@@ -997,10 +1159,15 @@ export const PREMIUM_BETA_MODELS: PremiumBetaModel[] = [
    "1080p": 18
   },
   "durationMaxByMode": null,
+  "durationMaxByAspect": null,
+  "aspectUnavailableModes": [],
+  "promptMode": "required",
   "promptMaxChars": 15000,
   "maxImages": 10,
   "maxVideos": 5,
-  "maxAudios": 5
+  "maxAudios": 5,
+  "maxRefTotal": 20,
+  "special": null
  },
  {
   "id": "minimax_hailuo_v3",
@@ -1031,10 +1198,15 @@ export const PREMIUM_BETA_MODELS: PremiumBetaModel[] = [
    "2k": 11
   },
   "durationMaxByMode": null,
+  "durationMaxByAspect": null,
+  "aspectUnavailableModes": [],
+  "promptMode": "required",
   "promptMaxChars": 7000,
   "maxImages": 9,
   "maxVideos": 3,
-  "maxAudios": 3
+  "maxAudios": 3,
+  "maxRefTotal": null,
+  "special": null
  },
  {
   "id": "minimax_hailuo_v3_fast",
@@ -1064,10 +1236,17 @@ export const PREMIUM_BETA_MODELS: PremiumBetaModel[] = [
    "768p": 15
   },
   "durationMaxByMode": null,
+  "durationMaxByAspect": null,
+  "aspectUnavailableModes": [
+   "i2v"
+  ],
+  "promptMode": "required",
   "promptMaxChars": 7000,
   "maxImages": 9,
   "maxVideos": 3,
-  "maxAudios": 3
+  "maxAudios": 3,
+  "maxRefTotal": null,
+  "special": null
  },
  {
   "id": "minimax_hailuo_v3_max",
@@ -1096,10 +1275,17 @@ export const PREMIUM_BETA_MODELS: PremiumBetaModel[] = [
    "768p": 15
   },
   "durationMaxByMode": null,
+  "durationMaxByAspect": null,
+  "aspectUnavailableModes": [
+   "i2v"
+  ],
+  "promptMode": "required",
   "promptMaxChars": 7000,
   "maxImages": 1,
   "maxVideos": 0,
-  "maxAudios": 0
+  "maxAudios": 0,
+  "maxRefTotal": null,
+  "special": null
  },
  {
   "id": "minimax_hailuo_v3_max_turbo",
@@ -1128,10 +1314,17 @@ export const PREMIUM_BETA_MODELS: PremiumBetaModel[] = [
    "768p": 15
   },
   "durationMaxByMode": null,
+  "durationMaxByAspect": null,
+  "aspectUnavailableModes": [
+   "i2v"
+  ],
+  "promptMode": "required",
   "promptMaxChars": 7000,
   "maxImages": 1,
   "maxVideos": 0,
-  "maxAudios": 0
+  "maxAudios": 0,
+  "maxRefTotal": null,
+  "special": null
  },
  {
   "id": "mischief_1",
@@ -1152,10 +1345,15 @@ export const PREMIUM_BETA_MODELS: PremiumBetaModel[] = [
    "720p": 5
   },
   "durationMaxByMode": null,
+  "durationMaxByAspect": null,
+  "aspectUnavailableModes": [],
+  "promptMode": "required",
   "promptMaxChars": 2000,
   "maxImages": 1,
   "maxVideos": 0,
-  "maxAudios": 0
+  "maxAudios": 0,
+  "maxRefTotal": null,
+  "special": null
  },
  {
   "id": "muse_video_2",
@@ -1182,10 +1380,15 @@ export const PREMIUM_BETA_MODELS: PremiumBetaModel[] = [
    "720p": 18
   },
   "durationMaxByMode": null,
+  "durationMaxByAspect": null,
+  "aspectUnavailableModes": [],
+  "promptMode": "required",
   "promptMaxChars": 32000,
   "maxImages": 20,
   "maxVideos": 5,
-  "maxAudios": 5
+  "maxAudios": 5,
+  "maxRefTotal": null,
+  "special": null
  },
  {
   "id": "pika_h3_flex",
@@ -1226,10 +1429,15 @@ export const PREMIUM_BETA_MODELS: PremiumBetaModel[] = [
    "4k": 15
   },
   "durationMaxByMode": null,
+  "durationMaxByAspect": null,
+  "aspectUnavailableModes": [],
+  "promptMode": "required",
   "promptMaxChars": 8000,
   "maxImages": 9,
   "maxVideos": 3,
-  "maxAudios": 3
+  "maxAudios": 3,
+  "maxRefTotal": 12,
+  "special": null
  },
  {
   "id": "pika_v2_5",
@@ -1251,10 +1459,15 @@ export const PREMIUM_BETA_MODELS: PremiumBetaModel[] = [
    "1080p": 5
   },
   "durationMaxByMode": null,
+  "durationMaxByAspect": null,
+  "aspectUnavailableModes": [],
+  "promptMode": "required",
   "promptMaxChars": 4096,
   "maxImages": 1,
   "maxVideos": 0,
-  "maxAudios": 0
+  "maxAudios": 0,
+  "maxRefTotal": null,
+  "special": null
  },
  {
   "id": "pix_verse_v7",
@@ -1291,10 +1504,15 @@ export const PREMIUM_BETA_MODELS: PremiumBetaModel[] = [
    "2k": 5
   },
   "durationMaxByMode": null,
+  "durationMaxByAspect": null,
+  "aspectUnavailableModes": [],
+  "promptMode": "required",
   "promptMaxChars": 20000,
   "maxImages": 30,
   "maxVideos": 5,
-  "maxAudios": 5
+  "maxAudios": 5,
+  "maxRefTotal": null,
+  "special": null
  },
  {
   "id": "runway_gen_4_5",
@@ -1317,10 +1535,15 @@ export const PREMIUM_BETA_MODELS: PremiumBetaModel[] = [
    "720p": 10
   },
   "durationMaxByMode": null,
+  "durationMaxByAspect": null,
+  "aspectUnavailableModes": [],
+  "promptMode": "required",
   "promptMaxChars": 1000,
   "maxImages": 1,
   "maxVideos": 0,
-  "maxAudios": 0
+  "maxAudios": 0,
+  "maxRefTotal": null,
+  "special": null
  },
  {
   "id": "seedance_two_point_zero",
@@ -1350,10 +1573,15 @@ export const PREMIUM_BETA_MODELS: PremiumBetaModel[] = [
    "720p": 9
   },
   "durationMaxByMode": null,
+  "durationMaxByAspect": null,
+  "aspectUnavailableModes": [],
+  "promptMode": "required",
   "promptMaxChars": 4805,
   "maxImages": 9,
   "maxVideos": 3,
-  "maxAudios": 3
+  "maxAudios": 3,
+  "maxRefTotal": 9,
+  "special": null
  },
  {
   "id": "seedance_v2_5",
@@ -1384,10 +1612,23 @@ export const PREMIUM_BETA_MODELS: PremiumBetaModel[] = [
    "720p": 8
   },
   "durationMaxByMode": null,
+  "durationMaxByAspect": {
+   "480": {
+    "4:3": 13,
+    "3:4": 13,
+    "21:9": 13
+   }
+  },
+  "aspectUnavailableModes": [
+   "i2v"
+  ],
+  "promptMode": "required",
   "promptMaxChars": 14805,
   "maxImages": 30,
   "maxVideos": 10,
-  "maxAudios": 10
+  "maxAudios": 10,
+  "maxRefTotal": null,
+  "special": null
  },
  {
   "id": "seedance_v2_5_flash",
@@ -1418,10 +1659,23 @@ export const PREMIUM_BETA_MODELS: PremiumBetaModel[] = [
    "720p": 9
   },
   "durationMaxByMode": null,
+  "durationMaxByAspect": {
+   "480": {
+    "4:3": 20,
+    "3:4": 20,
+    "21:9": 20
+   }
+  },
+  "aspectUnavailableModes": [
+   "i2v"
+  ],
+  "promptMode": "required",
   "promptMaxChars": 14805,
   "maxImages": 10,
   "maxVideos": 5,
-  "maxAudios": 5
+  "maxAudios": 5,
+  "maxRefTotal": null,
+  "special": null
  },
  {
   "id": "seedance_v2_5_flash_video_extended",
@@ -1442,10 +1696,15 @@ export const PREMIUM_BETA_MODELS: PremiumBetaModel[] = [
    "720p": 9
   },
   "durationMaxByMode": null,
+  "durationMaxByAspect": null,
+  "aspectUnavailableModes": [],
+  "promptMode": "required",
   "promptMaxChars": 14805,
   "maxImages": 10,
   "maxVideos": 1,
-  "maxAudios": 5
+  "maxAudios": 5,
+  "maxRefTotal": null,
+  "special": "extend"
  },
  {
   "id": "seedance_v2_5_video_extended",
@@ -1466,10 +1725,15 @@ export const PREMIUM_BETA_MODELS: PremiumBetaModel[] = [
    "720p": 6
   },
   "durationMaxByMode": null,
+  "durationMaxByAspect": null,
+  "aspectUnavailableModes": [],
+  "promptMode": "required",
   "promptMaxChars": 14805,
   "maxImages": 30,
   "maxVideos": 1,
-  "maxAudios": 10
+  "maxAudios": 10,
+  "maxRefTotal": null,
+  "special": "extend"
  },
  {
   "id": "seedance_v2_6",
@@ -1498,10 +1762,17 @@ export const PREMIUM_BETA_MODELS: PremiumBetaModel[] = [
    "720p": 5
   },
   "durationMaxByMode": null,
+  "durationMaxByAspect": null,
+  "aspectUnavailableModes": [
+   "i2v"
+  ],
+  "promptMode": "required",
   "promptMaxChars": 14805,
   "maxImages": 30,
   "maxVideos": 10,
-  "maxAudios": 10
+  "maxAudios": 10,
+  "maxRefTotal": null,
+  "special": null
  },
  {
   "id": "seedance_v2_6_flash",
@@ -1532,10 +1803,17 @@ export const PREMIUM_BETA_MODELS: PremiumBetaModel[] = [
    "1080p": 8
   },
   "durationMaxByMode": null,
+  "durationMaxByAspect": null,
+  "aspectUnavailableModes": [
+   "i2v"
+  ],
+  "promptMode": "required",
   "promptMaxChars": 14805,
   "maxImages": 10,
   "maxVideos": 5,
-  "maxAudios": 5
+  "maxAudios": 5,
+  "maxRefTotal": null,
+  "special": null
  },
  {
   "id": "seedance_v2_6_video_extended",
@@ -1554,10 +1832,15 @@ export const PREMIUM_BETA_MODELS: PremiumBetaModel[] = [
    "720p": 5
   },
   "durationMaxByMode": null,
+  "durationMaxByAspect": null,
+  "aspectUnavailableModes": [],
+  "promptMode": "required",
   "promptMaxChars": 14805,
   "maxImages": 30,
   "maxVideos": 1,
-  "maxAudios": 10
+  "maxAudios": 10,
+  "maxRefTotal": null,
+  "special": "extend"
  },
  {
   "id": "seedance_v2_fast",
@@ -1587,10 +1870,15 @@ export const PREMIUM_BETA_MODELS: PremiumBetaModel[] = [
    "720p": 11
   },
   "durationMaxByMode": null,
+  "durationMaxByAspect": null,
+  "aspectUnavailableModes": [],
+  "promptMode": "required",
   "promptMaxChars": 4805,
   "maxImages": 9,
   "maxVideos": 3,
-  "maxAudios": 3
+  "maxAudios": 3,
+  "maxRefTotal": 9,
+  "special": null
  },
  {
   "id": "seedance_v2_mini",
@@ -1620,10 +1908,15 @@ export const PREMIUM_BETA_MODELS: PremiumBetaModel[] = [
    "720p": 15
   },
   "durationMaxByMode": null,
+  "durationMaxByAspect": null,
+  "aspectUnavailableModes": [],
+  "promptMode": "required",
   "promptMaxChars": 4805,
   "maxImages": 9,
   "maxVideos": 3,
-  "maxAudios": 3
+  "maxAudios": 3,
+  "maxRefTotal": 9,
+  "special": null
  },
  {
   "id": "veed_fabric_2_0",
@@ -1646,10 +1939,15 @@ export const PREMIUM_BETA_MODELS: PremiumBetaModel[] = [
    "2k": 5
   },
   "durationMaxByMode": null,
+  "durationMaxByAspect": null,
+  "aspectUnavailableModes": [],
+  "promptMode": "optional",
   "promptMaxChars": 4096,
   "maxImages": 1,
   "maxVideos": 0,
-  "maxAudios": 1
+  "maxAudios": 1,
+  "maxRefTotal": null,
+  "special": "avatar"
  },
  {
   "id": "veed_fabric_h3",
@@ -1672,10 +1970,15 @@ export const PREMIUM_BETA_MODELS: PremiumBetaModel[] = [
    "2k": 5
   },
   "durationMaxByMode": null,
+  "durationMaxByAspect": null,
+  "aspectUnavailableModes": [],
+  "promptMode": "optional",
   "promptMaxChars": 2000,
   "maxImages": 1,
   "maxVideos": 0,
-  "maxAudios": 1
+  "maxAudios": 1,
+  "maxRefTotal": null,
+  "special": "avatar"
  },
  {
   "id": "videogen_script_to_video",
@@ -1701,10 +2004,15 @@ export const PREMIUM_BETA_MODELS: PremiumBetaModel[] = [
    "1080p": null
   },
   "durationMaxByMode": null,
+  "durationMaxByAspect": null,
+  "aspectUnavailableModes": [],
+  "promptMode": "required",
   "promptMaxChars": 3000,
   "maxImages": 10,
   "maxVideos": 3,
-  "maxAudios": 0
+  "maxAudios": 0,
+  "maxRefTotal": null,
+  "special": "script"
  },
  {
   "id": "vidu_q4",
@@ -1735,10 +2043,15 @@ export const PREMIUM_BETA_MODELS: PremiumBetaModel[] = [
    "4k": 3
   },
   "durationMaxByMode": null,
+  "durationMaxByAspect": null,
+  "aspectUnavailableModes": [],
+  "promptMode": "required",
   "promptMaxChars": 5000,
   "maxImages": 12,
   "maxVideos": 0,
-  "maxAudios": 3
+  "maxAudios": 3,
+  "maxRefTotal": null,
+  "special": null
  }
 ]
 
@@ -1776,4 +2089,127 @@ export function premiumBetaDurationMax(m: PremiumBetaModel, mode: string, resolu
   const byMode = m.durationMaxByMode?.[mode]
   if (typeof byMode === 'number') maks = maks === null ? byMode : Math.min(maks, byMode)
   return maks
+}
+
+/** Durasi maksimum efektif termasuk batas per-rasio (Seedance 480p). */
+export function premiumBetaDurationMaxPenuh(
+  m: PremiumBetaModel, mode: string, resolution?: string, aspectRatio?: string,
+): number | null {
+  let maks = premiumBetaDurationMax(m, mode, resolution)
+  const kunciRes = resolution ? resolution.replace(/p$/i, '') : ''
+  const byAspect = aspectRatio
+    ? (m.durationMaxByAspect?.[kunciRes]?.[aspectRatio] ?? m.durationMaxByAspect?.[resolution || '']?.[aspectRatio])
+    : undefined
+  if (typeof byAspect === 'number') maks = maks === null ? byAspect : Math.min(maks, byAspect)
+  return maks
+}
+
+export interface PremiumBetaInput {
+  model?: unknown
+  mode?: unknown
+  prompt?: unknown
+  aspect_ratio?: unknown
+  resolution?: unknown
+  duration_seconds?: unknown
+  duration_sec?: unknown
+  duration?: unknown
+  images?: unknown
+  reference_images?: unknown
+  reference_videos?: unknown
+  videos?: unknown
+  reference_audios?: unknown
+  audios?: unknown
+}
+
+export type PremiumBetaHasilValidasi =
+  | { ok: true; spec: PremiumBetaModel; mode: string; prompt: string; upstreamBody: Record<string, unknown> }
+  | { ok: false; error: string }
+
+/**
+ * Validasi + bangun body submit upstream Premium Beta dari spec options.
+ * Satu sumber kebenaran server+test matriks 54 model: prompt avatar
+ * kosong/opsional, aspect tidak dikirim ke mode yang menolaknya, durasi
+ * model tanpa durasi (avatar/script) tidak dikirim, batas per-rasio dan
+ * total referensi ditegakkan, media wajib per mode (avatar gambar+audio).
+ * Pemeriksaan bentuk data URI media tetap di route (batas ukuran).
+ */
+export function premiumBetaValidasiBody(body: PremiumBetaInput): PremiumBetaHasilValidasi {
+  const spec = premiumBetaModel(String(body.model || ''))
+  if (!spec) return { ok: false, error: 'Model Premium Beta tidak dikenal — pilih dari katalog Beta.' }
+  const mode = String(body.mode || spec.modes[0]).trim().toLowerCase()
+  if (!spec.modes.includes(mode)) {
+    return { ok: false, error: `${spec.label} hanya mendukung mode ${spec.modes.join('/')}.` }
+  }
+  const prompt = typeof body.prompt === 'string' ? body.prompt.trim() : ''
+  if (spec.promptMode === 'required' && !prompt) {
+    return { ok: false, error: `Prompt ${spec.label} wajib diisi.` }
+  }
+  if (prompt.length > spec.promptMaxChars) {
+    return { ok: false, error: `Prompt ${spec.label} maks ${spec.promptMaxChars} karakter.` }
+  }
+  const aspectDilarang = spec.aspectUnavailableModes.includes(mode)
+  let aspectRatio = typeof body.aspect_ratio === 'string' ? body.aspect_ratio.trim() : ''
+  if (!aspectDilarang) {
+    if (!aspectRatio) aspectRatio = spec.aspectRatios.find((a) => a !== 'auto') || '16:9'
+    if (spec.aspectRatios.length && !spec.aspectRatios.includes(aspectRatio)) {
+      return { ok: false, error: `Rasio ${spec.label} harus salah satu: ${spec.aspectRatios.join(', ')}.` }
+    }
+  }
+  // Resolusi kanonis persis options (mis. Kling "720p · Std") — jangan
+  // di-lowercase; cocokkan case-insensitive lalu pakai ejaan spec.
+  let resolution = typeof body.resolution === 'string' ? body.resolution.trim() : ''
+  if (!resolution) resolution = spec.resolutions[0] || ''
+  const kanonis = spec.resolutions.find((r) => r.toLowerCase() === resolution.toLowerCase())
+  if (kanonis) resolution = kanonis
+  if (spec.resolutions.length && !spec.resolutions.includes(resolution)) {
+    return { ok: false, error: `Resolusi ${spec.label} harus salah satu: ${spec.resolutions.join(', ')}.` }
+  }
+  const tanpaDurasi = spec.durationMin === null && spec.durationMax === null && spec.durationDefault === null
+  const durMentah = Number(body.duration_seconds ?? body.duration_sec ?? body.duration ?? spec.durationDefault ?? spec.durationMin ?? 5)
+  const durMaks = premiumBetaDurationMaxPenuh(spec, mode, resolution || undefined, aspectDilarang ? undefined : aspectRatio)
+  if (!tanpaDurasi && (!Number.isFinite(durMentah) || (spec.durationMin !== null && durMentah < spec.durationMin) || (durMaks !== null && durMentah > durMaks))) {
+    return { ok: false, error: `Durasi ${spec.label} harus ${spec.durationMin ?? '?'}–${durMaks ?? '?'} detik untuk mode ${mode}${resolution ? ` ${resolution}` : ''}.` }
+  }
+  const ambil = (v: unknown): unknown[] => (Array.isArray(v) ? v : [])
+  const images = ambil(body.images ?? body.reference_images)
+  const videos = ambil(body.reference_videos ?? body.videos)
+  const audios = ambil(body.reference_audios ?? body.audios)
+  if (images.length > Math.max(spec.maxImages, 0)) {
+    return { ok: false, error: `${spec.label} menerima maks ${spec.maxImages} gambar.` }
+  }
+  if (videos.length > Math.max(spec.maxVideos, 0)) {
+    return { ok: false, error: `${spec.label} menerima maks ${spec.maxVideos} video.` }
+  }
+  if (audios.length > Math.max(spec.maxAudios, 0)) {
+    return { ok: false, error: `${spec.label} menerima maks ${spec.maxAudios} audio.` }
+  }
+  if (spec.maxRefTotal !== null && images.length + videos.length + audios.length > spec.maxRefTotal) {
+    return { ok: false, error: `${spec.label} menerima maks ${spec.maxRefTotal} media referensi total.` }
+  }
+  if (['i2v', 'motion', 'avatar'].includes(mode) && images.length < 1) {
+    return { ok: false, error: `${spec.label} mode ${mode} butuh minimal 1 gambar.` }
+  }
+  if (['extend', 'motion', 'v2v'].includes(mode) && videos.length < 1) {
+    return { ok: false, error: `${spec.label} mode ${mode} butuh minimal 1 video.` }
+  }
+  if (mode === 'avatar' && audios.length < 1) {
+    return { ok: false, error: `${spec.label} mode avatar butuh 1 audio suara.` }
+  }
+  if (mode === 'r2v' && images.length + videos.length + audios.length < 1) {
+    return { ok: false, error: `${spec.label} mode r2v butuh minimal 1 media referensi.` }
+  }
+  const upstreamBody: Record<string, unknown> = { model: spec.id, mode }
+  if (prompt || spec.promptMode === 'required') upstreamBody.prompt = prompt
+  if (!aspectDilarang && aspectRatio) upstreamBody.aspect_ratio = aspectRatio
+  if (resolution) upstreamBody.resolution = resolution
+  if (!tanpaDurasi) {
+    const durationSec = Math.round(durMentah)
+    upstreamBody.duration_seconds = durationSec
+    upstreamBody.duration_sec = durationSec
+    upstreamBody.duration = durationSec
+  }
+  if (images.length) upstreamBody.images = images
+  if (videos.length) upstreamBody.reference_videos = videos
+  if (audios.length) upstreamBody.reference_audios = audios
+  return { ok: true, spec, mode, prompt, upstreamBody }
 }

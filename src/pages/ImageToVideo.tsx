@@ -44,6 +44,7 @@ import { uploadToCdn } from '@/lib/cdn'
 // (chunk ~1 MB) diimpor dinamis di dalam handler klik, bukan saat halaman
 // dimuat — halaman tidak butuh mesin itu sampai member menekan tombolnya.
 import { cleanupPathLabel } from '@/lib/watermark-labels'
+import { parsePremiumBetaBillingName } from '../../shared/premiumBetaSpec'
 import { isLowConfidenceRejection } from '@/lib/watermark-engine'
 import { precheckProviderBalance } from '@/lib/balancePrecheck'
 import type { NexabotSessionInfo } from '@/lib/nexabot'
@@ -749,6 +750,10 @@ export default function ImageToVideoPage() {
   const isNbPremiumBeta = isNb && nbApiModel.startsWith('premiumbeta_')
   const nbBetaMode = isNbPremiumBeta ? nbApiModel.split('_').pop() || 't2v' : ''
   const nbBetaModeLabel = ({ t2v: 'Text to Video', i2v: 'Image to Video', r2v: 'Reference to Video', v2v: 'Video to Video', extend: 'Extend Video', motion: 'Motion Control', a2v: 'Audio to Video', avatar: 'Avatar' } as Record<string, string>)[nbBetaMode] || nbBetaMode.toUpperCase()
+  const nbBetaSpec = isNbPremiumBeta ? parsePremiumBetaBillingName(nbApiModel) : null
+  const nbBetaPromptOpsional = !!nbBetaSpec && nbBetaSpec.model.promptMode !== 'required'
+  const nbBetaButuhAudio = !!nbBetaSpec && (nbBetaMode === 'avatar' || (nbBetaMode === 'r2v' && nbBetaSpec.model.maxAudios > 0))
+  const nbAudioFiles = refFiles.filter((f) => f.type.startsWith('audio/'))
   // NexaVids 2.0 Premium: apiModel nexavids_<mode> — mode efektifnya
   // t2v/i2v/r2v/extend yang sama dengan jalur Omni di halaman ini.
   // Panel premium hanya hidup di jalur Premium — di jalur biasa entri
@@ -1400,6 +1405,20 @@ export default function ImageToVideoPage() {
       const pos = audioIdx >= 0 ? audioIdx : refFiles.length
       setRefFiles((prev) => [...prev.slice(0, pos), file, ...prev.slice(pos)])
       setRefUrls((prev) => [...prev.slice(0, pos), url, ...prev.slice(pos)])
+    }
+  }
+
+  const handleBetaAudioChange = (files: FileList | null) => {
+    const file = files?.[0]
+    if (!file || !file.type.startsWith('audio/')) return
+    const url = URL.createObjectURL(file)
+    const idx = refFiles.findIndex((f) => f.type.startsWith('audio/'))
+    if (idx >= 0) {
+      setRefFiles((prev) => prev.map((f, i) => (i === idx ? file : f)))
+      setRefUrls((prev) => prev.map((u, i) => (i === idx ? url : u)))
+    } else {
+      setRefFiles((prev) => [...prev, file])
+      setRefUrls((prev) => [...prev, url])
     }
   }
 
@@ -2384,7 +2403,7 @@ export default function ImageToVideoPage() {
   }
 
   const validateGenerate = (): string | null => {
-    if (provider !== 'dirghi' && !(provider === 'seavi' && seaviSpec?.promptRequired === false) && !(provider === 'posbot' && posbotSpec?.promptRequired === false) && !(provider === 'nexabot' && model === 'nb:extend') && !(provider === 'universeai' && universeAiParsed && !universeAiParsed.mode.promptRequired) && !(provider === 'muller' && mullerModeSpec && mullerModeSpec.prompt !== 'required') && !prompt.trim()) return 'Prompt harus diisi'
+    if (provider !== 'dirghi' && !(provider === 'seavi' && seaviSpec?.promptRequired === false) && !(provider === 'posbot' && posbotSpec?.promptRequired === false) && !(provider === 'nexabot' && model === 'nb:extend') && !nbBetaPromptOpsional && !(provider === 'universeai' && universeAiParsed && !universeAiParsed.mode.promptRequired) && !(provider === 'muller' && mullerModeSpec && mullerModeSpec.prompt !== 'required') && !prompt.trim()) return 'Prompt harus diisi'
     if (!hasActiveKey && !pakaiKunciServer && provider !== 'roboneo' && provider !== 'createpulse')
       return `Tidak ada API key aktif untuk ${PROVIDER_CONFIGS[provider].name}`
     if (provider === 'createpulse' && !authToken) return 'Login dulu untuk memakai CreatePulse'
@@ -4412,6 +4431,7 @@ export default function ImageToVideoPage() {
             // previous_video), bukan array `media` Omni.
             const nexImages: string[] = []
             const nexRefVideos: string[] = []
+            const nexRefAudios: string[] = []
             let nexPrevVideo = ''
             if (isNexavidsModel && nvMediaSiap) {
               nexImages.push(...nvMediaSiap.images)
@@ -4431,6 +4451,11 @@ export default function ImageToVideoPage() {
                 )))
               }
               const videoFiles = refFiles.filter((f) => f.type.startsWith('video/'))
+              if (isPremiumBetaModel) {
+                for (const af of refFiles.filter((f) => f.type.startsWith('audio/')).slice(0, 5)) {
+                  nexRefAudios.push(await fileToBase64(af))
+                }
+              }
               if (nvMode === 'r2v' || (isPremiumWebModel && (premiumWebMode === 'r2v' || premiumWebMode === 'motion')) || (isPremiumBetaModel && ['r2v', 'motion', 'extend', 'v2v'].includes(pbetaMode))) {
                 for (const vf of videoFiles.slice(0, 5)) {
                   addLog(`[2/3] 🎬 Menyiapkan video referensi (${(vf.size / 1024 / 1024).toFixed(1)}MB)...`, 'info', 'nexabot')
@@ -4609,6 +4634,7 @@ export default function ImageToVideoPage() {
                       resolution: currentQuality?.resolution ? String(currentQuality.resolution).replace(/^(\d+)$/, '$1p') : undefined,
                       images: nexImages.length > 0 ? nexImages : undefined,
                       referenceVideos: nexRefVideos.length > 0 ? nexRefVideos : undefined,
+                      referenceAudios: nexRefAudios.length > 0 ? nexRefAudios : undefined,
                     }, auth, {
                       onRetry: ({ attempt, delayMs, message }) => {
                         const detik = Math.ceil(delayMs / 1000)
@@ -10269,6 +10295,24 @@ export default function ImageToVideoPage() {
                     )}
                   </div>
                 )}
+                {isNbPremiumBeta && nbBetaButuhAudio && (
+                  <div className="mt-3">
+                    <input ref={seaviAudioInputRef} type="file" accept="audio/*" hidden onChange={(e) => { handleBetaAudioChange(e.target.files); e.target.value = '' }} />
+                    <div className="text-[11px] text-muted-foreground mb-1.5">{nbBetaMode === 'avatar' ? '🎙️ Audio suara (wajib untuk avatar)' : '🎙️ Audio referensi (opsional)'}</div>
+                    {nbAudioFiles.length > 0 ? (
+                      <div className="flex items-center gap-2 rounded-2xl border border-border px-4 py-3 text-sm">
+                        <span className="truncate">{nbAudioFiles[0].name}</span>
+                        <button onClick={() => seaviAudioInputRef.current?.click()} className="ml-auto text-xs underline">Ganti</button>
+                      </div>
+                    ) : (
+                      <button onClick={() => seaviAudioInputRef.current?.click()} className="w-full rounded-2xl border border-dashed border-border/80 bg-card/30 px-4 py-6 text-center hover:border-primary/60 transition">
+                        <div className="text-3xl">🎙️</div>
+                        <div className="text-sm mt-1">Tap untuk upload audio{nbBetaMode === 'avatar' ? ' (wajib)' : ''}</div>
+                        <div className="text-[11px] text-muted-foreground">MP3 / WAV</div>
+                      </button>
+                    )}
+                  </div>
+                )}
                 {(isNbT2V || nbApiModel === 'nexavids_t2v' || nbApiModel === 'happywan_t2v' || isNbPremiumWebT2V || (isNbPremiumBeta && nbBetaMode === 't2v')) && (
                   <div className="aspect-[9/16] rounded-2xl border border-dashed border-border/60 bg-card/20 grid place-items-center text-center px-4">
                     <div>
@@ -10626,7 +10670,7 @@ export default function ImageToVideoPage() {
             <div className="flex items-center gap-3 mt-4 flex-wrap">
               <Button
                 onClick={() => setShowPreview(true)}
-                disabled={(provider !== 'dirghi' && !prompt.trim()) || generating || posbotUnresolved || dirghiUnresolved || !!nvValidationError}
+                disabled={(provider !== 'dirghi' && !nbBetaPromptOpsional && !prompt.trim()) || generating || posbotUnresolved || dirghiUnresolved || !!nvValidationError}
                 className={isNbNexavids ? 'w-full sm:w-auto' : undefined}
               >
                 {generating ? (
@@ -10654,7 +10698,7 @@ export default function ImageToVideoPage() {
                   ⚠️ Saldo Premium Credit / Rupiah belum cukup untuk 0,5 Premium Credit (Rp500).{' '}
                   <a href="/topup/nexabot" className="font-semibold text-primary hover:underline">Top up dulu →</a>
                 </span>
-              ) : provider !== 'dirghi' && !prompt.trim() && !generating && (
+              ) : provider !== 'dirghi' && !nbBetaPromptOpsional && !prompt.trim() && !generating && (
                 <span className="text-xs text-warning">✏️ Tulis prompt dulu di kotak atas, baru tombol Buat Video bisa diklik.</span>
               )}
               {!hasActiveKey && provider !== 'createpulse' && !pakaiKunciServer && (

@@ -13,7 +13,31 @@ export function pesanGatewayBersih(status: number): string {
   if (status === 504 || status === 502 || status === 503) {
     return 'Server penyedia sedang sibuk/timeout sesaat — generate dicoba ulang otomatis, saldo tidak terpotong dua kali.'
   }
+  if (status === 400 || status === 422) return 'Permintaan ditolak penyedia — periksa prompt, durasi, rasio, dan media lalu coba lagi. Saldo yang terpotong dikembalikan otomatis bila job tidak terbentuk.'
+  if (status === 401 || status === 403) return 'Akses penyedia ditolak — hubungi admin. Saldo yang terpotong dikembalikan otomatis bila job tidak terbentuk.'
+  if (status === 402) return 'Premium Credit penyedia tidak cukup — hubungi admin. Saldo yang terpotong dikembalikan otomatis bila job tidak terbentuk.'
+  if (status === 404) return 'Job/model tidak ditemukan di penyedia — coba lagi. Saldo yang terpotong dikembalikan otomatis bila job tidak terbentuk.'
+  if (status === 409) return 'Hasil belum siap diunduh — tunggu job selesai lalu coba lagi.'
+  if (status === 429) return 'Penyedia sedang penuh (rate limit) — generate diantrekan dan dicoba ulang otomatis.'
+  if (status >= 500) return 'Server penyedia bermasalah sesaat — coba lagi, saldo yang terpotong dikembalikan otomatis bila job tidak terbentuk.'
   return `Penyedia menolak permintaan (HTTP ${status}) — coba lagi, saldo yang terpotong dikembalikan otomatis bila job tidak terbentuk.`
+}
+
+/**
+ * Pesan error upstream JSON dibersihkan: teks teknis/HTML/terlalu panjang
+ * diganti pesan per status; detail validasi pendek yang aman dipertahankan
+ * supaya member tahu yang harus diperbaiki.
+ */
+export function pesanErrorUpstreamBersih(status: number, text: string): string {
+  let pesan = ''
+  try {
+    const parsed = JSON.parse(text)
+    pesan = String(parsed?.error || parsed?.message || '')
+  } catch { /* bukan JSON */ }
+  const aman = pesan && pesan.length <= 240 && !/[<>]/.test(pesan)
+    && !/traceback|stack|exception|undefined|null|NaN|ECONN|fetch failed/i.test(pesan)
+  if (status === 400 || status === 422) return aman ? pesan : pesanGatewayBersih(status)
+  return pesanGatewayBersih(status)
 }
 
 /** true bila body bukan JSON valid (HTML/teks gateway). */
