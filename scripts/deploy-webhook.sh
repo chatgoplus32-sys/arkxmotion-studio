@@ -145,6 +145,18 @@ sinkron_nginx() {
     log "sinkron nginx dilewati: $src tidak ada di commit ini"
     return 0
   fi
+  if [ ! -f "$dst" ] && [ -z "${NGINX_CONF_DST:-}" ]; then
+    # Nama berkas conf live bisa beda dari tebakan baku (sites-enabled,
+    # conf.d, nama lain): cari berkas yang benar-benar memuat vhost ini.
+    local cari
+    cari=$(grep -rl 'server_name arkxmotion-studio\.win' \
+      /etc/nginx/sites-enabled /etc/nginx/conf.d /etc/nginx/sites-available \
+      2>/dev/null | head -1)
+    if [ -n "$cari" ]; then
+      dst=$(readlink -f "$cari" 2>/dev/null || echo "$cari")
+      log "conf nginx live ditemukan di $dst"
+    fi
+  fi
   if [ ! -f "$dst" ]; then
     log "sinkron nginx dilewati: $dst tidak ada (bukan VPS produksi)"
     return 0
