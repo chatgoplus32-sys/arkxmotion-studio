@@ -10200,7 +10200,7 @@ export default function ImageToVideoPage() {
               </Section>
             ) : isNb ? (
               /* ARKX Nxbot: input mengikuti 4 jenis video-generator */
-              <Section title="3 · Unggah Foto/Video" sub={
+              <Section title={(isNbT2V || nbApiModel === 'veo_t2v' || nbApiModel === 'nexavids_t2v' || nbApiModel === 'happywan_t2v' || isNbPremiumWebT2V || (isNbPremiumBeta && nbBetaMode === 't2v')) ? '3 · Tanpa Unggahan — Text to Video' : isNbPremiumBeta ? `3 · Unggah Media — ${nbBetaModeLabel}` : '3 · Unggah Foto/Video'} sub={
                 isNbKlingMotion ? 'Kling Motion Control 3.0 — 1 gambar karakter + 1 video gerakan (3-30 dtk)'
                 : isNbPremiumBeta ? `${currentModel?.label || 'Premium Beta'} — ${nbBetaModeLabel}${nbBetaMode === 't2v' ? ' · tanpa input media' : ''}`
                 : isNbPremiumWeb ? (nbApiModel.endsWith('_i2v') ? 'Image to Video Premium — 1-2 gambar (frame awal + akhir)'

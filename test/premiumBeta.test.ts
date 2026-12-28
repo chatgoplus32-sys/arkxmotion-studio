@@ -92,4 +92,10 @@ test('cacat live 28 Des terkunci: antrean, Hasil/Riwayat, label, panel (terkunci
   const activity = fs.readFileSync(new URL('../server/routes/nexabotActivity.ts', import.meta.url), 'utf8')
   assert.match(activity, /daftarPremiumBetaJobs\(req\.user\.id\)/)
   assert.match(activity, /premiumBetaModeLabel\(j\.mode\)/)
+  // Label langkah panel + sublabel dialog Generasi mengikuti mode job Beta
+  // (cacat live 2026-12-28: t2v masih "Unggah gambar (wajib)"/"Image to Video").
+  assert.match(ui, /3 · Tanpa Unggahan — Text to Video/)
+  assert.match(ui, /3 · Unggah Media — \$\{nbBetaModeLabel\}/)
+  const indikator = fs.readFileSync(new URL('../src/components/layout/GenerationIndicator.tsx', import.meta.url), 'utf8')
+  assert.match(indikator, /modeLabelDariJudul\(task\.model, meta\.label\)/)
 })

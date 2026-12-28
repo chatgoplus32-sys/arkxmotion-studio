@@ -51,6 +51,13 @@ const PAGE_META: Record<ActiveTask['page'], { href: string; label: string; icon:
 }
 const FALLBACK_PAGE = { href: '/dashboard', label: 'Generasi', icon: Sparkles }
 
+// Sublabel job mengikuti mode di judul job (mis. Premium Beta Text to Video),
+// bukan label halaman generik "Image to Video".
+function modeLabelDariJudul(model: string | undefined, fallback: string): string {
+  const m = (model || '').match(/(Text|Image|Reference|Video|Audio) to Video|Extend Video|Motion Control/)
+  return m ? m[0] : fallback
+}
+
 const RESULT_LIMIT = 5
 const DONE_FLASH_MS = 8000
 
@@ -286,7 +293,7 @@ export function GenerationIndicator() {
                         <span className="block truncate text-xs font-medium">{task.model || meta.label}</span>
                         <span className="mt-0.5 flex items-center gap-1.5 text-[11px] text-muted-foreground">
                           <Loader2 className="h-3 w-3 animate-spin text-primary" />
-                          {meta.label} · {formatElapsed(now - startedAt)}
+                          {modeLabelDariJudul(task.model, meta.label)} · {formatElapsed(now - startedAt)}
                         </span>
                         <span role="progressbar" aria-label="Sedang membuat, belum selesai" className="mt-1.5 block h-1.5 w-full overflow-hidden rounded-full bg-primary/10">
                           <span className="animate-generation-sweep block h-full w-1/3 rounded-full bg-gradient-to-r from-primary/30 via-primary to-primary/30 shadow-[0_0_8px_rgba(0,168,255,0.5)]" />
