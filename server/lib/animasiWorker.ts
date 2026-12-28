@@ -170,6 +170,18 @@ export interface DepsUnduhHasilScene {
  * semua percobaan gagal; pemanggil membedakan 404 persisten sesudah
  * jendela tunggu penuh (job hilang, refund terminal) dari gangguan
  * sesaat (Retry job yang sama tanpa potong baru).
+ *
+ * HTTP 410 BEDA dari 404/409: upstream menghapus file hasil 30 menit
+ * sesudah job selesai (lihat pesanErrorUpstream di routes/nexabot),
+ * jadi 410 = file sudah kedaluwarsa permanen, bukan belum siap.
+ * Insiden dracin 28 Des 2026 15:17 WIB Scene 1/3/4: unduhan awal
+ * gagal, user Retry sesudah jendela 30 menit lewat, semua sumber
+ * menjawab 410, tetapi kode hanya mengenal 404 sebagai terminal —
+ * scene terjebak "tekan Retry" selamanya dan masalah terasa berulang
+ * tiga kali. Karena itu 410 tidak ditunggu: sumber lain dicoba
+ * SEKETIKA (URL mati belum tentu endpoint sesi ikut mati), dan bila
+ * kedua sumber 410 (atau tidak ada URL dan sesi 410) langsung
+ * terminal supaya pemanggil refund + generate ulang scene saja.
  */
 export async function unduhHasilScene(deps: DepsUnduhHasilScene): Promise<Buffer> {
   const deadlineMs = deps.deadlineMs ?? UNDUH_HASIL_SCENE_DEADLINE_MS
@@ -181,6 +193,9 @@ export async function unduhHasilScene(deps: DepsUnduhHasilScene): Promise<Buffer
   const ambangSisaMs = Math.min(5_000, deadlineMs / 4)
   let terakhir: unknown = new Error('unduhan upstream tidak tersedia')
   const MAKS_PERCOBAAN = 8
+  // Sumber yang sudah menjawab 410 (file kedaluwarsa permanen): tidak
+  // dicoba lagi, tidak ditunggu. Kedua sumber 410 = terminal seketika.
+  const sumber410 = new Set<'url' | 'sesi'>()
   for (let percobaan = 0; percobaan < MAKS_PERCOBAAN; percobaan++) {
     const sisaMs = deadlineMs - (Date.now() - mulai)
     if (sisaMs < ambangSisaMs) break
@@ -192,9 +207,15 @@ export async function unduhHasilScene(deps: DepsUnduhHasilScene): Promise<Buffer
         if (segar) hasilUrl = segar
       } catch { /* URL lama/sesi tetap dicoba */ }
     }
-    const pakaiUrl = !!hasilUrl && percobaan % 2 === 0
+    // Bergantian sumber, tetapi lewati sumber yang sudah 410: URL
+    // kedaluwarsa tidak hidup lagi hanya karena ditunggu/di-poll ulang
+    // (poll memberi URL yang sama yang sudah mati).
+    let pakaiUrl = !!hasilUrl && percobaan % 2 === 0
+    if (pakaiUrl && sumber410.has('url')) pakaiUrl = false
+    if (!pakaiUrl && sumber410.has('sesi') && hasilUrl && !sumber410.has('url')) pakaiUrl = true
     const timeoutMs = Math.min(percobaanTimeoutMs, deadlineMs - (Date.now() - mulai))
     if (timeoutMs < ambangSisaMs) break
+    let kena410 = false
     try {
       const buf = pakaiUrl
         ? await deps.unduhUrl(hasilUrl, timeoutMs)
@@ -203,7 +224,17 @@ export async function unduhHasilScene(deps: DepsUnduhHasilScene): Promise<Buffer
       terakhir = new Error('unduhan upstream kosong')
     } catch (e) {
       terakhir = e
+      if (/HTTP 410\b/.test(String((e as Error)?.message || e))) {
+        kena410 = true
+        sumber410.add(pakaiUrl ? 'url' : 'sesi')
+        // Kedua sumber kedaluwarsa (atau satu-satunya sumber): file
+        // benar hilang, terminal sekarang — jangan habiskan budget
+        // 120 detik dan jangan suruh user Retry job yang sama.
+        if (sumber410.has('sesi') && (!hasilUrl || sumber410.has('url'))) break
+      }
     }
+    // 410: coba sumber lain SEKETIKA tanpa jeda tunggu file siap.
+    if (kena410) continue
     if (percobaan < MAKS_PERCOBAAN - 1) {
       // Jeda membesar menunggu file siap; diskalakan ke budget supaya
       // test budget kecil tetap terminal cepat.
@@ -312,6 +343,50 @@ interface SceneRow {
 
 const runsAktif = new Set<number>()
 let schedulerStarted = false
+
+/**
+ * Sebab unduh yang berarti file hasil upstream BENAR hilang:
+ * 404 persisten sesudah jendela tunggu file siap, atau 410 file
+ * kedaluwarsa (upstream menghapus file 30 menit sesudah selesai).
+ * Keduanya terminal: refund + generate ulang scene saja. Dulu hanya
+ * 404 yang dikenal, jadi 410 terjebak "tekan Retry" selamanya
+ * (insiden dracin 28 Des 2026 15:17 WIB Scene 1/3/4).
+ */
+export function hasilUpstreamHilang(sebab: string): boolean {
+  return /HTTP (404|410)\b/.test(sebab)
+}
+
+/**
+ * Retry unduh OTOMATIS untuk kegagalan sesaat (timeout/jaringan):
+ * file upstream hanya hidup 30 menit sesudah job selesai, jadi
+ * menunggu user menekan Retry manual adalah cara pasti kedaluwarsa
+ * jadi 410. Scene diantrekan ulang sebagai rekonsiliasi job yang
+ * sama (tanpa potong/submit baru) sesudah jeda singkat, maks 2x,
+ * jauh di dalam jendela 30 menit. Hitungan di memori proses:
+ * restart menghilangkan jadwal, Retry manual tetap jalan.
+ */
+const upayaUnduhOtomatis = new Map<number, number>()
+export const MAKS_UNDUH_OTOMATIS = 2
+const JEDA_UNDUH_OTOMATIS_MS = [45_000, 120_000]
+
+function jadwalkanUnduhOtomatis(batchId: number, idx: number, sceneId: number): boolean {
+  const upaya = upayaUnduhOtomatis.get(sceneId) ?? 0
+  if (upaya >= MAKS_UNDUH_OTOMATIS) return false
+  upayaUnduhOtomatis.set(sceneId, upaya + 1)
+  const jeda = JEDA_UNDUH_OTOMATIS_MS[upaya] ?? 120_000
+  setTimeout(() => {
+    try {
+      const hasil = antrekanUlangSceneBatch(batchId, idx, { bolehSaatBatchJalan: true })
+      if (hasil.ok) {
+        console.log(`[animasi-worker] unduh otomatis scene ${idx + 1} batch ${batchId}: rekonsiliasi job yang sama (upaya ${upaya + 1}/${MAKS_UNDUH_OTOMATIS})`)
+        kickAnimasiBatch()
+      }
+    } catch (e) {
+      console.warn('[animasi-worker] jadwal unduh otomatis gagal:', String((e as Error)?.message || e).slice(0, 160))
+    }
+  }, jeda).unref()
+  return true
+}
 
 /**
  * URL media satu scene dalam urutan deterministik yang sama dengan urutan
@@ -1025,6 +1100,7 @@ async function prosesScene(
           }
         },
       })
+      upayaUnduhOtomatis.delete(scene.id)
       console.log(`[animasi-worker] unduh hasil scene ${scene.idx + 1} batch ${batch.id}: ${(videoBuf.length / 1024 / 1024).toFixed(1)}MB dalam ${Date.now() - tMulaiUnduhHasil}ms`)
     } catch (eUnduh: any) {
       console.warn(`[animasi-worker] unduh hasil scene ${scene.idx + 1} batch ${batch.id} gagal sesudah ${Date.now() - tMulaiUnduhHasil}ms: ${String(eUnduh?.message || eUnduh).slice(0, 200)}`)
@@ -1043,15 +1119,24 @@ async function prosesScene(
         videoBuf = bufFallback
       } else {
         // Sebab persis wajib tampil (insiden Retry dracin 08:20 gagal
-        // tanpa sebab terlihat): HTTP/timeout/kuota membedakan job
-        // hilang (404 terminal + refund) dari gangguan sesaat (Retry
-        // job yang sama tanpa potong baru).
+        // tanpa sebab terlihat): HTTP/timeout/kuota membedakan file
+        // hilang (404 persisten / 410 kedaluwarsa 30 menit: terminal
+        // + refund + generate ulang scene saja) dari gangguan sesaat
+        // (unduh diulang OTOMATIS sebelum file kedaluwarsa, bukan
+        // menunggu Retry manual user sampai jadi 410).
         const sebabUnduh = String(eUnduh?.message || eUnduh).slice(0, 160)
-        if (/HTTP 404/.test(sebabUnduh)) {
+        if (hasilUpstreamHilang(sebabUnduh)) {
+          upayaUnduhOtomatis.delete(scene.id)
           refund(usageId)
-          simpanScene(scene.id, { status: 'error', error: `Hasil job upstream sudah tidak tersedia (${sebabUnduh}) — saldo scene ini dikembalikan, tekan Ulangi untuk generate ulang.` })
+          // Jejak job mati dibersihkan: member sesudah refund memang
+          // submit-baru, tetapi admin tanpa usage akan direkonsiliasi
+          // ke job kedaluwarsa yang sama selamanya bila job_id utuh.
+          simpanScene(scene.id, { status: 'error', upstream_job_id: '', upstream_account_id: '', video_url: '', error: `Hasil job upstream sudah kedaluwarsa/tidak tersedia (${sebabUnduh}) — saldo scene ini dikembalikan, tekan Ulangi untuk generate ulang scene ini saja.` })
         } else {
-          simpanScene(scene.id, { status: 'error', error: `Hasil sudah jadi di ARKX Nxbot tetapi gagal diunduh (${sebabUnduh}). Saldo belum direfund — tekan Retry untuk mengambil job yang sama tanpa potong saldo baru.` })
+          const otomatis = jadwalkanUnduhOtomatis(batch.id, scene.idx, scene.id)
+          simpanScene(scene.id, { status: 'error', error: otomatis
+            ? `Hasil sudah jadi di ARKX Nxbot tetapi gagal diunduh (${sebabUnduh}). Unduhan diulang otomatis sebelum file kedaluwarsa, tanpa potong saldo baru — tidak perlu menekan apa pun.`
+            : `Hasil sudah jadi di ARKX Nxbot tetapi gagal diunduh (${sebabUnduh}). Saldo belum direfund — tekan Retry untuk mengambil job yang sama tanpa potong saldo baru.` })
         }
         return
       }

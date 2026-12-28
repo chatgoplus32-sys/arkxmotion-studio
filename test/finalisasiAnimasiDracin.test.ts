@@ -9,6 +9,7 @@ import {
   UNDUH_HASIL_SCENE_PERCOBAAN_TIMEOUT_MS,
   UNDUH_SCENE_TIMEOUT_MS,
   buatBatasFinalisasiScene,
+  hasilUpstreamHilang,
   unduhHasilScene,
 } from '../server/lib/animasiWorker.ts'
 
@@ -211,4 +212,45 @@ test('unduh hasil 404 persisten sesudah jendela tunggu: error HTTP 404 terminal 
     /HTTP 404/,
   )
   assert.ok(percobaan >= 6, `jendela tunggu file siap dilewati dulu, bukan vonis 3 percobaan (${percobaan})`)
+})
+
+// Insiden dracin 28 Des 2026 15:17 WIB Scene 1/3/4 HTTP 410 berulang:
+// file upstream dihapus 30 menit sesudah selesai; Retry manual sesudah
+// jendela itu selalu 410, tetapi hanya 404 yang terminal sehingga
+// scene terjebak "tekan Retry" selamanya.
+test('unduh hasil 410 kedua sumber: terminal seketika tanpa jeda, bukan 8 percobaan', async () => {
+  const urutan: string[] = []
+  const jeda: number[] = []
+  await assert.rejects(
+    unduhHasilScene({
+      hasilUrl: 'https://cdn.example/kedaluwarsa.mp4',
+      tidur: async (ms) => { jeda.push(ms) },
+      segarkanHasilUrl: async () => 'https://cdn.example/kedaluwarsa.mp4',
+      unduhUrl: async () => { urutan.push('url'); throw new Error('Gagal mengunduh media (HTTP 410)') },
+      unduhSesi: async () => { urutan.push('sesi'); throw new Error('unduhan upstream tidak tersedia (HTTP 410)') },
+    }),
+    /HTTP 410/,
+  )
+  assert.deepEqual(urutan, ['url', 'sesi'], 'sumber lain dicoba seketika, lalu terminal')
+  assert.deepEqual(jeda, [], '410 tidak ditunggu seperti file belum siap')
+})
+
+test('unduh hasil URL 410 tetapi sesi sehat: berhasil dari sesi tanpa jeda', async () => {
+  const jeda: number[] = []
+  const buf = await unduhHasilScene({
+    hasilUrl: 'https://cdn.example/mati.mp4',
+    tidur: async (ms) => { jeda.push(ms) },
+    unduhUrl: async () => { throw new Error('Gagal mengunduh media (HTTP 410)') },
+    unduhSesi: async () => Buffer.from('dari-sesi'),
+  })
+  assert.equal(buf.toString(), 'dari-sesi')
+  assert.deepEqual(jeda, [])
+})
+
+test('klasifikasi file hilang: 404 persisten + 410 terminal, gangguan lain tidak', () => {
+  assert.equal(hasilUpstreamHilang('unduhan upstream tidak tersedia (HTTP 410)'), true)
+  assert.equal(hasilUpstreamHilang('unduhan upstream tidak tersedia (HTTP 404)'), true)
+  assert.equal(hasilUpstreamHilang('unduh sesi melewati 45 detik'), false)
+  assert.equal(hasilUpstreamHilang('unduhan upstream tidak tersedia (HTTP 409)'), false)
+  assert.equal(hasilUpstreamHilang('unduhan upstream tidak tersedia (HTTP 503)'), false)
 })
