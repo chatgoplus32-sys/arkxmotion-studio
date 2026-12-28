@@ -1,4 +1,9 @@
+import crypto from 'node:crypto'
+
 import db from '../db.js'
+import { parseNexabotCreditsStatus } from '../../shared/nexabotCreditsStatus.js'
+
+export { parseNexabotCreditsStatus }
 import {
   hasActiveUnlimited,
   masterDailyCap,
@@ -151,75 +156,91 @@ export function masterCookieEligibility(userId: number): Kelayakan {
 
 export interface MasterCookieCheck {
   ok: boolean
+  /** Sesi diterima upstream dan masa berlaku paket belum lewat. */
   active: boolean
   unlimited: boolean
   plan: string | null
   until: string | null
+  /** Saldo kredit biasa (bukan Premium Credit, bukan tarif). */
   balance: number | null
   email: string | null
   telegram_id: string | null
   status: number | null
+  /** Masa berlaku paket terbaca sudah lewat. */
+  expired?: boolean
+  /** Premium Credit dari respons credits bila upstream menyertakannya. */
+  premium_balance?: number | null
+  premium_active?: boolean | null
+  premium_until?: string | null
+  /**
+   * Nama kunci respons upstream (tanpa nilai, kunci mirip rahasia disaring)
+   * untuk diagnostik bentuk respons di panel admin.
+   */
+  response_keys?: string[]
   /** true = gangguan gateway (timeout/429/5xx), cookie belum tentu mati. */
   transient?: boolean
   error?: string
 }
 
-function findDeep(obj: any, test: (key: string, value: any) => boolean, depth = 0): any {
-  if (!obj || typeof obj !== 'object' || depth > 5) return undefined
-  for (const [k, v] of Object.entries(obj)) {
-    if (test(k, v)) return v
-  }
-  for (const v of Object.values(obj)) {
-    if (v && typeof v === 'object') {
-      const r = findDeep(v, test, depth + 1)
-      if (r !== undefined) return r
-    }
-  }
-  return undefined
-}
-
-const pickString = (obj: any, re: RegExp): string | null => {
-  const v = findDeep(obj, (k, val) => re.test(k) && (typeof val === 'string' || typeof val === 'number'))
-  return v != null && v !== '' ? String(v) : null
-}
-
-const pickNumber = (obj: any, re: RegExp): number | null => {
-  const v = findDeep(obj, (k, val) =>
-    re.test(k) && (typeof val === 'number' || (typeof val === 'string' && /^-?\d+(\.\d+)?$/.test(val.trim()))),
-  )
-  if (v == null) return null
-  const n = Number(v)
-  return Number.isFinite(n) ? n : null
-}
-
-const pickBool = (obj: any, re: RegExp): boolean | null => {
-  const v = findDeep(obj, (k, val) => re.test(k) && (typeof val === 'boolean' || val === 0 || val === 1))
-  if (typeof v === 'boolean') return v
-  if (v === 1) return true
-  if (v === 0) return false
-  return null
-}
-
 const KOSONG: MasterCookieCheck = {
   ok: false, active: false, unlimited: false, plan: null, until: null,
   balance: null, email: null, telegram_id: null, status: null,
+  expired: false, premium_balance: null, premium_active: null,
+  premium_until: null, response_keys: [],
 }
 
 /**
  * Probe status sesi tersimpan lewat GET /api/v1/credits (endpoint yang sama
- * dipakai klien saat memeriksa cookie sendiri). Parsing heuristik: bentuk
- * respons web ARKX Nxbot bisa berubah, jadi field yang tidak dikenali dibiarkan
- * null dan panel admin menampilkannya sebagai "tidak terverifikasi".
+ * dipakai klien saat memeriksa cookie sendiri). Parsing memakai parser
+ * bersama yang defensif (shared/nexabotCreditsStatus.ts): bentuk respons
+ * web ARKX Nxbot bisa berubah, jadi field yang tidak dikenali dibiarkan
+ * null dan panel admin menampilkannya sebagai "tidak terdeteksi", plus
+ * `response_keys` (nama kunci saja) untuk diagnostik bentuk berikutnya.
  *
  * `cookieOverride` dipakai panel admin untuk memeriksa SATU akun dari pool
  * tanpa mengubah sesi akun utama.
  */
+export interface CheckMasterCookieOpts {
+  /**
+   * Pakai cache singkat per cookie (45 dtk sukses, 10 dtk gagal) — untuk
+   * status semua akun pool supaya membuka panel tidak membombardir upstream.
+   * Tombol cek per akun tidak memakai cache: admin menekan Cek berarti segar.
+   */
+  cache?: boolean
+  now?: number
+}
+
+const CACHE_CEK_MS = 45_000
+const CACHE_CEK_GAGAL_MS = 10_000
+const cacheCek = new Map<string, { at: number; hasil: MasterCookieCheck }>()
+
+/** Kunci cache = hash cookie, bukan nilainya. */
+function kunciCacheCek(cookies: string): string {
+  return crypto.createHash('sha256').update(cookies).digest('hex')
+}
+
 export async function checkMasterCookie(
   timeoutMs = 20000,
   cookieOverride?: string | null,
+  opts: CheckMasterCookieOpts = {},
 ): Promise<MasterCookieCheck> {
   const cookies = cookieOverride != null ? cookieOverride.trim() : masterCookie()
   if (!cookies) return { ...KOSONG, error: 'Sesi Unlimited server belum diatur' }
+
+  const now = opts.now ?? Date.now()
+  const kunciCache = opts.cache ? kunciCacheCek(cookies) : null
+  if (kunciCache) {
+    const simpan = cacheCek.get(kunciCache)
+    if (simpan) {
+      const ttl = simpan.hasil.ok ? CACHE_CEK_MS : CACHE_CEK_GAGAL_MS
+      if (now - simpan.at < ttl) return simpan.hasil
+    }
+  }
+
+  const simpanCache = (hasil: MasterCookieCheck): MasterCookieCheck => {
+    if (kunciCache) cacheCek.set(kunciCache, { at: now, hasil })
+    return hasil
+  }
 
   try {
     const res = await fetch(`${NEXABOT_BASE}/api/v1/credits`, {
@@ -228,47 +249,52 @@ export async function checkMasterCookie(
       signal: AbortSignal.timeout(timeoutMs),
     })
     if (res.status === 401 || res.status === 403) {
-      return {
+      return simpanCache({
         ...KOSONG,
         status: res.status,
         error: 'Cookie sesi ditolak / kedaluwarsa — login ulang di nexabot.id lalu paste cookie baru',
-      }
+      })
     }
     if (!res.ok) {
-      return {
+      return simpanCache({
         ...KOSONG,
         status: res.status,
         transient: res.status === 408 || res.status === 429 || res.status >= 500,
         error: `Cek sesi gagal: HTTP ${res.status}`,
-      }
+      })
     }
 
     const raw = await res.json().catch(() => null) as any
     if (!raw || raw.ok === false) {
-      return { ...KOSONG, status: res.status, error: (raw as any)?.error || 'Respons sesi tidak dikenali' }
+      return simpanCache({ ...KOSONG, status: res.status, error: (raw as any)?.error || 'Respons sesi tidak dikenali' })
     }
 
-    const body = raw?.data && typeof raw.data === 'object' ? { ...raw, ...raw.data } : raw
-    const unlimitedFlag = pickBool(body, /^(is_?)?unlimited(_active|_access)?$/i)
-    const plan = pickString(body, /^(plan|plan_name|package|package_name|subscription|subscription_type|tier|product)$/i)
-
-    return {
+    // Parser bersama server/klien: snake_case lama + camelCase live +
+    // premium_credit{balance,active,until} dari docs publik. Lihat
+    // shared/nexabotCreditsStatus.ts.
+    const status = parseNexabotCreditsStatus(raw, now)
+    return simpanCache({
       ok: true,
-      active: true,
-      unlimited: unlimitedFlag === true || /unlimited/i.test(plan || ''),
-      plan,
-      until: pickString(body, /(unlimited_until|expire[sd]?_at|expiry|valid_until|active_until|end_date|until)$/i),
-      balance: pickNumber(body, /^(credit|credits|balance|remaining_credits|credit_balance)$/i),
-      email: pickString(body, /^(email|mail)$/i),
-      telegram_id: pickString(body, /^(telegram_id|telegram_?user_?id|user_id)$/i),
+      active: !status.expired,
+      unlimited: status.unlimited,
+      plan: status.plan,
+      until: status.until,
+      balance: status.balance,
+      email: status.email,
+      telegram_id: status.telegramId,
       status: res.status,
-    }
+      expired: status.expired,
+      premium_balance: status.premiumBalance,
+      premium_active: status.premiumActive,
+      premium_until: status.premiumUntil,
+      response_keys: status.responseKeys,
+    })
   } catch (err: any) {
     const timeout = err?.name === 'TimeoutError' || err?.name === 'AbortError'
-    return {
+    return simpanCache({
       ...KOSONG,
       transient: true,
       error: timeout ? 'Cek sesi timeout — upstream tidak menjawab' : `Cek sesi gagal: ${err?.message || err}`,
-    }
+    })
   }
 }

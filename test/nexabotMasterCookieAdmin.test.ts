@@ -65,7 +65,7 @@ const upstream = http.createServer((req, res) => {
           credits: 12.5,
           unlimited: true,
           plan: 'Unlimited Bulanan',
-          expires_at: '2026-12-01T00:00:00Z',
+          expires_at: '2027-12-01T00:00:00Z',
         },
       }))
       return
@@ -281,7 +281,7 @@ test('Cek Limit & Status membaca /api/v1/credits dengan cookie tersimpan', async
   assert.equal(hasil.active, true)
   assert.equal(hasil.unlimited, true)
   assert.equal(hasil.plan, 'Unlimited Bulanan')
-  assert.equal(hasil.until, '2026-12-01T00:00:00Z')
+  assert.equal(hasil.until, '2027-12-01T00:00:00Z')
   assert.equal(hasil.balance, 12.5)
   assert.equal(hasil.email, 'ops@nexabot.test')
   assert.equal(hasil.telegram_id, '998877')

@@ -16,6 +16,7 @@ import { cleanupPathLabel, type CleanupVia } from './watermark-labels.js'
 import { buildVoicePayload, DEFAULT_VOICE_SETTINGS, type VoiceFacets, type VoiceSettings } from './voiceGenerator.js'
 import { normalizeOmniR2vPayload } from '../../shared/nexabotOmniR2v.js'
 import { premiumBetaModel } from '../../shared/premiumBetaSpec.js'
+import { parseNexabotCreditsStatus } from '../../shared/nexabotCreditsStatus.js'
 
 const NEXABOT_BASE = '/api/public/nexabot'
 
@@ -501,6 +502,12 @@ export interface NexabotSessionInfo {
   balance: number | null
   telegramId: string | null
   email: string | null
+  /** Masa berlaku paket terbaca sudah lewat. */
+  expired?: boolean
+  /** Premium Credit dari respons credits bila upstream menyertakannya. */
+  premiumBalance?: number | null
+  premiumActive?: boolean | null
+  premiumUntil?: string | null
   error?: string
   /**
    * true kalau probe gagal karena gateway ARKX Nxbot (timeout / 429 / 5xx) — sesi
@@ -517,52 +524,11 @@ const EMPTY_SESSION: NexabotSessionInfo = {
   transient: false, status: null,
 }
 
-/** Cari nilai pertama di objek bersarang yang key-nya cocok dengan regex. */
-function findDeep(
-  obj: any,
-  test: (key: string, value: any) => boolean,
-  depth = 0
-): any {
-  if (!obj || typeof obj !== 'object' || depth > 5) return undefined
-  for (const [k, v] of Object.entries(obj)) {
-    if (test(k, v)) return v
-  }
-  for (const v of Object.values(obj)) {
-    if (v && typeof v === 'object') {
-      const r = findDeep(v, test, depth + 1)
-      if (r !== undefined) return r
-    }
-  }
-  return undefined
-}
-
-function pickString(obj: any, re: RegExp): string | null {
-  const v = findDeep(obj, (k, val) => re.test(k) && (typeof val === 'string' || typeof val === 'number'))
-  return v != null && v !== '' ? String(v) : null
-}
-
-function pickNumber(obj: any, re: RegExp): number | null {
-  const v = findDeep(obj, (k, val) =>
-    re.test(k) && (typeof val === 'number' || (typeof val === 'string' && /^-?\d+(\.\d+)?$/.test(val.trim())))
-  )
-  if (v == null) return null
-  const n = Number(v)
-  return Number.isFinite(n) ? n : null
-}
-
-function pickBool(obj: any, re: RegExp): boolean | null {
-  const v = findDeep(obj, (k, val) => re.test(k) && (typeof val === 'boolean' || val === 0 || val === 1))
-  if (typeof v === 'boolean') return v
-  if (v === 1) return true
-  if (v === 0) return false
-  return null
-}
-
 /**
  * Probe status sesi cookie lewat proxy `/session` (upstream GET /api/v1/credits).
- * Parsing bersifat heuristik karena bentuk respons web ARKX Nxbot bisa berubah;
- * kalau tidak ada field yang dikenali, `active` tetap true tapi `unlimited`
- * false supaya UI jujur menampilkan "belum terverifikasi".
+ * Parsing memakai parser bersama yang defensif karena bentuk respons web
+ * ARKX Nxbot bisa berubah; kalau tidak ada field yang dikenali, `active`
+ * tetap true tapi `unlimited` false supaya UI jujur "belum terverifikasi".
  */
 export async function checkNexabotSession(cookies: string, opts: NexabotProbeOptions = {}): Promise<NexabotSessionInfo> {
   const timeoutMs = opts.timeoutMs ?? NEXABOT_PROBE_TIMEOUT_MS
@@ -609,38 +575,27 @@ export async function checkNexabotSession(cookies: string, opts: NexabotProbeOpt
       return { ...EMPTY_SESSION, error: raw?.error || 'Respons sesi tidak dikenali' }
     }
 
-    // Gabungkan wrapper {data:{...}} ke level atas agar pencarian lebih luas.
-    const body = raw?.data && typeof raw.data === 'object' ? { ...raw, ...raw.data } : raw
-
-    const unlimitedFlag = pickBool(body, /^(is_?)?unlimited(_active|_access)?$/i)
-    const plan = pickString(body, /^(plan|plan_name|package|package_name|subscription|subscription_type|tier|product)$/i)
-    const until = pickString(body, /(unlimited_until|expire[sd]?_at|expiry|valid_until|active_until|end_date|until)$/i)
-    const balance = pickNumber(body, /^(credit|credits|balance|remaining_credits|credit_balance)$/i)
-    const telegramId = pickString(body, /^(telegram_id|telegram_?user_?id|user_id)$/i)
-    const email = pickString(body, /^(email|mail)$/i)
-
-    let untilMs: number | null = null
-    if (until) {
-      const t = Date.parse(until)
-      untilMs = Number.isNaN(t) ? null : t
-    }
-    const expiredByDate = untilMs != null && untilMs < Date.now()
-    const planLooksUnlimited = !!plan && /unlimited/i.test(plan)
-    const unlimited = !expiredByDate && (
-      unlimitedFlag === true || planLooksUnlimited || (untilMs != null && unlimitedFlag !== false)
-    )
+    // Parser bersama server/klien (shared/nexabotCreditsStatus.ts):
+    // snake_case lama + camelCase live + premium_credit{balance,active,until}.
+    // Field tak dikenal dibiarkan null; `active` tetap true selama masa
+    // berlaku paket belum terbaca lewat, supaya UI jujur "belum terverifikasi".
+    const status = parseNexabotCreditsStatus(raw)
 
     return {
       ok: true,
-      active: !expiredByDate,
-      unlimited,
-      plan,
-      until,
-      untilMs,
-      balance,
-      telegramId,
-      email,
-      error: expiredByDate ? 'Masa berlaku paket sudah berakhir' : undefined,
+      active: !status.expired,
+      unlimited: status.unlimited,
+      plan: status.plan,
+      until: status.until,
+      untilMs: status.untilMs,
+      balance: status.balance,
+      telegramId: status.telegramId,
+      email: status.email,
+      expired: status.expired,
+      premiumBalance: status.premiumBalance,
+      premiumActive: status.premiumActive,
+      premiumUntil: status.premiumUntil,
+      error: status.expired ? 'Masa berlaku paket sudah berakhir' : undefined,
       transient: false,
       status: res.status,
     }

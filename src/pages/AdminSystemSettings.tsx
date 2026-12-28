@@ -221,6 +221,11 @@ interface MasterCookieCheck {
   email: string | null
   telegram_id: string | null
   status: number | null
+  expired?: boolean
+  premium_balance?: number | null
+  premium_active?: boolean | null
+  premium_until?: string | null
+  response_keys?: string[]
   transient?: boolean
   error?: string
 }
@@ -588,6 +593,61 @@ function formatUntilPremium(until: number): string {
   })
 }
 
+interface PoolAccountStatusView {
+  id: string
+  label: string
+  legacy: boolean
+  pinned: boolean
+  session: {
+    ok: boolean
+    active: boolean
+    unlimited: boolean
+    expired: boolean
+    plan: string | null
+    until: string | null
+    balance: number | null
+    premium_balance: number | null
+    premium_active: boolean | null
+    premium_until: string | null
+    response_keys: string[]
+    transient: boolean
+    status: number | null
+    error: string | null
+  }
+  premium: {
+    state: PremiumAccessAccountView['state']
+    balance: number | null
+    until: number | null
+    ringkas: string
+  } | null
+}
+
+function formatSaldoKredit(balance: number): string {
+  return balance.toLocaleString('id-ID', { maximumFractionDigits: 2 })
+}
+
+/** Tanggal masa berlaku (ISO/epoch/teks) -> format id-ID; teks tak dikenal apa adanya. */
+function formatUntilTeks(until: string | null | undefined): string | null {
+  if (!until) return null
+  const t = Date.parse(until)
+  if (Number.isNaN(t)) return until
+  return new Date(t).toLocaleString('id-ID', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  })
+}
+
+/** Email akun pool cukup dikenali dari awalan + domain; nilai penuh tidak perlu tampil. */
+function samarkanEmail(email: string | null | undefined): string | null {
+  if (!email) return null
+  const [lokal, domain] = email.split('@')
+  if (!domain) return email
+  return `${lokal.slice(0, 2)}•••@${domain}`
+}
+
 interface PoolCheckView {
   ok: boolean
   transient?: boolean
@@ -617,6 +677,7 @@ function NexabotAccountPoolSection({
   const [premiumAccount, setPremiumAccount] = useState<PremiumAccountView | null>(null)
   const [savingPremium, setSavingPremium] = useState(false)
   const [premiumStatus, setPremiumStatus] = useState<PremiumAccessAccountView[] | null>(null)
+  const [poolStatus, setPoolStatus] = useState<PoolAccountStatusView[] | null>(null)
   const [premiumStatusLoading, setPremiumStatusLoading] = useState(false)
   const [premiumStatusError, setPremiumStatusError] = useState<string | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
@@ -640,32 +701,48 @@ function NexabotAccountPoolSection({
 
   useEffect(() => { fetchAccounts() }, [fetchAccounts, refreshSignal])
 
-  // Status Premium Credit per akun ber-cookie: dimuat terpisah supaya panel
-  // tidak menunggu cek upstream; kegagalannya tidak menggagalkan daftar akun.
-  const fetchPremiumStatus = useCallback(async (segar = false) => {
-    if (!token) { setPremiumStatusLoading(false); setPremiumStatusError('Status Premium Credit gagal dimuat: sesi login tidak tersedia.'); return }
+  // Status paket Unlimited, kredit biasa, dan Premium Credit semua akun
+  // ber-cookie sekaligus: dimuat terpisah supaya panel tidak menunggu cek
+  // upstream; kegagalannya tidak menggagalkan daftar akun. Satu endpoint
+  // terpadu (/master-accounts/status), satu tombol Refresh untuk semuanya.
+  const fetchPoolStatus = useCallback(async (segar = false) => {
+    if (!token) { setPremiumStatusLoading(false); setPremiumStatusError('Status paket & kredit gagal dimuat: sesi login tidak tersedia.'); return }
     setPremiumStatusLoading(true)
     try {
       const res = await fetch(
-        `/api/admin/nexabot/premium-account/status${segar ? '?refresh=1' : ''}`,
+        `/api/admin/nexabot/master-accounts/status${segar ? '?refresh=1' : ''}`,
         { headers: { Authorization: `Bearer ${token}` } },
       )
       const data = await res.json().catch(() => null)
       if (res.ok && Array.isArray(data?.accounts)) {
-        setPremiumStatus(data.accounts)
+        const statusAkun = data.accounts as PoolAccountStatusView[]
+        setPoolStatus(statusAkun)
+        // Pemilih pin Premium Credit tetap memakai bentuk status premium lama.
+        setPremiumStatus(statusAkun
+          .filter((a) => a.premium)
+          .map((a) => ({
+            id: a.id,
+            label: a.label,
+            legacy: a.legacy,
+            pinned: a.pinned,
+            state: a.premium!.state,
+            balance: a.premium!.balance,
+            until: a.premium!.until,
+            ringkas: a.premium!.ringkas,
+          })))
         setPremiumStatusError(null)
         if (data.premium_account) setPremiumAccount(data.premium_account)
       } else {
-        setPremiumStatusError(data?.error || 'Gagal memuat status Premium Credit per akun')
+        setPremiumStatusError(data?.error || 'Gagal memuat status paket & kredit per akun')
       }
     } catch {
-      setPremiumStatusError('Gagal memuat status Premium Credit per akun')
+      setPremiumStatusError('Gagal memuat status paket & kredit per akun')
     } finally {
       setPremiumStatusLoading(false)
     }
   }, [token])
 
-  useEffect(() => { fetchPremiumStatus() }, [fetchPremiumStatus, refreshSignal])
+  useEffect(() => { fetchPoolStatus() }, [fetchPoolStatus, refreshSignal])
 
   const handleAdd = async () => {
     if (!token || saving) return
@@ -687,6 +764,7 @@ function NexabotAccountPoolSection({
         setApiKey('')
         setCookie('')
         setAccounts(Array.isArray(data.accounts) ? data.accounts : [])
+        fetchPoolStatus(true)
       } else {
         addToast(data.error || 'Gagal menambah akun', 'error')
       }
@@ -715,6 +793,7 @@ function NexabotAccountPoolSection({
           delete next[akun.id]
           return next
         })
+        fetchPoolStatus(true)
       } else {
         addToast(data.error || 'Gagal menghapus akun', 'error')
       }
@@ -738,16 +817,30 @@ function NexabotAccountPoolSection({
         const check = data.check as any
         const hasil: PoolCheckView = data.kind === 'cookie'
           ? {
-              ok: !!check.ok,
+              ok: !!check.ok && !check.expired,
               transient: !!check.transient,
               text: check.ok
-                ? check.unlimited
-                  ? 'Sesi valid — Unlimited aktif'
-                  : 'Sesi valid, tapi Unlimited tidak terdeteksi'
+                ? check.expired
+                  ? 'Sesi valid — paket kedaluwarsa'
+                  : check.unlimited
+                    ? 'Sesi valid — Unlimited aktif'
+                    : 'Sesi valid, tapi Unlimited tidak terdeteksi'
                 : check.transient
                   ? 'Cek gagal sementara'
                   : 'Sesi ditolak',
-              detail: check.error || [check.plan, check.until, check.email].filter(Boolean).join(' · ') || undefined,
+              detail: [
+                check.plan ? `Paket: ${check.plan}` : null,
+                check.until ? `${check.expired ? 'berakhir' : 'berlaku s.d.'} ${formatUntilTeks(check.until)}` : null,
+                check.balance != null ? `Kredit: ${formatSaldoKredit(check.balance)} cr` : null,
+                check.premium_balance != null
+                  ? `Premium Credit: ${formatSaldoPremium(check.premium_balance)} kredit${check.premium_active ? ' (aktif)' : ''}`
+                  : null,
+                samarkanEmail(check.email),
+                check.error,
+                check.ok && !check.unlimited && Array.isArray(check.response_keys) && check.response_keys.length > 0
+                  ? `Field respons: ${check.response_keys.join(', ')}`
+                  : null,
+              ].filter(Boolean).join(' · ') || undefined,
             }
           : {
               ok: !!check.valid,
@@ -779,7 +872,7 @@ function NexabotAccountPoolSection({
       if (res.ok) {
         setPremiumAccount(data.premium_account ?? null)
         setAccounts(Array.isArray(data.accounts) ? data.accounts : accounts)
-        fetchPremiumStatus()
+        fetchPoolStatus()
         addToast(
           data.premium_account?.label
             ? `Akun Premium Credit: "${data.premium_account.label}"`
@@ -850,66 +943,99 @@ function NexabotAccountPoolSection({
 
           <div className="mt-3 border-t border-amber-500/20 pt-2.5">
             <div className="flex items-center gap-2">
-              <span className="text-[11px] font-medium">Status Premium Credit per akun</span>
+              <span className="text-[11px] font-medium">Status paket, kredit &amp; Premium Credit per akun</span>
               <Button
                 size="sm"
                 variant="outline"
                 className="ml-auto"
-                onClick={() => fetchPremiumStatus(true)}
+                onClick={() => fetchPoolStatus(true)}
                 disabled={premiumStatusLoading}
               >
                 <RefreshCw className={`h-3.5 w-3.5 mr-1.5 ${premiumStatusLoading ? 'animate-spin' : ''}`} />
                 {premiumStatusLoading ? 'Mengecek…' : 'Refresh status'}
               </Button>
             </div>
-            {premiumStatus === null && premiumStatusLoading ? (
-              <div className="mt-2 text-[11px] text-muted-foreground">Mengecek Premium Credit tiap akun…</div>
-            ) : premiumStatusError && !premiumStatus ? (
+            {poolStatus === null && premiumStatusLoading ? (
+              <div className="mt-2 text-[11px] text-muted-foreground">Mengecek paket &amp; kredit tiap akun…</div>
+            ) : premiumStatusError && !poolStatus ? (
               <div className="mt-2 text-[11px] text-amber-300">{premiumStatusError}</div>
-            ) : premiumStatus && premiumStatus.length === 0 ? (
+            ) : poolStatus && poolStatus.length === 0 ? (
               <div className="mt-2 text-[11px] text-muted-foreground">Belum ada akun server ber-cookie.</div>
-            ) : premiumStatus ? (
+            ) : poolStatus ? (
               <ul className="mt-2 space-y-1.5">
-                {premiumStatus.map((st) => (
-                  <li
-                    key={st.id}
-                    className={`flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border px-2.5 py-1.5 text-[11px] ${
-                      st.state === 'aktif'
-                        ? 'border-emerald-500/30 bg-emerald-500/10'
-                        : 'border-border bg-card/40'
-                    }`}
-                  >
-                    <span className="font-medium">{st.label}</span>
-                    {st.legacy && <span className="text-muted-foreground">(akun utama)</span>}
-                    {st.pinned && (
-                      <span className="rounded-full border border-amber-500/40 bg-amber-500/15 px-1.5 py-px text-[10px] text-amber-300">
-                        ter-pin
-                      </span>
-                    )}
-                    <span
-                      className={`inline-flex items-center gap-1 rounded-full border px-1.5 py-px text-[10px] ${
-                        st.state === 'aktif'
-                          ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
-                          : st.state === 'ditolak' || st.state === 'tidak-aktif'
-                            ? 'border-red-500/30 bg-red-500/10 text-red-300'
-                            : 'border-amber-500/30 bg-amber-500/10 text-amber-300'
+                {poolStatus.map((st) => {
+                  const sesi = st.session
+                  const premium = st.premium
+                  const badgePaket = !sesi.ok
+                    ? sesi.transient
+                      ? { teks: 'Gagal cek sesi', kelas: 'border-amber-500/30 bg-amber-500/10 text-amber-300' }
+                      : { teks: 'Sesi ditolak', kelas: 'border-red-500/30 bg-red-500/10 text-red-300' }
+                    : sesi.expired
+                      ? { teks: 'Paket kedaluwarsa', kelas: 'border-red-500/30 bg-red-500/10 text-red-300' }
+                      : sesi.unlimited
+                        ? { teks: 'Unlimited aktif', kelas: 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300' }
+                        : { teks: 'Unlimited tidak terdeteksi', kelas: 'border-amber-500/30 bg-amber-500/10 text-amber-300' }
+                  return (
+                    <li
+                      key={st.id}
+                      className={`flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border px-2.5 py-1.5 text-[11px] ${
+                        sesi.unlimited
+                          ? 'border-emerald-500/30 bg-emerald-500/10'
+                          : 'border-border bg-card/40'
                       }`}
                     >
-                      {st.state === 'aktif' && <CheckCircle className="h-3 w-3" />}
-                      {PREMIUM_STATE_LABEL[st.state]}
-                      {st.balance != null && ` · ${formatSaldoPremium(st.balance)} kredit`}
-                    </span>
-                    {st.until != null && (
-                      <span className="text-muted-foreground">aktif s.d. {formatUntilPremium(st.until)}</span>
-                    )}
-                    {st.state !== 'aktif' && st.ringkas && (
-                      <span className="text-muted-foreground">{st.ringkas}</span>
-                    )}
-                  </li>
-                ))}
+                      <span className="font-medium">{st.label}</span>
+                      {st.legacy && <span className="text-muted-foreground">(akun utama)</span>}
+                      {st.pinned && (
+                        <span className="rounded-full border border-amber-500/40 bg-amber-500/15 px-1.5 py-px text-[10px] text-amber-300">
+                          ter-pin
+                        </span>
+                      )}
+                      <span className={`inline-flex items-center gap-1 rounded-full border px-1.5 py-px text-[10px] ${badgePaket.kelas}`}>
+                        {sesi.unlimited && <CheckCircle className="h-3 w-3" />}
+                        {badgePaket.teks}
+                      </span>
+                      {sesi.plan && <span className="text-muted-foreground">Paket: {sesi.plan}</span>}
+                      {sesi.until && (
+                        <span className="text-muted-foreground">
+                          {sesi.expired ? 'berakhir' : 'berlaku s.d.'} {formatUntilTeks(sesi.until)}
+                        </span>
+                      )}
+                      <span className="text-muted-foreground">
+                        Kredit: {sesi.balance != null ? `${formatSaldoKredit(sesi.balance)} cr` : 'tidak terbaca'}
+                      </span>
+                      {premium && (
+                        <span
+                          className={`inline-flex items-center gap-1 rounded-full border px-1.5 py-px text-[10px] ${
+                            premium.state === 'aktif'
+                              ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300'
+                              : premium.state === 'ditolak' || premium.state === 'tidak-aktif'
+                                ? 'border-red-500/30 bg-red-500/10 text-red-300'
+                                : 'border-amber-500/30 bg-amber-500/10 text-amber-300'
+                          }`}
+                        >
+                          {premium.state === 'aktif' && <CheckCircle className="h-3 w-3" />}
+                          {PREMIUM_STATE_LABEL[premium.state]}
+                          {premium.balance != null && ` · ${formatSaldoPremium(premium.balance)} kredit`}
+                        </span>
+                      )}
+                      {premium?.until != null && (
+                        <span className="text-muted-foreground">Premium s.d. {formatUntilPremium(premium.until)}</span>
+                      )}
+                      {!sesi.ok && sesi.error && (
+                        <span className="text-muted-foreground">{sesi.error}</span>
+                      )}
+                      {sesi.ok && !sesi.unlimited && sesi.response_keys.length > 0 && (
+                        <span className="w-full text-[10px] text-muted-foreground/80">
+                          Field respons upstream: {sesi.response_keys.join(', ')}
+                        </span>
+                      )}
+                    </li>
+                  )
+                })}
               </ul>
             ) : null}
-            {premiumStatusError && premiumStatus && (
+            {premiumStatusError && poolStatus && (
               <div className="mt-1.5 text-[11px] text-amber-300">{premiumStatusError} (menampilkan hasil cek terakhir)</div>
             )}
           </div>
@@ -3846,6 +3972,11 @@ export default function AdminSystemSettings() {
                       <CheckCircle className="h-3 w-3" />
                       Unlimited aktif
                     </span>
+                  ) : mcCheck.ok && mcCheck.expired ? (
+                    <span className="inline-flex items-center gap-1.5 rounded-full bg-red-500/10 border border-red-500/30 px-2.5 py-0.5 text-[11px] text-red-400">
+                      <AlertTriangle className="h-3 w-3" />
+                      Paket kedaluwarsa
+                    </span>
                   ) : mcCheck.ok ? (
                     <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-500/10 border border-amber-500/30 px-2.5 py-0.5 text-[11px] text-amber-400">
                       <AlertTriangle className="h-3 w-3" />
@@ -3870,7 +4001,7 @@ export default function AdminSystemSettings() {
                   </div>
                   <div className="flex justify-between gap-2 border-b border-border/60 py-1">
                     <span className="text-muted-foreground">Berlaku sampai</span>
-                    <span className="font-medium">{mcCheck.until || 'tidak terverifikasi'}</span>
+                    <span className="font-medium">{formatUntilTeks(mcCheck.until) || 'tidak terverifikasi'}</span>
                   </div>
                   <div className="flex justify-between gap-2 border-b border-border/60 py-1">
                     <span className="text-muted-foreground">Saldo kredit</span>
@@ -3882,13 +4013,21 @@ export default function AdminSystemSettings() {
                   </div>
                   <div className="flex justify-between gap-2 border-b border-border/60 py-1">
                     <span className="text-muted-foreground">Email</span>
-                    <span className="font-medium truncate" title={mcCheck.email || undefined}>
-                      {mcCheck.email || 'tidak terverifikasi'}
+                    <span className="font-medium truncate">
+                      {samarkanEmail(mcCheck.email) || 'tidak terverifikasi'}
                     </span>
                   </div>
                   <div className="flex justify-between gap-2 border-b border-border/60 py-1">
                     <span className="text-muted-foreground">Telegram ID</span>
                     <span className="font-medium">{mcCheck.telegram_id || 'tidak terverifikasi'}</span>
+                  </div>
+                  <div className="flex justify-between gap-2 border-b border-border/60 py-1">
+                    <span className="text-muted-foreground">Premium Credit</span>
+                    <span className="font-medium">
+                      {mcCheck.premium_balance != null
+                        ? `${formatSaldoPremium(mcCheck.premium_balance)} kredit${mcCheck.premium_active ? ' (aktif)' : ''}`
+                        : 'tidak terverifikasi'}
+                    </span>
                   </div>
                   <div className="flex justify-between gap-2 border-b border-border/60 py-1">
                     <span className="text-muted-foreground">HTTP</span>
@@ -3899,6 +4038,9 @@ export default function AdminSystemSettings() {
                 <div className="mt-2 text-[11px] text-muted-foreground leading-relaxed">
                   Field yang tidak dikenali bentuk responsnya ditandai “tidak terverifikasi” — itu bukan
                   berarti sesi mati. Cek ulang setelah beberapa saat kalau hasilnya gagal sementara.
+                  {mcCheck.ok && !mcCheck.unlimited && mcCheck.response_keys && mcCheck.response_keys.length > 0 && (
+                    <> Field respons upstream: {mcCheck.response_keys.join(', ')}.</>
+                  )}
                 </div>
               </div>
             )}
