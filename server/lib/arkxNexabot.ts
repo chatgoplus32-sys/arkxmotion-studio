@@ -38,6 +38,7 @@ import { bersihkanTandaCookie, cookieSedangDitolak, tandaiCookieDitolak } from '
 import { getNexabotSubmitQueueConfig } from './nexabotQueueSettings.js'
 import { isNexabotStockEmptyText, logNexabotAkunKosong, logNexabotKreditKosong, logNexabotSemuaSibuk } from './nexabotStock.js'
 import { normalizeOmniR2vPayload } from '../../shared/nexabotOmniR2v.js'
+import { omniExtendPromptOrDefault } from '../../shared/nexabotOmniExtend.js'
 import { siapkanPayloadOmniR2v } from './nexabotOmniR2vTrim.js'
 
 function nexabotBase(): string {
@@ -241,7 +242,16 @@ function validateOmniFlash(body: Record<string, unknown>, maksPrompt = 10_000): 
   // (scene 12.000 + sisipan worker) — prompt tidak dipotong diam-diam,
   // yang melebihi batas ditolak eksplisit. Mode r2v tetap dikunci
   // kontrak bersama 10.000 di normalizeOmniR2vPayload.
-  const prompt = promptOf(body, maksPrompt)
+  // Pengecualian satu-satunya: prompt Extend boleh kosong dari sisi
+  // member (UI menjanjikan "boleh dikosongkan"), jadi yang kosong diganti
+  // prompt kelanjutan bawaan bersama — payload antrean/upstream tidak
+  // pernah kosong. Prompt Extend yang kepanjangan tetap ditolak, bukan
+  // diganti diam-diam; mode lain prompt kosong tetap ditolak.
+  const promptMentah = typeof body.prompt === 'string' ? body.prompt.trim() : ''
+  if (promptMentah.length > maksPrompt) {
+    return bad(`prompt wajib diisi untuk omni_flash (maks ${maksPrompt} karakter).`)
+  }
+  const prompt = mode === 'extend' ? omniExtendPromptOrDefault(promptMentah) : promptMentah
   if (!prompt) return bad(`prompt wajib diisi untuk omni_flash (maks ${maksPrompt} karakter).`)
   const media = parseMedia(body)
   if ('error' in media) return bad(media.error)

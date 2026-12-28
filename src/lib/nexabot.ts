@@ -15,6 +15,7 @@ import {
 import { cleanupPathLabel, type CleanupVia } from './watermark-labels.js'
 import { buildVoicePayload, DEFAULT_VOICE_SETTINGS, type VoiceFacets, type VoiceSettings } from './voiceGenerator.js'
 import { normalizeOmniR2vPayload } from '../../shared/nexabotOmniR2v.js'
+import { omniExtendPromptOrDefault } from '../../shared/nexabotOmniExtend.js'
 import { premiumBetaModel } from '../../shared/premiumBetaSpec.js'
 import { parseNexabotCreditsStatus } from '../../shared/nexabotCreditsStatus.js'
 
@@ -808,11 +809,17 @@ export async function submitNexabot(
     : null
   if (r2v && 'error' in r2v) throw new Error(r2v.error)
 
+  // Prompt Extend boleh kosong di UI, tapi tidak boleh kosong ke upstream:
+  // ganti dengan prompt kelanjutan bawaan bersama (mode lain apa adanya —
+  // prompt kosong di mode lain tetap urusan validasi pemanggil/upstream).
+  const promptKirim = params.mode === 'extend'
+    ? omniExtendPromptOrDefault(params.prompt)
+    : params.prompt
   const body: Record<string, any> = r2v && r2v.ok
     ? { ...r2v.payload }
     : {
         mode: params.mode,
-        prompt: params.prompt,
+        prompt: promptKirim,
       }
   if (!r2v) {
     if (params.ratio !== undefined) body.ratio = params.ratio
@@ -849,7 +856,7 @@ export async function submitNexabot(
   // Mode API key → /submit (pay-as-you-go: 0,3 cr/video Omni Flash 1.2,
   // 0,2 cr Omni Lama 10s, 0,15 cr request non-video).
   const endpoint = session ? `${NEXABOT_BASE}/generate` : `${NEXABOT_BASE}/submit`
-  console.log(`[nexabot] Submit ${params.mode} via ${session ? 'session(cookie)' : 'api-key'}: ${params.prompt.slice(0, 50)}...`)
+  console.log(`[nexabot] Submit ${params.mode} via ${session ? 'session(cookie)' : 'api-key'}: ${promptKirim.slice(0, 50)}...`)
 
   const attempts = Math.max(1, maxAttempts)
   // Loop TIDAK dibatasi `attempts`: 429 dari antrean relay boleh diulang selama
