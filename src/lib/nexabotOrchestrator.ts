@@ -45,21 +45,43 @@ export async function fetchOrchestratorCapability(signal?: AbortSignal): Promise
 }
 
 /**
+ * Error enqueue yang berarti payload ditolak validasi server (400/422):
+ * payload yang sama TIDAK boleh disubmit ulang lewat relay lama (itu
+ * membypass antrean + validasi server) — halaman harus melempar error ini
+ * supaya tiket saldonya direfund catch luar. Error transient lain
+ * (jaringan, 5xx selain 503 yang sudah jadi `null`) tetap boleh fallback.
+ */
+export function isOrchestratorEnqueueValidationError(error: unknown): boolean {
+  const status = (error as { status?: unknown } | null)?.status
+  return status === 400 || status === 422
+}
+
+/**
  * Masukkan job ke antrean global. `null` berarti orchestrator belum aktif dan
- * halaman harus memakai relay lama. Error lain dilempar.
+ * halaman harus memakai relay lama. Error lain dilempar sebagai
+ * OrchestratorHttpError yang membawa status HTTP (0 = gagal jaringan),
+ * supaya pemanggil bisa membedakan penolakan validasi (400/422, jangan
+ * fallback) dari kegagalan transient (boleh fallback ke relay lama).
  */
 export async function enqueueOrchestratorJob(
   token: string,
   input: { model: string; payload: unknown; chargeUsageId?: number },
 ): Promise<{ jobId: number; created: boolean } | null> {
-  const res = await fetch('/api/nexabot/activity', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-    body: JSON.stringify(input),
-  })
+  let res: Response
+  try {
+    res = await fetch('/api/nexabot/activity', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify(input),
+    })
+  } catch {
+    throw new OrchestratorHttpError('Tidak bisa terhubung ke server', 0)
+  }
   if (res.status === 503) return null
   const data = await readJson(res)
-  if (!res.ok) throw new Error(data?.error || `Gagal mengantre (HTTP ${res.status})`)
+  if (!res.ok) {
+    throw new OrchestratorHttpError(data?.error || `Gagal mengantre (HTTP ${res.status})`, res.status)
+  }
   return { jobId: Number(data.jobId), created: data.created === true }
 }
 

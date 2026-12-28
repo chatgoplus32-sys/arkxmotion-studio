@@ -23,6 +23,7 @@ import {
   omniNxbotValidate,
   omniNxbotValueFor,
 } from '../src/lib/omniflashNxbot.ts'
+import { OMNI_EXTEND_DEFAULT_PROMPT } from '../shared/nexabotOmniExtend.ts'
 import {
   MODEL_NEXABOT_DI_SEMBUNYIKAN_SEMENTARA,
   PROVIDER_MODELS,
@@ -138,6 +139,9 @@ test('payload estafet Omni Flash 1.2: marker omni_flash, tanpa durasi r2v / reso
   assert.equal(extend.resolution, undefined, 'extend: resolution tidak dikirim (selalu 1080p upstream)')
   assert.equal(extend.aspect_ratio, undefined, 'rasio di luar 16:9/9:16 tidak dikirim')
   assert.equal(extend.duration, 10)
+  // Prompt Extend boleh kosong di UI, tapi payload estafet tidak boleh:
+  // kosong diganti prompt kelanjutan bawaan (insiden 29 Des 2026).
+  assert.equal(extend.prompt, OMNI_EXTEND_DEFAULT_PROMPT)
   assert.deepEqual(extend.media, ['data:video/mp4;base64,AAA'])
 
   assert.equal(isOmniFlashEstafetPayload(extend), true)

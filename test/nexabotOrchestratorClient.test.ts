@@ -106,6 +106,60 @@ test('runOrchestratedNexabotJob: fallback saat 503, lalu onEnqueued sekali saat 
   assert.equal(enqueued, 1)
 })
 
+test('enqueue ditolak validasi (400/422): error membawa status dan ditandai jangan fallback', async () => {
+  for (const status of [400, 422]) {
+    responder = () => json({ error: 'prompt wajib diisi untuk omni_flash (maks 10000 karakter).' }, status)
+    await assert.rejects(
+      () => client.enqueueOrchestratorJob('tok', { model: 'nb:extend', payload: { mode: 'extend', prompt: '' } }),
+      (error: any) => {
+        assert.equal(error.status, status, 'status HTTP harus ikut di error enqueue')
+        assert.equal(error.name, 'OrchestratorHttpError')
+        assert.match(error.message, /prompt wajib diisi/)
+        assert.equal(client.isOrchestratorEnqueueValidationError(error), true)
+        return true
+      },
+    )
+  }
+  // runOrchestratedNexabotJob meneruskan penolakan itu (bukan null/fallback)
+  // dan onEnqueued tidak dipanggil: tiket saldo tetap dipegang halaman.
+  responder = () => json({ error: 'payload tidak valid' }, 400)
+  let enqueued = 0
+  await assert.rejects(
+    () => client.runOrchestratedNexabotJob({
+      token: 'tok', model: 'nb:extend', payload: {}, chargeUsageId: 1, onEnqueued: () => enqueued++,
+    }),
+    (error: any) => client.isOrchestratorEnqueueValidationError(error),
+  )
+  assert.equal(enqueued, 0)
+})
+
+test('enqueue gagal transient (500/jaringan): status terbawa, bukan error validasi', async () => {
+  responder = () => json({ error: 'server sibuk' }, 500)
+  await assert.rejects(
+    () => client.enqueueOrchestratorJob('tok', { model: 'music', payload: {} }),
+    (error: any) => {
+      assert.equal(error.status, 500)
+      assert.equal(client.isOrchestratorEnqueueValidationError(error), false, '500 tetap boleh fallback relay lama')
+      return true
+    },
+  )
+
+  const fetchMock = globalThis.fetch
+  globalThis.fetch = (async () => { throw new TypeError('Failed to fetch') }) as typeof fetch
+  try {
+    await assert.rejects(
+      () => client.enqueueOrchestratorJob('tok', { model: 'music', payload: {} }),
+      (error: any) => {
+        assert.equal(error.status, 0, 'gagal jaringan = status 0')
+        assert.equal(client.isOrchestratorEnqueueValidationError(error), false)
+        return true
+      },
+    )
+  } finally {
+    globalThis.fetch = fetchMock
+  }
+})
+
 test('cancel hanya mengirim POST ke job sendiri', async () => {
   responder = () => json({ ok: true })
   assert.equal(await client.cancelOrchestratorJob('tok', 9), true)

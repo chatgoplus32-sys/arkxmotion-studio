@@ -4491,7 +4491,7 @@ export default function ImageToVideoPage() {
             // NexaVids tidak lewat orchestrator session (endpoint khusus
             // /nexavids + API key) — selalu jalur relay /nexavids di bawah.
             if (viaMaster && authToken && (nbChargeRef.current || currentUser?.role === 'admin') && !isNexavidsModel && !isHappywanModel && !isPremiumWebModel && !isPremiumBetaModel) {
-              const { enqueueOrchestratorJob, waitForOrchestratorJob } = await import('@/lib/nexabotOrchestrator')
+              const { enqueueOrchestratorJob, waitForOrchestratorJob, isOrchestratorEnqueueValidationError } = await import('@/lib/nexabotOrchestrator')
               // Omni Flash 1.2 jalur kunci server: payload estafet cookie-only
               // (marker model omni_flash). Model/mode lain tetap payload lama
               // persis. Tiket hanya dilepas halaman setelah enqueue berhasil.
@@ -4531,6 +4531,13 @@ export default function ImageToVideoPage() {
                   chargeUsageId: nbChargeRef.current ?? undefined,
                 })
               } catch (e: any) {
+                // Penolakan validasi server (400/422) bukan alasan fallback:
+                // payload invalid yang sama jangan disubmit ulang lewat relay
+                // lama membypass antrean. Lempar supaya catch luar me-refund
+                // tiket saldo (nbChargeRef belum dilepas). Fallback relay
+                // lama hanya untuk orchestrator mati (503 → null di atas)
+                // dan kegagalan transient lain.
+                if (isOrchestratorEnqueueValidationError(e)) throw e
                 addLog(`⚠️ Antrean server gagal (${e.message}) — kembali ke relay lama`, 'warn', 'nexabot')
               }
               if (enqueued) {

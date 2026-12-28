@@ -11,6 +11,7 @@
  * billing TIDAK berubah — modul ini hanya memetakan value yang sudah
  * ada ke model + mode yang mudah dimengerti member pemula.
  */
+import { omniExtendPromptOrDefault } from '../../shared/nexabotOmniExtend.js'
 
 export type OmniNxbotModelId = 'flash' | 'lama'
 export type OmniNxbotMode = 't2v' | 'sfv' | 'i2v' | 'r2v' | 'extend'
@@ -261,6 +262,10 @@ export interface OmniFlashEstafetPayload {
  * (hasil selalu 1080p) dan durasi tidak dikirim untuk Reference (mengikuti
  * video sumber). Server memvalidasi ulang payload ini dengan validator
  * yang sama sebelum masuk antrean.
+ *
+ * Prompt Extend boleh kosong di UI, tapi payload estafet tidak boleh:
+ * prompt kosong diganti prompt kelanjutan bawaan (shared/nexabotOmniExtend)
+ * supaya antrean server tidak menolaknya sebagai prompt wajib.
  */
 export function buildOmniFlashEstafetPayload(input: {
   mode: OmniNxbotMode
@@ -273,7 +278,9 @@ export function buildOmniFlashEstafetPayload(input: {
   const payload: OmniFlashEstafetPayload = {
     model: OMNI_FLASH_ESTAFET_MODEL,
     mode: input.mode,
-    prompt: input.prompt.trim(),
+    prompt: input.mode === 'extend'
+      ? omniExtendPromptOrDefault(input.prompt)
+      : input.prompt.trim(),
   }
   if (input.media?.length) payload.media = [...input.media]
   if (input.aspectRatio === '16:9' || input.aspectRatio === '9:16') {
