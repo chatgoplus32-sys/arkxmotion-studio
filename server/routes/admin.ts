@@ -999,6 +999,82 @@ router.get('/nexabot/premium-account/status', authenticateToken, requireAdmin, a
   }
 })
 
+// Status paket Unlimited + kredit SEMUA akun pool ber-cookie sekaligus:
+// sesi/paket/kredit biasa dari GET /api/v1/credits (checkMasterCookie,
+// cache singkat per cookie) digabung status Premium Credit yang sudah ada
+// (/api/premium/access, cache existing). Paralel per akun; kegagalan satu
+// akun menjadi state akun itu, bukan error panel. ?refresh=1 = cek segar
+// dua-duanya. Nilai cookie/kunci dan email akun tidak pernah ikut keluar.
+router.get('/nexabot/master-accounts/status', authenticateToken, requireAdmin, async (req: AuthRequest, res: Response) => {
+  try {
+    const segar = req.query.refresh === '1' || req.query.refresh === 'true'
+    const pin = premiumAccountPin()
+    const pinnedId = pin.resolution.akun?.id ?? null
+    const base = (process.env.NEXABOT_BASE || 'https://nexabot.id').replace(/\/+$/, '')
+    const pool = serverAccounts()
+    const berCookie = pool.filter((a) => !!a.cookie)
+    const [sesiPerAkun, premiumPerAkun] = await Promise.all([
+      Promise.all(berCookie.map(async (akun) => {
+        try {
+          return await checkMasterCookie(20000, akun.cookie, { cache: !segar })
+        } catch (error: any) {
+          return {
+            ok: false, active: false, unlimited: false, plan: null, until: null,
+            balance: null, email: null, telegram_id: null, status: null,
+            expired: false, premium_balance: null, premium_active: null,
+            premium_until: null, response_keys: [], transient: true,
+            error: `Cek sesi gagal: ${String(error?.message || error).slice(0, 120)}`,
+          }
+        }
+      })),
+      premiumAccessAccountViews(pool, { base, pinnedId, segar }),
+    ])
+    const premiumById = new Map(premiumPerAkun.map((v) => [v.id, v]))
+    const accounts = berCookie.map((akun, i) => {
+      const sesi = sesiPerAkun[i]
+      const premium = premiumById.get(akun.id) ?? null
+      return {
+        id: akun.id,
+        label: akun.label,
+        legacy: akun.legacy,
+        pinned: !!pinnedId && pinnedId === akun.id,
+        session: {
+          ok: sesi.ok,
+          active: sesi.active,
+          unlimited: sesi.unlimited,
+          expired: !!sesi.expired,
+          plan: sesi.plan,
+          until: sesi.until,
+          balance: sesi.balance,
+          premium_balance: sesi.premium_balance ?? null,
+          premium_active: sesi.premium_active ?? null,
+          premium_until: sesi.premium_until ?? null,
+          response_keys: sesi.response_keys ?? [],
+          transient: !!sesi.transient,
+          status: sesi.status,
+          error: sesi.error ?? null,
+        },
+        premium: premium
+          ? {
+              state: premium.state,
+              balance: premium.balance,
+              until: premium.until,
+              ringkas: premium.ringkas,
+            }
+          : null,
+      }
+    })
+    res.json({
+      ok: true,
+      checked_at: new Date().toISOString(),
+      accounts,
+      premium_account: premiumAccountView(),
+    })
+  } catch (error) {
+    tolakInputAkun(res, error)
+  }
+})
+
 router.put('/nexabot/premium-account', authenticateToken, requireAdmin, (req: AuthRequest, res: Response) => {
   try {
     const nilai = req.body?.account_id ?? req.body?.accountId ?? req.body?.value ?? null
