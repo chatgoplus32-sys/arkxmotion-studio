@@ -349,6 +349,8 @@ interface BatchRow {
   input_json: string
   merged_url: string
   error: string
+  merge_status?: string
+  merge_error?: string
 }
 
 interface SceneRow {
@@ -1561,7 +1563,59 @@ async function prosesBatch(batch: BatchRow): Promise<void> {
   }
 }
 
+const mergeAktif = new Set<number>()
+
+/** Antrekan merge manual ke background (idempoten: klik dobel = satu job). */
+export function antrekanMergeBatch(batchId: number): { ok: true; merge_status: string } | { ok: false; status: number; error: string } {
+  const batch = db.prepare('SELECT * FROM animasi_batch WHERE id = ?').get(batchId) as BatchRow | undefined
+  if (!batch) return { ok: false, status: 404, error: 'Batch tidak ditemukan' }
+  const scenes = db.prepare('SELECT * FROM animasi_batch_scene WHERE batch_id = ? ORDER BY idx').all(batchId) as SceneRow[]
+  if (scenes.some((x) => x.status === 'queued' || x.status === 'generating')) {
+    return { ok: false, status: 409, error: 'Batch masih berjalan — tunggu selesai dulu untuk menggabung.' }
+  }
+  if (scenes.filter((x) => sceneLayakGabung(x)).length < 2) {
+    return { ok: false, status: 400, error: 'Minimal 2 scene selesai untuk digabung' }
+  }
+  if (batch.merge_status === 'queued' || batch.merge_status === 'running') {
+    return { ok: true, merge_status: batch.merge_status }
+  }
+  db.prepare("UPDATE animasi_batch SET merge_status = 'queued', merge_error = '', updated_at = CURRENT_TIMESTAMP WHERE id = ?").run(batchId)
+  kickAnimasiBatch()
+  return { ok: true, merge_status: 'queued' }
+}
+
+async function prosesMergeAntrean(): Promise<void> {
+  // Restart di tengah merge: running basi (>20 menit) diantrekan lagi.
+  db.prepare("UPDATE animasi_batch SET merge_status = 'queued' WHERE merge_status = 'running' AND updated_at < datetime('now', '-20 minutes')").run()
+  const antre = db.prepare("SELECT id FROM animasi_batch WHERE merge_status = 'queued' ORDER BY id LIMIT 5").all() as { id: number }[]
+  for (const { id } of antre) {
+    if (mergeAktif.has(id)) continue
+    const klaim = db.prepare("UPDATE animasi_batch SET merge_status = 'running', updated_at = CURRENT_TIMESTAMP WHERE id = ? AND merge_status = 'queued'").run(id)
+    if (klaim.changes !== 1) continue
+    mergeAktif.add(id)
+    const mulai = Date.now()
+    gabungBatchSelesai(id)
+      .then((mergedUrl) => {
+        const scenes = db.prepare('SELECT status FROM animasi_batch_scene WHERE batch_id = ?').all(id) as { status: string }[]
+        const semuaDone = scenes.length > 0 && scenes.every((x) => x.status === 'done')
+        db.prepare(`UPDATE animasi_batch SET merge_status = 'done', merge_error = '', merged_url = ?,
+          status = CASE WHEN ? THEN 'done' ELSE status END,
+          error = CASE WHEN ? THEN '' ELSE error END, updated_at = CURRENT_TIMESTAMP WHERE id = ?`)
+          .run(mergedUrl, semuaDone ? 1 : 0, semuaDone ? 1 : 0, id)
+        console.log(`[animasi-worker] merge background batch ${id} selesai ${Math.round((Date.now() - mulai) / 1000)} dtk`)
+      })
+      .catch((e: any) => {
+        const pesan = String(e?.message || e).slice(0, 300)
+        db.prepare("UPDATE animasi_batch SET merge_status = 'failed', merge_error = ?, error = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?")
+          .run(pesan, `Scene berhasil tetapi gagal digabung: ${pesan}`, id)
+        console.error(`[animasi-worker] merge background batch ${id} gagal:`, pesan)
+      })
+      .finally(() => mergeAktif.delete(id))
+  }
+}
+
 function jalankanTick(): void {
+  void prosesMergeAntrean().catch((e) => console.error('[animasi-worker] antre merge gagal:', e?.message || e))
   for (const batch of batchPerluDiproses()) {
     if (runsAktif.has(batch.id)) continue
     runsAktif.add(batch.id)

@@ -621,6 +621,24 @@ const HealthAnimTool = () => {
 
   const mergeBatchVideos = async (urls: string[]) => {
     if (urls.length < 2) return;
+    const batchId = animasiBatchIdRef.current;
+    if (batchId && authToken) {
+      setMergingBatch(true);
+      setAppError('');
+      setOmniBatchStatus('Menggabungkan scene di server (background)… tab boleh ditinggal.');
+      try {
+        const res = await fetch(`/api/animasi/batches/${batchId}/merge`, {
+          method: 'POST', headers: { Authorization: `Bearer ${authToken}` },
+        });
+        const data = await res.json().catch(() => null);
+        if (!res.ok) throw new Error(data?.error || 'Gagal mengantrekan gabungan di server');
+        pantauBatchServer(batchId);
+      } catch (e: any) {
+        setMergingBatch(false);
+        setAppError(`Gagal mengantrekan gabungan: ${e?.message || e}`);
+      }
+      return;
+    }
     setMergingBatch(true);
     setAppError('');
     try {
@@ -802,6 +820,12 @@ Aturan:
         setOmniBatch(petakanSceneServer(batch));
         const selesai = (batch.scenes || []).filter((x: any) => x.status === 'done').length;
         const aktif = (batch.scenes || []).filter((x: any) => x.status === 'generating').length;
+        if (batch.merge_status === 'queued' || batch.merge_status === 'running') {
+          setMergingBatch(true);
+          setOmniBatchStatus('Menggabungkan scene di server (background)… tab boleh ditinggal.');
+          return;
+        }
+        setMergingBatch(false);
         if (batch.status === 'queued' || batch.status === 'running' || batch.status === 'stopping') {
           setOmniBatchStatus(batch.status === 'stopping'
             ? 'Menghentikan batch di server…'
@@ -811,9 +835,9 @@ Aturan:
         if (animasiPollRef.current) clearInterval(animasiPollRef.current);
         animasiPollRef.current = null;
         setLoadingOmniBatch(false);
-        if (batch.status === 'done' && batch.merged_url) {
-          setOmniMerged({ url: batch.merged_url, scenes: batch.scenes.length });
-          setOmniBatchStatus(`Gabungan ${batch.scenes.length} scene selesai di server — ${batch.scenes.length * 15} detik.`);
+        if (batch.merged_url) {
+          setOmniMerged({ url: batch.merged_url, scenes: selesai });
+          setOmniBatchStatus(`Gabungan ${selesai} scene selesai di server — ${batch.scenes.length * 15} detik.`);
           try { localStorage.removeItem('arkx-animasi.batchId'); } catch {}
         } else if (batch.status === 'stopped') {
           setOmniBatchStatus('Batch dihentikan. Scene yang belum jalan tidak ditagih; yang sudah jalan dibatalkan dari server.');

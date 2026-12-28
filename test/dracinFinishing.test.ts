@@ -1,7 +1,7 @@
 // ─── Finishing Drama Cina 10/10 ──────────────────────────────────────────────
 // Submit dracin 1080 (animasi lain tetap 720), merge dracin selalu re-encode
 // canvas 1080×1920 / 1920×1080 lanczos+pad tanpa distorsi, fps 24, CRF 19
-// preset medium + VBV (90 dtk jauh di bawah 52 MB), AAC 160k, loudnorm,
+// preset veryfast + VBV (90 dtk jauh di bawah 52 MB), AAC 160k, loudnorm,
 // audio detik 0 sinkron (aresample/apad/atrim), faststart, hard cut concat
 // filter (bukan xfade), scene tanpa audio via anullsrc. Helper murni diuji
 // tanpa ffmpeg berat; satu integrasi kecil membuktikan hasil probe nyata.
@@ -79,7 +79,7 @@ test('args: re-encode medium CRF 19, VBV jauh di bawah 52MB/90dtk, AAC 160k, fas
     '9:16',
   )
   const gabung = args.join(' ')
-  assert.match(gabung, /-c:v libx264 -preset medium -crf 19/)
+  assert.match(gabung, /-c:v libx264 -preset veryfast -crf 19/)
   assert.match(gabung, /-maxrate 3200k -bufsize 6400k/)
   assert.match(gabung, /-pix_fmt yuv420p/)
   assert.match(gabung, /-r 24/)

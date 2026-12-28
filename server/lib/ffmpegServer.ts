@@ -107,7 +107,7 @@ export async function tempelSuaraVideo(video: Buffer, voiceWav: Buffer, opts: Te
 // 1080×1920 (9:16) / 1920×1080 (16:9) walau scene upstream 720, fps 24 CFR,
 // hard cut antar-scene (concat filter, BUKAN xfade), audio dialog
 // dinormalisasi loudnorm dan dikunci mulai detik 0 sepanjang durasi video.
-// CRF 19 + preset medium tajam, tetapi VBV maxrate membatasi ukuran:
+// CRF 19 + preset veryfast tajam (medium membuat merge 90 dtk timeout), tetapi VBV maxrate membatasi ukuran:
 // (3200k video + 160k audio) × 90 dtk ≈ 37,8 MB — jauh di bawah 52 MB.
 export type AspekDracin = '9:16' | '16:9'
 
@@ -181,7 +181,7 @@ export function argsFinishingDracin(
   args.push(
     '-filter_complex', filterFinishingDracin(scenes, aspectRatio),
     '-map', '[vcat]', '-map', '[aout]',
-    '-c:v', 'libx264', '-preset', 'medium', '-crf', '19',
+    '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '19',
     '-maxrate', '3200k', '-bufsize', '6400k',
     '-profile:v', 'high', '-level', '4.2', '-pix_fmt', 'yuv420p',
     '-r', '24', '-g', '48',
@@ -223,10 +223,10 @@ export async function gabungVideoDracin(buffers: Buffer[], aspectRatio: AspekDra
     const scenes: SceneFinishingDracin[] = []
     for (let i = 0; i < buffers.length; i++) {
       const p = path.join(dir, `scene_${i}.mp4`)
-      await fsp.writeFile(p, buffers[i])
       inputPaths.push(p)
-      scenes.push(await probeSceneDracin(p))
     }
+    await Promise.all(buffers.map((b, i) => fsp.writeFile(inputPaths[i], b)))
+    scenes.push(...await Promise.all(inputPaths.map((p) => probeSceneDracin(p))))
     const outPath = path.join(dir, 'dracin-finishing.mp4')
     await ffmpeg(argsFinishingDracin(inputPaths, outPath, scenes, aspectRatio))
     return await fsp.readFile(outPath)

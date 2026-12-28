@@ -1606,29 +1606,21 @@ export default function DracinPage() {
     if (batchId && authToken) {
       setMergingBatch(true);
       setAppError('');
-      setOmniBatchStatus(`Menggabungkan scene + finishing ${labelFinishingDracin} (kompres tajam, audio native tanpa subtitle) di server…`);
-      let catatanServer = '';
+      setOmniBatchStatus(`Menggabungkan scene + finishing ${labelFinishingDracin} di server (background)… tab boleh ditinggal.`);
       try {
+        // Background: POST langsung kembali 202, hasil dipolling.
+        // Dulu request menunggu ffmpeg dan timeout 120 dtk.
         const res = await fetchBatchDracin(`/api/dracin/batches/${batchId}/merge`, {
           method: 'POST',
           headers: { Authorization: `Bearer ${authToken}` },
-        }, 120_000);
+        }, 15_000);
         const data = await res.json().catch(() => null);
-        if (!res.ok || !data?.merged_url) throw new Error(data?.error || 'Gagal menggabung di server');
-        const jumlahDone = data.batch?.scenes?.filter((x: any) => x.status === 'done').length ?? doneUrls.length;
-        const lengkap = jumlahDone >= DRACIN_JUMLAH_SCENE;
-        setOmniMerged({ url: data.merged_url, scenes: jumlahDone, lengkap, sumber: 'server', perluVerifikasi: data.batch?.merged_perlu_verifikasi === true });
-        setOmniBatchStatus(lengkap
-          ? `Gabungan ${jumlahDone} scene selesai di server — ${jumlahDone * 15} detik.`
-          : `Gabungan sebagian ${jumlahDone} dari ${DRACIN_JUMLAH_SCENE} scene selesai di server — episode belum selesai, ulangi scene yang gagal.`);
+        if (!res.ok) throw new Error(data?.error || 'Gagal mengantrekan gabungan di server');
+        pantauBatchServerDracin(batchId);
       } catch (e: any) {
-        catatanServer = String(e?.message || 'Gagal menggabung di server');
-      } finally {
         setMergingBatch(false);
+        tampilErrorDracin(`Gagal mengantrekan gabungan: ${e?.message || e}`, 'batch');
       }
-      if (!catatanServer) return;
-      // Fallback lokal: scene selesai tidak dibuat/ditagih ulang.
-      await mergeBatchVideosLokal(doneUrls, catatanServer);
       return;
     }
     await mergeBatchVideosLokal(doneUrls);
@@ -1667,6 +1659,12 @@ export default function DracinPage() {
         setOmniBatch(petakanSceneServerDracin(batch));
         const selesai = (batch.scenes || []).filter((x: any) => x.status === 'done').length;
         const aktif = (batch.scenes || []).filter((x: any) => x.status === 'generating').length;
+        if (batch.merge_status === 'queued' || batch.merge_status === 'running') {
+          setMergingBatch(true);
+          setOmniBatchStatus('Menggabungkan scene di server (background)… tab boleh ditinggal.');
+          return;
+        }
+        setMergingBatch(false);
         if (batch.status === 'queued' || batch.status === 'running' || batch.status === 'stopping') {
           setLoadingOmniBatch(true);
           setOmniBatchStatus(batch.status === 'stopping'
@@ -1688,6 +1686,9 @@ export default function DracinPage() {
             : `Gabungan sebagian ${selesai} dari ${DRACIN_JUMLAH_SCENE} scene selesai di server — episode belum selesai, ulangi scene yang gagal.`);
         } else if (batch.status === 'stopped') {
           setOmniBatchStatus('Batch dihentikan. Scene yang belum jalan tidak ditagih.');
+        } else if (batch.merge_status === 'failed') {
+          tampilErrorDracin(`Scene berhasil tetapi gagal digabung: ${batch.merge_error || batch.error || 'coba Gabungkan lagi'}`, 'batch');
+          setOmniBatchStatus(`${selesai}/${batch.scenes.length} scene berhasil. Tekan Gabungkan lagi untuk mengulang merge di background.`);
         } else {
           tampilErrorDracin(batch.error || 'Batch selesai dengan kegagalan. Lihat scene yang error untuk mengulang.', 'batch');
           setOmniBatchStatus(`${selesai}/${batch.scenes.length} scene berhasil.`);

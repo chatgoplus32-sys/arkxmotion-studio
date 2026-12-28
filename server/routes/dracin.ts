@@ -13,7 +13,7 @@ import { Router, Response } from 'express'
 import db from '../db.js'
 import { authenticateToken, AuthRequest } from '../middleware/auth.js'
 import { getLicenseState } from '../lib/license.js'
-import { antrekanFinishingUlangScene, antrekanUlangSceneBatch, batchAktifUntukMode, gabungBatchSelesai, kickAnimasiBatch, type AnimasiInput, type MediaTokoh } from '../lib/animasiWorker.js'
+import { antrekanFinishingUlangScene, antrekanUlangSceneBatch, batchAktifUntukMode, antrekanMergeBatch, kickAnimasiBatch, type AnimasiInput, type MediaTokoh } from '../lib/animasiWorker.js'
 import { SHORTS_SUB_COLORS } from '../lib/shortsWorker.js'
 import { cekSaldoUntukGenerate } from './nexabotWallet.js'
 import { bolehRetrySceneDracin, batchMasihMemprosesDracin, MAKS_PROMPT_SCENE_DRACIN } from '../../shared/dracinSafety.js'
@@ -141,6 +141,8 @@ function publik(row: any) {
     // Gabungan lama dari scene klaim-bersih pra-skor-template ditandai
     // perlu verifikasi (tidak disembunyikan): sesudah finishing ulang
     // semua scene, worker menggabung ulang otomatis dari file bersih.
+    merge_status: row.merge_status || '',
+    merge_error: row.merge_error || '',
     merged_perlu_verifikasi: !!row.merged_url && scenes.some((x) => x.finishing_ulang === 1 || (x.status === 'done' && x.final_url && x.watermark_bersih === 1 && !x.watermark_skor_pada) || (x.status === 'done' && x.final_url && x.watermark_bersih !== 1 && String(x.error || '').startsWith('Peringatan: watermark'))),
     created_at: row.created_at,
     updated_at: row.updated_at,
@@ -349,17 +351,17 @@ router.post('/batches/:id/finishing-ulang', authenticateToken, requireProDracin,
   }
 })
 
-router.post('/batches/:id/merge', authenticateToken, requireProDracin, async (req: AuthRequest, res: Response) => {
+router.post('/batches/:id/merge', authenticateToken, requireProDracin, (req: AuthRequest, res: Response) => {
   try {
     const id = Number(req.params.id)
     const row = batchMilik(id, req.user!.id)
     if (!row) return res.status(404).json({ error: 'Batch tidak ditemukan' })
-    const semuaStatus = (db.prepare('SELECT status FROM animasi_batch_scene WHERE batch_id = ?').all(id) as any[]).map((x) => x.status)
-    if (batchMasihMemprosesDracin(row.status, semuaStatus)) {
-      return res.status(409).json({ error: 'Batch masih berjalan — tunggu selesai dulu untuk menggabung.' })
-    }
-    const mergedUrl = await gabungBatchSelesai(id)
-    res.json({ batch: publik(batchMilik(id, req.user!.id)), merged_url: mergedUrl })
+    // Background: klik Gabung langsung kembali (202), worker yang menggabung,
+    // klien polling GET batch. Dulu request menunggu ffmpeg selesai
+    // dan timeout (insiden 28 Des 2026 18:21 WIB).
+    const antre = antrekanMergeBatch(id)
+    if (antre.ok === false) return res.status(antre.status).json({ error: antre.error })
+    res.status(202).json({ batch: publik(batchMilik(id, req.user!.id)), merge_status: antre.merge_status })
   } catch (e: any) {
     res.status(400).json({ error: e?.message || 'Gagal menggabung scene' })
   }

@@ -321,7 +321,7 @@ test('dracin: foto wajah per tokoh untuk sheet + opening jelas', () => {
 // 18. UI mobile + gabungan jujur: error tampil inline dekat aksi asal
 // (bukan banner atas saja), daftar scene hanya sekali, merge server
 // gagal jatuh ke merge lokal, teks simpan beda lokal vs server.
-test('dracin UI: error dekat aksi, scene tidak dobel, fallback merge lokal, simpan jujur', () => {
+test('dracin UI: error dekat aksi, scene tidak dobel, merge background, simpan jujur', () => {
   // Error per-area dirender inline dekat tombol langkah terkait.
   assert.ok(PAGE.includes('errorDekatDracin'), 'renderer error inline tidak ditemukan')
   for (const area of ['ide', 'ceritaSendiri', 'tokoh', 'tokohManual', 'fotoKarakter', 'sheet', 'video', 'batch', 'lanjut']) {
@@ -337,13 +337,15 @@ test('dracin UI: error dekat aksi, scene tidak dobel, fallback merge lokal, simp
   assert.equal((PAGE.match(/scene siap dicopy/g) || []).length, 1, 'judul daftar scene harus tampil sekali')
   assert.equal((PAGE.match(/Copy Semua Scene/g) || []).length, 1, 'Copy Semua Scene harus sekali')
   assert.equal((PAGE.match(/dracinScenes\.map\(\(scene, idx\)/g) || []).length, 1, 'kartu scene Langkah 4 harus sekali')
-  // Merge server gagal -> fallback lokal dengan scene selesai yang sama.
+  // Merge server background: POST antre + polling, bukan menunggu ffmpeg
+  // (timeout 120 dtk insiden 28 Des 2026). Lokal hanya tanpa batch server.
   const gabungAt = PAGE.indexOf('const gabungkanBatchDracin')
   assert.ok(gabungAt > 0, 'handler gabungkanBatchDracin tidak ditemukan')
   const gabungFn = PAGE.slice(gabungAt, PAGE.indexOf('// ── Batch server Drama Cina', gabungAt))
   assert.ok(gabungFn.includes('/merge`'), 'merge server tidak dicoba dulu')
-  assert.ok(gabungFn.includes('await mergeBatchVideosLokal(doneUrls, catatanServer)'), 'merge server gagal harus lanjut merge lokal')
-  assert.ok(PAGE.includes('onClick={() => void gabungkanBatchDracin()}'), 'tombol gabung harus memakai handler fallback')
+  assert.ok(gabungFn.includes('pantauBatchServerDracin(batchId)'), 'merge background harus dipolling')
+  assert.ok(gabungFn.includes('await mergeBatchVideosLokal(doneUrls)'), 'tanpa batch server tetap merge lokal')
+  assert.ok(PAGE.includes('onClick={() => void gabungkanBatchDracin()}'), 'tombol gabung harus memakai handler background')
   // Teks simpan jujur: sumber gabungan menentukan klaim server/lokal.
   assert.ok(PAGE.includes("sumber: 'server' | 'lokal'"), 'sumber gabungan tidak dicatat')
   assert.ok(PAGE.includes("sumber: 'lokal'"), 'gabungan lokal tidak ditandai lokal')

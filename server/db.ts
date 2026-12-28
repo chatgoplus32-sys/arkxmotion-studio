@@ -939,6 +939,16 @@ db.exec(`CREATE INDEX IF NOT EXISTS idx_animasi_batch_scene_batch ON animasi_bat
 // (live 2026-12-27 scene 5). Dengan kolom ini resume melanjutkan
 // tingkat pelembutan + prompt persisnya.
 const sceneColumns = db.prepare('PRAGMA table_info(animasi_batch_scene)').all() as { name: string }[]
+const batchColumns = db.prepare('PRAGMA table_info(animasi_batch)').all() as { name: string }[]
+for (const [col, ddl] of [
+  // Merge manual background: klik Gabung mengantre, worker menggabung.
+  // Dulu request HTTP menunggu ffmpeg 1080 preset medium selesai dan
+  // timeout 120 dtk di klien / 300 dtk proxy (insiden 28 Des 2026).
+  ['merge_status', "ALTER TABLE animasi_batch ADD COLUMN merge_status TEXT NOT NULL DEFAULT ''"],
+  ['merge_error', "ALTER TABLE animasi_batch ADD COLUMN merge_error TEXT NOT NULL DEFAULT ''"],
+] as const) {
+  if (!batchColumns.some((c) => c.name === col)) db.exec(ddl)
+}
 for (const [col, ddl] of [
   ['upaya_safety', "ALTER TABLE animasi_batch_scene ADD COLUMN upaya_safety INTEGER NOT NULL DEFAULT 0"],
   ['upaya_dialog', "ALTER TABLE animasi_batch_scene ADD COLUMN upaya_dialog INTEGER NOT NULL DEFAULT 0"],

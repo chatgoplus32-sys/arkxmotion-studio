@@ -12,7 +12,7 @@ import { Router, Response, NextFunction } from 'express'
 import db from '../db.js'
 import { authenticateToken, AuthRequest } from '../middleware/auth.js'
 import { getLicenseState } from '../lib/license.js'
-import { antrekanFinishingUlangScene, antrekanUlangSceneBatch, batchAktifUntukMode, kickAnimasiBatch, type AnimasiInput } from '../lib/animasiWorker.js'
+import { antrekanFinishingUlangScene, antrekanMergeBatch, antrekanUlangSceneBatch, batchAktifUntukMode, kickAnimasiBatch, type AnimasiInput } from '../lib/animasiWorker.js'
 import { ALLOWED_VOICES, DELIVERY } from '../lib/geminiTts.js'
 import { SHORTS_SUB_COLORS } from '../lib/shortsWorker.js'
 
@@ -60,6 +60,8 @@ function publik(row: any) {
     // Gabungan lama dari scene klaim-bersih pra-skor-template ditandai
     // perlu verifikasi (tidak disembunyikan): sesudah finishing ulang
     // semua scene, worker menggabung ulang otomatis dari file bersih.
+    merge_status: row.merge_status || '',
+    merge_error: row.merge_error || '',
     merged_perlu_verifikasi: !!row.merged_url && scenes.some((x) => x.finishing_ulang === 1 || (x.status === 'done' && x.final_url && x.watermark_bersih === 1 && !x.watermark_skor_pada) || (x.status === 'done' && x.final_url && x.watermark_bersih !== 1 && String(x.error || '').startsWith('Peringatan: watermark'))),
     created_at: row.created_at,
     updated_at: row.updated_at,
@@ -212,6 +214,19 @@ router.post('/batches/:id/finishing-ulang', authenticateToken, requireProAnimasi
     res.json({ batch: publik(batchMilik(id, userId)), retry_mode: antre.rencana })
   } catch (e: any) {
     res.status(500).json({ error: e?.message || 'Gagal finishing ulang scene' })
+  }
+})
+
+router.post('/batches/:id/merge', authenticateToken, requireProAnimasi, (req: AuthRequest, res: Response) => {
+  try {
+    const id = Number(req.params.id)
+    if (!batchMilik(id, req.user!.id)) return res.status(404).json({ error: 'Batch tidak ditemukan' })
+    // Background sama seperti Drama Cina: 202 + polling, tanpa timeout.
+    const antre = antrekanMergeBatch(id)
+    if (antre.ok === false) return res.status(antre.status).json({ error: antre.error })
+    res.status(202).json({ batch: publik(batchMilik(id, req.user!.id)), merge_status: antre.merge_status })
+  } catch (e: any) {
+    res.status(400).json({ error: e?.message || 'Gagal menggabung scene' })
   }
 })
 
