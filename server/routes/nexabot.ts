@@ -7,7 +7,7 @@ import { unduhParalelBilaBisa } from '../lib/nexabotDownload.js'
 import { authenticateToken, AuthRequest } from '../middleware/auth.js'
 import { MAX_UPLOAD_BYTES, resolveMediaType, sniffMediaType, takeUploadSlot } from '../lib/uploadGuards.js'
 import { diskPublicUrl, storeMedia } from '../lib/mediaStorage.js'
-import { cleanVideoIfVideo } from '../lib/watermarkCleaner.js'
+import { cleanVideoIfVideo, watermarkExactTerverifikasi } from '../lib/watermarkCleaner.js'
 import { jaminNarasiAffiliate } from '../lib/affiliateNarasi.js'
 import db from '../db.js'
 import { alertGenerateBerhasil } from '../lib/alerts.js'
@@ -3005,12 +3005,14 @@ async function prosesSimpanHasilJob(
       return { status: 502, body: { ok: false, error: 'Hasil upstream bukan media yang dikenal' } }
     }
 
-    // Jalur server ARKX Animasi (sama seperti bulk Affiliate Automation):
-    // hasil video Omni Flash 1.2 dibersihkan dari watermark SEBELUM disimpan
-    // permanen — exact Gemini per frame, fallback blur region katalog.
+    // Hasil video Omni Flash 1.2 dibersihkan dari watermark SEBELUM
+    // disimpan permanen — remover khusus Gemini (geminiKhusus).
     // Non-video (musik/gambar) dilewati apa adanya oleh cleanVideoIfVideo.
-    // Pembersih gagal tidak menggagalkan simpan: video asli tetap disimpan
-    // dan `watermark.applied=false` di respons + log yang mencatatnya.
+    // Khusus Affiliate Automation (affiliate-auto-*): GERBANG KERAS
+    // samakan bulk/Animasi/Drama Cina — hanya exact terverifikasi frame
+    // yang boleh disimpan; gagal/blur/sisa = 502 tanpa storeMedia, cache
+    // unduhan dipertahankan, klien mengulang finishing job yang sama
+    // (POST /save ulang) tanpa potong/submit baru.
     let bufferHasil: Buffer = bufferUnduhan
     let extHasil = sniffedHasil.ext
     let mimeHasil = sniffedHasil.mimeType
@@ -3060,7 +3062,29 @@ async function prosesSimpanHasilJob(
             : bersih.terverifikasi === true ? ' (terverifikasi bersih, verifikasi rapat 0 sisa)' : ''),
       )
     } catch (e: any) {
-      console.warn(`[nexabot-local] save ${jobId} pembersih watermark gagal — video asli disimpan:`, e?.message || e)
+      console.warn(`[nexabot-local] save ${jobId} pembersih watermark gagal:`, e?.message || e)
+      watermark = { applied: false, via: 'none', terverifikasi: false }
+    }
+
+    if (
+      opts.pembersih !== 'tidak' &&
+      String(req.body?.filename || '').startsWith('affiliate-auto-') &&
+      String(sniffedHasil.mimeType).startsWith('video/') &&
+      !watermarkExactTerverifikasi(watermark)
+    ) {
+      console.warn(
+        `[nexabot-local] save ${jobId} GERBANG watermark affiliate: via=${watermark.via} applied=${watermark.applied} ` +
+        `terverifikasi=${String(watermark.terverifikasi)} — video berwatermark TIDAK disimpan, retry finishing job sama`,
+      )
+      return {
+        status: 502,
+        body: {
+          ok: false,
+          error: 'Watermark video Affiliate belum berhasil dibersihkan terverifikasi exact, jadi video berwatermark tidak disimpan. Coba simpan lagi — finishing job yang sama diulang tanpa potong saldo/submit baru.',
+          watermark,
+          watermark_gate: true,
+        },
+      }
     }
 
     tBersihSelesai = Date.now()

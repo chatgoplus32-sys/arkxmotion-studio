@@ -44,8 +44,22 @@ test('jalur affiliate: watermark geminiKhusus baru + semua tahap finalisasi berb
   assert.match(src, /denganBatasFinalisasi\(deps\.simpan\(buf/)
   assert.match(src, /timeoutMs: BULK_SIMPAN_TIMEOUT_MS/)
   assert.match(src, /Timing finalisasi varian/)
-  // Gagal bersih tetap peringatan jujur, bukan klaim bersih.
-  assert.match(src, /Peringatan: watermark belum berhasil dibersihkan otomatis/)
+  // GERBANG KERAS: hanya exact terverifikasi yang simpan/done; gagal/
+  // blur/tidak terverifikasi tidak disimpan berwatermark, retry finishing
+  // job yang sama tanpa potong baru (bukan done berperingatan).
+  assert.match(src, /watermarkExactTerverifikasi\(bersih\)/)
+  assert.match(src, /video berwatermark tidak disimpan/)
+  assert.match(src, /Retry finishing watermark job yang sama \(tanpa potong saldo\/submit baru\)/)
+  assert.doesNotMatch(src, /video asli tetap disimpan/)
+  assert.doesNotMatch(src, /video asli disimpan/)
+  // Single fallback browser: /save gerbang keras affiliate + retry
+  // finishing di halaman, tidak jatuh ke download mentah.
+  const nexabot = fs.readFileSync(new URL('../server/routes/nexabot.ts', import.meta.url), 'utf8')
+  assert.match(nexabot, /watermarkExactTerverifikasi\(watermark\)/)
+  assert.match(nexabot, /watermark_gate: true/)
+  const halaman = fs.readFileSync(new URL('../src/pages/AffiliateAutomation.tsx', import.meta.url), 'utf8')
+  assert.match(halaman, /saved\.watermarkGate/)
+  assert.match(halaman, /mengulang finishing job yang sama/)
   // Single varian lewat antrean server yang sama dengan bulk.
   const routes = fs.readFileSync(new URL('../server/routes/affiliateAuto.ts', import.meta.url), 'utf8')
   assert.match(routes, /variant_ids opsional: generate SATU varian lewat antrean server yang/)

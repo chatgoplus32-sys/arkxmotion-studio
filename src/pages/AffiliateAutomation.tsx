@@ -878,13 +878,35 @@ export default function AffiliateAutomationPage() {
           // Narasi script+CTA + gaya dikirim ke relay simpan: berorang =
           // dialog asli Omni 1.2 dipertahankan (lip-sync sinkron, tanpa
           // TTS overlay); POV = voiceover native Omni dipertahankan.
-          const saved = await saveNexabotResult(submit.jobId, authSubmit, `affiliate-auto-${submit.jobId}.mp4`, undefined, {
+          // Gerbang keras watermark server: gagal/blur/tidak terverifikasi
+          // exact = video berwatermark TIDAK disimpan (502 watermark_gate).
+          // Ulangi FINISHING job yang sama maks 3x (POST /save ulang,
+          // tanpa submit/potong baru) — jangan jatuh ke download mentah.
+          let saved = await saveNexabotResult(submit.jobId, authSubmit, `affiliate-auto-${submit.jobId}.mp4`, undefined, {
             narasi: [scriptAktif.trim(), ctaAktif.trim()].filter(Boolean).join(' '),
             narasiStyle: camp?.style,
             narasiAudioMode: camp?.audio_mode,
             narasiModel: model,
             onProgress: (detik, stage) => setStatus(`Menyimpan video ke server… ${detik}s${stage ? ` (${stage})` : ''}`),
           })
+          for (let ulangFinishing = 1; ulangFinishing < 3 && !saved.ok && saved.watermarkGate; ulangFinishing++) {
+            setStatus(`Watermark belum terverifikasi bersih — mengulang finishing job yang sama (${ulangFinishing + 1}/3, tanpa potong saldo baru)…`)
+            saved = await saveNexabotResult(submit.jobId, authSubmit, `affiliate-auto-${submit.jobId}.mp4`, undefined, {
+              narasi: [scriptAktif.trim(), ctaAktif.trim()].filter(Boolean).join(' '),
+              narasiStyle: camp?.style,
+              narasiAudioMode: camp?.audio_mode,
+              narasiModel: model,
+              onProgress: (detik, stage) => setStatus(`Menyimpan video ke server… ${detik}s${stage ? ` (${stage})` : ''}`),
+            })
+          }
+          if (!saved.ok && saved.watermarkGate) {
+            throw new Error(saved.error || 'Watermark belum berhasil dibersihkan terverifikasi exact — video berwatermark tidak disimpan. Retry varian ini untuk mengulang finishing tanpa generate baru.')
+          }
+          if (saved.ok && saved.url && saved.watermark && !(saved.watermark.applied && saved.watermark.via === 'gemini-exact' && saved.watermark.terverifikasi === true)) {
+            // Server lama/skew deploy yang masih menyimpan berperingatan:
+            // jangan tandai varian selesai dengan video berwatermark/blur.
+            throw new Error('Watermark video belum terverifikasi bersih exact — varian tidak ditandai selesai. Retry untuk mengulang finishing.')
+          }
           if (saved.ok && saved.url) {
             if (saved.narasi?.anomali && percobaan < 3 && camp?.audio_mode !== 'sinematik' && (admin || saved.narasi.tiketRetry)) {
               authSubmit = { ...auth, ticket: saved.narasi.tiketRetry ?? auth.ticket }
@@ -900,14 +922,6 @@ export default function AffiliateAutomationPage() {
             }
             if (saved.narasi?.anomali) {
               anomaliFinal = `Audio masih anomali sesudah ${percobaan}x generate ulang (${saved.narasi.reason || 'cek suara videonya'}) — perlu generate ulang manual, hasil ini belum bersih.`
-              toast(anomaliFinal, 'error')
-            } else if (saved.watermark && (!saved.watermark.applied || saved.watermark.terverifikasi === false)) {
-              // Seam/blur/sisa dari remover khusus Gemini server: ditandai
-              // peringatan (tersimpan di varian, dikecualikan download
-              // massal, label unduh bukan "bersih") — bukan klaim bersih.
-              anomaliFinal = saved.watermark.peringatan?.startsWith('Peringatan: watermark')
-                ? saved.watermark.peringatan
-                : 'Peringatan: watermark belum berhasil dibersihkan otomatis — periksa pojok kanan-bawah sebelum diunggah/diunduh.'
               toast(anomaliFinal, 'error')
             } else if (saved.narasi && !saved.narasi.applied) {
               toast(`Video selesai, tapi narasi gagal ditangani (${saved.narasi.reason || 'tanpa keterangan'}) — cek suara videonya`, 'error')
@@ -962,10 +976,10 @@ export default function AffiliateAutomationPage() {
         } catch { /* url relatif: pakai apa adanya */ }
         return url
       })()
-      const selesai = await api(`/variants/${v.id}/complete`, { method: 'POST', body: JSON.stringify({ result_url: urlSimpan, ...(anomaliFinal ? (anomaliFinal.startsWith('Peringatan: watermark') ? { error: anomaliFinal } : { status: 'needs_retry', error: anomaliFinal }) : {}) }) })
+      const selesai = await api(`/variants/${v.id}/complete`, { method: 'POST', body: JSON.stringify({ result_url: urlSimpan, ...(anomaliFinal ? { status: 'needs_retry', error: anomaliFinal } : {}) }) })
       setVariants((rows) => rows.map((r) => (r.id === v.id ? selesai.variant : r)))
       hapusUnduhanSementara(v.id)
-      if (anomaliFinal && !anomaliFinal.startsWith('Peringatan: watermark')) throw new Error(anomaliFinal)
+      if (anomaliFinal) throw new Error(anomaliFinal)
       return url
     } catch (e: any) {
       if (anomaliFinal) throw e

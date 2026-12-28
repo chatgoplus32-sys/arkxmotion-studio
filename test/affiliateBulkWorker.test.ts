@@ -86,7 +86,7 @@ function depsStub(overrides: Partial<BulkDeps> = {}) {
       calls.unduh += 1
       return new Response(new Uint8Array([1, 2, 3]), { headers: { 'content-type': 'video/mp4' } })
     },
-    bersihkan: async (buf: Buffer) => { calls.bersihkan += 1; return { buffer: buf, applied: true, via: 'gemini-exact' as const } },
+    bersihkan: async (buf: Buffer) => { calls.bersihkan += 1; return { buffer: buf, applied: true, via: 'gemini-exact' as const, terverifikasi: true } },
     narasi: async (buf: Buffer, _userId: number, script: string, cta: string, style?: string) => { calls.narasi.push(`${script}|${cta}|${style || ''}`); return { buffer: buf, applied: true, sumber: 'omni' as const } },
     simpan: async (buf: Buffer) => { calls.simpan += 1; calls.simpanBuf.push([...buf]); return 'https://bucket.test.r2.dev/video.mp4' },
     ambilMedia: async () => { calls.media += 1; return {} },
@@ -381,7 +381,7 @@ test('hasil generate dibersihkan dari watermark sebelum disimpan sebagai done', 
   const { userId, campaignId, ids } = seedCampaign(1)
   const run = buatBulkRun(userId, campaignId, 1)
   const { deps, calls } = depsStub({
-    bersihkan: async () => ({ buffer: Buffer.from([9, 9, 9]), applied: true, via: 'gemini-exact' as const }),
+    bersihkan: async () => ({ buffer: Buffer.from([9, 9, 9]), applied: true, via: 'gemini-exact' as const, terverifikasi: true }),
   })
   await prosesBulkRun(run.id, deps)
   const akhir = ambilBulkRun(run.id) as BulkRunRow
@@ -389,7 +389,7 @@ test('hasil generate dibersihkan dari watermark sebelum disimpan sebagai done', 
   assert.equal(varianDb(ids[0]).status, 'done')
   // Yang disimpan adalah buffer HASIL cleaner, bukan buffer mentah unduhan.
   assert.deepEqual(calls.simpanBuf, [[9, 9, 9]])
-  assert.ok(bacaBulkRunUntukKlien(akhir).log_lines.some((l) => l.includes('Watermark dibersihkan (exact Gemini)')))
+  assert.ok(bacaBulkRunUntukKlien(akhir).log_lines.some((l) => l.includes('Watermark dibersihkan terverifikasi (exact Gemini)')))
   // Narasi bulk berorang (style default UGC Product): gaya diteruskan,
   // dialog asli Omni dipertahankan tanpa TTS overlay.
   assert.equal(calls.narasi.length, 1)
@@ -421,7 +421,7 @@ test('outfit otomatis bulk: varian kosong diisi preset bergilir, outfit manual t
   assert.notEqual(varianDb(ids[0]).outfit, varianDb(ids[2]).outfit, 'preset varian kosong harus bergilir berbeda')
 })
 
-test('pembersih watermark gagal: video asli tetap disimpan, varian tetap done', async () => {
+test('GERBANG KERAS watermark: pembersih gagal = tidak simpan berwatermark, tidak refund, retry finishing tanpa potong/submit baru', async () => {
   const { userId, campaignId, ids } = seedCampaign(1)
   const run = buatBulkRun(userId, campaignId, 1)
   const { deps, calls } = depsStub({
@@ -430,30 +430,52 @@ test('pembersih watermark gagal: video asli tetap disimpan, varian tetap done', 
   await prosesBulkRun(run.id, deps)
   const akhir = ambilBulkRun(run.id) as BulkRunRow
   assert.equal(akhir.status, 'done')
-  assert.equal(akhir.berhasil, 1)
+  assert.equal(akhir.berhasil, 0)
+  assert.equal(akhir.gagal, 1)
+  assert.equal(varianDb(ids[0]).status, 'failed', 'bukan done berperingatan')
+  assert.equal(calls.simpan, 0, 'video berwatermark TIDAK disimpan')
+  assert.deepEqual(calls.refund, [], 'saldo tidak direfund — finishing diulang job yang sama')
+  assert.match(varianDb(ids[0]).error, /video berwatermark tidak disimpan/)
+  assert.match(varianDb(ids[0]).error, /tanpa potong saldo baru/)
+  assert.ok(varianDb(ids[0]).finishing_job_id, 'job upstream disimpan untuk retry finishing')
+  assert.ok(varianDb(ids[0]).finishing_usage_id, 'usage disimpan, tidak dipotong ulang')
+  assert.ok(bacaBulkRunUntukKlien(akhir).log_lines.some((l) => l.includes('video berwatermark tidak disimpan')))
+
+  // Retry (run baru, mis. tombol Generate satu varian): finishing job yang
+  // sama, cleaner kini exact terverifikasi -> done, TANPA potong/submit baru.
+  const run2 = buatBulkRun(userId, campaignId, 1, [ids[0]])
+  const kedua = depsStub({
+    bersihkan: async () => ({ buffer: Buffer.from([7, 7, 7]), applied: true, via: 'gemini-exact' as const, terverifikasi: true }),
+  })
+  await prosesBulkRun(run2.id, kedua.deps)
   assert.equal(varianDb(ids[0]).status, 'done')
-  assert.deepEqual(calls.simpanBuf, [[1, 2, 3]], 'buffer asli dari unduhan yang disimpan')
-  assert.deepEqual(calls.refund, [], 'saldo tidak direfund — video tetap jadi')
-  assert.ok(bacaBulkRunUntukKlien(akhir).log_lines.some((l) => l.includes('video asli disimpan')))
-  assert.match(varianDb(ids[0]).error, /Peringatan: watermark belum berhasil dibersihkan/, 'gagal remover ditandai di varian, bukan diam')
+  assert.deepEqual(kedua.calls.simpanBuf, [[7, 7, 7]])
+  assert.equal(kedua.calls.deduct, 0, 'retry finishing tidak memotong saldo lagi')
+  assert.equal(kedua.calls.submit, 0, 'retry finishing tidak submit/generate baru')
+  assert.deepEqual(kedua.calls.refund, [])
+  assert.equal(varianDb(ids[0]).finishing_job_id, '', 'state finishing kosong sesudah done')
+  assert.ok(bacaBulkRunUntukKlien(ambilBulkRun(run2.id) as BulkRunRow).log_lines
+    .some((l) => l.includes('Retry finishing watermark job yang sama')))
 })
 
-test('watermark seam belum terverifikasi: varian done tapi ditandai peringatan, bukan klaim bersih', async () => {
-  const { userId, campaignId, ids } = seedCampaign(1)
-  const run = buatBulkRun(userId, campaignId, 1)
-  const { deps } = depsStub({
-    bersihkan: async (buf: Buffer) => ({
-      buffer: buf, applied: true, via: 'seam-area' as const, terverifikasi: false,
-      peringatan: 'Peringatan: watermark belum terverifikasi bersih total (sisa 1 sampel) — periksa pojok kanan-bawah sebelum diunggah/diunduh.',
-      reason: 'sisa watermark masih terdeteksi di 1 sampel verifikasi rapat',
-    }),
-  })
-  await prosesBulkRun(run.id, deps)
-  const akhir = ambilBulkRun(run.id) as BulkRunRow
-  assert.equal(akhir.status, 'done')
-  assert.equal(varianDb(ids[0]).status, 'done')
-  assert.match(varianDb(ids[0]).error, /^Peringatan: watermark belum terverifikasi/, 'peringatan cleaner diteruskan ke varian (dikecualikan download massal)')
-  assert.ok(bacaBulkRunUntukKlien(akhir).log_lines.some((l) => l.includes('belum terverifikasi bersih')), 'log jujur, bukan klaim bersih')
+test('GERBANG KERAS watermark: seam/blur + exact tak terverifikasi + applied=false semua tidak disimpan', async () => {
+  for (const hasil of [
+    { applied: true, via: 'seam-area' as const, terverifikasi: false, reason: 'pojok diblur' },
+    { applied: true, via: 'gemini-exact' as const, terverifikasi: false, reason: 'sisa 1 sampel' },
+    { applied: true, via: 'gemini-exact' as const, reason: 'tanpa bukti verifikasi' },
+    { applied: false, via: 'none' as const, terverifikasi: false, reason: 'slot penuh' },
+  ]) {
+    const { userId, campaignId, ids } = seedCampaign(1)
+    const run = buatBulkRun(userId, campaignId, 1)
+    const { deps, calls } = depsStub({
+      bersihkan: async (buf: Buffer) => ({ buffer: buf, ...hasil }),
+    })
+    await prosesBulkRun(run.id, deps)
+    assert.equal(varianDb(ids[0]).status, 'failed', `${hasil.via}/${String((hasil as any).terverifikasi)} bukan done`)
+    assert.equal(calls.simpan, 0, `${hasil.via} tidak disimpan`)
+    assert.deepEqual(calls.refund, [], 'tidak refund — retry finishing')
+    assert.ok(varianDb(ids[0]).finishing_job_id)
+  }
 })
 
 test('satu varian gagal tidak menghentikan antrean; saldo varian gagal direfund', async () => {
@@ -942,7 +964,7 @@ test('reclaim hasil: varian terlanjur failed saat bersihkan -> done tanpa refund
     bersihkan: async (buf: Buffer) => {
       // Tirukan pulihkanVarianMacet di tengah unduh/bersihkan.
       db.prepare("UPDATE affiliate_auto_variant SET status='failed', error='Generate terhenti (tab ditutup / koneksi putus) — silakan Retry.' WHERE id=?").run(ids[0])
-      return { buffer: buf, applied: true, via: 'blur-region' as const }
+      return { buffer: buf, applied: true, via: 'gemini-exact' as const, terverifikasi: true }
     },
   })
   await prosesBulkRun(run.id, deps)
@@ -1055,7 +1077,7 @@ test('audit: stop di finishing dihormati — refund, tidak disimpan, run stopped
       db.prepare("UPDATE affiliate_auto_bulk_run SET status = 'stopping' WHERE id = ?").run(run.id)
       return { buffer: buf, applied: true, sumber: 'omni' as const }
     },
-    bersihkan: async (buf: Buffer) => { urutan.push('bersihkan'); return { buffer: buf, applied: true, via: 'gemini-exact' as const } },
+    bersihkan: async (buf: Buffer) => { urutan.push('bersihkan'); return { buffer: buf, applied: true, via: 'gemini-exact' as const, terverifikasi: true } },
   })
   await prosesBulkRun(run.id, deps)
   assert.equal(varianDb(ids[0]).status, 'failed')
@@ -1070,7 +1092,7 @@ test('audit: narasi/probe sebelum loudnorm cleaner (urutan finishing)', async ()
   const urutan: string[] = []
   const { deps } = depsStub({
     narasi: async (buf: Buffer) => { urutan.push('narasi'); return { buffer: buf, applied: true, sumber: 'omni' as const } },
-    bersihkan: async (buf: Buffer) => { urutan.push('bersihkan'); return { buffer: buf, applied: true, via: 'gemini-exact' as const } },
+    bersihkan: async (buf: Buffer) => { urutan.push('bersihkan'); return { buffer: buf, applied: true, via: 'gemini-exact' as const, terverifikasi: true } },
   })
   await prosesBulkRun(run.id, deps)
   assert.deepEqual(urutan, ['narasi', 'bersihkan'], 'probe audio asli harus sebelum loudnorm')
@@ -1208,17 +1230,18 @@ test('anomali terus: retry 3x makin sederhana lalu needs_retry, bukan done', asy
   assert.equal(varianDb(ids[0]).status, 'needs_retry', 'anomali final jangan ditandai done bersih')
   assert.match(varianDb(ids[0]).error, /perlu generate ulang manual/)
   assert.equal(calls.refund.length, 1, 'saldo direfund untuk generate manual')
-  // Regresi live 27 Des 2026: sesudah log anomali final panel tetap 0/1
-  // 12 menit karena finishing membersihkan watermark hasil yang wajib
-  // generate ulang. Run WAJIB terminal + tercatat gagal, tanpa bersih.
+  // Regresi live 27 Des 2026: finishing anomali final tidak boleh
+  // menggantung run. Cleaner kini berbatas 45 detik di dalam deadline
+  // finalisasi 60 detik, jadi hasil anomali TETAP dibersihkan+digate
+  // (salinan untuk dicek tidak berwatermark) dan run tetap terminal.
   const akhir = ambilBulkRun(run.id) as BulkRunRow
   assert.equal(akhir.status, 'done', 'run terminal sesudah anomali habis, tidak memblokir antrean berikutnya')
   assert.equal(akhir.selesai, 1)
   assert.equal(akhir.gagal, 1)
-  assert.equal(calls.bersihkan, 0, 'hasil anomali final tidak dibersihkan watermark-nya')
+  assert.equal(calls.bersihkan, 1, 'hasil anomali final dibersihkan exact terverifikasi sebelum disimpan needs_retry')
 })
 
-test('finishing: pembersihan watermark menggantung dibatasi waktu, run tetap terminal', async () => {
+test('finishing: pembersihan watermark menggantung dibatasi waktu, run terminal, tidak simpan berwatermark', async () => {
   const { userId, campaignId, ids } = seedCampaign(1)
   const run = buatBulkRun(userId, campaignId, 1)
   const { deps, calls } = depsStub({
@@ -1227,11 +1250,12 @@ test('finishing: pembersihan watermark menggantung dibatasi waktu, run tetap ter
   })
   await prosesBulkRun(run.id, deps)
   const akhir = ambilBulkRun(run.id) as BulkRunRow
-  assert.equal(akhir.status, 'done')
-  assert.equal(akhir.berhasil, 1)
-  assert.equal(calls.simpan, 1, 'video asli tetap disimpan sesudah timeout bersih')
-  assert.equal(varianDb(ids[0]).status, 'done')
-  assert.match(varianDb(ids[0]).error, /Peringatan: watermark belum berhasil dibersihkan/)
+  assert.equal(akhir.status, 'done', 'run tetap terminal')
+  assert.equal(akhir.berhasil, 0)
+  assert.equal(calls.simpan, 0, 'timeout bersih: video asli TIDAK disimpan berwatermark')
+  assert.equal(varianDb(ids[0]).status, 'failed')
+  assert.match(varianDb(ids[0]).error, /video berwatermark tidak disimpan/)
+  assert.deepEqual(calls.refund, [], 'tidak refund — retry finishing job sama')
 })
 
 test('CTA kosong di DB: dialog terkirim + audit narasi tetap memuat CTA tepat sekali', async () => {

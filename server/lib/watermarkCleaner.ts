@@ -73,6 +73,37 @@ export function peringatanWatermarkBelumBersih(detail?: string): string {
   return `${AWALAN_PERINGATAN_WATERMARK} belum terverifikasi bersih total${detail ? ` (${detail})` : ''} — periksa pojok kanan-bawah sebelum diunggah/diunduh.`
 }
 
+/**
+ * Gerbang keras hasil Omni Flash 1.2 (Affiliate Automation single+bulk,
+ * samakan Animasi/Drama Cina): HANYA exact Gemini yang terverifikasi
+ * frame hasil yang boleh disimpan/ditandai selesai. Seam/blur
+ * (`seam-area`), exact sisa (`terverifikasi:false`), applied=false, dan
+ * hasil tanpa bukti verifikasi (`terverifikasi:undefined`) semuanya
+ * GAGAL gerbang — pemanggil wajib retry finishing / gagal jelas, bukan
+ * menyimpan video berwatermark dengan peringatan.
+ */
+export function watermarkExactTerverifikasi(
+  hasil: { applied?: boolean; via?: string; terverifikasi?: boolean } | null | undefined,
+): boolean {
+  return !!hasil && hasil.applied && hasil.via === 'gemini-exact' && hasil.terverifikasi === true
+}
+
+/**
+ * Dimensi TAMPIL video: stream berkode landscape + metadata rotasi
+ * ±90° tampil portrait (dan sebaliknya). FFmpeg meng-autorotate frame
+ * saat decode/filter, jadi semua koordinat plan/crop/overlay cleaner
+ * harus memakai dimensi tampil — probe yang mengabaikan rotasi membuat
+ * deteksi plan dan ROI exact meleset dari sparkle yang terlihat user.
+ */
+export function dimensiTampilWatermark(
+  width: number,
+  height: number,
+  rotation: number | null | undefined,
+): { width: number; height: number } {
+  const r = Math.abs(Math.round(Number(rotation) || 0)) % 180
+  return r === 90 ? { width: height, height: width } : { width, height }
+}
+
 export interface FramePlan {
   x: number
   y: number
@@ -692,9 +723,20 @@ async function probeVideo(file: string): Promise<ProbeInfo> {
   const rate = String(video.avg_frame_rate || '25/1')
   const [num, den] = rate.split('/').map(Number)
   const fps = den ? num / den : 25
+  // Rotasi tampil (side_data displaymatrix / tag rotate lama): dimensi
+  // probe harus dimensi yang dilihat user, bukan dimensi berkode.
+  const rotasiSideData = (video.side_data_list || [])
+    .map((s: any) => Number(s?.rotation))
+    .find((n: number) => Number.isFinite(n) && n !== 0)
+  const rotasiTag = Number(video.tags?.rotate)
+  const tampil = dimensiTampilWatermark(
+    video.width,
+    video.height,
+    rotasiSideData ?? (Number.isFinite(rotasiTag) ? rotasiTag : 0),
+  )
   return {
-    width: video.width,
-    height: video.height,
+    width: tampil.width,
+    height: tampil.height,
     fps: Number.isFinite(fps) && fps > 0 ? fps : 25,
     duration: Number(j.format?.duration) || 0,
     hasAudio: (j.streams || []).some((s: any) => s.codec_type === 'audio'),
@@ -1509,6 +1551,48 @@ async function bersihkanDenganEngineResmi(
 }
 
 /**
+ * Bukti frame untuk hasil engine resmi: engine yang selesai tanpa error
+ * BUKAN bukti bersih (dulu langsung `terverifikasi:true` hanya dari
+ * dimensi output yang sama — klaim palsu bila engine menyisakan sparkle
+ * sebagian). Skor template frame hasil pada plan yang diketahui +
+ * pencarian sparkle kuadran kanan-bawah (jalur bergerak, posisi tidak
+ * tetap) harus sama-sama di bawah ambang, dan tidak boleh negatif besar
+ * (diamond hitam overshoot), persis kriteria lintasan exact lokal.
+ */
+async function verifikasiFrameHasilEngine(
+  file: string,
+  info: ProbeInfo,
+  titikSampel: number[],
+  plans: FramePlan[],
+  cariSparkle: boolean,
+): Promise<{ ok: boolean; detail: string }> {
+  let skorSisa = -Infinity
+  let skorTemuan = -Infinity
+  let terbaca = 0
+  const frameHasil = await Promise.all(
+    titikSampel.slice(1, 3).map((t) => ambilFrameRgba(file, t, info)),
+  )
+  for (const rgba of frameHasil) {
+    if (!rgba) continue
+    terbaca++
+    for (const plan of plans) {
+      skorSisa = Math.max(skorSisa, skorTemplatePlanWatermark(rgba, info.width, plan))
+    }
+    if (cariSparkle) {
+      const temuan = cariKandidatTemplateSparkle(rgba, info.width, info.height)
+      if (temuan) skorTemuan = Math.max(skorTemuan, temuan.skor)
+    }
+  }
+  const ok = terbaca > 0 &&
+    skorSisa < AMBANG_SKOR_TEMPLATE_WATERMARK && skorSisa > -25 &&
+    skorTemuan < AMBANG_SKOR_TEMPLATE_WATERMARK
+  return {
+    ok,
+    detail: `verifikasi frame engine: ${terbaca} frame, sisa ${Number.isFinite(skorSisa) ? skorSisa.toFixed(0) : '?'}${cariSparkle ? `, temuan sparkle ${Number.isFinite(skorTemuan) ? skorTemuan.toFixed(0) : 'tidak ada'}` : ''}`,
+  }
+}
+
+/**
  * Bersihkan HANYA bila buffer adalah video; jenis lain (musik, gambar, ...)
  * dikembalikan apa adanya tanpa menyentuh FFmpeg. Dipakai jalur simpan
  * hasil relay NexaBot (`/save`, `/veo/save`) supaya semua hasil video
@@ -1717,15 +1801,22 @@ async function cleanVideoWatermarkInternal(
       if (bergerakTerduga || !ranked.length || ranked[0].skorLintas < AMBANG_SKOR_TEMPLATE_WATERMARK) {
         const hasilBergerak = await bersihkanGeminiKhususBergerak(inFile, outFile, info, dir, !!opts?.normalisasiAudio)
         if (hasilBergerak.terverifikasi) return hasilBergerak
+        const fileEngineGerak = path.join(dir, 'gemini-engine-bergerak.mp4')
         const engineBufferGerak = info.duration * (info.fps || 25) <= 900
-          ? await bersihkanDenganEngineResmi(inFile, path.join(dir, 'gemini-engine-bergerak.mp4'), info, sisaBudgetChild()).catch(() => null)
+          ? await bersihkanDenganEngineResmi(inFile, fileEngineGerak, info, sisaBudgetChild()).catch(() => null)
           : null
-        if (engineBufferGerak) {
-          return {
-            buffer: engineBufferGerak, applied: true, via: 'gemini-exact',
-            reason: 'engine resmi menu Watermark Remover (bundle pilio + FDnCNN) sesudah jalur bergerak lokal tidak terverifikasi',
-            terverifikasi: true,
+        if (engineBufferGerak && sisaBudgetChild() > 3_000) {
+          const bukti = await verifikasiFrameHasilEngine(
+            fileEngineGerak, info, titikSampel, katalogPlan ? [katalogPlan] : [], true,
+          )
+          if (bukti.ok) {
+            return {
+              buffer: engineBufferGerak, applied: true, via: 'gemini-exact',
+              reason: `engine resmi menu Watermark Remover (bundle pilio + FDnCNN) sesudah jalur bergerak lokal tidak terverifikasi; ${bukti.detail}`,
+              terverifikasi: true,
+            }
           }
+          console.warn(`[wm-engine] hasil engine bergerak tidak terbukti bersih (${bukti.detail}) — tidak diklaim terverifikasi`)
         }
         return hasilBergerak
       }
@@ -1800,15 +1891,24 @@ async function cleanVideoWatermarkInternal(
       // maks ~900 frame (di atas itu waktu engine tidak sebanding dan
       // jalur lokal/di bawah yang menangani). Gagal/tidak ada browser →
       // lanjut fallback lokal di bawah.
+      const fileEngine = path.join(dir, 'gemini-engine.mp4')
       const engineBuffer = info.duration * (info.fps || 25) <= 900
-        ? await bersihkanDenganEngineResmi(inFile, path.join(dir, 'gemini-engine.mp4'), info, sisaBudgetChild()).catch(() => null)
+        ? await bersihkanDenganEngineResmi(inFile, fileEngine, info, sisaBudgetChild()).catch(() => null)
         : null
-      if (engineBuffer) {
-        return {
-          buffer: engineBuffer, applied: true, via: 'gemini-exact',
-          reason: 'engine resmi menu Watermark Remover (bundle pilio + FDnCNN) sesudah exact lokal gagal verifikasi',
-          terverifikasi: true,
+      if (engineBuffer && sisaBudgetChild() > 3_000) {
+        const bukti = await verifikasiFrameHasilEngine(
+          fileEngine, info, titikSampel,
+          [...upaya.map((u) => u.plan), ...(katalogPlan ? [katalogPlan] : [])],
+          false,
+        )
+        if (bukti.ok) {
+          return {
+            buffer: engineBuffer, applied: true, via: 'gemini-exact',
+            reason: `engine resmi menu Watermark Remover (bundle pilio + FDnCNN) sesudah exact lokal gagal verifikasi; ${bukti.detail}`,
+            terverifikasi: true,
+          }
         }
+        console.warn(`[wm-engine] hasil engine tidak terbukti bersih (${bukti.detail}) — tidak diklaim terverifikasi`)
       }
       // Kemungkinan besar watermark bergerak yang salah terklasifikasi
       // statis (detektor tidak konsisten antar-sampel pada latar ramai).

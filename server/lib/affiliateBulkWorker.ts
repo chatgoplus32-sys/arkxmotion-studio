@@ -34,9 +34,11 @@
 //      lalu unduh hasil, BERSIHKAN watermark-nya (watermarkCleaner: exact
 //      Gemini reverse-alpha per frame, fallback blur region katalog), baru
 //      simpan ke R2/disk (storeMedia) dan tandai varian `done` dengan
-//      result_url yang sama validasinya dengan /complete. Pembersih gagal
-//      TIDAK menggagalkan varian — video asli tetap disimpan dan log run
-//      mencatatnya, karena video itu sudah dibayar.
+//      result_url yang sama validasinya dengan /complete. GERBANG KERAS:
+//      hanya exact Gemini terverifikasi frame yang boleh disimpan;
+//      gagal/blur/tidak terverifikasi = video berwatermark tidak disimpan,
+//      saldo tidak direfund, Retry mengulang finishing job yang sama
+//      tanpa potong/submit baru (state finishing_* di varian).
 //   Satu varian gagal TIDAK menghentikan antrean; saldo varian gagal
 //   di-refund (autoRefundUsage, idempoten).
 //
@@ -82,7 +84,7 @@ import { bulkCookieEligible } from './nexabotAccounts.js'
 import { potongSaldoNexabotServer } from '../routes/nexabotWallet.js'
 import { autoRefundUsage } from './autoRefund.js'
 import { storeMedia, DISK_FILE_BASE } from './mediaStorage.js'
-import { cleanVideoWatermark, type CleanVideoResult } from './watermarkCleaner.js'
+import { cleanVideoWatermark, watermarkExactTerverifikasi, type CleanVideoResult } from './watermarkCleaner.js'
 import { jaminNarasiAffiliate, maksKataNarasiAffiliateServer, targetKataNarasiAffiliateServer, type HasilNarasiAffiliate } from './affiliateNarasi.js'
 import { fetchAman, UnduhAmanError } from './unduhAman.js'
 import { createNotificationOnce } from './notifications.js'
@@ -135,8 +137,10 @@ export const BULK_TICK_MS = 5_000
 /** Batas finishing pembersihan watermark per varian, disamakan dengan
  *  Generate/Animasi/Drama Cina (5b2a5d8 + ee44e7f): cleaner geminiKhusus
  *  yang sama (slot child 5s + child 40s + engine 30s, satu geometri),
- *  jadi batas bersih 45 detik, bukan 4 menit. Lewat batas: video asli
- *  disimpan + peringatan jujur (bukan klaim bersih), run tetap terminal. */
+ *  jadi batas bersih 45 detik, bukan 4 menit. Lewat batas / gagal /
+ *  blur / tidak terverifikasi exact: video berwatermark TIDAK disimpan
+ *  (gerbang keras, samakan Animasi/Drama Cina) — varian gagal jelas dan
+ *  Retry berikutnya mengulang finishing job yang sama tanpa potong baru. */
 export const BULK_MAKS_BERSIH_MS = 45_000
 /** Batas keras total finalisasi per varian (unduh + narasi + bersihkan
  *  watermark + simpan), sama seperti Generate/Animasi/Drama Cina.
@@ -374,6 +378,10 @@ export interface VarianBulk {
   result_url: string
   error: string
   updated_at?: string
+  /** Retry finishing watermark job yang sama tanpa potong/submit baru. */
+  finishing_job_id?: string
+  finishing_account_id?: string
+  finishing_usage_id?: number | null
 }
 
 export class BulkRunAktifError extends Error {}
@@ -386,6 +394,40 @@ export class BulkBerhentiError extends Error {}
  *  job baru, bukan gagal/refund. */
 class BulkAnomaliUlangError extends Error {
   constructor(public jobIdBaru: string, public accountIdBaru: string) { super('generate ulang anomali') }
+}
+
+/** Sinyal internal: gerbang keras watermark tidak lolos (gagal/blur/
+ *  timeout/tidak terverifikasi exact). Video berwatermark tidak disimpan,
+ *  saldo TIDAK direfund — job+usage disimpan di varian untuk retry
+ *  finishing tanpa potong baru (pola Animasi/Drama Cina). */
+class BulkWatermarkFinishingError extends Error {}
+
+/** Simpan state retry finishing di varian + tandai gagal jelas. */
+function tandaiRetryFinishingWatermark(
+  variantId: number,
+  userId: number,
+  jobId: string,
+  accountId: string,
+  usageId: number | null,
+  sebab: string,
+): string {
+  const pesan = `Watermark belum berhasil dibersihkan terverifikasi exact (${sebab}), jadi video berwatermark tidak disimpan. Saldo belum direfund — tekan Generate/Retry untuk mengulang finishing job yang sama tanpa potong saldo baru.`
+  db.prepare(
+    `UPDATE affiliate_auto_variant
+     SET status = 'failed', error = ?, finishing_job_id = ?, finishing_account_id = ?,
+         finishing_usage_id = ?, updated_at = CURRENT_TIMESTAMP
+     WHERE id = ? AND user_id = ?`,
+  ).run(pesan.slice(0, 500), jobId, accountId, usageId, variantId, userId)
+  return pesan
+}
+
+/** Kosongkan state retry finishing (done / refund terminal). */
+function bersihkanStateFinishing(variantId: number, userId: number): void {
+  db.prepare(
+    `UPDATE affiliate_auto_variant
+     SET finishing_job_id = '', finishing_account_id = '', finishing_usage_id = NULL
+     WHERE id = ? AND user_id = ?`,
+  ).run(variantId, userId)
 }
 
 export function bacaBulkRunUntukKlien(run: BulkRunRow): BulkRunTampil {
@@ -767,9 +809,9 @@ export interface BulkDeps {
   pollStatus: (taskId: string, accountId: string) => Promise<NexabotStatusResult>
   /** Unduh hasil video upstream (streaming); null bila upstream menolak. */
   unduh: (taskId: string, accountId: string) => Promise<Response | null>
-  /** Bersihkan watermark dari buffer hasil generate. Default: exact Gemini
-   *  reverse-alpha per frame, fallback blur region katalog; applied=false
-   *  berarti buffer asli dikembalikan apa adanya. */
+  /** Bersihkan watermark dari buffer hasil generate. Default: remover
+   *  khusus Gemini (geminiKhusus). Hanya applied + gemini-exact +
+   *  terverifikasi:true yang lolos gerbang keras simpan/done. */
   bersihkan: (buf: Buffer) => Promise<CleanVideoResult>
   /** Tangani narasi sesuai gaya: berorang = suara asli Omni 1.2
    *  dipertahankan (fallback TTS hanya bila nyaris bisu), POV = voiceover native Omni 1.2
@@ -939,7 +981,9 @@ function selesaikanVarian(
 ): boolean {
   if (!resultUrlValid(resultUrl)) return false
   const info = db.prepare(
-    `UPDATE affiliate_auto_variant SET status = 'done', result_url = ?, error = ?, updated_at = CURRENT_TIMESTAMP
+    `UPDATE affiliate_auto_variant SET status = 'done', result_url = ?, error = ?,
+       finishing_job_id = '', finishing_account_id = '', finishing_usage_id = NULL,
+       updated_at = CURRENT_TIMESTAMP
      WHERE id = ? AND user_id = ? AND status = 'generating'`,
   ).run(resultUrl, peringatan.slice(0, 500), variantId, userId)
   if (info.changes > 0) return true
@@ -952,7 +996,9 @@ function selesaikanVarian(
   const job = ambilJobBulk(kepemilikan.runId, variantId)
   if (!job || job.status !== 'running' || job.upstream_job_id !== kepemilikan.jobId) return false
   const pulih = db.prepare(
-    `UPDATE affiliate_auto_variant SET status = 'done', result_url = ?, error = ?, updated_at = CURRENT_TIMESTAMP
+    `UPDATE affiliate_auto_variant SET status = 'done', result_url = ?, error = ?,
+       finishing_job_id = '', finishing_account_id = '', finishing_usage_id = NULL,
+       updated_at = CURRENT_TIMESTAMP
      WHERE id = ? AND user_id = ? AND status = 'failed'`,
   ).run(resultUrl, peringatan.slice(0, 500), variantId, userId)
   return pulih.changes > 0
@@ -1296,9 +1342,32 @@ async function prosesSatuVarianBulkDalam(
   const diResume = variant.status === 'generating'
     && !!job && job.status === 'running'
     && !!job.upstream_job_id
-  let usageId: number | null = job?.usage_id ?? null
-  let jobId = job?.upstream_job_id || ''
-  let accountId = job?.upstream_account_id || ''
+  // Retry finishing watermark (gerbang keras gagal di run sebelumnya):
+  // job upstream + usage tersimpan di varian. Langsung poll/unduh/
+  // bersihkan/simpan job yang sama — TANPA klaim statistik, tunggu lane,
+  // potong saldo, atau submit baru. Admin=member, single (variant_ids)
+  // maupun bulk, karena jalurnya worker yang sama ini.
+  const finishingUlang = !diResume
+    && variant.status !== 'generating' && variant.status !== 'done'
+    && !!String(variant.finishing_job_id || '').trim()
+  let usageId: number | null = finishingUlang
+    ? (variant.finishing_usage_id ?? null)
+    : (job?.usage_id ?? null)
+  let jobId = finishingUlang ? String(variant.finishing_job_id) : (job?.upstream_job_id || '')
+  let accountId = finishingUlang ? String(variant.finishing_account_id || '') : (job?.upstream_account_id || '')
+  if (finishingUlang) {
+    const klaimFinishing = db.prepare(
+      `UPDATE affiliate_auto_variant SET status = 'generating', error = '', updated_at = CURRENT_TIMESTAMP
+       WHERE id = ? AND user_id = ? AND status NOT IN ('generating', 'done') AND finishing_job_id = ?`,
+    ).run(variant.id, userId, jobId)
+    if (klaimFinishing.changes === 0) {
+      tambahLogBulkRun(runId, `Dilewati: ${label} — retry finishing sedang berjalan/sudah selesai di tempat lain`)
+      return 'dilewati'
+    }
+    simpanCurrent(runId, { current_variant_id: variant.id, current_upstream_job_id: jobId, current_upstream_account_id: accountId, current_usage_id: usageId })
+    catatJobBulk(runId, variant.id, { upstream_job_id: jobId, upstream_account_id: accountId, usage_id: usageId, status: 'running' })
+    tambahLogBulkRun(runId, `Retry finishing watermark job yang sama (tanpa potong saldo/submit baru): ${label}`)
+  }
   // Tenggat bersama untuk menunggu lane: pre-check sebelum potong saldo
   // + retry submit MODEL_BUSY. Dihitung sekali per varian supaya varian
   // tidak menunggu selamanya bila pool macet.
@@ -1347,7 +1416,7 @@ async function prosesSatuVarianBulkDalam(
     ...(media.media.length ? { media: media.media } : {}),
   })
 
-  if (!diResume) {
+  if (!diResume && !finishingUlang) {
     // Varian `generating` yang bukan milik run ini: segar -> dilewati
     // (generate satuan di tab lain); kedaluwarsa -> reset ke failed dulu
     // supaya bisa diklaim ulang (aturan yang sama dengan pulihkanVarianMacet).
@@ -1551,6 +1620,7 @@ async function prosesSatuVarianBulkDalam(
   while (true) {
     if (runHarusBerhenti(runId)) {
       deps.refund(usageId)
+      bersihkanStateFinishing(variant.id, userId)
       gagalkanVarian(variant.id, userId, 'Antrean dihentikan — generate varian ini dibatalkan dan saldo direfund.')
       tambahLogBulkRun(runId, `Dihentikan: ${label} — saldo direfund`)
       throw new BulkBerhentiError('Antrean dihentikan')
@@ -1679,17 +1749,18 @@ async function prosesSatuVarianBulkDalam(
           }
         }
         cekBerhentiFinishing()
-        // Bersihkan watermark SEBELUM disimpan sebagai hasil final — di
-        // dalam semaphore unduhan yang sama. Gagal bersih BUKAN gagal
-        // varian: video sudah dibayar, video asli tetap disimpan.
-        // Anomali final TIDAK dibersihkan: hasil wajib generate ulang,
-        // membersihkannya hanya menahan run (child cleaner bisa belasan
-        // menit) tanpa manfaat — bukti live 27 Des 2026 panel 0/1 selama
-        // 12 menit sesudah log anomali final, run tidak pernah terminal.
-        let peringatanWatermark = ''
-        if (anomaliFinal) {
-          tambahLogBulkRun(runId, `Finishing: hasil anomali disimpan apa adanya tanpa pembersihan watermark (wajib generate ulang): ${label}`)
-        } else try {
+        // GERBANG KERAS watermark (samakan Animasi/Drama Cina, audit
+        // user masih melihat watermark Affiliate): hanya exact Gemini
+        // TER-VERIFIKASI frame hasil yang boleh disimpan/done. Gagal,
+        // seam/blur, sisa, timeout, atau tanpa bukti verifikasi =
+        // video berwatermark TIDAK disimpan dan tidak ditandai done
+        // berperingatan — varian gagal jelas, saldo tidak direfund,
+        // Retry mengulang finishing job yang sama tanpa potong baru.
+        // Hasil anomali final pun dibersihkan+digate dulu (cleaner kini
+        // berbatas 45 detik di dalam deadline finalisasi 60 detik, bukan
+        // belasan menit seperti insiden lama) supaya salinan untuk dicek
+        // tidak ikut berwatermark.
+        try {
           tambahLogBulkRun(runId, `Finishing: membersihkan watermark lalu menyimpan hasil: ${label}`)
           const maksBersihMs = deps.maksBersihMs ?? BULK_MAKS_BERSIH_MS
           const bersih = await denganBatasFinalisasi(Promise.race([
@@ -1699,25 +1770,39 @@ async function prosesSatuVarianBulkDalam(
               t.unref?.()
             }),
           ]), 'bersihkan watermark')
-          buf = bersih.buffer
-          // Seam/blur/sisa (terverifikasi:false) sama-sama ditandai
-          // peringatan seperti gagal total: varian tidak diklaim bersih
-          // dan dikecualikan dari download massal (awalan peringatan).
-          if (!bersih.applied || bersih.terverifikasi === false) {
-            peringatanWatermark = bersih.peringatan
-              || `Peringatan: watermark belum berhasil dibersihkan otomatis${bersih.reason ? ` (${String(bersih.reason).slice(0, 160)})` : ''} — periksa pojok kanan-bawah sebelum diunggah/diunduh.`
+          if (!watermarkExactTerverifikasi(bersih)) {
+            const sebab = !bersih.applied
+              ? `pembersih gagal: ${String(bersih.reason || bersih.via).slice(0, 160)}`
+              : bersih.via === 'seam-area'
+                ? `hasil hanya blur pojok (seam-area), bukan exact: ${String(bersih.reason || '').slice(0, 160)}`
+                : `exact belum terverifikasi bersih: ${String(bersih.reason || bersih.via).slice(0, 160)}`
+            throw new BulkWatermarkFinishingError(sebab)
           }
-          tambahLogBulkRun(
-            runId,
-            bersih.applied && bersih.terverifikasi !== false
-              ? `Watermark dibersihkan${bersih.terverifikasi === true ? ' terverifikasi' : ''} (${bersih.via === 'gemini-exact' ? 'exact Gemini' : 'blur region'}): ${label}`
-              : bersih.applied
-                ? `Watermark belum terverifikasi bersih (${bersih.via}: ${String(bersih.reason || '').slice(0, 160)}) — ditandai peringatan, bukan klaim bersih: ${label}`
-                : `Watermark tidak dibersihkan (${bersih.reason || bersih.via}) — video asli disimpan: ${label}`,
-          )
+          buf = bersih.buffer
+          tambahLogBulkRun(runId, `Watermark dibersihkan terverifikasi (exact Gemini): ${label}`)
         } catch (e: any) {
-          peringatanWatermark = `Peringatan: watermark belum berhasil dibersihkan otomatis (${String(e?.message || e).slice(0, 160)}) — periksa pojok kanan-bawah sebelum diunggah/diunduh.`
-          tambahLogBulkRun(runId, `Pembersih watermark gagal (${String(e?.message || e).slice(0, 120)}) — video asli disimpan: ${label}`)
+          if (e instanceof BulkBerhentiError) throw e
+          // Stop ditekan saat cleaning berjalan: hormati stop (refund di
+          // catch luar), jangan tahan saldo sebagai retry finishing.
+          cekBerhentiFinishing()
+          // Anomali final + watermark gagal: hasil memang wajib generate
+          // ulang dan saldonya direfund di bawah — jangan tahan sebagai
+          // retry finishing (audio job ini sudah divonis anomali).
+          if (anomaliFinal) {
+            const pesan = `Audio masih anomali sesudah ${jumlahUlangAnomali}x generate ulang (${hasilNarasi?.reason || 'cek suara videonya'}) dan watermark belum terverifikasi bersih (${String(e?.message || e).slice(0, 160)}) — video berwatermark tidak disimpan, perlu generate ulang manual. Saldo direfund.`
+            db.prepare(
+              `UPDATE affiliate_auto_variant SET status = 'needs_retry', result_url = '', error = ?,
+                 finishing_job_id = '', finishing_account_id = '', finishing_usage_id = NULL,
+                 updated_at = CURRENT_TIMESTAMP
+               WHERE id = ? AND user_id = ? AND status IN ('generating', 'failed')`,
+            ).run(pesan.slice(0, 500), variant.id, userId)
+            deps.refund(usageId)
+            tambahLogBulkRun(runId, `Perlu generate ulang: ${label} — ${pesan}`)
+            return 'gagal'
+          }
+          throw e instanceof BulkWatermarkFinishingError
+            ? e
+            : new BulkWatermarkFinishingError(String(e?.message || e).slice(0, 200))
         }
         cekBerhentiFinishing()
         const url = await denganBatasFinalisasi(deps.simpan(buf, `affiliate-auto-${jobId}.mp4`), 'simpan hasil')
@@ -1734,7 +1819,7 @@ async function prosesSatuVarianBulkDalam(
           tambahLogBulkRun(runId, `Perlu generate ulang: ${label} — ${pesan}`)
           return 'gagal'
         }
-        if (!selesaikanVarian(variant.id, userId, url, { runId, jobId }, peringatanWatermark)) {
+        if (!selesaikanVarian(variant.id, userId, url, { runId, jobId })) {
           throw new Error(resultUrlValid(url)
             ? `Status varian berubah di tengah generate dan tidak bisa dipulihkan (job ${jobId}).`
             : `URL hasil tidak valid (${ringkasUrlHasil(url)}) (job ${jobId}).`)
@@ -1752,7 +1837,17 @@ async function prosesSatuVarianBulkDalam(
           logPollTerakhir = Date.now()
           continue
         }
+        if (e instanceof BulkWatermarkFinishingError) {
+          // Gerbang keras: tidak simpan, tidak refund. Job+usage utuh di
+          // varian untuk retry finishing tanpa potong baru.
+          const pesan = tandaiRetryFinishingWatermark(
+            variant.id, userId, jobId, accountId, usageId, String(e.message || e).slice(0, 200),
+          )
+          tambahLogBulkRun(runId, `Gagal finishing watermark (video berwatermark tidak disimpan, saldo tidak direfund): ${label} — ${pesan}`)
+          return 'gagal'
+        }
         deps.refund(usageId)
+        bersihkanStateFinishing(variant.id, userId)
         if (e instanceof BulkBerhentiError) {
           gagalkanVarian(variant.id, userId, 'Antrean dihentikan — generate varian ini dibatalkan dan saldo direfund.')
           tambahLogBulkRun(runId, `Dihentikan: ${label} — saldo direfund`)
@@ -1767,6 +1862,7 @@ async function prosesSatuVarianBulkDalam(
     }
     if (status.state === 'failed') {
       deps.refund(usageId)
+      bersihkanStateFinishing(variant.id, userId)
       gagalkanVarian(variant.id, userId, `ARKX Nxbot: ${status.error || 'render gagal'}`)
       tambahLogBulkRun(runId, `Gagal: ${label} — ${status.error || 'render gagal'} (job ${jobId})`)
       return 'gagal'
@@ -1774,6 +1870,7 @@ async function prosesSatuVarianBulkDalam(
     // 'processing' / 'unknown' — tunggu.
     if (Date.now() - mulaiPoll > deps.maksPollMs) {
       deps.refund(usageId)
+      bersihkanStateFinishing(variant.id, userId)
       gagalkanVarian(variant.id, userId, `ARKX Nxbot polling timeout (${Math.round(deps.maksPollMs / 60000)} menit) — cek status job ${jobId} di nexabot.id, lalu coba lagi.`)
       tambahLogBulkRun(runId, `Gagal: ${label} — polling timeout (job ${jobId})`)
       return 'gagal'

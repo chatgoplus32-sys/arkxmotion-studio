@@ -22,6 +22,8 @@ import {
   cariKandidatTemplateSparkle,
   lebarTargetDeteksiSkalaWatermark,
   snapPlanKeKatalogWatermark,
+  watermarkExactTerverifikasi,
+  dimensiTampilWatermark,
   AMBANG_SKOR_TEMPLATE_WATERMARK,
   MAKS_LINTASAN_GEMINI_KHUSUS,
   MAKS_SAMPEL_RAPAT_GEMINI_KHUSUS,
@@ -779,4 +781,28 @@ test('geminiKhusus landscape 1920x1080: exact terverifikasi, bukan blur pojok', 
     else process.env.WM_ENGINE_RESMI = engineSebelumnya
     fs.rmSync(dir, { recursive: true, force: true })
   }
+})
+
+
+test('gerbang keras watermarkExactTerverifikasi: hanya exact terverifikasi lolos', () => {
+  assert.equal(watermarkExactTerverifikasi({ applied: true, via: 'gemini-exact', terverifikasi: true }), true)
+  assert.equal(watermarkExactTerverifikasi({ applied: true, via: 'gemini-exact', terverifikasi: false }), false)
+  assert.equal(watermarkExactTerverifikasi({ applied: true, via: 'gemini-exact' }), false, 'tanpa bukti verifikasi tidak lolos')
+  assert.equal(watermarkExactTerverifikasi({ applied: true, via: 'seam-area', terverifikasi: false }), false, 'blur tidak lolos')
+  assert.equal(watermarkExactTerverifikasi({ applied: false, via: 'none', terverifikasi: false }), false)
+  assert.equal(watermarkExactTerverifikasi(null), false)
+  // Engine resmi tidak lagi klaim terverifikasi buta: bukti frame wajib.
+  const src = fs.readFileSync(new URL('../server/lib/watermarkCleaner.ts', import.meta.url), 'utf8')
+  assert.match(src, /verifikasiFrameHasilEngine\(\s*fileEngineGerak/)
+  assert.match(src, /verifikasiFrameHasilEngine\(\s*fileEngine,/)
+  assert.doesNotMatch(src, /sesudah jalur bergerak lokal tidak terverifikasi',\s*terverifikasi: true/)
+  assert.doesNotMatch(src, /sesudah exact lokal gagal verifikasi',\s*terverifikasi: true/)
+})
+
+test('dimensiTampilWatermark: rotasi +-90 menukar dimensi berkode', () => {
+  assert.deepEqual(dimensiTampilWatermark(1280, 720, -90), { width: 720, height: 1280 })
+  assert.deepEqual(dimensiTampilWatermark(1280, 720, 90), { width: 720, height: 1280 })
+  assert.deepEqual(dimensiTampilWatermark(720, 1280, 0), { width: 720, height: 1280 })
+  assert.deepEqual(dimensiTampilWatermark(720, 1280, 180), { width: 720, height: 1280 })
+  assert.deepEqual(dimensiTampilWatermark(720, 1280, undefined), { width: 720, height: 1280 })
 })

@@ -640,6 +640,15 @@ router.post('/variants/:id/start', authenticateToken, (req: AuthRequest, res: Re
   if (milik.status === 'generating') {
     return res.status(400).json({ error: 'Varian sedang digenerate' })
   }
+  // Retry finishing watermark pending: /start jalur satuan browser akan
+  // memotong saldo + submit baru untuk video yang sudah dibayar. Tolak
+  // jelas — finishing job yang sama diulang lewat antrean server
+  // (bulk-start variant_ids) tanpa potong baru.
+  if (String(milik.finishing_job_id || '').trim()) {
+    return res.status(409).json({
+      error: 'Varian ini menunggu retry finishing watermark job yang sama tanpa potong saldo baru — jalankan Generate lewat antrean server, jangan generate ulang dari jalur satuan.',
+    })
+  }
   // Panjang narasi dicek server sebelum potong saldo (selaras
   // bulk & klien: maks 9/17/26 kata untuk 5/10/15 detik termasuk CTA).
   const campaignStart = campaignMilik(req.user!.id, milik.campaign_id)
@@ -768,10 +777,18 @@ router.post('/variants/:id/complete', authenticateToken, (req: AuthRequest, res:
   if (!resultUrlValid(resultUrl)) {
     return res.status(400).json({ error: 'URL hasil video tidak valid (harus URL R2/CDN server; URL blob: sementara tidak bisa disimpan sebagai hasil)' })
   }
+  // Gerbang keras watermark: varian tidak boleh ditandai selesai dengan
+  // peringatan watermark (video berwatermark/blur tersimpan) — jalur
+  // lama klien yang masih mengirimnya ditolak jelas, bukan done.
+  if (teks(req.body?.error, 500).startsWith('Peringatan: watermark')) {
+    return res.status(400).json({
+      error: 'Hasil dengan watermark belum terverifikasi bersih tidak boleh ditandai selesai — ulangi finishing job yang sama tanpa potong saldo baru.',
+    })
+  }
   const perluUlang = req.body?.status === 'needs_retry'
   const pesanUlang = perluUlang
     ? teks(req.body?.error, 500) || 'Audio masih anomali sesudah generate ulang — perlu generate ulang manual, hasil ini belum bersih.'
-    : teks(req.body?.error, 500) // done + peringatan (mis. watermark belum bersih) tetap ditandai
+    : teks(req.body?.error, 500) // done + catatan non-watermark tetap ditandai
   const ubah = db.prepare(
     "UPDATE affiliate_auto_variant SET status = ?, result_url = ?, error = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND user_id = ? AND status = 'generating'",
   ).run(perluUlang ? 'needs_retry' : 'done', resultUrl, pesanUlang, id, req.user!.id)

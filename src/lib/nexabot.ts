@@ -2264,7 +2264,7 @@ export async function saveNexabotResult(
   /** Narasi affiliate: teks script+CTA + gaya campaign. Berorang =
    *  dialog asli Omni dipertahankan server; POV = voiceover native Omni dipertahankan. */
   opts?: { narasi?: string; narasiStyle?: string; narasiAudioMode?: string; narasiModel?: string; aspectRatio?: string; onProgress?: (detikBerjalan: number, stage?: string) => void }
-): Promise<{ ok: boolean; url?: string; error?: string; timingMs?: { unduh: number; bersih: number; narasi_rasio: number; simpan_cdn: number; total: number; potongan_unduh: number }; watermark?: { applied: boolean; via: string; terverifikasi?: boolean; peringatan?: string }; narasi?: { applied: boolean; sumber?: string; reason?: string; anomali?: boolean; tiketRetry?: number } }> {
+): Promise<{ ok: boolean; url?: string; error?: string; timingMs?: { unduh: number; bersih: number; narasi_rasio: number; simpan_cdn: number; total: number; potongan_unduh: number }; watermark?: { applied: boolean; via: string; terverifikasi?: boolean; peringatan?: string }; watermarkGate?: boolean; narasi?: { applied: boolean; sumber?: string; reason?: string; anomali?: boolean; tiketRetry?: number } }> {
   const auth = fillAuthFromStorage(normalizeAuth(authOverride))
   const { apiKey, cookies } = normalizeValues(auth)
   if (!apiKey && !cookies && !auth.master) return { ok: false, error: 'ARKX Nxbot: tidak ada API key / cookie session yang valid' }
@@ -2308,7 +2308,12 @@ export async function saveNexabotResult(
     }
 
     if (!data?.ok || !data?.url) {
-      return { ok: false, error: data?.error || `Simpan gagal: HTTP ${statusTerakhir}` }
+      return {
+        ok: false,
+        error: data?.error || `Simpan gagal: HTTP ${statusTerakhir}`,
+        ...(data?.watermark && typeof data.watermark === 'object' ? { watermark: data.watermark } : {}),
+        ...(data?.watermark_gate ? { watermarkGate: true } : {}),
+      }
     }
     // Server relay membersihkan watermark video sebelum menyimpan (jalur yang
     // sama dengan bulk Affiliate Automation) — TAPI pembersih server bisa

@@ -2267,6 +2267,20 @@ const kolomBulkRun = db.prepare('PRAGMA table_info(affiliate_auto_bulk_run)').al
 if (!kolomBulkRun.some((c) => c.name === 'variant_ids')) {
   db.exec("ALTER TABLE affiliate_auto_bulk_run ADD COLUMN variant_ids TEXT NOT NULL DEFAULT '[]'")
 }
+// Gerbang keras watermark Affiliate (samakan Animasi/Drama Cina): hasil
+// yang cleaning-nya gagal/blur/tidak terverifikasi exact TIDAK disimpan
+// berwatermark. Job upstream + usage-nya disimpan di varian supaya Retry
+// berikutnya mengulang FINISHING job yang sama (unduh + bersihkan +
+// simpan) tanpa potong saldo dan tanpa submit/generate baru. Kolom
+// dikosongkan saat varian done atau saat refund terminal (job kedaluwarsa).
+const kolomVarianAffiliate = db.prepare('PRAGMA table_info(affiliate_auto_variant)').all() as { name: string }[]
+for (const [col, ddl] of [
+  ['finishing_job_id', "ALTER TABLE affiliate_auto_variant ADD COLUMN finishing_job_id TEXT NOT NULL DEFAULT ''"],
+  ['finishing_account_id', "ALTER TABLE affiliate_auto_variant ADD COLUMN finishing_account_id TEXT NOT NULL DEFAULT ''"],
+  ['finishing_usage_id', 'ALTER TABLE affiliate_auto_variant ADD COLUMN finishing_usage_id INTEGER'],
+] as const) {
+  if (!kolomVarianAffiliate.some((c) => c.name === col)) db.exec(ddl)
+}
 // Backfill job per varian dari kolom current_* run yang masih aktif (DB lama
 // dari era sekuensial): INSERT OR IGNORE + UNIQUE (run_id, variant_id)
 // membuatnya idempotent di tiap boot.

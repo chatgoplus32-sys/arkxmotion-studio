@@ -2350,7 +2350,7 @@ test('regresi 27 Des 2026: script terstruktur hook menantang + detail produk + C
   // Contoh persis keluhan: hook masalah + bahan semi katun adem + varian + CTA kuat.
   const contoh = templateDialogAffiliate({ gaya: 'Pamer Varian Model Berjalan', varian, durasiDetik: 15, seed: 0, ...produk })
   assert.equal(`${contoh.script} ${contoh.cta}`,
-    'Masih salah pilih Kaos denim buat harian? Bahan semi katun, warna enak dilihat, potongan longgar. Nah Kaos abu abu. Klik keranjang sekarang jangan sampai habis.')
+    'Masih salah pilih Kaos denim buat harian? Semi katun enak dipakai, potongan longgar gerak bebas. Nah Kaos abu abu. Klik keranjang sekarang jangan sampai habis.')
   assert.equal(hitungKataAffiliate(`${contoh.script} ${contoh.cta}`), 25)
 })
 
@@ -2361,13 +2361,14 @@ test('emosi greget + watermark bergerak affiliate semua jalur (27 Des 2026)', ()
   assert.match(bulk, /bergerak: true/, 'bulk mode bergerak seperti Shorts/Drama Cina')
   assert.match(nexabot, /bergerak: true/, 'semua Omni mode bergerak remover khusus Gemini')
   // Remover khusus Gemini semua gaya: bulk + relay satuan sama-sama
-  // geminiKhusus; seam/blur/sisa diteruskan peringatan, bukan klaim bersih.
+  // geminiKhusus; GERBANG KERAS: seam/blur/sisa/gagal tidak disimpan
+  // berwatermark (bukan done berperingatan), retry finishing job sama.
   assert.match(bulk, /geminiKhusus: true/, 'bulk remover khusus Gemini')
   assert.match(nexabot, /geminiKhusus: true/, 'semua Omni termasuk satuan affiliate remover khusus Gemini')
-  assert.match(bulk, /bersih\.terverifikasi === false/, 'bulk seam/sisa ditandai peringatan')
-  assert.match(nexabot, /terverifikasi: bersih\.terverifikasi/, 'relay meneruskan status verifikasi ke UI satuan')
+  assert.match(bulk, /watermarkExactTerverifikasi\(bersih\)/, 'bulk gerbang exact terverifikasi')
+  assert.match(nexabot, /watermark_gate: true/, 'relay satuan gerbang keras affiliate')
   const halamanAff = fsx.readFileSync(new URL('../src/pages/AffiliateAutomation.tsx', import.meta.url), 'utf8')
-  assert.match(halamanAff, /saved\.watermark\.terverifikasi === false/, 'UI satuan seam/sisa jadi peringatan varian')
+  assert.match(halamanAff, /saved\.watermarkGate/, 'UI satuan retry finishing saat gerbang watermark')
   assert.match(halamanAff, /!String\(v\.error \|\| ''\)\.startsWith\('Peringatan: watermark'\)/, 'download massal mengecualikan peringatan watermark')
   const cleanerAff = fsx.readFileSync(new URL('../server/lib/watermarkCleaner.ts', import.meta.url), 'utf8')
   assert.match(cleanerAff, /buatPlanKatalogGemini/, 'deteksi miss -> plan katalog Gemini paksa')
