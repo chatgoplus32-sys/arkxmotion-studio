@@ -158,6 +158,74 @@ test('parser: responseKeys hanya nama kunci aman, tanpa nilai dan tanpa kunci ra
   assert.doesNotMatch(gabung, /rahasia-uji/)
 })
 
+test('parser: bentuk auth/me user+subscription+entitlements terbaca', () => {
+  const hasil = parseNexabotCreditsStatus({
+    ok: true,
+    authenticated: true,
+    user: {
+      email: 'authme@nexabot.test',
+      telegram_id: '778899',
+      subscription: { name: 'Omni Flash Unlimited', status: 'active', planExpiresAt: FUTURE_ISO },
+      entitlements: ['omni_unlimited', 'cooldown_booster'],
+      cooldownBooster: { active: true, until: FUTURE_ISO },
+    },
+  }, NOW)
+  assert.equal(hasil.authenticated, true)
+  assert.equal(hasil.unlimited, true)
+  assert.equal(hasil.plan, 'Omni Flash Unlimited')
+  assert.equal(hasil.until, FUTURE_ISO)
+  assert.equal(hasil.email, 'authme@nexabot.test')
+  assert.equal(hasil.telegramId, '778899')
+})
+
+test('parser: auth/me tanpa sesi dan varian flag/paket lain', () => {
+  const tanpaSesi = parseNexabotCreditsStatus({ ok: false, authenticated: false }, NOW)
+  assert.equal(tanpaSesi.authenticated, false)
+  assert.equal(tanpaSesi.unlimited, false)
+  assert.equal(tanpaSesi.unlimitedFlag, null)
+
+  const flagSaja = parseNexabotCreditsStatus(
+    { authenticated: true, account: { isUnlimited: true, omniUnlimitedUntil: FUTURE_ISO } },
+    NOW,
+  )
+  assert.equal(flagSaja.unlimited, true)
+  assert.equal(flagSaja.unlimitedFlag, true)
+  assert.equal(flagSaja.until, FUTURE_ISO)
+
+  const arraySub = parseNexabotCreditsStatus(
+    { authenticated: true, profile: { subscriptions: [{ type: 'omni_unlimited', status: 'active', currentPeriodEnd: FUTURE_ISO }] } },
+    NOW,
+  )
+  assert.equal(arraySub.unlimited, true, 'subscriptions array + currentPeriodEnd terbaca')
+  assert.equal(arraySub.until, FUTURE_ISO)
+})
+
+test('parser: cooldown booster dan paket non-unlimited tidak disangka Unlimited', () => {
+  const cooldownSaja = parseNexabotCreditsStatus({
+    authenticated: true,
+    user: { cooldownBooster: { active: true, until: FUTURE_ISO }, credits: 3 },
+  }, NOW)
+  assert.equal(cooldownSaja.unlimited, false, 'masa berlaku booster bukan bukti Unlimited')
+  assert.equal(cooldownSaja.until, null)
+
+  const paketLain = parseNexabotCreditsStatus({
+    authenticated: true,
+    user: { subscription: { name: 'Cooldown Booster', status: 'active', expiresAt: FUTURE_ISO } },
+  }, NOW)
+  assert.equal(paketLain.unlimited, false, 'paket bernama lain + tanggal generik tidak menginferensi Unlimited')
+  assert.equal(paketLain.plan, 'Cooldown Booster')
+})
+
+test('parser: subscription status expired = kedaluwarsa walau tanpa tanggal', () => {
+  const hasil = parseNexabotCreditsStatus({
+    authenticated: true,
+    user: { subscription: { name: 'Omni Unlimited', status: 'expired' } },
+  }, NOW)
+  assert.equal(hasil.expired, true)
+  assert.equal(hasil.unlimited, false)
+  assert.equal(hasil.plan, 'Omni Unlimited')
+})
+
 // ── Endpoint status semua akun (upstream mock) ───────────────────────────────
 
 const DB_PATH = path.join(os.tmpdir(), `arkxmotion-nxb-status-${process.pid}-${Date.now()}.db`)
@@ -208,15 +276,44 @@ const upstream = http.createServer((req, res) => {
         }))
         return
       }
+      // Bentuk live produksi: credits TANPA field paket sama sekali.
       res.end(JSON.stringify({
         ok: true,
-        data: {
+        telegram_id: '998877',
+        registered: true,
+        credit: 12.5,
+      }))
+      return
+    }
+
+    if (url.startsWith('/api/auth/me')) {
+      if (cookie.includes('camel-RAHASIA')) {
+        // Kegagalan auth/me tidak boleh menggagalkan cek credits.
+        res.statusCode = 500
+        res.end(JSON.stringify({ ok: false }))
+        return
+      }
+      if (cookie.includes('gagal-RAHASIA')) {
+        // Credits akun ini 500, tapi auth/me bilang authenticated+paket:
+        // ok harus tetap false (credits otoritas sesi), paket tetap dilaporkan.
+        res.end(JSON.stringify({
+          ok: true,
+          authenticated: true,
+          user: {
+            telegram_id: '334455',
+            subscription: { name: 'Omni Unlimited', status: 'active', planExpiresAt: masaDepan.toISOString() },
+          },
+        }))
+        return
+      }
+      res.end(JSON.stringify({
+        ok: true,
+        authenticated: true,
+        user: {
           email: 'utama@nexabot.test',
           telegram_id: '998877',
-          credits: 12.5,
-          unlimited: true,
-          plan: 'Unlimited Bulanan',
-          expires_at: masaDepan.toISOString(),
+          subscription: { name: 'Unlimited Bulanan', status: 'active', planExpiresAt: masaDepan.toISOString() },
+          entitlements: ['omni_unlimited'],
         },
       }))
       return
@@ -323,9 +420,16 @@ test('endpoint status semua akun: member ditolak, admin melihat paket & kredit t
   assert.equal(akun.length, 3, 'akun utama + dua akun tambahan ber-cookie')
 
   const utama = akun.find((a) => a.id === 'utama')
-  assert.equal(utama.session.unlimited, true)
+  assert.equal(utama.session.ok, true)
+  assert.equal(utama.session.unlimited, true, 'paket terbaca dari auth/me, bukan credits')
   assert.equal(utama.session.plan, 'Unlimited Bulanan')
-  assert.equal(utama.session.balance, 12.5)
+  assert.ok(utama.session.until, 'masa berlaku dari auth/me terbaca')
+  assert.equal(utama.session.balance, 12.5, 'saldo tetap dari credits')
+  assert.ok(
+    utama.session.response_keys.some((k: string) => k.startsWith('auth.')),
+    'diagnostik memuat kunci auth/me berprefix auth.',
+  )
+  assert.ok(utama.session.response_keys.includes('credit'), 'diagnostik memuat kunci credits apa adanya')
   assert.equal(utama.premium.state, 'tidak-aktif')
   assert.equal(utama.premium.balance, 0)
 
@@ -335,13 +439,20 @@ test('endpoint status semua akun: member ditolak, admin melihat paket & kredit t
   assert.ok(camel.session.until, 'masa berlaku epoch terbaca')
   assert.equal(camel.session.balance, 7.25)
   assert.equal(camel.session.premium_balance, 3.5)
+  assert.ok(
+    !camel.session.response_keys.some((k: string) => k.startsWith('auth.')),
+    'auth/me 500 diabaikan: tidak ada kunci auth., cek credits tetap sukses',
+  )
   assert.equal(camel.premium.state, 'aktif')
   assert.equal(camel.premium.balance, 3.5)
 
-  // Satu akun gagal upstream tidak menggagalkan akun lain.
+  // Satu akun gagal upstream tidak menggagalkan akun lain. Credits 500
+  // tetap ok:false walau auth/me authenticated; paketnya tetap dilaporkan.
   const gagal = akun.find((a) => a.id === 'acc_gagal')
   assert.equal(gagal.session.ok, false)
   assert.equal(gagal.session.transient, true)
+  assert.equal(gagal.session.unlimited, true, 'paket auth/me dilaporkan untuk diagnostik')
+  assert.equal(gagal.session.plan, 'Omni Unlimited')
   assert.equal(gagal.premium.state, 'gagal-jaringan')
 
   for (const rahasia of [COOKIE_UTAMA, COOKIE_CAMEL, COOKIE_GAGAL, 'RAHASIA-status']) {

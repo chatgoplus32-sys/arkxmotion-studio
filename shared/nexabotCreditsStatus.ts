@@ -1,7 +1,14 @@
-// ─── Parser status paket/kredit NexaBot (respons GET /api/v1/credits) ──────
+// ─── Parser status paket/kredit NexaBot (credits + auth/me) ────────────────
 //
 // Satu sumber kebenaran untuk probe sesi di server (panel admin pool akun)
-// dan probe cookie di klien. Bentuk respons upstream TIDAK terdokumentasi
+// dan probe cookie di klien. Dipakai untuk DUA respons upstream:
+// GET /api/v1/credits (saldo; bentuk live terbukti hanya
+// {ok, telegram_id, registered, credit} — tanpa field paket sama sekali)
+// dan GET /api/auth/me (profil sesi; sumber status paket yang dicari,
+// bentuk live-nya belum terkonfirmasi sehingga parser defensif di bawah
+// menampung user/account/profile bersarang, subscription/entitlements,
+// dan varian nama field paket yang masuk akal).
+// Bentuk respons upstream TIDAK terdokumentasi
 // publik dan terbukti berubah-ubah antar endpoint:
 //   - bentuk lama snake_case: {data:{unlimited, plan, expires_at, credits}}
 //   - bentuk live camelCase (teramati di /api/premium/access):
@@ -35,6 +42,10 @@ export interface NexabotCreditsStatus {
   premiumUntilMs: number | null
   email: string | null
   telegramId: string | null
+  /** Flag Unlimited eksplisit dari respons (null = tidak ada sinyal flag). */
+  unlimitedFlag: boolean | null
+  /** authenticated/isAuthenticated/loggedIn eksplisit (null = tidak ada). */
+  authenticated: boolean | null
   /** Nama kunci respons (tanpa nilai) untuk diagnostik admin. */
   responseKeys: string[]
 }
@@ -64,6 +75,14 @@ function kumpulkanEntri(obj: unknown, induk: string, jalur: string[], jalurAsli:
     hasil.push({ kunci, induk, jalur, kunciAsli: kunciMentah, jalurAsli, nilai, kedalaman, urutan: hasil.length })
     if (nilai && typeof nilai === 'object' && !Array.isArray(nilai)) {
       kumpulkanEntri(nilai, kunci, [...jalur, kunci], [...jalurAsli, kunciMentah], kedalaman + 1, hasil)
+    } else if (Array.isArray(nilai)) {
+      // subscriptions/entitlements bisa berupa array objek: telusuri itemnya
+      // dengan induk/jalur yang sama (indeks bukan nama kunci).
+      for (const item of nilai) {
+        if (item && typeof item === 'object' && !Array.isArray(item)) {
+          kumpulkanEntri(item, kunci, [...jalur, kunci], [...jalurAsli, kunciMentah], kedalaman + 1, hasil)
+        }
+      }
     }
   }
 }
@@ -140,22 +159,29 @@ function waktuDari(v: unknown): { teks: string; ms: number } | null {
 
 const KUNCI_FLAG_UNLIMITED = [
   'unlimitedactive', 'isunlimitedactive', 'omniunlimitedactive',
-  'unlimitedaccess', 'hasunlimited', 'isunlimited', 'omniunlimited',
-  'unlimitedenabled', 'unlimited',
+  'hasunlimitedaccess', 'unlimitedaccess', 'omniunlimitedaccess',
+  'hasunlimited', 'isunlimited', 'isomniunlimited', 'omniunlimited',
+  'unlimitedenabled', 'unlimitedmember', 'unlimited',
 ]
 const KUNCI_PAKET = [
   'planname', 'packagename', 'subscriptionname', 'membershipname',
-  'productname', 'plantype', 'packagetype', 'subscriptiontype',
+  'productname', 'currentplan', 'activeplan', 'planlabel',
+  'plantype', 'packagetype', 'subscriptiontype',
   'subscriptionplan', 'plan', 'package', 'tier', 'product',
   'membership', 'subscription',
 ]
-const INDUK_PAKET = new Set(['subscription', 'package', 'plan', 'membership', 'product', 'tier', 'unlimited'])
+const INDUK_PAKET = new Set([
+  'subscription', 'subscriptions', 'package', 'packages', 'plan', 'plans',
+  'membership', 'product', 'tier', 'unlimited', 'entitlement', 'entitlements',
+])
 const KUNCI_SAMPAI = [
   'unlimiteduntil', 'omniunlimiteduntil', 'unlimitedexpiresat',
-  'unlimitedexpiry', 'planexpiresat', 'subscriptionend',
-  'subscriptionexpiresat', 'subscriptionuntil', 'packageexpiresat',
+  'unlimitedexpiry', 'planexpiresat', 'planexpiry', 'subscriptionend',
+  'subscriptionexpiresat', 'subscriptionexpiry', 'subscriptionuntil',
+  'packageexpiresat', 'membershipuntil', 'membershipexpiresat',
+  'currentperiodend', 'periodend',
   'expiresat', 'expireat', 'expirydate', 'expiry', 'validuntil',
-  'activeuntil', 'enddate', 'until',
+  'validto', 'activeuntil', 'enddate', 'endsat', 'endat', 'until',
 ]
 const KUNCI_SALDO = [
   'creditbalance', 'creditsbalance', 'remainingcredits',
@@ -208,7 +234,23 @@ export function parseNexabotCreditsStatus(raw: unknown, now: number = Date.now()
     const aktif = entri.find(
       (x) => x.kunci === 'active' && x.induk === 'unlimited' && boolDari(x.nilai) !== null,
     )
-    return aktif ? boolDari(aktif.nilai) : null
+    if (aktif) return boolDari(aktif.nilai)
+    // entitlements/features/permissions berupa array string, mis.
+    // ["omni_unlimited","cooldown_booster"]. Hanya string yang jelas
+    // menyebut unlimited (dan bukan penanda mati) yang dihitung; daftar
+    // tanpa unlimited BUKAN bukti false — bisa saja daftarnya parsial.
+    const daftar = entri.filter(
+      (x) => ['entitlements', 'features', 'permissions', 'access'].includes(x.kunci)
+        && Array.isArray(x.nilai) && !diPremium(x),
+    )
+    for (const d of daftar) {
+      for (const item of d.nilai as unknown[]) {
+        if (typeof item !== 'string') continue
+        const s = item.trim().toLowerCase()
+        if (/unlimited/.test(s) && !/expired|inactive|disabled|revoked|none/.test(s)) return true
+      }
+    }
+    return null
   })()
 
   const planEntri = pilih(entri, KUNCI_PAKET, (x) => !diPremium(x) && teksDari(x.nilai) !== null)
@@ -217,19 +259,31 @@ export function parseNexabotCreditsStatus(raw: unknown, now: number = Date.now()
     )
   const plan = planEntri ? teksDari(planEntri.nilai) : null
 
+  // Masa berlaku Cooldown Booster bukan masa berlaku paket Unlimited.
+  const diCooldown = (x: Entri): boolean =>
+    x.jalur.some((j) => j.includes('cooldown')) || x.kunci.includes('cooldown')
   const sampaiEntri = pilih(
     entri,
     KUNCI_SAMPAI,
-    (x) => !diPremium(x) && !diSesi(x) && waktuDari(x.nilai) !== null,
+    (x) => !diPremium(x) && !diSesi(x) && !diCooldown(x) && waktuDari(x.nilai) !== null,
   ) ?? entri.find(
     (x) => x.kunci === 'until' && x.induk === 'unlimited' && waktuDari(x.nilai) !== null,
   )
   const sampai = sampaiEntri ? waktuDari(sampaiEntri.nilai) : null
-  const expired = sampai !== null && sampai.ms <= now
+  // subscription{status:'expired'|'inactive'|'cancelled'} adalah penanda
+  // kedaluwarsa eksplisit walau tanggalnya tidak ikut.
+  const statusPaketMati = entri.some((x) => {
+    if (x.kunci !== 'status' || !INDUK_PAKET.has(x.induk) || typeof x.nilai !== 'string') return false
+    return /^(expired|inactive|cancelled|canceled|ended|revoked)$/i.test(x.nilai.trim())
+  })
+  const expired = statusPaketMati || (sampai !== null && sampai.ms <= now)
   const paketUnlimited = !!plan && /unlimited/i.test(plan)
-  const unlimited = !expired && (
-    flag === true || paketUnlimited || (sampai !== null && flag !== false)
-  )
+  // Inferensi dari masa berlaku masa depan hanya bila tidak ada nama paket
+  // lain yang jelas bukan Unlimited, atau kunci tanggalnya sendiri memang
+  // kunci Unlimited (unlimitedUntil dsb).
+  const inferensiSampai = sampai !== null && flag !== false
+    && (!plan || paketUnlimited || !!sampaiEntri?.kunci.includes('unlimited'))
+  const unlimited = !expired && (flag === true || paketUnlimited || inferensiSampai)
   if (expired) flag = false
 
   // ── Saldo kredit biasa ───────────────────────────────────────────────────
@@ -259,6 +313,13 @@ export function parseNexabotCreditsStatus(raw: unknown, now: number = Date.now()
     (x) => teksDari(x.nilai) !== null,
   )
 
+  const authEntri = pilih(
+    entri,
+    ['authenticated', 'isauthenticated', 'loggedin', 'isloggedin'],
+    (x) => boolDari(x.nilai) !== null,
+  )
+  const authenticated = authEntri ? boolDari(authEntri.nilai) : null
+
   return {
     unlimited,
     expired,
@@ -272,6 +333,8 @@ export function parseNexabotCreditsStatus(raw: unknown, now: number = Date.now()
     premiumUntilMs: premiumSampai?.ms ?? null,
     email: emailEntri ? teksDari(emailEntri.nilai) : null,
     telegramId: telegramEntri ? teksDari(telegramEntri.nilai) : null,
+    unlimitedFlag: flag,
+    authenticated,
     responseKeys: kunciResponsAman(entri),
   }
 }
