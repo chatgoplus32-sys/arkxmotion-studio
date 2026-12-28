@@ -110,12 +110,14 @@ test('deploy fungsional: conf nginx basi disinkronkan, conf rusak dipulihkan', (
     assert.equal(backups.length, 1, 'conf lama di-backup sekali')
     assert.equal(fs.readFileSync(path.join(tmp, backups[0]), 'utf8'), 'conf-live-basi\n')
 
-    // Push v3 conf rusak: nginx -t gagal -> conf lama dipulihkan, deploy gagal.
+    // Push v3 conf rusak: nginx -t gagal -> conf lama dipulihkan, deploy
+    // aplikasi TIDAK ikut macet (gagal-lembut + alert), status tetap ok.
     tulis('nginx/arkxmotion-studio.conf', 'RUSAK\n')
     git(push, 'add', '-A'); git(push, 'commit', '-m', 'v3'); git(push, 'push', 'origin', 'main')
-    assert.equal(deploy(), 1)
+    assert.equal(deploy(), 0)
     assert.equal(fs.readFileSync(dst, 'utf8'), 'conf-repo-v1\n', 'conf lama dipulihkan, bukan RUSAK')
-    assert.match(fs.readFileSync(path.join(tmp, 'status'), 'utf8'), /^gagal .*tahap=nginx/)
+    assert.match(fs.readFileSync(path.join(tmp, 'status'), 'utf8'), /^ok /)
+    assert.match(fs.readFileSync(path.join(tmp, 'log'), 'utf8'), /sinkron conf nginx gagal/)
   } finally {
     fs.rmSync(tmp, { recursive: true, force: true })
   }

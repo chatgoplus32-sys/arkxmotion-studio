@@ -364,14 +364,16 @@ deploy_sekali() {
   log "deploy $SEBELUM -> $TARGET percobaan $PERCOBAAN (frontend=$perlu_frontend restart=$perlu_restart cek_backend=$perlu_cek_backend)"
 
   # Conf nginx disinkronkan sebelum build/swap: conf repo yang baru
-  # mem-proxy /studio/ ke Node versi yang sedang jalan pun sudah benar,
-  # dan kegagalan sinkron membatalkan deploy dengan versi lama utuh
-  # (conf lama dipulihkan sinkron_nginx, disk dikembalikan di sini).
+  # mem-proxy /studio/ ke Node versi yang sedang jalan pun sudah benar.
+  # Kegagalan sinkron TIDAK membatalkan deploy aplikasi (conf lama sudah
+  # dipulihkan sinkron_nginx; memblokir semua deploy member gara-gara
+  # nginx lebih buruk), tapi diteriakkan lewat log + alert supaya drift
+  # conf tidak diam-diam bertahan seperti kejadian 28 Des 2026.
   STAGE="nginx"
   status_tulis "berjalan $TARGET $(date -Is) tahap=nginx percobaan=$PERCOBAAN"
   if ! sinkron_nginx; then
-    disk_balikin
-    return 1
+    log "PERINGATAN: sinkron conf nginx gagal — deploy aplikasi lanjut, conf live masih versi lama"
+    alert "sinkron conf nginx gagal di deploy $TARGET — conf live masih basi, /studio/ bisa tampil rusak, cek log deploy + nginx -T di VPS"
   fi
 
   lock_sesudah=$(md5sum package-lock.json 2>/dev/null | cut -d' ' -f1)
