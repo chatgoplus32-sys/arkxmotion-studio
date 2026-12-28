@@ -217,10 +217,10 @@ export function isScopedPackage(slug: string | null | undefined): boolean {
 export function isRemovedNexabotModelName(model: string | null | undefined): boolean {
   const mentah = String(model || '').toLowerCase()
   const inti = mentah.includes(':') ? (mentah.split(':').pop() || '') : mentah
-  // Seedance 2.5 Flash jalur web Premium Generator adalah model AKTIF
-  // (seedance25flash_<mode>) — pengecualian sempit ini tidak membuka model
-  // seedance lama yang memang sudah dihapus upstream.
-  if (/^seedance(25|26)flash(_|$)/.test(inti)) return false
+  // Seedance 2.5 Flash Premium DIHAPUS 28 Des 2026 (ada di Premium Beta):
+  // seedance25flash_* ditolak /deduct sebelum saldo disentuh. Seedance 2.6
+  // tetap pengecualian sempit model aktif tersembunyi.
+  if (/^seedance26flash(_|$)/.test(inti)) return false
   return /nexadance|seedance/i.test(mentah)
 }
 

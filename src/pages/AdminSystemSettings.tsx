@@ -814,7 +814,7 @@ function NexabotAccountPoolSection({
             Akun Premium Credit (cookie)
           </label>
           <p className="mt-1 text-[11px] text-muted-foreground leading-relaxed">
-            Generate premium jalur web (HappyWan 45s, Seedance 2.5 Flash, Kling Motion Control 3.0) otomatis
+            Generate premium jalur web (HappyWan 45s, Kling Motion Control 3.0) otomatis
             memakai sesi cookie akun ini — bukan akun pool yang kebetulan bebas. Otomatis mencari label
             mengandung &quot;nuallakoko&quot;. Bila akun ter-pin tidak ada / Premium Credit-nya tidak aktif,
             generate gagal dengan pesan jelas, tidak dialihkan ke saldo akun lain.

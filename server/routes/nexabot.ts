@@ -3916,6 +3916,10 @@ function seedance25flashAuth(req: Request, opts: { membuatJob?: boolean; bacaSaj
 }
 
 router.post('/seedance25flash', async (req: Request, res: Response) => {
+  // Seedance 2.5 Flash Premium dihapus 28 Des 2026 (sudah ada di Premium
+  // Beta): submit baru ditolak SEBELUM tiket/saldo disentuh. Job lama
+  // tetap bisa dipoll/diunduh/disimpan lewat route di bawah.
+  return res.status(400).json({ ok: false, error: 'Seedance 2.5 Flash Premium sudah dihapus — pakai Seedance di Premium Beta (Rp1.000/video). Saldo tidak terpotong.' })
   const body = req.body ?? {}
   const mode = String(body.mode || 't2v').trim().toLowerCase()
   if (!['t2v', 'i2v', 'r2v'].includes(mode)) {
@@ -4350,12 +4354,6 @@ const PREMIUM_WEB_MODELS: Record<string, PremiumWebSpec> = {
     aspects: ['16:9', '9:16', '1:1', '4:3', '3:4', '21:9'],
     r2vTotalMaks: 20, r2vGambarMaks: 20, r2vVideoMaks: 5,
   },
-  seedance25flash: {
-    label: 'Seedance 2.5 Flash 30s 480p', modes: ['t2v', 'i2v', 'r2v'], promptMaks: 30000,
-    durasi: 30, resolusiTetap: '480p',
-    aspects: ['21:9', '16:9', '4:3', '1:1', '3:4', '9:16'],
-    r2vTotalMaks: 10, r2vGambarMaks: 10, r2vVideoMaks: 5,
-  },
   seedance26flash: {
     label: 'Seedance 2.6 25s 720p', modes: ['t2v', 'i2v', 'r2v'], promptMaks: 30000,
     durasi: 25, resolusiTetap: '720p',
@@ -4563,7 +4561,7 @@ router.post('/premium-web', async (req: Request, res: Response) => {
   const model = String(body.model || '').trim().toLowerCase()
   const spec = PREMIUM_WEB_MODELS[model]
   if (!spec) {
-    return res.status(400).json({ ok: false, error: 'Model premium jalur web harus happywan45, seedance25flash, seedance26flash, atau klingmotion3.' })
+    return res.status(400).json({ ok: false, error: model === 'seedance25flash' ? 'Seedance 2.5 Flash Premium sudah dihapus — pakai Seedance di Premium Beta (Rp1.000/video). Saldo tidak terpotong.' : 'Model premium jalur web harus happywan45, seedance26flash, atau klingmotion3.' })
   }
   const mode = String(body.mode || '').trim().toLowerCase() || (model === 'klingmotion3' ? 'motion' : 't2v')
   if (!spec.modes.includes(mode)) {

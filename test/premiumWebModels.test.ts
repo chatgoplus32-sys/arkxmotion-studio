@@ -64,8 +64,11 @@ test('model jalur web dikenali premium: tarif member per model / unit kredit per
   assert.equal(premiumUnitsForModel('nexavids_t2v'), 2)
 })
 
-test('seedance25flash aktif dikecualikan, seedance lama tetap terhapus', () => {
-  for (const model of ['seedance25flash_t2v', 'seedance25flash_i2v', 'seedance25flash_r2v', 'nb:seedance25flash_r2v', 'seedance26flash_t2v', 'seedance26flash_i2v', 'seedance26flash_r2v', 'nb:seedance26flash_r2v']) {
+test('seedance25flash Premium dihapus (ditolak deduct), seedance26 tetap dikecualikan', () => {
+  for (const model of ['seedance25flash_t2v', 'seedance25flash_i2v', 'seedance25flash_r2v', 'nb:seedance25flash_r2v']) {
+    assert.equal(isRemovedNexabotModelName(model), true, model)
+  }
+  for (const model of ['seedance26flash_t2v', 'seedance26flash_i2v', 'seedance26flash_r2v', 'nb:seedance26flash_r2v']) {
     assert.equal(isRemovedNexabotModelName(model), false, model)
   }
   for (const model of ['seedance', 'seedance-2.5', 'seedance25', 'seedance25_30s', 'nexadance', 'nb:seedance']) {
@@ -121,7 +124,7 @@ test('katalog UI: model koid disembunyikan sementara, termasuk Kling (22 Des 202
   for (const model of disembunyikan) {
     assert.equal(byApi.has(model), false, `katalog tidak boleh memuat ${model}`)
   }
-  for (const model of MODEL_TAGIH.filter((m) => !MODEL_NEXABOT_DI_SEMBUNYIKAN_SEMENTARA.has(m))) {
+  for (const model of MODEL_TAGIH.filter((m) => !MODEL_NEXABOT_DI_SEMBUNYIKAN_SEMENTARA.has(m) && !m.startsWith('seedance25flash_'))) {
     const entri = byApi.get(model)
     assert.ok(entri, `katalog harus memuat ${model}`)
     // Seedance 2.5 Flash kini ditagih API Premium: Rp2.000 = 2 kredit.
@@ -129,6 +132,10 @@ test('katalog UI: model koid disembunyikan sementara, termasuk Kling (22 Des 202
     const kualitas = QUALITY_OPTIONS.nexabot[entri.value]
     assert.ok(kualitas?.length, `opsi kualitas ${entri.value}`)
     assert.ok(kualitas.every((q) => q.cr === (model.startsWith('seedance25flash_') ? 2 : 1.5)), model)
+  }
+  // Seedance 2.5 Flash Premium dihapus 28 Des 2026: tidak ada di katalog.
+  for (const model of ['seedance25flash_t2v', 'seedance25flash_i2v', 'seedance25flash_r2v']) {
+    assert.equal(byApi.has(model), false, `katalog tidak boleh memuat ${model}`)
   }
   // Kling ikut disembunyikan (22 Des 2026); opsi kualitasnya tetap ada di
   // katalog kualitas supaya tinggal mengosongkan set saat upstream pulih.

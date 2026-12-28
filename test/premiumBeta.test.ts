@@ -58,18 +58,22 @@ test('route + UI premium-beta terpasang', () => {
   assert.match(ui, /\/premium-beta\/save\//)
 })
 
-test('picker Premium menampilkan Beta + model premium lama (terkunci)', () => {
+test('picker Premium hanya ARKXVids 2.0 + Premium Beta, Seedance 2.5 Flash dihapus (terkunci)', () => {
   const ui = fs.readFileSync(new URL('../src/pages/ImageToVideo.tsx', import.meta.url), 'utf8')
-  // Tiga pilihan di picker Premium: ARKXVids, Seedance, Premium Beta.
+  // Dua pilihan di picker Premium: ARKXVids + Premium Beta. Seedance
+  // 2.5 Flash Premium dihapus 28 Des 2026 (sudah ada di Premium Beta).
   assert.match(ui, /id: 'arkxvids', nama: 'ARKXVids 2\.0'/)
-  assert.match(ui, /id: 'seedance', nama: 'Seedance 2\.5 Flash'/)
+  assert.doesNotMatch(ui, /id: 'seedance', nama: 'Seedance 2\.5 Flash'/)
   assert.match(ui, /id: 'beta', nama: 'Premium Beta'/)
+  assert.match(ui, /berisi ARKXVids 2\.0 dan Premium Beta/)
   assert.match(ui, /premiumBetaModels = PROVIDER_MODELS\.nexabot\.filter/)
   assert.match(ui, /premiumModel === 'beta'/)
   const katalog = fs.readFileSync(new URL('../src/pages/image-to-video/constants.ts', import.meta.url), 'utf8')
-  // Seedance 2.5 tidak lagi disembunyikan dari katalog.
-  const blokSembunyi = katalog.slice(katalog.indexOf('MODEL_NEXABOT_DI_SEMBUNYIKAN_SEMENTARA'), katalog.indexOf('export const PROVIDER_MODELS'))
-  assert.doesNotMatch(blokSembunyi, /seedance25flash/)
+  // Entri katalog Seedance 2.5 Flash Premium dibuang tuntas; Seedance
+  // di Premium Beta (premiumBetaSpec) tetap ada.
+  assert.doesNotMatch(katalog, /apiModel: 'seedance25flash_/)
+  const beta = fs.readFileSync(new URL('../shared/premiumBetaSpec.ts', import.meta.url), 'utf8')
+  assert.match(beta, /"label": "Seedance 2\.5 Flash"/)
 })
 
 test('cacat live 28 Des terkunci: antrean, Hasil/Riwayat, label, panel (terkunci)', () => {

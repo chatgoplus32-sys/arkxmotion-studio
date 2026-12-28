@@ -298,27 +298,17 @@ export default function ImageToVideoPage() {
   // ARKXVids 2.0: durasi slider 4–30 detik (default 10), bertahan antar mode
   // video dan hilang di mode Generate Image — seperti Premium Generator.
   const [nvDuration, setNvDuration] = useState<number>(ARKXVIDS_DURATION.default)
-  // Jalur Premium kini punya dua model: ARKXVids 2.0 (default) dan Seedance
-  // 2.5 Flash (API Premium resmi, relay /seedance25flash).
-  const [premiumModel, setPremiumModel] = useState<'arkxvids' | 'seedance' | 'beta'>('arkxvids')
-  // Seedance premium hanya ditawarkan bila entri katalognya tampil — bisa
-  // disembunyikan sementara saat upstream bermasalah (MODEL_NEXABOT_DI_SEMBUNYIKAN_SEMENTARA).
-  const sd25PremiumTersedia = PROVIDER_MODELS.nexabot.some((m) => String(m.apiModel || '').startsWith('seedance25flash_'))
+  // Jalur Premium: ARKXVids 2.0 (default) dan Premium Beta. Seedance
+  // 2.5 Flash Premium dihapus 28 Des 2026 (sudah ada di Premium Beta).
+  const [premiumModel, setPremiumModel] = useState<'arkxvids' | 'beta'>('arkxvids')
   // Pilihan terakhir tiap model premium (mode/rasio/kualitas) supaya ganti
   // model premium tidak mengacak pilihan member; prompt satu state bersama
   // dan tidak pernah dihapus saat ganti model/jalur.
-  const premiumModelTerakhirRef = useRef<'arkxvids' | 'seedance' | 'beta'>('arkxvids')
-  const sd25TerakhirRef = useRef<{ model: string; ratio: string; quality: string }>({
-    model: 'nb:sd25f_t2v', ratio: '16:9', quality: '',
-  })
+  const premiumModelTerakhirRef = useRef<'arkxvids' | 'beta'>('arkxvids')
   const betaTerakhirRef = useRef<{ model: string; ratio: string; quality: string }>({
     model: '', ratio: '16:9', quality: '',
   })
   const premiumBetaModels = PROVIDER_MODELS.nexabot.filter((m) => String(m.apiModel || '').startsWith('premiumbeta_'))
-  // Default audio MATI: uji live 23 Des 2026 menunjukkan t2v 25 dtk dengan audio
-  // aktif gagal di upstream, sedangkan audio mati sukses (kredit selalu direfund bila
-  // gagal). Toggle tetap tersedia bila member mau mencoba.
-  const [sd25Audio, setSd25Audio] = useState(false)
   const nvAttachRef = useRef<HTMLInputElement>(null)
   const omniAttachRef = useRef<HTMLInputElement>(null)
   const [omniExtendBusyId, setOmniExtendBusyId] = useState<string | null>(null)
@@ -752,9 +742,9 @@ export default function ImageToVideoPage() {
   const SD26_MAX_IMAGES = 5
   const isNbT2V = isNb && nbApiModel === 't2v'
   const isNbSFV = isNb && nbApiModel === 'sfv'
-  const isNbI2V = isNb && (nbApiModel === 'i2v' || nbApiModel === 'veo_i2v' || nbApiModel === 'nexavids_i2v' || nbApiModel === 'happywan45_i2v' || nbApiModel === 'seedance25flash_i2v' || nbApiModel === 'seedance26flash_i2v')
+  const isNbI2V = isNb && (nbApiModel === 'i2v' || nbApiModel === 'veo_i2v' || nbApiModel === 'nexavids_i2v' || nbApiModel === 'happywan45_i2v' || nbApiModel === 'seedance26flash_i2v')
   const isNbVeo = isNb && (nbApiModel === 'veo_t2v' || nbApiModel === 'veo_i2v')
-  const isNbR2V = isNb && (nbApiModel === 'r2v' || nbApiModel === 'nexavids_r2v' || nbApiModel === 'happywan45_r2v' || nbApiModel === 'seedance25flash_r2v' || nbApiModel === 'seedance26flash_r2v')
+  const isNbR2V = isNb && (nbApiModel === 'r2v' || nbApiModel === 'nexavids_r2v' || nbApiModel === 'happywan45_r2v' || nbApiModel === 'seedance26flash_r2v')
   const isNbOmniFlash = isNb && nbApiModel === 'r2v'
   // Model premium jalur web Premium Generator (sesi cookie, 1,5 Premium
   // Credit): HappyWan 45s / Seedance 2.5 Flash / Kling Motion Control 3.0.
@@ -875,25 +865,6 @@ export default function ImageToVideoPage() {
     return opts
   }, [provider, model, ratio, hasImgFile, seaviSpec])
   const currentQuality = qualityOptions.find((q) => q.value === quality) || qualityOptions[0]
-  // ── Jalur Premium · Seedance 2.5 Flash: opsi dari katalog durasi/resolusi ──
-  const sd25PremiumOpts = QUALITY_OPTIONS.nexabot[model] || []
-  const sd25PremiumRes = String(currentQuality?.resolution || '480')
-  const sd25PremiumResolutions = [...new Set(sd25PremiumOpts.map((q) => String(q.resolution || '480')))]
-  const sd25PremiumDurations = sd25PremiumOpts
-    .filter((q) => String(q.resolution || '480') === sd25PremiumRes)
-    .map((q) => q.duration)
-  const isSd25Premium = isPremiumJalur && premiumModel === 'seedance'
-  const sd25ModeUi = model === 'nb:sd25f_i2v' ? 'i2v' : model === 'nb:sd25f_r2v' ? 'r2v' : 't2v'
-  const sd25ImageCount = refFiles.filter((f) => f.type.startsWith('image/')).length
-  const sd25SaldoCukup = user?.role === 'admin' || nvSaldoPremium >= 2 || nvSaldoRupiah >= 2000
-  // Alasan belum bisa generate Seedance — tampil di ringkasan langkah 6,
-  // sebelum saldo dipotong (validasi submit tetap di validateGenerate).
-  const sd25ValidationError = !isSd25Premium ? null
-    : !prompt.trim() ? 'Tulis prompt dulu di langkah 5.'
-    : prompt.trim().length > 2500 ? 'Prompt maksimal 2.500 karakter — pendekkan dulu di langkah 5.'
-    : sd25ModeUi !== 't2v' && sd25ImageCount < 1 ? 'Mode ini butuh minimal 1 gambar — lampirkan di langkah 4.'
-    : sd25ModeUi !== 't2v' && sd25ImageCount > 10 ? 'Maksimal 10 gambar — kurangi lampiran di langkah 4.'
-    : null
   // ── ARKX SV labs (jalur Biasa) ─────────────────────────────────────
   // Ritme: pilih model AI → kebutuhan model → ukuran/durasi →
   // lampirkan → prompt → periksa & buat. Hanya hidup di jalur Biasa +
@@ -1475,13 +1446,6 @@ export default function ImageToVideoPage() {
           || (QUALITY_OPTIONS.nexabot[value] || [])[0]
         if (opt) setQuality(opt.value)
         pangkasLampiranBeta(value)
-      } else if (modelPremiumTerakhir === 'seedance') {
-        const sd = sd25TerakhirRef.current
-        setModel(sd.model)
-        setRatio(sd.ratio)
-        const opt = (QUALITY_OPTIONS.nexabot[sd.model] || []).find((q) => q.value === sd.quality)
-          || (QUALITY_OPTIONS.nexabot[sd.model] || [])[0]
-        if (opt) setQuality(opt.value)
       } else {
         setModel(meta.modelValue)
         setRatio(nvMode === 'img' ? '1:1' : nvRatioTerakhirRef.current)
@@ -1517,23 +1481,12 @@ export default function ImageToVideoPage() {
     setModel(value)
   }
 
-  useEffect(() => {
-    if (!isPremiumJalur || premiumModel !== 'seedance' || sd25PremiumTersedia) return
-    setPremiumModel('arkxvids')
-    setProvider('nexabot')
-    setModel('nb:nvx_t2v')
-    setQuality(String(ARKXVIDS_DURATION.default))
-    setRatio('16:9')
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isPremiumJalur, premiumModel, sd25PremiumTersedia])
 
-  const pilihModelPremium = (m: 'arkxvids' | 'seedance' | 'beta') => {
+  const pilihModelPremium = (m: 'arkxvids' | 'beta') => {
     if (m === premiumModel) return
     // Simpan pilihan model yang ditinggalkan, pulihkan pilihan terakhir
     // model tujuan. Prompt tidak disentuh (satu state bersama).
-    if (premiumModel === 'seedance') {
-      sd25TerakhirRef.current = { model, ratio, quality }
-    } else if (premiumModel === 'beta') {
+    if (premiumModel === 'beta') {
       betaTerakhirRef.current = { model, ratio, quality }
     } else if (nvMode !== 'img') {
       nvRatioTerakhirRef.current = ratio
@@ -1550,21 +1503,6 @@ export default function ImageToVideoPage() {
         || (QUALITY_OPTIONS.nexabot[value] || [])[0]
       if (opt) setQuality(opt.value)
       pangkasLampiranBeta(value)
-    } else if (m === 'seedance') {
-      const sd = sd25TerakhirRef.current
-      setModel(sd.model)
-      setRatio(sd.ratio)
-      const opt = (QUALITY_OPTIONS.nexabot[sd.model] || []).find((q) => q.value === sd.quality)
-        || (QUALITY_OPTIONS.nexabot[sd.model] || [])[0]
-      if (opt) setQuality(opt.value)
-      // Lampiran Seedance hanya gambar (maks 10); video ARKXVids dilepas
-      // dengan pemberitahuan, gambar dipertahankan.
-      const imgs = refFiles.filter((f) => f.type.startsWith('image/')).slice(0, 10)
-      if (imgs.length !== refFiles.length) {
-        setRefUrls(imgs.map((f) => refUrls[refFiles.indexOf(f)] || URL.createObjectURL(f)))
-        setRefFiles(imgs)
-        addToast(`Lampiran disesuaikan untuk Seedance 2.5 Flash (${imgs.length} gambar dipertahankan, sisanya dilepas)`, 'info')
-      }
     } else {
       const meta = arkxvidsModeMeta(nvMode)
       setModel(meta.modelValue)
@@ -1574,20 +1512,6 @@ export default function ImageToVideoPage() {
     }
   }
 
-  const pilihSd25Mode = (mode: 't2v' | 'i2v' | 'r2v') => {
-    const value = `nb:sd25f_${mode}`
-    setModel(value)
-    const opt = (QUALITY_OPTIONS.nexabot[value] || [])[0]
-    if (opt) setQuality(opt.value)
-    if (mode === 't2v') { setRefFiles([]); setRefUrls([]) }
-  }
-
-  const pilihSd25Kualitas = (dur: number, res: string) => {
-    const opt = (QUALITY_OPTIONS.nexabot[model] || []).find(
-      (q) => q.duration === dur && String(q.resolution || '480') === res,
-    )
-    if (opt) setQuality(opt.value)
-  }
 
   const handleArkxvidsMode = (mode: ArkxvidsMode) => {
     const meta = arkxvidsModeMeta(mode)
@@ -2577,7 +2501,7 @@ export default function ImageToVideoPage() {
       if (nbMediaErr) return nbMediaErr
       // r2v jalur web: minimal 1 media + batas lampiran total (struct aturan
       // media tidak bisa menyatakan "total", relay menegakkan hal yang sama).
-      if (nbMode === 'happywan45_r2v' || nbMode === 'seedance25flash_r2v' || nbMode === 'seedance26flash_r2v') {
+      if (nbMode === 'happywan45_r2v' || nbMode === 'seedance26flash_r2v') {
         const totalMaks = nbMode === 'happywan45_r2v' ? 20 : 10
         const total = nbImages.length + (nbVideo ? 1 : 0)
         if (total < 1) return 'Reference to Video butuh minimal 1 media referensi (gambar/video) — upload dulu di panel input.'
@@ -4349,7 +4273,7 @@ export default function ImageToVideoPage() {
             }
 
             const {
-              submitNexabot, submitNexabotVeo, submitNexabotNexavids, submitNexabotHappywan, submitNexabotSeedance25Flash, submitNexabotPremiumWeb, submitNexabotPremiumBeta, pollNexabotJob, downloadNexabotResult, saveNexabotResult,
+              submitNexabot, submitNexabotVeo, submitNexabotNexavids, submitNexabotHappywan, submitNexabotPremiumWeb, submitNexabotPremiumBeta, pollNexabotJob, downloadNexabotResult, saveNexabotResult,
             } = await import('@/lib/nexabot')
             const { fileToBase64 } = await import('@/lib/oneover')
             // ARKX Nxbot tidak punya parameter `model` di API-nya — yang menentukan hasil
@@ -4384,14 +4308,10 @@ export default function ImageToVideoPage() {
             // endpoint khusus /nexavids (API key + Premium Credit).
             const isNexavidsModel = (apiModel as string).startsWith('nexavids_')
             const isHappywanModel = (apiModel as string).startsWith('happywan_')
-            // Seedance 2.5 Flash: apiModel seedance25flash_<mode> lewat API
-            // Premium resmi (relay /seedance25flash), bukan jalur web lagi.
-            const isSeedance25FlashModel = (apiModel as string).startsWith('seedance25flash_')
-            const sdMode = isSeedance25FlashModel ? (apiModel as string).slice('seedance25flash_'.length) : apiModel
             // Model premium jalur web: apiModel <model>_<mode>, upstreamModel
             // adalah id model web-nya (happywan45/seedance25flash/klingmotion3).
             const isPremiumWebModel = isPremiumWebModelName(apiModel as string)
-            const premiumWebUpstream = (currentModel?.upstreamModel || '') as 'happywan45' | 'seedance25flash' | 'seedance26flash' | 'klingmotion3'
+            const premiumWebUpstream = (currentModel?.upstreamModel || '') as 'happywan45' | 'seedance26flash' | 'klingmotion3'
             const premiumWebMode = isPremiumWebModel
               ? (apiModel as string).slice(premiumWebUpstream.length + 1)
               : apiModel
@@ -4406,8 +4326,8 @@ export default function ImageToVideoPage() {
               ? undefined
               : isNexavidsModel
                 ? (nvMode === 'img' ? undefined : nvDuration)
-                : apiModel === 't2v' || apiModel === 'sfv' || apiModel === 'i2v' || apiModel === 'extend' || apiModel === 'veo_t2v' || apiModel === 'veo_i2v' || isHappywanModel || isSeedance25FlashModel || isPremiumWebModel || isPremiumBetaModel
-                  ? (Number(currentQuality?.duration) > 0 ? Number(currentQuality.duration) : isHappywanModel || isSeedance25FlashModel ? 10 : 15)
+                : apiModel === 't2v' || apiModel === 'sfv' || apiModel === 'i2v' || apiModel === 'extend' || apiModel === 'veo_t2v' || apiModel === 'veo_i2v' || isHappywanModel || isPremiumWebModel || isPremiumBetaModel
+                  ? (Number(currentQuality?.duration) > 0 ? Number(currentQuality.duration) : isHappywanModel ? 10 : 15)
                   : undefined
 
             // Media input (base64 data URI) sesuai aturan tiap mode:
@@ -4424,7 +4344,7 @@ export default function ImageToVideoPage() {
             //   t2v tanpa media · sfv 1 gambar · i2v 1-5 gambar
             //   r2v video:1 + gambar opsional 0-1 · extend 1 video (mp4)
             type NbMode = import('@/lib/nexabot').NexabotMode
-            const nbMode: NbMode = ((isNexavidsModel ? nvMode : isHappywanModel ? hwMode : isSeedance25FlashModel ? sdMode : isPremiumWebModel ? premiumWebMode : apiModel) as NbMode) || 't2v'
+            const nbMode: NbMode = ((isNexavidsModel ? nvMode : isHappywanModel ? hwMode : isPremiumWebModel ? premiumWebMode : apiModel) as NbMode) || 't2v'
             if (nbMode === 'sfv' && imageFiles.length !== 1) {
               throw new Error('Start Frame to Video butuh tepat 1 gambar — upload dulu di panel input.')
             }
@@ -4432,11 +4352,8 @@ export default function ImageToVideoPage() {
               const errMedia = nbValidateMedia(apiModel, imageFiles.length, 0)
               if (errMedia) throw new Error(errMedia)
             }
-            if (nbMode === 'r2v' && !videoFile && !isPremiumWebModel && !isSeedance25FlashModel) {
+            if (nbMode === 'r2v' && !videoFile && !isPremiumWebModel) {
               throw new Error('Reference Video to Video butuh 1 video referensi — upload dulu di panel input.')
-            }
-            if (isSeedance25FlashModel && (sdMode === 'i2v' || sdMode === 'r2v') && imageFiles.length === 0) {
-              throw new Error('Seedance 2.5 Flash butuh minimal 1 gambar referensi — upload dulu di panel input.')
             }
             if (isPremiumWebModel && premiumWebMode === 'r2v' && imageFiles.length === 0 && !videoFile) {
               throw new Error('Reference to Video butuh minimal 1 media referensi (gambar/video) — upload dulu di panel input.')
@@ -4463,7 +4380,7 @@ export default function ImageToVideoPage() {
               nexImages.push(...nvMediaSiap.images)
               nexRefVideos.push(...nvMediaSiap.referenceVideos)
               nexPrevVideo = nvMediaSiap.previousVideo
-            } else if (isHappywanModel || isSeedance25FlashModel || isPremiumWebModel || isPremiumBetaModel) {
+            } else if (isHappywanModel || isPremiumWebModel || isPremiumBetaModel) {
               const { compressForApi } = await import('@/lib/nexabot')
               const hwAspect = ['9:16', '16:9', '1:1', '4:3', '3:4', '21:9'].includes(ratio) ? ratio : undefined
               for (const f of imageFiles.slice(0, nbMaxImages(apiModel))) {
@@ -4472,7 +4389,7 @@ export default function ImageToVideoPage() {
                 // ke rasio perintah sebelum submit.
                 nexImages.push(await fileToBase64(await compressForApi(
                   f, 768, 0.6,
-                  (isHappywanModel && hwMode === 'i2v') || (isSeedance25FlashModel && sdMode === 'i2v') || (isPremiumWebModel && premiumWebMode === 'i2v')
+                  (isHappywanModel && hwMode === 'i2v') || (isPremiumWebModel && premiumWebMode === 'i2v')
                     ? { aspectRatio: hwAspect } : {},
                 )))
               }
@@ -4569,7 +4486,7 @@ export default function ImageToVideoPage() {
             const isVeoModel = apiModel === 'veo_t2v' || apiModel === 'veo_i2v'
             // NexaVids tidak lewat orchestrator session (endpoint khusus
             // /nexavids + API key) — selalu jalur relay /nexavids di bawah.
-            if (viaMaster && authToken && (nbChargeRef.current || currentUser?.role === 'admin') && !isNexavidsModel && !isHappywanModel && !isSeedance25FlashModel && !isPremiumWebModel && !isPremiumBetaModel) {
+            if (viaMaster && authToken && (nbChargeRef.current || currentUser?.role === 'admin') && !isNexavidsModel && !isHappywanModel && !isPremiumWebModel && !isPremiumBetaModel) {
               const { enqueueOrchestratorJob, waitForOrchestratorJob } = await import('@/lib/nexabotOrchestrator')
               // Omni Flash 1.2 jalur kunci server: payload estafet cookie-only
               // (marker model omni_flash). Model/mode lain tetap payload lama
@@ -4687,22 +4604,6 @@ export default function ImageToVideoPage() {
                         setStatus((s) => ({ ...s, text: `Mengantre di Premium Generator — ${detik}s...`, pct: 15 }))
                       },
                     })
-                  : isSeedance25FlashModel
-                  ? await submitNexabotSeedance25Flash({
-                      mode: sdMode as 't2v' | 'i2v' | 'r2v',
-                      prompt: prompt.trim(),
-                      aspectRatio: ['16:9', '9:16', '1:1', '4:3', '3:4', '21:9', '9:21'].includes(ratio) ? ratio : '16:9',
-                      durationSec: nbDuration ?? 10,
-                      resolution: currentQuality?.resolution === '720p' ? '720p' : '480p',
-                      images: nexImages.length > 0 ? nexImages : undefined,
-                      audio: sd25Audio,
-                    }, auth, {
-                      onRetry: ({ attempt, delayMs, message }) => {
-                        const detik = Math.ceil(delayMs / 1000)
-                        addLog(`⏳ ${message} — submit Seedance diulang dalam ${detik}s (percobaan ${attempt})...`, 'warn', 'nexabot')
-                        setStatus((s) => ({ ...s, text: `Mengantre di Seedance 2.5 Flash — ${detik}s...`, pct: 15 }))
-                      },
-                    })
                   : isHappywanModel
                   ? await submitNexabotHappywan({
                       mode: hwMode as 't2v' | 'i2v' | 'r2v' | 'v2v',
@@ -4803,7 +4704,7 @@ export default function ImageToVideoPage() {
                     addLog('⏳ Masih antre di server provider (video panjang bisa 5–45 menit saat ramai) — job sehat, jangan generate ulang. Boleh ditinggal: hasil masuk Hasil Saya dan ada notifikasi saat selesai.', 'warn', 'nexabot')
                   }
                 }, {
-                  path: isVeo ? `/veo/job/${jobId}` : isPremiumBetaModel ? `/premium-beta/job/${jobId}` : isPremiumWebModel ? `/premium-web/job/${jobId}` : isHappywanModel ? `/happywan/job/${jobId}` : isSeedance25FlashModel ? `/seedance25flash/job/${jobId}` : isNexavidsModel ? `/nexavids/job/${jobId}` : undefined,
+                  path: isVeo ? `/veo/job/${jobId}` : isPremiumBetaModel ? `/premium-beta/job/${jobId}` : isPremiumWebModel ? `/premium-web/job/${jobId}` : isHappywanModel ? `/happywan/job/${jobId}` : isNexavidsModel ? `/nexavids/job/${jobId}` : undefined,
                   // Veo bisa antre jauh lebih lama dari estimasi 75 detik docs;
                   // 120 poll (~9 menit) terbukti timeout saat job masih jalan.
                   // NexaVids extend/r2v juga bisa 2–5 menit + antre lane.
@@ -4811,7 +4712,7 @@ export default function ImageToVideoPage() {
                   // di tahap Submitting lebih dari 5 menit dan masih jalan
                   // di web Nexabot (kasus nyata 25 Des 2026 dinyatakan
                   // error di 304s padahal upstream masih memproses).
-                  ...(isVeo || isNexavidsModel || isHappywanModel || isSeedance25FlashModel || isPremiumWebModel || isPremiumBetaModel || nbMode === 'r2v'
+                  ...(isVeo || isNexavidsModel || isHappywanModel || isPremiumWebModel || isPremiumBetaModel || nbMode === 'r2v'
                     ? { maxAttempts: 1400, maxTotalMs: 90 * 60 * 1000, stuckMs: 45 * 60 * 1000 }
                     : {}),
                   // Docs Premium Generator: poll tiap 5-10 detik (batas baca
@@ -4829,7 +4730,7 @@ export default function ImageToVideoPage() {
 
                 setStatus((s) => ({ ...s, pct: 90, text: isNexavidsModel ? 'Menyimpan hasil...' : 'Membersihkan watermark & menyimpan hasil...' }))
                 addLog(isNexavidsModel ? `[3/3] 📤 Menyimpan hasil permanen ke CDN (ARKXVids tanpa watermark, simpan langsung)...` : `[3/3] 📤 Menyimpan hasil permanen ke CDN (termasuk pembersihan watermark di server)...`, 'info', 'nexabot')
-                const saved = await saveNexabotResult(jobId, auth, hasilName, isVeo ? `/veo/save/${jobId}` : isPremiumBetaModel ? `/premium-beta/save/${jobId}` : isPremiumWebModel ? `/premium-web/save/${jobId}` : isHappywanModel ? `/happywan/save/${jobId}` : isSeedance25FlashModel ? `/seedance25flash/save/${jobId}` : isNexavidsModel ? `/nexavids/save/${jobId}` : undefined,
+                const saved = await saveNexabotResult(jobId, auth, hasilName, isVeo ? `/veo/save/${jobId}` : isPremiumBetaModel ? `/premium-beta/save/${jobId}` : isPremiumWebModel ? `/premium-web/save/${jobId}` : isHappywanModel ? `/happywan/save/${jobId}` : isNexavidsModel ? `/nexavids/save/${jobId}` : undefined,
                   {
                     ...(isNexavidsModel ? { aspectRatio: ratio } : {}),
                     // Simpan berjalan sebagai job latar di server (anti
@@ -4852,11 +4753,11 @@ export default function ImageToVideoPage() {
                 }
                 addLog(`[3/3] ⚠️ Simpan di server gagal (${saved.error}) — fallback unduh + unggah...`, 'warn', 'nexabot')
 
-                const dl = await downloadNexabotResult(jobId, auth, isVeo ? `/veo/download/${jobId}` : isPremiumBetaModel ? `/premium-beta/download/${jobId}` : isPremiumWebModel ? `/premium-web/download/${jobId}` : isHappywanModel ? `/happywan/download/${jobId}` : isSeedance25FlashModel ? `/seedance25flash/download/${jobId}` : isNexavidsModel ? `/nexavids/download/${jobId}` : undefined)
+                const dl = await downloadNexabotResult(jobId, auth, isVeo ? `/veo/download/${jobId}` : isPremiumBetaModel ? `/premium-beta/download/${jobId}` : isPremiumWebModel ? `/premium-web/download/${jobId}` : isHappywanModel ? `/happywan/download/${jobId}` : isNexavidsModel ? `/nexavids/download/${jobId}` : undefined)
                 if (!dl.ok || !dl.url) throw new NexabotResultError(dl.error || 'ARKX Nxbot download gagal')
 
                 let finalUrl = dl.url
-                if (isNexavidsModel || isVeo || isHappywanModel || isSeedance25FlashModel || isPremiumBetaModel || isPremiumWebModel) {
+                if (isNexavidsModel || isVeo || isHappywanModel || isPremiumBetaModel || isPremiumWebModel) {
                   // Yang ber-watermark hanya Omni Flash 1.2; model lain
                   // bersih — jangan bersihkan, langsung selesai
                   // (pembersihan memicu HTTP 524).
@@ -5451,7 +5352,7 @@ export default function ImageToVideoPage() {
         eyebrow="Buat Video"
         title="Gambar Jadi"
         highlight="Video"
-        desc="Ubah foto/gambar menjadi video, atau buat video dari tulisan saja. Pertama pilih jalurnya di bawah — Model Video Biasa atau Paket Premium (ARKXVids 2.0 / Seedance 2.5 Flash) — lalu ikuti langkahnya dari atas ke bawah."
+        desc="Ubah foto/gambar menjadi video, atau buat video dari tulisan saja. Pertama pilih jalurnya di bawah — Model Video Biasa atau Paket Premium (ARKXVids 2.0 / Premium Beta) — lalu ikuti langkahnya dari atas ke bawah."
       />
 
       {isPremiumJalur ? (
@@ -5656,13 +5557,10 @@ export default function ImageToVideoPage() {
                   <span className="text-base font-bold">Paket Premium</span>
                 </span>
                 <span className="mt-1 block text-xs leading-relaxed text-muted-foreground">
-                  Dua model premium: <b className="text-foreground">ARKXVids 2.0</b> (video &amp; gambar, 5 mode, s/d 30 detik)
-                  {' '}dan <b className="text-foreground">Seedance 2.5 Flash</b>
-                  <span className="ml-1 inline-flex rounded-full border border-success/40 bg-success/15 px-1.5 py-0.5 align-middle text-[9px] font-bold tracking-wide text-success">BARU</span>
-                  {' '}(t2v/i2v/r2v, 4–25 detik, 480p/720p, audio).
+                  ARKXVids 2.0 (video &amp; gambar, 5 mode, s/d 30 detik) dan Premium Beta (54 model, semua mode).
                 </span>
                 <span className="mt-1.5 block text-xs font-semibold text-foreground">
-                  0,5–2 Premium Credit per generate (ARKXVids Rp500 · Seedance Rp2.000) — <span className="text-amber-600 dark:text-amber-300">bukan Paket Unlimited</span>
+                  0,5–1 Premium Credit per generate (ARKXVids Rp500 · Premium Beta Rp1.000) — <span className="text-amber-600 dark:text-amber-300">bukan Paket Unlimited</span>
                 </span>
                 {nbWallet && (
                   <span className="mt-1 block text-[11px] text-muted-foreground">
@@ -5685,7 +5583,7 @@ export default function ImageToVideoPage() {
         </div>
         <p className="mt-3 text-[11px] leading-relaxed text-muted-foreground">
           Bingung? Kalau baru pertama kali, pakai <b className="text-foreground">Model Video Biasa</b> dulu.
-          Jalur <b className="text-foreground">Premium</b> berisi ARKXVids 2.0 dan Seedance 2.5 Flash, selalu berbayar
+          Jalur <b className="text-foreground">Premium</b> berisi ARKXVids 2.0 dan Premium Beta, selalu berbayar
           Premium Credit (atau saldo Rupiah) per generate — tidak gratis oleh Paket Unlimited.
         </p>
       </Section>
@@ -6063,18 +5961,17 @@ export default function ImageToVideoPage() {
       </Section>
       )}
 
-      {/* ── Jalur Premium: pilih model premium (ARKXVids 2.0 / Seedance 2.5 Flash) ── */}
+      {/* ── Jalur Premium: pilih model premium (ARKXVids 2.0 / Premium Beta) ── */}
       {isPremiumJalur && (
         <Section
           title="◆ 1 · Pilih Model Premium"
           sub="Langkah pertama di Paket Premium: ketuk modelnya dulu, baru lanjut berurutan ke mode (2), ukuran & durasi (3), lampiran (4), prompt (5), lalu periksa biaya (6). Jangan lompat-lompat."
         >
-          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3" role="group" aria-label="Pilih model premium">
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2" role="group" aria-label="Pilih model premium">
             {([
               { id: 'arkxvids', nama: 'ARKXVids 2.0', ket: '5 mode · 0,5 Premium Credit (Rp500)/generate', ikon: '🎬' },
-              { id: 'seedance', nama: 'Seedance 2.5 Flash', ket: 't2v/i2v/r2v · 4–25 dtk · 480p/720p · audio · 2 Premium Credit (Rp2.000)/generate', ikon: '⚡' },
               { id: 'beta', nama: 'Premium Beta', ket: '54 model Beta · semua mode · 1 Premium Credit (Rp1.000)/generate', ikon: '🧪' },
-            ] as const).filter((m) => m.id !== 'seedance' || sd25PremiumTersedia).map((m) => {
+            ] as const).map((m) => {
               const aktif = premiumModel === m.id
               return (
                 <button
@@ -6142,216 +6039,6 @@ export default function ImageToVideoPage() {
             }))}
           />
         </Section>
-      )}
-
-      {/* ── Jalur Premium · Seedance 2.5 Flash (API Premium resmi).
-          Ritme sama dengan ARKXVids: 2 mode → 3 ukuran & durasi →
-          4 lampiran → 5 prompt (SATU kotak) → 6 ringkasan & generate.
-          Grid umum di bawah disembunyikan untuk model ini supaya tidak
-          ada prompt/upload/tombol generate kedua. ── */}
-      {isPremiumJalur && premiumModel === 'seedance' && sd25PremiumTersedia && (
-        <div id="seedance-premium" className="space-y-4">
-          <Section
-            title="◆ 2 · Pilih mau buat apa"
-            sub="Seedance 2.5 Flash — ketuk satu kartu mode. Setelah itu atur ukuran & durasi (langkah 3), lampirkan gambar bila modenya butuh (langkah 4), tulis prompt (langkah 5), lalu periksa biaya (langkah 6)."
-          >
-            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3" role="group" aria-label="Pilih mode Seedance 2.5 Flash">
-              {([
-                { mode: 't2v', ikon: '✍️', label: 'Video dari Teks', desc: 'Teks saja jadi video.', butuh: 'Tanpa lampiran' },
-                { mode: 'i2v', ikon: '🧩', label: 'Foto Jadi Video', desc: 'Gambar pertama jadi adegan awal.', butuh: 'Butuh 1–10 gambar' },
-                { mode: 'r2v', ikon: '🎬', label: 'Referensi Gambar', desc: 'Gambar referensi menjaga subjek/gaya.', butuh: 'Butuh 1–10 gambar' },
-              ] as const).map((m) => {
-                const aktif = sd25ModeUi === m.mode
-                return (
-                  <button
-                    key={m.mode}
-                    type="button"
-                    onClick={() => pilihSd25Mode(m.mode)}
-                    aria-pressed={aktif}
-                    className={`flex min-h-[104px] flex-col rounded-2xl border-2 p-3.5 text-left transition-all ${
-                      aktif ? 'border-amber-400 bg-amber-400/10 shadow-sm' : 'border-border bg-card/30 hover:-translate-y-0.5 hover:border-amber-400/50 hover:bg-card/60'
-                    }`}
-                  >
-                    <span className="flex items-start gap-2">
-                      <span aria-hidden="true" className="text-2xl leading-none">{m.ikon}</span>
-                      <span className="min-w-0 flex-1 block text-sm font-bold leading-snug">{m.label}</span>
-                      {aktif && <span className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-amber-400 text-black"><Check className="h-3 w-3" /></span>}
-                    </span>
-                    <span className="mt-2 block text-[11px] leading-relaxed text-muted-foreground">{m.desc}</span>
-                    <span className={`mt-auto pt-2 text-[11px] font-semibold ${aktif ? 'text-foreground' : 'text-muted-foreground'}`}>{aktif ? '✓ Mode ini yang dipakai · ' : ''}{m.butuh}</span>
-                  </button>
-                )
-              })}
-            </div>
-          </Section>
-
-          <Section
-            title="◆ 3 · Atur ukuran & durasi"
-            sub="Pilih rasio, resolusi, dan durasi dulu sebelum lampiran dan prompt. Biaya tetap 2 Premium Credit (Rp2.000) berapa pun pilihannya."
-          >
-            <Label className="mb-2 block">📐 Rasio Video</Label>
-            <div className="flex flex-wrap gap-2" role="group" aria-label="Rasio Seedance 2.5 Flash">
-              {['16:9', '9:16', '1:1', '4:3', '3:4', '21:9', '9:21'].map((r) => (
-                <button
-                  key={r}
-                  type="button"
-                  aria-pressed={ratio === r}
-                  onClick={() => setRatio(r)}
-                  className={`min-h-[44px] rounded-xl border-2 px-3.5 py-2 text-sm font-semibold transition ${ratio === r ? 'border-amber-400 bg-amber-400/15 text-foreground' : 'border-border bg-card/30 text-muted-foreground hover:border-amber-400/50'}`}
-                >
-                  {r}
-                </button>
-              ))}
-            </div>
-            <p className="mt-1.5 text-[11px] text-muted-foreground">9:16 = tegak (Reels/TikTok) · 16:9 = lebar (YouTube) · 1:1 = kotak.</p>
-
-            <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <div>
-                <Label className="mb-2 block">🖥️ Resolusi</Label>
-                <select
-                  value={sd25PremiumRes}
-                  onChange={(e) => pilihSd25Kualitas(Number(currentQuality?.duration || sd25PremiumDurations[0] || 10), e.target.value)}
-                  className="min-h-[44px] w-full rounded-xl border border-border bg-card/40 px-3 text-sm"
-                >
-                  {sd25PremiumResolutions.map((r) => (
-                    <option key={r} value={r}>{r}p{r === '720' ? ' (maks 12 dtk)' : ' (sampai 25 dtk)'}</option>
-                  ))}
-                </select>
-              </div>
-              <div>
-                <Label className="mb-2 block">⏱️ Durasi</Label>
-                <select
-                  value={String(currentQuality?.duration || '')}
-                  onChange={(e) => pilihSd25Kualitas(Number(e.target.value), sd25PremiumRes)}
-                  className="min-h-[44px] w-full rounded-xl border border-border bg-card/40 px-3 text-sm"
-                >
-                  {sd25PremiumDurations.map((d) => (
-                    <option key={d} value={d}>{d} detik</option>
-                  ))}
-                </select>
-              </div>
-            </div>
-
-            <label className="mt-4 flex min-h-[44px] items-center gap-2 text-sm">
-              <input type="checkbox" checked={sd25Audio} onChange={(e) => setSd25Audio(e.target.checked)} className="h-4 w-4 accent-amber-400" />
-              Audio hasil (suara) diaktifkan <span className="text-[11px] text-muted-foreground">— biarkan mati bila render gagal berulang</span>
-            </label>
-          </Section>
-
-          <Section
-            title="◆ 4 · Lampirkan gambar"
-            sub={sd25ModeUi === 't2v'
-              ? 'Mode Video dari Teks tidak perlu lampiran — langsung tulis prompt di langkah 5.'
-              : `Mode ini butuh 1–10 gambar. Sekarang terpasang ${sd25ImageCount}/10 gambar.`}
-          >
-            {sd25ModeUi === 't2v' ? (
-              <div className="rounded-2xl border border-dashed border-border/60 bg-card/20 px-4 py-6 text-center">
-                <div className="text-3xl">✍️</div>
-                <div className="mt-1 text-sm text-muted-foreground">Video dari Teks — tanpa lampiran, cukup tulis prompt di langkah 5.</div>
-              </div>
-            ) : (
-              <>
-                <div className="mb-2 flex items-center justify-between gap-2">
-                  <span className="text-[11px] font-semibold tracking-wide text-muted-foreground">GAMBAR {sd25ImageCount}/10</span>
-                  <span className="text-[11px] text-muted-foreground">JPG/PNG/WEBP · sebut di prompt sebagai @Image1, @Image2, dst.</span>
-                </div>
-                <input
-                  type="file"
-                  accept="image/*"
-                  multiple
-                  onChange={(e) => { handleNbImagesChange(e.target.files); e.currentTarget.value = '' }}
-                  className="block w-full text-xs text-muted-foreground file:mr-3 file:rounded-lg file:border-0 file:bg-amber-400/20 file:px-3 file:py-2 file:text-xs file:font-semibold file:text-foreground"
-                />
-                {refUrls.length > 0 && (
-                  <div className="mt-2 flex flex-wrap gap-2">
-                    {refFiles.map((f, i) => (
-                      <div key={`${f.name}-${i}`} className="relative">
-                        <img src={refUrls[i]} alt={f.name} className="h-16 w-16 rounded-lg object-cover border border-border" />
-                        <span className="absolute bottom-1 left-1 rounded-md bg-black/70 px-1.5 py-0.5 text-[10px] font-semibold text-white">@Image{i + 1}</span>
-                        <button
-                          type="button"
-                          onClick={() => removeNbImage(i)}
-                          className="absolute -right-1.5 -top-1.5 grid h-5 w-5 place-items-center rounded-full bg-black/80 text-white"
-                          title={`Hapus ${f.name}`}
-                        >
-                          <X className="h-3 w-3" />
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </>
-            )}
-          </Section>
-
-          <Section
-            title="◆ 5 · Tulis prompt"
-            sub="Satu kotak prompt saja untuk Seedance — inilah yang dikirim saat Generate. Jelaskan video yang kamu mau; untuk mode gambar, jelaskan gerakannya dan sebut @Image1, @Image2 sesuai nomor gambar."
-          >
-            <div className="flex items-center justify-between gap-2">
-              <Label>Deskripsi video yang kamu mau</Label>
-              <span className="text-[11px] tabular-nums text-muted-foreground" aria-live="polite">
-                {prompt.length.toLocaleString('id-ID')}/2.500
-              </span>
-            </div>
-            <textarea
-              value={prompt}
-              maxLength={2500}
-              onChange={(e) => setPrompt(e.target.value)}
-              className="mt-2 h-32 w-full resize-none rounded-xl border border-border bg-card/40 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-amber-400/50"
-              placeholder="Contoh: perempuan tersenyum sambil berjalan di pantai saat matahari terbenam, kamera bergerak pelan mendekat, suasana hangat..."
-            />
-          </Section>
-
-          <Section
-            title="◆ 6 · Periksa ringkasan & buat"
-            sub="Cek sekali lagi, lalu Generate. Kalau generate gagal, potongannya kembali otomatis."
-          >
-            <div className="rounded-xl border border-amber-400/30 bg-amber-400/5 px-3.5 py-3 text-sm leading-relaxed" aria-live="polite">
-              <span className="text-muted-foreground">
-                Kamu memakai: <b className="text-foreground">◆ Seedance 2.5 Flash Premium</b>
-                {' '}· {sd25ModeUi === 't2v' ? 'Video dari Teks' : sd25ModeUi === 'i2v' ? 'Foto Jadi Video' : 'Referensi Gambar'}
-                {' '}· rasio {ratio} · {sd25PremiumRes}p · {currentQuality?.duration || '?'} detik
-                {' '}· audio {sd25Audio ? 'aktif' : 'nonaktif'}
-                {sd25ModeUi !== 't2v' ? ` · ${sd25ImageCount} gambar` : ''}
-                {' '}· Biaya <b className="text-foreground">2 Premium Credit (Rp2.000)</b>
-                {' '}· Saldo Premium kamu {nvSaldoPremium.toLocaleString('id-ID')} kredit, saldo Rupiah {formatRp(nvSaldoRupiah)}
-              </span>
-              <div className="mt-2 border-t border-border/60 pt-2">
-                <span className="text-[11px] font-semibold tracking-wide text-muted-foreground">PROMPT</span>
-                <p className="mt-0.5 whitespace-pre-wrap break-words text-sm">{prompt.trim() || '(belum ditulis — isi di langkah 5)'}</p>
-              </div>
-            </div>
-            <Button
-              onClick={handleGenerate}
-              disabled={generating || !!sd25ValidationError}
-              className="mt-4 w-full"
-              size="lg"
-            >
-              {generating ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <Rocket className="h-4 w-4 mr-2" />}
-              {generating ? 'Memproses…' : '🚀 Generate Seedance 2.5 Flash · 2 Premium Credit (Rp2.000)'}
-            </Button>
-            {sd25ValidationError && !generating ? (
-              <p className="mt-2 text-xs text-warning" role="status">⚠️ Belum bisa Generate: {sd25ValidationError}</p>
-            ) : !sd25SaldoCukup && !generating ? (
-              <p className="mt-2 text-xs text-warning" role="status">
-                ⚠️ Saldo Premium Credit / Rupiah belum cukup untuk 2 Premium Credit (Rp2.000).{' '}
-                <a href="/topup/nexabot" className="font-semibold text-primary hover:underline">Top up dulu →</a>
-              </p>
-            ) : null}
-            {status.show && (
-              <div className="mt-4 rounded-xl border border-border/70 bg-card/40 p-3">
-                <div className="flex items-center justify-between text-xs">
-                  <span>{status.text}</span>
-                  <span className="font-mono text-muted-foreground">{status.time}</span>
-                </div>
-                <div role="progressbar" aria-label="Kemajuan pembuatan video" aria-valuemin={0} aria-valuemax={100} aria-valuenow={status.pct} className="mt-1 h-1 overflow-hidden rounded-full bg-border">
-                  <div className="h-full bg-primary transition-all" style={{ width: `${status.pct}%` }} />
-                </div>
-              </div>
-            )}
-          </Section>
-        </div>
       )}
 
       {/* ── Jalur Premium: hanya panel ARKXVids, tanpa kontrol jalur biasa ── */}
@@ -9613,7 +9300,7 @@ export default function ImageToVideoPage() {
         </div>
       )}
 
-      {!isOmniNxbot && !isSvLabs && !isPsbot && !isDrghiUx && !isStudioUx && !isMullerUx && !isSd25Premium && (
+      {!isOmniNxbot && !isSvLabs && !isPsbot && !isDrghiUx && !isStudioUx && !isMullerUx && (
       <div className="grid grid-cols-1 lg:grid-cols-2 xl:grid-cols-3 gap-3 [&>*]:min-w-[64px] sm:gap-5">
             {(provider === 'createpulse' || model === 'seedance-mini') ? (
               /* CreatePulse / Seedance Mini: Frames & References */
