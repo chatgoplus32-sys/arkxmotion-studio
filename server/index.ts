@@ -34,6 +34,7 @@ import syncTokensRoutes from './routes/syncTokens.js'
 import nexabotRoutes from './routes/nexabot.js'
 import elevenlabsRoutes from './routes/elevenlabs.js'
 import nexabotActivityRoutes from './routes/nexabotActivity.js'
+import hasilSayaRoutes from './routes/hasilSaya.js'
 import telegramWebhookRoutes from './routes/telegramWebhook.js'
 import nexabotSessionsAdminRoutes from './routes/nexabotSessionsAdmin.js'
 import shortsRoutes from './routes/shorts.js'
@@ -350,6 +351,7 @@ app.use('/api/public/tiktok-download', publicTiktokRoutes)
 // Sebelum wallet: router wallet tidak punya /activity, tapi memasangnya lebih
 // dulu membuat path ini tidak bergantung pada urutan rute wallet.
 app.use('/api/nexabot/activity', nexabotActivityRoutes)
+app.use('/api/hasil', hasilSayaRoutes)
 app.use('/api/nexabot', nexabotWalletRoutes)
 app.use('/api/seavi', seaviWalletRoutes)
 app.use('/api/posbot', posbotWalletRoutes)

@@ -16,6 +16,7 @@ import { restoreMotionAudio } from '@/lib/motionAudio'
 import { cleanupPathLabel, type CleanupVia } from '@/lib/watermark-labels'
 import { isLowConfidenceRejection } from '@/lib/watermark-engine'
 import { fetchNexabotActivityResults } from '@/lib/nexabotActivityResults'
+import { fetchHasilDihapus, hapusHasilServer, type RefHasilServer } from '@/lib/hasilSayaHapus'
 import { useToastStore } from '@/stores/toastStore'
 import { useAuthStore } from '@/stores/authStore'
 import { cn } from '@/lib/utils'
@@ -355,6 +356,24 @@ export default function AssetsPage() {
   const navigate = useNavigate()
   const addToast = useToastStore((s) => s.addToast)
   const [assets, setAssets] = useState<AssetItem[]>(() => collectAssets())
+  // Ref hasil server yang sudah dihapus pemiliknya (persisten di server).
+  // Tanpa saringan ini item Drama Cina/antrean tampil lagi tiap refresh
+  // walau tombol hapus bilang berhasil.
+  const [dihapusServer, setDihapusServer] = useState<Set<string>>(() => new Set())
+  const [menghapus, setMenghapus] = useState(false)
+  useEffect(() => {
+    let batal = false
+    void fetchHasilDihapus().then((set) => { if (!batal) setDihapusServer(set) })
+    return () => { batal = true }
+  }, [])
+  const assetsTampil = useMemo(
+    () => assets.filter((a) => !(
+      a.refs.length > 0
+      && a.refs.every((r) => (r.store === 'nexabot-server' || r.store === 'dracin-server')
+        && r.id && dihapusServer.has(`${r.store}:${r.id}`))
+    )),
+    [assets, dihapusServer],
+  )
   const [kind, setKind] = useState<KindFilter>('all')
   const [source, setSource] = useState('all')
   const [query, setQuery] = useState('')
@@ -517,7 +536,7 @@ export default function AssetsPage() {
   }, [confirmKey])
 
   const previewAsset = useMemo(
-    () => (previewKey ? assets.find((a) => a.key === previewKey) || null : null),
+    () => (previewKey ? assetsTampil.find((a) => a.key === previewKey) || null : null),
     [assets, previewKey],
   )
 
@@ -540,14 +559,14 @@ export default function AssetsPage() {
   }, [previewAsset])
 
   const counts = useMemo(() => ({
-    all: assets.length,
-    video: assets.filter((a) => a.kind === 'video').length,
-    image: assets.filter((a) => a.kind === 'image').length,
-    audio: assets.filter((a) => a.kind === 'audio').length,
+    all: assetsTampil.length,
+    video: assetsTampil.filter((a) => a.kind === 'video').length,
+    image: assetsTampil.filter((a) => a.kind === 'image').length,
+    audio: assetsTampil.filter((a) => a.kind === 'audio').length,
   }), [assets])
 
   const sources = useMemo(
-    () => Array.from(new Set(assets.map((a) => a.source))).sort((a, b) => a.localeCompare(b, 'id')),
+    () => Array.from(new Set(assetsTampil.map((a) => a.source))).sort((a, b) => a.localeCompare(b, 'id')),
     [assets],
   )
 
@@ -558,17 +577,17 @@ export default function AssetsPage() {
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase()
-    return assets.filter((a) => {
+    return assetsTampil.filter((a) => {
       if (kind !== 'all' && a.kind !== kind) return false
       if (source !== 'all' && a.source !== source) return false
       if (!q) return true
       return [a.title, a.prompt, a.model, a.provider, a.source]
         .some((value) => value?.toLowerCase().includes(q))
     })
-  }, [assets, kind, source, query])
+  }, [assetsTampil, kind, source, query])
 
   const hasFilter = kind !== 'all' || source !== 'all' || query.trim() !== ''
-  const latestLabel = assets.find((a) => a.createdAt)?.createdAt
+  const latestLabel = assetsTampil.find((a) => a.createdAt)?.createdAt
 
   const markBroken = useCallback((key: string) => {
     setBroken((prev) => {
@@ -689,7 +708,12 @@ export default function AssetsPage() {
     }
   }
 
-  const handleDelete = (asset: AssetItem, senyap = false) => {
+  const refServerDari = (asset: AssetItem): RefHasilServer[] => asset.refs
+    .filter((r): r is AssetRef & { store: RefHasilServer['sumber']; id: string } =>
+      (r.store === 'nexabot-server' || r.store === 'dracin-server') && !!r.id)
+    .map((r) => ({ sumber: r.store, refId: r.id }))
+
+  const hapusLokal = (asset: AssetItem) => {
     const removeUrls = new Set<string>([asset.url, ...asset.refs.map((r) => r.url)])
 
     for (const ref of asset.refs) {
@@ -716,10 +740,35 @@ export default function AssetsPage() {
     filterStoredArray(CREATEPULSE_KEY, (value) => !(typeof value === 'string' && removeUrls.has(value)))
 
     window.dispatchEvent(new Event('arkxmotion-tasks-changed'))
-    setPreviewKey(null)
-    setConfirmKey(null)
-    sync()
-    if (!senyap) addToast('Hasil dihapus', 'success')
+  }
+
+  // Hapus satu hasil dari SEMUA sumbernya. Ref server ditandai terhapus
+  // di server lebih dulu; bila server tidak mengonfirmasi, tidak ada
+  // yang dihapus dan kegagalannya tampil jujur — bukan toast sukses
+  // lalu hasil balik lagi sesudah refresh.
+  const handleDelete = async (asset: AssetItem) => {
+    if (menghapus) return
+    const refs = refServerDari(asset)
+    setMenghapus(true)
+    try {
+      const diterima = await hapusHasilServer(refs)
+      if (diterima.size < refs.length) {
+        addToast('Hasil server ini tidak bisa dihapus dari akunmu — tidak ada yang dihapus.', 'error')
+        return
+      }
+      if (diterima.size > 0) {
+        setDihapusServer((prev) => new Set([...prev, ...diterima]))
+      }
+      hapusLokal(asset)
+      setPreviewKey(null)
+      setConfirmKey(null)
+      sync()
+      addToast('Hasil dihapus', 'success')
+    } catch (err: any) {
+      addToast(`Gagal menghapus hasil: ${String(err?.message || err).slice(0, 120)}`, 'error')
+    } finally {
+      setMenghapus(false)
+    }
   }
 
   const [confirmHapusSemua, setConfirmHapusSemua] = useState(false)
@@ -729,16 +778,43 @@ export default function AssetsPage() {
     return () => clearTimeout(t)
   }, [confirmHapusSemua])
 
-  const hapusSemuaFiltered = () => {
+  const hapusSemuaFiltered = async () => {
+    if (menghapus) return
     if (!confirmHapusSemua) {
       setConfirmHapusSemua(true)
       return
     }
-    // Item server perlu finishing tidak bisa dihapus dari galeri.
-    const targets = filtered.filter((a) => !a.perluFinishing)
-    for (const a of targets) handleDelete(a, true)
-    setConfirmHapusSemua(false)
-    addToast(`${targets.length} hasil dihapus`, 'success')
+    // Semua yang tampil sesuai filter, termasuk item server dan perlu
+    // finishing — angka di tombol adalah janji yang harus ditepati.
+    const targets = filtered
+    const refs = targets.flatMap(refServerDari)
+    setMenghapus(true)
+    try {
+      const diterima = await hapusHasilServer(refs)
+      if (diterima.size > 0) {
+        setDihapusServer((prev) => new Set([...prev, ...diterima]))
+      }
+      let terhapus = 0
+      for (const a of targets) {
+        // Item yang ref servernya ditolak tetap tampil; sisanya terhapus.
+        if (!refServerDari(a).every((r) => diterima.has(`${r.sumber}:${r.refId}`))) continue
+        hapusLokal(a)
+        terhapus++
+      }
+      setPreviewKey(null)
+      setConfirmKey(null)
+      sync()
+      if (terhapus === targets.length) {
+        addToast(`${terhapus} hasil dihapus`, 'success')
+      } else {
+        addToast(`${terhapus} dari ${targets.length} hasil terhapus — sisanya tidak bisa dihapus dari akunmu.`, 'warning')
+      }
+    } catch (err: any) {
+      addToast(`Gagal menghapus hasil: ${String(err?.message || err).slice(0, 120)}`, 'error')
+    } finally {
+      setMenghapus(false)
+      setConfirmHapusSemua(false)
+    }
   }
 
   const openInTab = (asset: AssetItem) => {
@@ -870,13 +946,13 @@ export default function AssetsPage() {
             <Button
               variant="outline"
               onClick={hapusSemuaFiltered}
-              disabled={filtered.length === 0}
+              disabled={filtered.length === 0 || menghapus}
               aria-label={confirmHapusSemua ? 'Konfirmasi hapus semua hasil sesuai filter' : 'Hapus semua hasil sesuai filter'}
               title={confirmHapusSemua ? 'Klik lagi untuk mengonfirmasi hapus semua' : 'Hapus semua hasil sesuai filter saat ini'}
               className={`min-h-[44px] shrink-0 px-3 text-xs font-semibold ${confirmHapusSemua ? 'border-destructive bg-destructive/15 text-destructive' : 'text-destructive hover:border-destructive/50'}`}
             >
               <Trash2 className="mr-1.5 h-4 w-4" />
-              {confirmHapusSemua ? 'Yakin? Klik lagi' : `Hapus Semua (${filtered.length})`}
+              {menghapus ? 'Menghapus…' : confirmHapusSemua ? 'Yakin? Klik lagi' : `Hapus Semua (${filtered.length})`}
             </Button>
             <Button variant="outline" size="icon" onClick={sync} aria-label="Muat ulang hasil" title="Muat ulang" className="h-9 w-9 shrink-0">
               <RefreshCw className="h-4 w-4" />
@@ -886,7 +962,7 @@ export default function AssetsPage() {
 
         <div className="mt-3 flex items-center justify-between gap-3 text-[11px] text-muted-foreground">
           <span>
-            {filtered.length} dari {assets.length} hasil
+            {filtered.length} dari {assetsTampil.length} hasil
             {hasFilter && ' setelah filter'}
           </span>
           {hasFilter && (
@@ -897,7 +973,7 @@ export default function AssetsPage() {
         </div>
       </Section>
 
-      {assets.length === 0 ? (
+      {assetsTampil.length === 0 ? (
         <Section>
           <EmptyState
             icon={<Database className="h-8 w-8" />}
