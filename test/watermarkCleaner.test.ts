@@ -20,6 +20,8 @@ import {
   resampleAlphaBilinear,
   skorTemplatePlanWatermark,
   cariKandidatTemplateSparkle,
+  lebarTargetDeteksiSkalaWatermark,
+  snapPlanKeKatalogWatermark,
   AMBANG_SKOR_TEMPLATE_WATERMARK,
   MAKS_LINTASAN_GEMINI_KHUSUS,
   MAKS_SAMPEL_RAPAT_GEMINI_KHUSUS,
@@ -692,4 +694,89 @@ test('LOCKED skor template: sparkle 1080p posisi dracin menang atas kandidat det
   applyReverseAlphaToFrame(data, W, benar)
   const skorSisa = skorTemplatePlanWatermark(data, W, benar)
   assert.ok(skorSisa < AMBANG_SKOR_TEMPLATE_WATERMARK && skorSisa > -25, `skor sisa ${skorSisa}`)
+})
+
+// Insiden dracin 28 Des 2026 07:37 WIB: 3/6 scene berhasil, 2 di antaranya
+// peringatan oranye "exact landscape tidak terverifikasi ... pojok ditutup
+// blur lebar". Akar: deteksi skala-turun memakai lebar 720 untuk semua
+// orientasi — landscape 1920x1080 jadi 720x405, sparkle katalog 96px
+// menyusut 36px di bawah katalog detektor 48px, plan skala balik meleset
+// (sintetis ring sisa 14,1 > ambang landscape 12) dan exact gagal
+// verifikasi. Sisi pendek yang harus jadi 720.
+test('deteksi skala-turun: sisi pendek 720 dua orientasi, snap katalog hanya bila dekat', async () => {
+  assert.equal(lebarTargetDeteksiSkalaWatermark(1920, 1080), 1280, 'landscape -> 1280x720')
+  assert.equal(lebarTargetDeteksiSkalaWatermark(1080, 1920), 720, 'portrait -> 720x1280')
+  assert.equal(lebarTargetDeteksiSkalaWatermark(1280, 720), null, '720p sisi pendek: frame penuh')
+  assert.equal(lebarTargetDeteksiSkalaWatermark(720, 1280), null)
+  const katalog = await buatPlanKatalogGemini(1920, 1080)
+  assert.deepEqual([katalog?.x, katalog?.y, katalog?.width], [1760, 920, 96])
+  // Plan skala 98@(1760,920) (hasil deteksi 1280x720 diskalakan naik)
+  // di-snap ke katalog native, alphaGain detektor dipertahankan.
+  const dekat = { x: 1760, y: 920, width: 98, height: 98, alphaMap: new Float32Array(98 * 98), alphaGain: 0.9 }
+  const snap = snapPlanKeKatalogWatermark(dekat, katalog)
+  assert.deepEqual([snap.x, snap.y, snap.width, snap.alphaGain], [1760, 920, 96, 0.9])
+  assert.equal(snap.alphaMap.length, 96 * 96)
+  // Plan jauh dari katalog (sparkle nyata varian posisi) tidak disentuh.
+  const jauh = { x: 862, y: 1702, width: 76, height: 76, alphaMap: new Float32Array(76 * 76), alphaGain: 1 }
+  assert.equal(snapPlanKeKatalogWatermark(jauh, await buatPlanKatalogGemini(1080, 1920)), jauh)
+})
+
+test('geminiKhusus landscape 1920x1080: exact terverifikasi, bukan blur pojok', { skip: !ADA_FFMPEG }, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'arkx-wm-landscape-'))
+  const engineSebelumnya = process.env.WM_ENGINE_RESMI
+  process.env.WM_ENGINE_RESMI = '0' // buktikan jalur exact lokal, bukan engine resmi
+  try {
+    const W = 1920
+    const H = 1080
+    const FB = W * H * 4
+    const cleanFile = path.join(dir, 'clean.mp4')
+    execFileSync('ffmpeg', [
+      '-y', '-v', 'error', '-f', 'lavfi',
+      '-i', 'gradients=s=1920x1080:d=2:r=12:c0=red:c1=blue:c2=green:c3=yellow',
+      '-c:v', 'libx264', '-pix_fmt', 'yuv420p', cleanFile,
+    ], { timeout: 60000 })
+    const pos = await buatPlanKatalogGemini(W, H)
+    assert.ok(pos)
+    const markedFile = path.join(dir, 'marked.mp4')
+    const dec = spawn('ffmpeg', ['-v', 'error', '-i', cleanFile, '-an', '-f', 'rawvideo', '-pix_fmt', 'rgba', 'pipe:1'])
+    const enc = spawn('ffmpeg', [
+      '-v', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', `${W}x${H}`, '-r', '12', '-i', 'pipe:0',
+      '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '10', '-pix_fmt', 'yuv420p', markedFile,
+    ])
+    let chunks: Buffer[] = []
+    let tot = 0
+    for await (const chunk of dec.stdout as AsyncIterable<Buffer>) {
+      chunks.push(chunk)
+      tot += chunk.length
+      while (tot >= FB) {
+        const all = chunks.length === 1 ? chunks[0] : Buffer.concat(chunks, tot)
+        const f = all.subarray(0, FB)
+        for (let py = 0; py < pos.height; py++) {
+          for (let px = 0; px < pos.width; px++) {
+            const a = Math.abs(pos.alphaMap[py * pos.width + px])
+            if (a < 0.01) continue
+            const idx = ((pos.y + py) * W + (pos.x + px)) * 4
+            for (let c = 0; c < 3; c++) f[idx + c] = Math.round(f[idx + c] * (1 - a) + 255 * a)
+          }
+        }
+        if (!enc.stdin.write(f)) await new Promise<void>((r) => enc.stdin.once('drain', () => r()))
+        const rest = all.subarray(FB)
+        chunks = rest.length ? [Buffer.from(rest)] : []
+        tot = rest.length
+      }
+    }
+    enc.stdin.end()
+    await new Promise<void>((r) => enc.on('close', () => r()))
+
+    const t0 = Date.now()
+    const hasil = await cleanVideoWatermark(fs.readFileSync(markedFile), { bergerak: true, geminiKhusus: true })
+    assert.equal(hasil.via, 'gemini-exact', `landscape harus exact, bukan seam blur: ${hasil.reason}`)
+    assert.equal(hasil.terverifikasi, true, `exact landscape harus terverifikasi: ${hasil.reason}`)
+    assert.equal(hasil.peringatan, undefined)
+    assert.ok(Date.now() - t0 < 60_000, 'finalisasi cleaning di bawah 60 detik')
+  } finally {
+    if (engineSebelumnya === undefined) delete process.env.WM_ENGINE_RESMI
+    else process.env.WM_ENGINE_RESMI = engineSebelumnya
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
 })

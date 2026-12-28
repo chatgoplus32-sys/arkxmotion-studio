@@ -67,7 +67,11 @@ test('jalur scene: satu lintasan cleaning, semua tahap finalisasi berbatas, gerb
 test('deteksi sampel geminiKhusus paralel + skala-turun 720, engine dibatasi sisa budget child', () => {
   const src = fs.readFileSync(new URL('../server/lib/watermarkCleaner.ts', import.meta.url), 'utf8')
   assert.match(src, /const hasilSampel = await Promise\.all\(titikSampel\.map/)
-  assert.match(src, /turunkanFrame\(rgba, info\.width, info\.height, 720\)/)
+  // Sisi pendek jadi 720 (landscape 1280x720), bukan lebar 720 yang
+  // membuat exact landscape gagal verifikasi -> blur (07:37 WIB).
+  assert.match(src, /lebarTargetDeteksiSkalaWatermark\(info\.width, info\.height\)/)
+  assert.match(src, /turunkanFrame\(rgba, info\.width, info\.height, targetSkala\)/)
+  assert.match(src, /snapPlanKeKatalogWatermark/)
   assert.match(src, /hasilSampel\.every\(\(h\) => !h\?\.kandidat\)/)
   assert.match(src, /sisaBudgetChild\(\)/)
   assert.match(src, /if \(sisaBudgetMs < 8_000\) return null/)

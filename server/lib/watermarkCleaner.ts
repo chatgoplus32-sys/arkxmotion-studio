@@ -295,6 +295,46 @@ async function resolveAlphaMap(
   return resampleAlphaBilinear(map, dasar, dasar, size, size)
 }
 
+/**
+ * Lebar target deteksi skala-turun: SISI PENDEK frame jadi 720, bukan
+ * lebarnya. Insiden dracin 28 Des 2026 07:37 WIB: scene landscape
+ * 1920x1080 diturunkan ke lebar 720 (720x405), sparkle katalog 96px
+ * menyusut jadi 36px di bawah katalog detektor 48px, plan hasil skala
+ * balik meleset (sintetis: 93@(1763,923), ring sisa 14,1 > ambang
+ * landscape 12) sehingga exact gagal verifikasi dan pojok ditutup
+ * blur. Portrait 1080x1920 tidak kena karena lebarnya memang sisi
+ * pendek. Sisi pendek 720 membuat landscape terdeteksi di 1280x720
+ * persis seperti portrait di 720x1280 (sintetis: plan 98@(1760,920),
+ * ring sisa 8,3, sisa katalog 3,9). Null = frame sudah <=720p sisi
+ * pendeknya, deteksi frame penuh saja.
+ */
+export function lebarTargetDeteksiSkalaWatermark(width: number, height: number): number | null {
+  const sisiPendek = Math.min(width, height)
+  if (!(sisiPendek > 760)) return null
+  return Math.round((width * 720) / sisiPendek)
+}
+
+/**
+ * Plan hasil deteksi skala-turun yang geometrinya sudah dekat katalog
+ * (<=8px posisi+ukuran) di-snap ke geometri+alpha katalog persis:
+ * alpha resample 98->96 menyisakan ring outline yang gagal ambang
+ * landscape, sedangkan alpha katalog native bersih (sintetis sisa
+ * katalog -0,8, ring 0,2). Plan yang jauh dari katalog (sparkle nyata
+ * 76@(862,1702) portrait, katalog 96@(920,1760)) TIDAK disentuh.
+ * alphaGain detektor dipertahankan.
+ */
+export function snapPlanKeKatalogWatermark(plan: FramePlan, katalog: FramePlan | null): FramePlan {
+  if (!katalog) return plan
+  if (
+    Math.abs(plan.x - katalog.x) <= 8 &&
+    Math.abs(plan.y - katalog.y) <= 8 &&
+    Math.abs(plan.width - katalog.width) <= 8
+  ) {
+    return { ...katalog, alphaGain: plan.alphaGain }
+  }
+  return plan
+}
+
 /** Turunkan frame ke lebar target (nearest-neighbour) untuk deteksi skala lain. */
 function turunkanFrame(rgba: Uint8Array, width: number, height: number, targetW: number): { data: Uint8ClampedArray; width: number; height: number } {
   const scale = targetW / width
@@ -396,9 +436,12 @@ export async function buatPlanDariFrame(
   // plan kosong (fallback blur pun sering luput). Turunkan frame ke lebar
   // 720 — resolusi yang terbukti terdeteksi — lalu skalakan kembali
   // geometri + peta alpha-nya ke ukuran asli (resolusi 1080p).
-  if (!opts.framePenuh && width > 760) {
+  // Sisi pendek yang jadi 720 (landscape 1920x1080 -> 1280x720, bukan
+  // 720x405 yang membuat plan skala meleset; lihat helper di atas).
+  const targetSkala = lebarTargetDeteksiSkalaWatermark(width, height)
+  if (!opts.framePenuh && targetSkala) {
     try {
-      const kecil = turunkanFrame(rgba, width, height, 720)
+      const kecil = turunkanFrame(rgba, width, height, targetSkala)
       const planKecil = await cobaDeteksi(kecil.width, kecil.height, kecil.data)
       if (planKecil) {
         const sx = width / kecil.width
@@ -587,7 +630,10 @@ export function cariKandidatTemplateSparkle(
     const corr = varProf > 0 && varLum > 0 ? kov / Math.sqrt(varProf * varLum) : 0
     return corr >= 0.65 ? skor : -Infinity
   }
-  const skala = width / 1080
+  // Ukuran sparkle mengikuti sisi pendek frame (96px di 1080p dua
+  // orientasi); skala lebar membuat pencarian landscape mencari
+  // kotak sampai 192px yang tidak pernah ada.
+  const skala = Math.min(width, height) / 1080
   const ukuran = [40, 48, 56, 64, 72, 76, 84, 96, 108]
     .map((s) => Math.max(24, Math.round(s * skala)))
     .filter((s, i, arr) => arr.indexOf(s) === i)
@@ -1554,32 +1600,38 @@ async function cleanVideoWatermarkInternal(
       // dibunuh SIGKILL ("child pembersih keluar null") di semua scene.
       // Pool detektor 4 worker memang ada untuk ini; urutan sampel
       // dipertahankan dari hasil Promise.all.
+      const katalogPlan = await buatPlanKatalogGemini(info.width, info.height).catch(() => null)
+      const targetSkala = lebarTargetDeteksiSkalaWatermark(info.width, info.height)
       const hasilSampel = await Promise.all(titikSampel.map(async (t) => {
         const rgba = await ambilFrameRgba(inFile, t, info)
         if (!rgba) return null
-        // Frame >720p: deteksi di skala 720 (terukur 1,1 dtk vs 4,4 dtk
-        // frame penuh 1080x1920 per sampel), plan diskalakan naik dan
-        // tetap dinilai skor template di frame PENUH di bawah, jadi
-        // plan skala yang meleset tertolak skor, bukan lolos diam-diam.
-        // Miss di skala turun -> deteksi frame penuh seperti menu.
+        // Frame >720p sisi pendek: deteksi di skala sisi-pendek-720
+        // (portrait 720x1280, landscape 1280x720; terukur 1,1 dtk vs
+        // 4,4 dtk frame penuh 1080x1920 per sampel), plan diskalakan
+        // naik, di-snap ke katalog bila dekat, dan tetap dinilai skor
+        // template di frame PENUH di bawah, jadi plan skala yang
+        // meleset tertolak skor, bukan lolos diam-diam. Lebar-720
+        // untuk landscape (720x405) membuat exact gagal verifikasi
+        // dan pojok ditutup blur (insiden dracin 07:37 WIB).
         let kandidat: FramePlan | null = null
-        if (info.width > 760) {
-          const kecil = turunkanFrame(rgba, info.width, info.height, 720)
+        if (targetSkala) {
+          const kecil = turunkanFrame(rgba, info.width, info.height, targetSkala)
           const planKecil = await (deteksiPlanDiWorker(kecil.width, kecil.height, new Uint8Array(kecil.data), true)
             ?? buatPlanDariFrame(kecil.width, kecil.height, new Uint8Array(kecil.data), { framePenuh: true }).catch(() => null))
           if (planKecil) {
             const skala = info.width / kecil.width
-            kandidat = planSkala(
+            kandidat = snapPlanKeKatalogWatermark(planSkala(
               planKecil,
               Math.round(planKecil.x * skala),
               Math.round(planKecil.y * skala),
               Math.max(8, Math.round(planKecil.width * skala)),
-            )
+            ), katalogPlan)
           }
         }
-        if (!kandidat && info.width <= 760) {
+        if (!kandidat && !targetSkala) {
           kandidat = await (deteksiPlanDiWorker(info.width, info.height, rgba, true)
             ?? buatPlanDariFrame(info.width, info.height, rgba, { framePenuh: true }).catch(() => null))
+          if (kandidat) kandidat = snapPlanKeKatalogWatermark(kandidat, katalogPlan)
         }
         return { t, rgba, kandidat }
       }))
@@ -1587,11 +1639,12 @@ async function cleanVideoWatermarkInternal(
       // tengah saja (menu), bukan lima — lima deteksi penuh 1080p
       // adalah yang membunuh child di insiden ini. Kandidatnya tetap
       // dinilai lintas semua frame sampel + template search di bawah.
-      if (info.width > 760 && hasilSampel.every((h) => !h?.kandidat)) {
+      if (targetSkala && hasilSampel.every((h) => !h?.kandidat)) {
         const tengah = hasilSampel[Math.floor(hasilSampel.length / 2)]
         if (tengah) {
-          tengah.kandidat = await (deteksiPlanDiWorker(info.width, info.height, tengah.rgba, true)
+          const kandidatPenuh = await (deteksiPlanDiWorker(info.width, info.height, tengah.rgba, true)
             ?? buatPlanDariFrame(info.width, info.height, tengah.rgba, { framePenuh: true }).catch(() => null))
+          tengah.kandidat = kandidatPenuh ? snapPlanKeKatalogWatermark(kandidatPenuh, katalogPlan) : null
         }
       }
       const frameSampel: { t: number; rgba: Uint8Array }[] = []
@@ -1650,7 +1703,10 @@ async function cleanVideoWatermarkInternal(
           const alphaMap = await resolveAlphaMap(temuan.size, undefined)
           if (!alphaMap || alphaMap.length !== temuan.size * temuan.size) continue
           tambahan.push({
-            plan: { x: temuan.x, y: temuan.y, width: temuan.size, height: temuan.size, alphaMap, alphaGain: 0.85 },
+            plan: snapPlanKeKatalogWatermark(
+              { x: temuan.x, y: temuan.y, width: temuan.size, height: temuan.size, alphaMap, alphaGain: 0.85 },
+              katalogPlan,
+            ),
             sumber: 'template sparkle frame nyata (kandidat detektor skor rendah)',
             skorSendiri: temuan.skor,
             skorLintas: 0,
@@ -1673,7 +1729,6 @@ async function cleanVideoWatermarkInternal(
         }
         return hasilBergerak
       }
-      const katalogPlan = await buatPlanKatalogGemini(info.width, info.height).catch(() => null)
       // Lintasan statis: coba geometri terbaik dulu; gagal verifikasi ->
       // geometri berikutnya dari buffer ASLI (bukan menimpa hasil gagal,
       // yang justru menumpuk artefak diamond).
