@@ -19,7 +19,13 @@ import {
   MULLER_FACELESS_HARGA,
   type MullerScriptService, type MullerScriptOptions, type MullerScriptDraft, type MullerScriptChoice,
 } from '@/lib/muller'
-import { Clapperboard, Loader2, Download, AlertTriangle, RefreshCw, Copy, Check, FileText } from 'lucide-react'
+import { Clapperboard, Loader2, Download, AlertTriangle, RefreshCw, Copy, Check, FileText, KeyRound, Trash2 } from 'lucide-react'
+import {
+  facelessProviderStatus, simpanKunciGeminiFaceless, hapusKunciGeminiFaceless,
+  buatJobFacelessProvider, statusJobFacelessProvider,
+  type FacelessProvider, type FacelessProviderJob, type FacelessProviderStatus,
+} from '@/lib/facelessProvider'
+import { FACELESS_PROVIDERS, durasiProvider } from '../../shared/facelessProvider'
 
 const LABEL: Record<MullerScriptService, { judul: string; route: string; desc: string }> = {
   faceless: {
@@ -83,6 +89,11 @@ export default function MullerFacelessMotionPage({ service }: { service: MullerS
   const [fase, setFase] = useState<'idle' | 'menulis' | 'merevisi' | 'menyetujui' | 'render'>('idle')
   const [error, setError] = useState<string | null>(null)
   const [tersalin, setTersalin] = useState(false)
+  const [provider, setProvider] = useState<FacelessProvider>('muller')
+  const [providerStatus, setProviderStatus] = useState<FacelessProviderStatus | null>(null)
+  const [geminiKeyInput, setGeminiKeyInput] = useState('')
+  const [altJob, setAltJob] = useState<FacelessProviderJob | null>(null)
+  const altPollRef = useRef<number | null>(null)
   const pollRef = useRef<number | null>(null)
 
   const busy = fase !== 'idle'
@@ -134,6 +145,13 @@ export default function MullerFacelessMotionPage({ service }: { service: MullerS
   }, [service])
 
   useEffect(() => { void muatOptions(); void muatSaldo() }, [muatOptions, muatSaldo])
+  useEffect(() => {
+    facelessProviderStatus().then(setProviderStatus).catch(() => setProviderStatus(null))
+  }, [])
+  useEffect(() => () => { if (altPollRef.current) window.clearInterval(altPollRef.current) }, [])
+  useEffect(() => {
+    if (!durasiProvider(provider).includes(duration)) setDuration(60)
+  }, [provider, duration])
   useEffect(() => {
     if (voiceList.length && !voiceList.some((v) => v.value === voice)) setVoice(voiceList[0].value)
   }, [voiceList, voice])
@@ -190,6 +208,77 @@ export default function MullerFacelessMotionPage({ service }: { service: MullerS
       .catch(() => localStorage.removeItem(`arkx-muller-script-${service}`))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [service, token])
+
+  const pantauAlt = useCallback((id: string) => {
+    if (altPollRef.current) window.clearInterval(altPollRef.current)
+    setFase('render')
+    const mulai = Date.now()
+    const cek = async () => {
+      try {
+        const job = await statusJobFacelessProvider(id)
+        setAltJob(job)
+        if (job.status === 'completed' && job.videoUrl) {
+          if (altPollRef.current) window.clearInterval(altPollRef.current)
+          setFase('idle')
+          addResult({
+            id: `arkx-faceless-${job.provider}-${job.id}`, url: job.videoUrl, prompt: topic.slice(0, 500),
+            date: new Date().toISOString(), page: service === 'faceless' ? 'faceless' : 'motion-grafis',
+            kind: 'video', provider: job.provider, model: `${info.judul} (${job.provider === 'nexabot' ? 'ARKX Nxbot' : 'Gemini API saya'})`,
+          }, { notify: false })
+          persistResultToR2(`arkx-faceless-${job.provider}-${job.id}`, job.videoUrl)
+        } else if (['failed', 'error', 'rejected'].includes(job.status)) {
+          if (altPollRef.current) window.clearInterval(altPollRef.current)
+          setFase('idle')
+          setError(job.error || 'Video gagal dibuat')
+        } else if (Date.now() - mulai > 20 * 60_000) {
+          if (altPollRef.current) window.clearInterval(altPollRef.current)
+          setFase('idle')
+          setError('Render lebih lama dari biasanya — status terakhir tersimpan di Hasil Saya bila selesai.')
+        }
+      } catch { /* gangguan polling sesaat */ }
+    }
+    void cek()
+    altPollRef.current = window.setInterval(() => void cek(), 8_000)
+  }, [service, topic, info.judul])
+
+  const simpanKunci = async () => {
+    if (!geminiKeyInput.trim()) { setError('Tempel API key Gemini dulu.'); return }
+    setError(null)
+    try {
+      const r = await simpanKunciGeminiFaceless(geminiKeyInput.trim())
+      setGeminiKeyInput('')
+      setProviderStatus((prev) => prev ? { ...prev, gemini: { tersimpan: r.tersimpan, hint: r.hint, harga: 0 } } : prev)
+    } catch (e: any) { setError(e?.message || 'Gagal menyimpan API key') }
+  }
+
+  const hapusKunci = async () => {
+    try {
+      await hapusKunciGeminiFaceless()
+      setProviderStatus((prev) => prev ? { ...prev, gemini: { tersimpan: false, hint: '', harga: 0 } } : prev)
+    } catch (e: any) { setError(e?.message || 'Gagal menghapus API key') }
+  }
+
+  const buatVideoProvider = async () => {
+    if (busy || provider === 'muller') return
+    if (!topic.trim()) { setError('Isi topik dulu.'); return }
+    if (provider === 'gemini' && !providerStatus?.gemini.tersimpan) {
+      setError('Simpan API key Gemini dulu di pilihan provider.'); return
+    }
+    setFase('menulis')
+    setError(null)
+    setAltJob(null)
+    setDraft(null)
+    try {
+      const r = await buatJobFacelessProvider({
+        service, provider, topic: topic.trim(), duration, jenis, voice,
+      })
+      setAltJob(r.job)
+      pantauAlt(r.job.id)
+    } catch (e: any) {
+      setFase('idle')
+      setError(e?.message || 'Gagal membuat video')
+    }
+  }
 
   const buatNaskah = async () => {
     if (busy) return
@@ -277,7 +366,7 @@ export default function MullerFacelessMotionPage({ service }: { service: MullerS
   if (!token) {
     return (
       <PageContent width="narrow">
-        <PageHeader title={`${info.judul} (ARKX Muller)`} desc={info.desc} />
+        <PageHeader title={info.judul} desc={info.desc} />
         <Section>
           <EmptyState
             icon={<Clapperboard className="h-8 w-8" />}
@@ -295,7 +384,7 @@ export default function MullerFacelessMotionPage({ service }: { service: MullerS
 
   return (
     <PageContent width="narrow">
-      <PageHeader title={`${info.judul} (ARKX Muller)`} desc={info.desc} />
+      <PageHeader title={info.judul} desc={info.desc} />
 
       <div className="mb-5 flex gap-2">
         {(Object.keys(LABEL) as MullerScriptService[]).map((s) => (
@@ -318,7 +407,55 @@ export default function MullerFacelessMotionPage({ service }: { service: MullerS
               <span className="font-black tabular-nums">{isAdmin ? 'Admin · tanpa potongan' : saldo == null ? '—' : saldo.toLocaleString('id-ID')}</span>
             </div>
 
-            {optionsError && (
+            <Label>Provider</Label>
+            <div className="mt-1.5 grid grid-cols-3 gap-2">
+              {FACELESS_PROVIDERS.map((p) => (
+                <button
+                  key={p.value} type="button" disabled={busy}
+                  onClick={() => setProvider(p.value)}
+                  className={`rounded-xl border px-2 py-2 text-left text-xs font-semibold transition ${provider === p.value ? 'border-primary bg-primary/10 text-foreground' : 'border-border text-muted-foreground hover:text-foreground'}`}
+                >
+                  {p.label}
+                </button>
+              ))}
+            </div>
+            <p className="mt-1 text-[11px] text-muted-foreground">
+              {FACELESS_PROVIDERS.find((p) => p.value === provider)?.desc}
+            </p>
+            {provider === 'gemini' && (
+              <div className="mt-2 rounded-xl border border-border bg-surface/50 p-3">
+                <Label htmlFor="faceless-gemini-key">
+                  <KeyRound className="mr-1 inline h-3.5 w-3.5" /> API key Gemini saya
+                  {providerStatus?.gemini.tersimpan ? ` (tersimpan ${providerStatus.gemini.hint})` : ''}
+                </Label>
+                <div className="mt-1.5 flex gap-2">
+                  <input
+                    id="faceless-gemini-key" type="password" autoComplete="off"
+                    value={geminiKeyInput} onChange={(e) => setGeminiKeyInput(e.target.value)}
+                    placeholder={providerStatus?.gemini.tersimpan ? 'Tempel kunci baru untuk mengganti' : 'Tempel API key dari Google AI Studio'}
+                    disabled={busy}
+                    className="min-w-0 flex-1 rounded-lg border border-border bg-background px-3 py-2 text-sm"
+                  />
+                  <Button type="button" onClick={() => void simpanKunci()} disabled={busy || !geminiKeyInput.trim()}>Simpan</Button>
+                  {providerStatus?.gemini.tersimpan && (
+                    <Button type="button" variant="outline" onClick={() => void hapusKunci()} disabled={busy} aria-label="Hapus API key Gemini">
+                      <Trash2 className="h-4 w-4" />
+                    </Button>
+                  )}
+                </div>
+                <p className="mt-1 text-[11px] text-muted-foreground">
+                  Kunci disimpan terenkripsi di server, tidak ditampilkan lagi, dan hanya dipakai untuk generate kamu. Kuota/biaya mengikuti akun Gemini kamu; saldo ARKX tidak dipotong.
+                </p>
+              </div>
+            )}
+            {provider === 'nexabot' && (
+              <p className="mt-2 text-[11px] text-muted-foreground">
+                Nexabot mengerjakan naskah, voice over, gambar, musik, caption per kata, dan render sekaligus.
+                {isAdmin ? ' Admin tanpa potongan.' : ` Potong saldo Nxbot ${rp(providerStatus?.nexabot.harga || 500)} per video; gagal total saldo kembali otomatis.`}
+              </p>
+            )}
+
+            {optionsError && provider === 'muller' && (
               <div className="mb-3 flex items-center gap-2 text-xs text-destructive">
                 <AlertTriangle className="h-3.5 w-3.5" /> Pilihan live gagal dimuat ({optionsError}) — memakai pilihan cadangan.
                 <button type="button" onClick={() => void muatOptions()} className="font-bold underline">Coba lagi</button>
@@ -352,7 +489,7 @@ export default function MullerFacelessMotionPage({ service }: { service: MullerS
                 <Select
                   id="script-durasi" className="mt-1.5" value={String(duration)} disabled={busy}
                   onChange={(e) => setDuration(Number(e.target.value))}
-                  options={(options?.durations || [30, 60, 120]).map((d) => ({ value: String(d), label: `${d} detik` }))}
+                  options={(provider === 'muller' ? (options?.durations || [30, 60, 120]) : durasiProvider(provider)).map((d) => ({ value: String(d), label: `${d} detik` }))}
                 />
               </div>
               <div>
@@ -431,21 +568,40 @@ export default function MullerFacelessMotionPage({ service }: { service: MullerS
               </div>
             )}
 
-            <Button className="mt-4 w-full" onClick={() => void buatNaskah()} disabled={busy} loading={fase === 'menulis'}>
-              {fase === 'menulis'
-                ? 'Menulis naskah… (bisa 1–3 menit)'
-                : `Buat Naskah — Gratis${hargaPerkiraan ? ` · video ${rp(hargaPerkiraan)}` : ''}`}
-            </Button>
-            <p className="mt-2 text-[11px] text-muted-foreground">
-              Naskah gratis dan saldo belum dipotong. Harga pasti tampil pada naskah;
-              saldo baru dipotong saat kamu menekan Setujui.
-            </p>
+            {provider === 'muller' ? (
+              <>
+                <Button className="mt-4 w-full" onClick={() => void buatNaskah()} disabled={busy} loading={fase === 'menulis'}>
+                  {fase === 'menulis'
+                    ? 'Menulis naskah… (bisa 1–3 menit)'
+                    : `Buat Naskah — Gratis${hargaPerkiraan ? ` · video ${rp(hargaPerkiraan)}` : ''}`}
+                </Button>
+                <p className="mt-2 text-[11px] text-muted-foreground">
+                  Naskah gratis dan saldo belum dipotong. Harga pasti tampil pada naskah;
+                  saldo baru dipotong saat kamu menekan Setujui.
+                </p>
+              </>
+            ) : (
+              <>
+                <Button className="mt-4 w-full" onClick={() => void buatVideoProvider()} disabled={busy} loading={busy}>
+                  {busy
+                    ? 'Video sedang dibuat…'
+                    : provider === 'nexabot'
+                      ? `Buat Video Nexabot${isAdmin ? ' (Admin — tanpa potongan)' : ` — ${rp(providerStatus?.nexabot.harga || 500)}`}`
+                      : 'Buat Video — Gemini API saya (tanpa potong saldo)'}
+                </Button>
+                <p className="mt-2 text-[11px] text-muted-foreground">
+                  {provider === 'nexabot'
+                    ? 'Satu kali generate langsung jadi video (naskah + voice over + visual + musik + caption). Gagal total saldo Nxbot kembali otomatis.'
+                    : 'Naskah, suara, dan gambar memakai API key Gemini kamu; render + caption per kata di server ARKX. Tanpa musik latar.'}
+                </p>
+              </>
+            )}
           </Section>
         </div>
 
         <div className="xl:col-span-7">
           <Section title="Naskah & Hasil" icon={<FileText className="h-4 w-4" />}>
-            {!draft && fase !== 'menulis' && (
+            {!draft && !altJob && fase !== 'menulis' && (
               <EmptyState
                 icon={<FileText className="h-8 w-8" />}
                 title="Belum ada naskah"
@@ -456,6 +612,45 @@ export default function MullerFacelessMotionPage({ service }: { service: MullerS
               <p className="flex items-center gap-2 text-sm text-muted-foreground">
                 <Loader2 className="h-4 w-4 animate-spin" /> AI sedang menulis naskah (topik berfakta didahului riset, bisa 1–3 menit)…
               </p>
+            )}
+
+            {altJob && (
+              <div className="space-y-4">
+                {altJob.lines.length > 0 && (
+                  <ol className="list-decimal space-y-1.5 pl-5 text-sm leading-relaxed">
+                    {altJob.lines.map((line, i) => <li key={i}>{line}</li>)}
+                  </ol>
+                )}
+                {altJob.status !== 'completed' && !['failed', 'error'].includes(altJob.status) && (
+                  <p className="flex items-center gap-2 text-sm text-muted-foreground">
+                    <Loader2 className="h-4 w-4 animate-spin" /> {altJob.stage || 'Video sedang dibuat'} ({altJob.progress}%)…
+                  </p>
+                )}
+                {altJob.status === 'completed' && altJob.videoUrl && (
+                  <div className="space-y-3">
+                    <video src={altJob.videoUrl} controls playsInline className="mx-auto max-h-[560px] w-full rounded-xl bg-black" />
+                    <div className="flex flex-wrap items-center gap-2">
+                      <a href={altJob.videoUrl} target="_blank" rel="noreferrer" download
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-2 text-xs font-medium text-primary-foreground hover:opacity-90">
+                        <Download className="h-3.5 w-3.5" /> Unduh Video
+                      </a>
+                      <span className="text-[11px] text-muted-foreground">Hasil juga tersimpan di Hasil Saya.</span>
+                    </div>
+                    {(altJob.caption || altJob.hashtags.length > 0) && (
+                      <div className="rounded-xl border border-border bg-surface/50 p-3 text-sm">
+                        {altJob.caption && <p className="whitespace-pre-wrap">{altJob.caption}</p>}
+                        {altJob.hashtags.length > 0 && <p className="mt-1 text-primary">{altJob.hashtags.join(' ')}</p>}
+                      </div>
+                    )}
+                  </div>
+                )}
+                {['failed', 'error'].includes(altJob.status) && (
+                  <div className="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2.5 text-sm text-destructive">
+                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                    <span>{altJob.error || 'Video gagal dibuat'}</span>
+                  </div>
+                )}
+              </div>
             )}
 
             {draft && (

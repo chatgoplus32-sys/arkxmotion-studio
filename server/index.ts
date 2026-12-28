@@ -37,6 +37,7 @@ import nexabotActivityRoutes from './routes/nexabotActivity.js'
 import telegramWebhookRoutes from './routes/telegramWebhook.js'
 import nexabotSessionsAdminRoutes from './routes/nexabotSessionsAdmin.js'
 import shortsRoutes from './routes/shorts.js'
+import facelessProviderRoutes from './routes/facelessProvider.js'
 import animasiRoutes from './routes/animasi.js'
 import dracinRoutes from './routes/dracin.js'
 import publicSmlRoutes from './routes/publicSml.js'
@@ -294,6 +295,7 @@ app.use('/api/telegram/webhook', telegramWebhookRoutes)
 app.use('/api/public/nexabot', nexabotRoutes)
 app.use('/api/public/elevenlabs', elevenlabsRoutes)
 app.use('/api/shorts', shortsRoutes)
+app.use('/api/faceless-provider', facelessProviderRoutes)
 app.use('/api/animasi', animasiRoutes)
 app.use('/api/dracin', dracinRoutes)
 app.use('/api/public/sml', publicSmlRoutes)
