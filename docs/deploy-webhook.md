@@ -165,3 +165,16 @@ berbarengan dan test sandbox PR tersebut hijau (2081/2081). Catatan
 ini adalah PR pemicu ulangnya; verifikasi lewat /api/health/deploy
 (commit harus berganti ke merge commit pemicu atau lebih baru) dan
 bundle live memuat perbaikan PR #245, bukan dari landing saja.
+
+## Pembaruan 28 Des 2026: conf nginx ikut disinkronkan saat deploy
+
+`scripts/deploy-webhook.sh` menyinkronkan `nginx/arkxmotion-studio.conf`
+ke `/etc/nginx/sites-available/arkxmotion-studio` setiap deploy bila
+berbeda: conf lama di-backup (`*.bak-<timestamp>-<pid>`), conf repo
+dipasang, `nginx -t`, lalu reload. Gagal di tahap mana pun, conf lama
+dipulihkan + reload ulang dan deploy dinyatakan gagal. Latar: conf live
+yang basi pernah melayani `/studio/` (ARKX AUTO Studio) statis dari disk
+dengan CSP utama sehingga tampilannya rusak (putih, panel diagnostik
+kosong) dan gerbang Pro Node terlewati. Verifikasi sesudah deploy:
+`bash scripts/verify-nginx-csp.sh --live` harus lolos semua, termasuk
+`/studio/` tanpa login ditolak gerbang Pro.
