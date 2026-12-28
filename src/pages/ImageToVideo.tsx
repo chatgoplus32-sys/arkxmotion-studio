@@ -1371,13 +1371,21 @@ export default function ImageToVideoPage() {
     if (imgs.length === 0) return
     const video = refFiles.find((f) => f.type.startsWith('video/')) || null
     const videoUrl = video ? nbVideoUrl : null
+    // Audio avatar/referensi WAJIB dipertahankan: mengganti foto sesudah
+    // upload audio tidak boleh membuang audionya diam-diam (kegagalan live
+    // VEED Fabric 2.0 28 Des 2026: form terpasang, submit tanpa audio).
+    const audioIdx = refFiles.findIndex((f) => f.type.startsWith('audio/'))
+    const audio = audioIdx >= 0 ? refFiles[audioIdx] : null
+    const audioUrl = audio ? refUrls[audioIdx] : null
+    const sisa = [video, audio].filter(Boolean) as File[]
+    const sisaUrls = [videoUrl, audioUrl].filter(Boolean) as string[]
     setRefUrls((prev) => {
       prev.forEach((u, i) => {
-        if (u.startsWith('blob:') && !(video && refFiles[i] === video)) URL.revokeObjectURL(u)
+        if (u.startsWith('blob:') && !sisa.includes(refFiles[i])) URL.revokeObjectURL(u)
       })
-      return video ? [...imgs.map((f) => URL.createObjectURL(f)), videoUrl!] : imgs.map((f) => URL.createObjectURL(f))
+      return [...imgs.map((f) => URL.createObjectURL(f)), ...sisaUrls]
     })
-    setRefFiles(video ? [...imgs, video] : imgs)
+    setRefFiles([...imgs, ...sisa])
   }
 
   const removeNbImage = (index: number) => {

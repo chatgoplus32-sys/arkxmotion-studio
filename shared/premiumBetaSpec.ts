@@ -2211,5 +2211,14 @@ export function premiumBetaValidasiBody(body: PremiumBetaInput): PremiumBetaHasi
   if (images.length) upstreamBody.images = images
   if (videos.length) upstreamBody.reference_videos = videos
   if (audios.length) upstreamBody.reference_audios = audios
+  // Avatar (HeyGen/VEED): roles options adalah sourceImage+sourceAudio —
+  // field generik images/reference_audios dibaca upstream sebagai referensi,
+  // bukan sumber avatar, jadi job ditolak "butuh 1 gambar dan 1 audio"
+  // walau lampiran terpasang (kegagalan live VEED Fabric 2.0 28 Des 2026).
+  // Kirim field peran kanonisnya juga.
+  if (mode === 'avatar') {
+    if (images.length) upstreamBody.source_image = images[0]
+    if (audios.length) upstreamBody.source_audio = audios[0]
+  }
   return { ok: true, spec, mode, prompt, upstreamBody }
 }

@@ -69,7 +69,8 @@ import { cropGambarKeRasio, cropGambarListKeRasio, normalisasiGambarKeJpeg, norm
 import { recordUpstreamUsage, userIdFromRequest, type ResolvedCredential } from '../lib/nexabotUpstreamUsage.js'
 import { walletUserIdFor } from '../lib/effectiveWallet.js'
 import { premiumBetaBillingName, premiumBetaValidasiBody } from '../../shared/premiumBetaSpec.js'
-import { catatPremiumBetaJob, idJobPremiumBetaDikenal, simpanHasilPremiumBeta, tandaiPremiumBetaGagal } from '../lib/premiumBetaJobs.js'
+import { akunPremiumBetaJob, catatPremiumBetaJob, daftarPremiumBetaProcessing, idJobPremiumBetaDikenal, simpanHasilPremiumBeta, tandaiPremiumBetaGagal } from '../lib/premiumBetaJobs.js'
+import { runsWorkers } from '../lib/processRole.js'
 import { bodyBukanJson, cariJobRekonsiliasi, pesanErrorUpstreamBersih, pesanGatewayBersih, petakanDaftarJobUpstream } from '../lib/premiumBetaGateway.js'
 import { canAccessProviderJob, providerJobOwnerId, recordProviderJobOwner } from '../lib/providerChargeTicket.js'
 import { getNexabotSubmitQueueConfig } from '../lib/nexabotQueueSettings.js'
@@ -4054,6 +4055,17 @@ function premiumBetaAuth(req: Request, opts: { membuatJob?: boolean; bacaSaja?: 
   return resolveUpstreamAuth(req, { ...opts, kunciSaja: true })
 }
 
+/**
+ * Pulihkan afinitas akun job Beta dari DB sebelum polling/unduh/simpan.
+ * Restart deploy menghapus peta akunJob in-memory; tanpa ini polling
+ * memakai akun pertama dan upstream 404 untuk job yang masih processing.
+ */
+function pulihkanAkunPremiumBeta(jobId: string): void {
+  if (!jobId || akunJob.has(jobId)) return
+  const accountId = akunPremiumBetaJob(jobId)
+  if (accountId) ingatAkunJob(jobId, accountId)
+}
+
 router.post('/premium-beta', async (req: Request, res: Response) => {
   const body = req.body ?? {}
   // Validasi + body upstream dari spec options (shared, teruji matriks
@@ -4130,6 +4142,7 @@ router.post('/premium-beta', async (req: Request, res: Response) => {
       catatPremiumBetaJob({
         userId: userIdFromRequest(req), upstreamJobId: jobBaru,
         model: billing, label: spec.label, mode, prompt,
+        accountId: auth.accountId,
       })
     }
     if (!hasil.antreanPenuh) recordUpstreamUsage({
@@ -4146,6 +4159,7 @@ router.post('/premium-beta', async (req: Request, res: Response) => {
 
 router.get('/premium-beta/job/:id', async (req: Request, res: Response) => {
   const jobId = String(req.params.id || '')
+  pulihkanAkunPremiumBeta(jobId)
   const auth = premiumBetaAuth(req, { bacaSaja: true, jobId })
   if (jobId && !jobServerBolehDiakses(req, auth, jobId)) {
     return res.status(404).json({ ok: false, error: 'Job ARKX Nxbot tidak ditemukan untuk akun ini' })
@@ -4180,6 +4194,7 @@ router.get('/premium-beta/job/:id', async (req: Request, res: Response) => {
 
 router.get('/premium-beta/download/:id', async (req: Request, res: Response) => {
   const jobId = String(req.params.id || '')
+  pulihkanAkunPremiumBeta(jobId)
   const auth = premiumBetaAuth(req, { bacaSaja: true, jobId })
   if (jobId && !jobServerBolehDiakses(req, auth, jobId)) {
     return res.status(404).json({ ok: false, error: 'Job ARKX Nxbot tidak ditemukan untuk akun ini' })
@@ -4193,9 +4208,77 @@ router.get('/premium-beta/download/:id', async (req: Request, res: Response) => 
 
 router.post('/premium-beta/save/:id', authenticateToken, async (req: AuthRequest, res: Response) => {
   const jobId = String(req.params.id || '')
+  pulihkanAkunPremiumBeta(jobId)
   // Premium Beta bersih dari upstream — simpan langsung, finalisasi cepat.
   await simpanHasilJob(req, res, jobId, `${NEXABOT_BASE}/api/v1/premium/${jobId}/download`, { kunciSaja: true, pembersih: 'tidak' })
 })
+
+// ── Resume polling Premium Beta sesudah restart ─────────────────────────
+// Job Beta tidak masuk antrean global; sebelum ini hanya tab browser yang
+// mem-poll. Restart deploy / tab tutup di tengah render = job PROCESSING
+// yatim lalu dinyatakan gagal + refund padahal upstream masih jalan
+// (kegagalan live Seedance 2.0 Beta i2v 28 Des 2026). Worker ini
+// melanjutkan polling dari tabel premium_beta_job dengan akun pembuatnya:
+// gagal terminal upstream -> refund + FAILED; selesai -> unduh + simpan
+// CDN (Hasil Saya); masih processing -> biarkan, putaran berikutnya.
+// Refund TIDAK pernah karena restart/timeout lokal.
+let premiumBetaResumeJalan = false
+async function resumePremiumBetaProcessing(): Promise<void> {
+  if (premiumBetaResumeJalan) return
+  premiumBetaResumeJalan = true
+  try {
+    for (const job of daftarPremiumBetaProcessing(20)) {
+      const akun = serverAccounts().find((a) => a.id === job.accountId)
+        || serverAccounts().find((a) => !!a.apiKey)
+      if (!akun) continue
+      const auth = authDariAkun(akun, { kunciSaja: true })
+      if (!auth.credential) continue
+      ingatAkunJob(job.upstreamJobId, akun.id)
+      try {
+        const { response } = await fetchNexabotUpstream(
+          `${NEXABOT_BASE}/api/v1/premium/${job.upstreamJobId}`,
+          { method: 'GET', headers: { ...auth.headers, Accept: 'application/json' } },
+          { action: 'job' },
+        )
+        const text = await response.text()
+        if (response.status === 404) {
+          // Job benar-benar tidak ada di upstream (kedaluwarsa/dihapus):
+          // terminal, refund tiket member.
+          refundTiketJobGagal(job.upstreamJobId)
+          tandaiPremiumBetaGagal(job.upstreamJobId, 'Job Premium Beta kedaluwarsa di provider — saldo dikembalikan.')
+          console.warn(`[premium-beta-resume] job ${job.upstreamJobId} 404 upstream — FAILED + refund`)
+          continue
+        }
+        if (response.status < 200 || response.status >= 300) continue
+        if (isNexabotJobFailedText(text)) {
+          refundTiketJobGagal(job.upstreamJobId)
+          tandaiPremiumBetaGagal(job.upstreamJobId, 'Generate Premium Beta gagal di provider — saldo dikembalikan.')
+          console.warn(`[premium-beta-resume] job ${job.upstreamJobId} gagal terminal — FAILED + refund`)
+          continue
+        }
+        if (isNexabotJobFinishedText(text)) {
+          const reqPalsu = { body: {}, user: { id: job.userId }, headers: {} } as unknown as AuthRequest
+          const hasil = await prosesSimpanHasilJob(
+            reqPalsu, auth, job.userId, job.upstreamJobId,
+            `${NEXABOT_BASE}/api/v1/premium/${job.upstreamJobId}/download`,
+            { kunciSaja: true, pembersih: 'tidak' },
+          )
+          console.log(`[premium-beta-resume] job ${job.upstreamJobId} selesai upstream — simpan CDN status ${hasil.status}`)
+        }
+      } catch (e) {
+        console.warn(`[premium-beta-resume] job ${job.upstreamJobId} poll gagal sesaat:`, e)
+      }
+    }
+  } finally {
+    premiumBetaResumeJalan = false
+  }
+}
+if (runsWorkers()) {
+  const timerResumeBeta = setInterval(() => { void resumePremiumBetaProcessing() }, 45_000)
+  timerResumeBeta.unref?.()
+  // Putaran pertama segera sesudah boot: job yatim restart langsung lanjut.
+  setTimeout(() => { void resumePremiumBetaProcessing() }, 10_000).unref?.()
+}
 
 
 

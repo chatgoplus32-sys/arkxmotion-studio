@@ -26,6 +26,11 @@ db.exec(`
   );
   CREATE INDEX IF NOT EXISTS idx_premium_beta_job_user ON premium_beta_job(user_id, id DESC);
 `)
+// Akun pool pembuat job WAJIB persisten: peta akunJob relay hidup di memori
+// dan hilang saat restart deploy — polling sesudah restart memakai akun
+// pertama dan upstream menjawab 404 "job tidak ditemukan" untuk job yang
+// sebenarnya masih processing (kegagalan live Seedance Beta 28 Des 2026).
+try { db.exec(`ALTER TABLE premium_beta_job ADD COLUMN account_id TEXT NOT NULL DEFAULT ''`) } catch { /* kolom sudah ada */ }
 
 export interface PremiumBetaJobRow {
   id: number
@@ -40,6 +45,7 @@ export interface PremiumBetaJobRow {
   errorMessage: string
   createdAt: number
   completedAt: number | null
+  accountId: string
 }
 
 function petakan(r: any): PremiumBetaJobRow {
@@ -48,6 +54,7 @@ function petakan(r: any): PremiumBetaJobRow {
     model: r.model, label: r.label, mode: r.mode, prompt: r.prompt,
     status: r.status, resultUrl: r.result_url, errorMessage: r.error_message,
     createdAt: r.created_at, completedAt: r.completed_at,
+    accountId: String(r.account_id || ''),
   }
 }
 
@@ -59,14 +66,15 @@ export function catatPremiumBetaJob(input: {
   label: string
   mode: string
   prompt: string
+  accountId?: string
 }): void {
   if (!input.userId || !input.upstreamJobId) return
   try {
     db.prepare(
-      `INSERT INTO premium_beta_job (user_id, upstream_job_id, model, label, mode, prompt, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?)
-       ON CONFLICT(upstream_job_id) DO NOTHING`,
-    ).run(input.userId, input.upstreamJobId, input.model, input.label, input.mode, input.prompt.slice(0, 500), Date.now())
+      `INSERT INTO premium_beta_job (user_id, upstream_job_id, model, label, mode, prompt, created_at, account_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(upstream_job_id) DO UPDATE SET account_id = CASE WHEN premium_beta_job.account_id = '' THEN excluded.account_id ELSE premium_beta_job.account_id END`,
+    ).run(input.userId, input.upstreamJobId, input.model, input.label, input.mode, input.prompt.slice(0, 500), Date.now(), String(input.accountId || ''))
   } catch (e) {
     console.warn('[premium-beta] catat job gagal:', e)
   }
@@ -111,6 +119,32 @@ export function idJobPremiumBetaDikenal(): Set<string> {
     return new Set(rows.map((r) => String(r.upstream_job_id)))
   } catch {
     return new Set()
+  }
+}
+
+/** Akun pool pembuat job — memulihkan afinitas polling sesudah restart. */
+export function akunPremiumBetaJob(upstreamJobId: string): string {
+  try {
+    const r = db.prepare('SELECT account_id FROM premium_beta_job WHERE upstream_job_id = ?').get(upstreamJobId) as any
+    return String(r?.account_id || '')
+  } catch {
+    return ''
+  }
+}
+
+/**
+ * Job PROCESSING yang harus dilanjutkan polling-nya server sesudah restart
+ * (tab tutup / deploy di tengah render). Batas umur 6 jam: lewat itu job
+ * upstream pasti kedaluwarsa dan ditandai gagal oleh resume worker.
+ */
+export function daftarPremiumBetaProcessing(limit = 20): PremiumBetaJobRow[] {
+  try {
+    const rows = db.prepare(
+      `SELECT * FROM premium_beta_job WHERE status = 'PROCESSING' AND created_at > ? ORDER BY id ASC LIMIT ?`,
+    ).all(Date.now() - 6 * 60 * 60_000, limit) as any[]
+    return rows.map(petakan)
+  } catch {
+    return []
   }
 }
 

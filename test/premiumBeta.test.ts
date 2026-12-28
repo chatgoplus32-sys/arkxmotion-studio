@@ -230,3 +230,41 @@ test('jalur error upstream semua status pesan manusia bersih (terkunci)', async 
   assert.match(ui, /handleBetaAudioChange/)
   assert.match(ui, /referenceAudios: nexRefAudios/)
 })
+
+test('resume restart + lampiran avatar terkunci (kegagalan live 28 Des)', async () => {
+  const { premiumBetaValidasiBody } = await import('../shared/premiumBetaSpec.ts')
+  const img = 'data:image/png;base64,iVBORw0KGgo='
+  const aud = 'data:audio/mpeg;base64,SUQz'
+  // Semua model avatar: body upstream memuat field peran source_image/source_audio.
+  const avatars = PREMIUM_BETA_MODELS.filter((m) => m.modes.includes('avatar'))
+  assert.ok(avatars.length >= 5, `avatar ${avatars.length}`)
+  for (const m of avatars) {
+    const v = premiumBetaValidasiBody({
+      model: m.id, mode: 'avatar', prompt: '', resolution: m.resolutions[0],
+      images: [img], reference_audios: [aud],
+    })
+    assert.equal(v.ok, true, m.id)
+    if (v.ok) {
+      assert.equal(v.upstreamBody.source_image, img, m.id)
+      assert.equal(v.upstreamBody.source_audio, aud, m.id)
+    }
+  }
+  // Resume: akun pembuat persisten + afinitas dipulihkan + worker polling.
+  const jobs = fs.readFileSync(new URL('../server/lib/premiumBetaJobs.ts', import.meta.url), 'utf8')
+  assert.match(jobs, /ADD COLUMN account_id/)
+  assert.match(jobs, /daftarPremiumBetaProcessing/)
+  assert.match(jobs, /akunPremiumBetaJob/)
+  const route = fs.readFileSync(new URL('../server/routes/nexabot.ts', import.meta.url), 'utf8')
+  assert.match(route, /accountId: auth\.accountId/)
+  assert.equal((route.match(/pulihkanAkunPremiumBeta\(jobId\)/g) || []).length, 3)
+  assert.match(route, /resumePremiumBetaProcessing/)
+  assert.match(route, /runsWorkers\(\)/)
+  // Refund resume hanya gagal terminal/404 upstream, bukan restart.
+  const resume = route.slice(route.indexOf('async function resumePremiumBetaProcessing'))
+  assert.match(resume, /isNexabotJobFailedText\(text\)[\s\S]{0,200}refundTiketJobGagal/)
+  assert.match(resume, /prosesSimpanHasilJob/)
+  // UI: ganti foto tidak membuang audio avatar.
+  const ui = fs.readFileSync(new URL('../src/pages/ImageToVideo.tsx', import.meta.url), 'utf8')
+  assert.match(ui, /Audio avatar\/referensi WAJIB dipertahankan/)
+  assert.match(ui, /const sisa = \[video, audio\]/)
+})
