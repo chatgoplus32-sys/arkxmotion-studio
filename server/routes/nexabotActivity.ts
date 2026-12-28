@@ -13,6 +13,7 @@ import db from '../db.js'
 import { isOmniR2vPayload } from '../../shared/nexabotOmniR2v.js'
 import { siapkanPayloadOmniR2v } from '../lib/nexabotOmniR2vTrim.js'
 import { validateOmniFlashPayload } from '../lib/arkxNexabot.js'
+import { daftarPremiumBetaJobs, premiumBetaModeLabel } from '../lib/premiumBetaJobs.js'
 
 const router = Router()
 
@@ -91,7 +92,27 @@ router.get('/capabilities', (_req, res: Response) => {
 router.get('/', authenticateToken, (req: AuthRequest, res: Response) => {
   try {
     if (!req.user?.id) return res.status(401).json({ error: 'Access token required' })
-    res.json({ jobs: listByUser(req.user.id).map(activityView) })
+    // Job Premium Beta jalur API key resmi tidak masuk antrean global;
+    // gabungkan jejak servernya supaya Riwayat Generate + Hasil Saya
+    // (keduanya membaca endpoint ini) memuatnya, admin+member sama.
+    // Id digeser jauh dari id antrean supaya tidak tabrakan kunci UI.
+    const betaJobs = daftarPremiumBetaJobs(req.user.id).map((j) => ({
+      queuePosition: null,
+      id: 900_000_000 + j.id,
+      model: `${j.label || j.model} Beta · ${premiumBetaModeLabel(j.mode)}`,
+      queueStatus: j.status,
+      finalizing: false,
+      resultUrl: j.resultUrl,
+      errorMessage: j.errorMessage,
+      createdAt: j.createdAt,
+      startedAt: j.createdAt,
+      upstreamDoneAt: j.completedAt,
+      completedAt: j.completedAt,
+      timings: { queueMs: 0, renderMs: null, finalizeMs: null, totalMs: j.completedAt ? j.completedAt - j.createdAt : null },
+    }))
+    const jobs = [...listByUser(req.user.id).map(activityView), ...betaJobs]
+      .sort((a, b) => b.createdAt - a.createdAt)
+    res.json({ jobs })
   } catch (error: any) {
     console.error('[nexabot-activity]', error?.message || error)
     res.status(500).json({ error: 'Internal server error' })

@@ -71,3 +71,25 @@ test('picker Premium menampilkan Beta + model premium lama (terkunci)', () => {
   const blokSembunyi = katalog.slice(katalog.indexOf('MODEL_NEXABOT_DI_SEMBUNYIKAN_SEMENTARA'), katalog.indexOf('export const PROVIDER_MODELS'))
   assert.doesNotMatch(blokSembunyi, /seedance25flash/)
 })
+
+test('cacat live 28 Des terkunci: antrean, Hasil/Riwayat, label, panel (terkunci)', () => {
+  const ui = fs.readFileSync(new URL('../src/pages/ImageToVideo.tsx', import.meta.url), 'utf8')
+  // Beta jalur API key resmi: tidak masuk antrean orchestrator cookie
+  // (dulu "Antrean server gagal (Model/mode tidak valid)").
+  assert.match(ui, /!isPremiumWebModel && !isPremiumBetaModel\) \{/)
+  assert.match(ui, /sessionCookies: isNexavidsModel \|\| isHappywanModel \|\| isPremiumBetaModel \? null/)
+  // Panel media/prompt mengikuti mode Beta; t2v tanpa unggah gambar.
+  assert.match(ui, /isNbPremiumBeta && nbBetaMode === 't2v'/)
+  assert.match(ui, /Deskripsi video \$\{currentModel\?\.label \|\| 'Premium Beta'\}/)
+  // Admin: label saldo tidak membingungkan.
+  assert.match(ui, /admin — tanpa potongan saldo/)
+  // Jejak server: catat saat submit, gagal terminal, hasil saat simpan.
+  const route = fs.readFileSync(new URL('../server/routes/nexabot.ts', import.meta.url), 'utf8')
+  assert.match(route, /catatPremiumBetaJob\(/)
+  assert.match(route, /tandaiPremiumBetaGagal\(jobId/)
+  assert.match(route, /simpanHasilPremiumBeta\(jobId, url\)/)
+  // Activity (Riwayat + Hasil Saya) menggabungkan job Beta berlabel mode.
+  const activity = fs.readFileSync(new URL('../server/routes/nexabotActivity.ts', import.meta.url), 'utf8')
+  assert.match(activity, /daftarPremiumBetaJobs\(req\.user\.id\)/)
+  assert.match(activity, /premiumBetaModeLabel\(j\.mode\)/)
+})

@@ -746,6 +746,9 @@ export default function ImageToVideoPage() {
   const isNbPremiumWeb = isNb && isPremiumWebModelName(nbApiModel)
   const isNbKlingMotion = isNb && nbApiModel === 'klingmotion3_motion'
   const isNbPremiumWebT2V = isNbPremiumWeb && nbApiModel.endsWith('_t2v')
+  const isNbPremiumBeta = isNb && nbApiModel.startsWith('premiumbeta_')
+  const nbBetaMode = isNbPremiumBeta ? nbApiModel.split('_').pop() || 't2v' : ''
+  const nbBetaModeLabel = ({ t2v: 'Text to Video', i2v: 'Image to Video', r2v: 'Reference to Video', v2v: 'Video to Video', extend: 'Extend Video', motion: 'Motion Control', a2v: 'Audio to Video', avatar: 'Avatar' } as Record<string, string>)[nbBetaMode] || nbBetaMode.toUpperCase()
   // NexaVids 2.0 Premium: apiModel nexavids_<mode> — mode efektifnya
   // t2v/i2v/r2v/extend yang sama dengan jalur Omni di halaman ini.
   // Panel premium hanya hidup di jalur Premium — di jalur biasa entri
@@ -4515,7 +4518,7 @@ export default function ImageToVideoPage() {
             const isVeoModel = apiModel === 'veo_t2v' || apiModel === 'veo_i2v'
             // NexaVids tidak lewat orchestrator session (endpoint khusus
             // /nexavids + API key) — selalu jalur relay /nexavids di bawah.
-            if (viaMaster && authToken && (nbChargeRef.current || currentUser?.role === 'admin') && !isNexavidsModel && !isHappywanModel && !isSeedance25FlashModel && !isPremiumWebModel) {
+            if (viaMaster && authToken && (nbChargeRef.current || currentUser?.role === 'admin') && !isNexavidsModel && !isHappywanModel && !isSeedance25FlashModel && !isPremiumWebModel && !isPremiumBetaModel) {
               const { enqueueOrchestratorJob, waitForOrchestratorJob } = await import('@/lib/nexabotOrchestrator')
               // Omni Flash 1.2 jalur kunci server: payload estafet cookie-only
               // (marker model omni_flash). Model/mode lain tetap payload lama
@@ -4801,7 +4804,7 @@ export default function ImageToVideoPage() {
                 if (!dl.ok || !dl.url) throw new NexabotResultError(dl.error || 'ARKX Nxbot download gagal')
 
                 let finalUrl = dl.url
-                if (isNexavidsModel || isVeo || isHappywanModel || isSeedance25FlashModel) {
+                if (isNexavidsModel || isVeo || isHappywanModel || isSeedance25FlashModel || isPremiumBetaModel || isPremiumWebModel) {
                   // Yang ber-watermark hanya Omni Flash 1.2; model lain
                   // bersih — jangan bersihkan, langsung selesai
                   // (pembersihan memicu HTTP 524).
@@ -4848,10 +4851,10 @@ export default function ImageToVideoPage() {
                 // member tetap membayar tepat satu generate yang berhasil,
                 // dan relay tidak menolak tiket basi. Dulu ARKXVids tidak
                 // ikut retry sama sekali: satu kegagalan sesaat = gagal.
-                const percobaanJob = isPremiumWebModel || isNexavidsModel
+                const percobaanJob = isPremiumWebModel || isNexavidsModel || isPremiumBetaModel
                   ? () => runWithNexabotPremiumRetry(jalankanSatuJobPremiumWeb, {
                       onRetry: async ({ attempt, message }) => {
-                        addLog(`⏳ ${isNexavidsModel ? 'ARKXVids 2.0' : 'Premium Generator'} gagal sesaat di upstream (${message}) — submit ulang otomatis (percobaan ${attempt + 1})...`, 'warn', 'nexabot')
+                        addLog(`⏳ ${isNexavidsModel ? 'ARKXVids 2.0' : isPremiumBetaModel ? 'Premium Beta' : 'Premium Generator'} gagal sesaat di upstream (${message}) — submit ulang otomatis (percobaan ${attempt + 1})...`, 'warn', 'nexabot')
                         setStatus((s) => ({ ...s, text: 'Mengulang generate premium...', pct: 15 }))
                         if (authToken && currentUser?.role !== 'admin' && nbChargeRef.current) {
                           const lama = nbChargeRef.current
@@ -4871,7 +4874,7 @@ export default function ImageToVideoPage() {
                 // NexaVids/HappyWAN hanya API key — jangan mulai dari sesi
                 // cookie. Model premium jalur web kebalikannya: hanya sesi
                 // cookie, fallback API key dimatikan (endpoint web menolaknya).
-                sessionCookies: isNexavidsModel || isHappywanModel ? null : keyInfo?.cookies,
+                sessionCookies: isNexavidsModel || isHappywanModel || isPremiumBetaModel ? null : keyInfo?.cookies,
                 apiKey: isPremiumWebModel ? null : apiKey,
                 cookieSaja: isPremiumWebModel,
                 master: viaMaster,
@@ -6050,7 +6053,7 @@ export default function ImageToVideoPage() {
         <div className="-mt-2 mb-4 flex flex-wrap items-center gap-2">
           <span className="rounded-full border border-amber-400/50 bg-amber-400/15 px-2 py-0.5 text-[11px] font-bold tracking-wide text-amber-600 dark:text-amber-300">PAKET PREMIUM</span>
           <span className="rounded-full border border-border bg-background/60 px-2 py-0.5 text-[11px] text-muted-foreground">
-            💎 Premium Credit: <b className="text-foreground">{premiumCreditStatusLabel(nbWallet)}</b> · saldo Rupiah {formatRp(nvSaldoRupiah)}{nvPaketAktif ? ` · ♾️ ${nexavidsPackageStatusLabel(nbWallet)}` : ' · Unlimited Premium NexaVids 2.0 Rp15.000/hari di Top Up jalur Premium'}
+            💎 Premium Credit: <b className="text-foreground">{user?.role === 'admin' ? 'admin — tanpa potongan saldo' : premiumCreditStatusLabel(nbWallet)}</b> · saldo Rupiah {formatRp(nvSaldoRupiah)}{nvPaketAktif ? ` · ♾️ ${nexavidsPackageStatusLabel(nbWallet)}` : ' · Unlimited Premium NexaVids 2.0 Rp15.000/hari di Top Up jalur Premium'}
           </span>
           <button
             type="button"
@@ -10199,6 +10202,7 @@ export default function ImageToVideoPage() {
               /* ARKX Nxbot: input mengikuti 4 jenis video-generator */
               <Section title="3 · Unggah Foto/Video" sub={
                 isNbKlingMotion ? 'Kling Motion Control 3.0 — 1 gambar karakter + 1 video gerakan (3-30 dtk)'
+                : isNbPremiumBeta ? `${currentModel?.label || 'Premium Beta'} — ${nbBetaModeLabel}${nbBetaMode === 't2v' ? ' · tanpa input media' : ''}`
                 : isNbPremiumWeb ? (nbApiModel.endsWith('_i2v') ? 'Image to Video Premium — 1-2 gambar (frame awal + akhir)'
                   : nbApiModel.endsWith('_r2v') ? `Reference to Video Premium — gambar/video referensi (maks total ${nbApiModel === 'happywan45_r2v' ? 20 : 10} lampiran)`
                   : 'Text to Video Premium — tanpa input media')
@@ -10212,7 +10216,7 @@ export default function ImageToVideoPage() {
                 : isNbI2V ? 'Ingredients to Video — 1-5 gambar'
                 : 'Reference Video to Video — 1 video (wajib) + 1 gambar (opsional)'
               }>
-                {!isNbT2V && nbApiModel !== 'veo_t2v' && nbApiModel !== 'nexavids_t2v' && nbApiModel !== 'happywan_t2v' && !isNbPremiumWebT2V && (
+                {!isNbT2V && nbApiModel !== 'veo_t2v' && nbApiModel !== 'nexavids_t2v' && nbApiModel !== 'happywan_t2v' && !isNbPremiumWebT2V && !(isNbPremiumBeta && nbBetaMode === 't2v') && (
                   <>
                     <input ref={inputRef} type="file" accept="image/*" multiple={isNbI2V || nbApiModel === 'happywan_i2v' || nbApiModel.endsWith('_r2v')} hidden onChange={(e) => handleNbImagesChange(e.target.files)} />
                     {nbImageUrls.length > 0 ? (
@@ -10243,7 +10247,7 @@ export default function ImageToVideoPage() {
                     )}
                   </>
                 )}
-                {(isNbR2V || isNbKlingMotion) && (
+                {(isNbR2V || isNbKlingMotion || (isNbPremiumBeta && ['r2v', 'v2v', 'extend', 'motion'].includes(nbBetaMode))) && (
                   <div className="mt-3">
                     <input ref={videoRefInputRef} type="file" accept="video/*" hidden onChange={(e) => handleVideoRefChange(e.target.files)} />
                     <div className="text-[11px] text-muted-foreground mb-1.5">{isNbKlingMotion ? '🎬 Video Gerakan (wajib, 3-30 dtk)' : isNbPremiumWeb ? '🎬 Video Referensi (opsional)' : '🎬 Video Referensi (wajib)'}</div>
@@ -10263,7 +10267,7 @@ export default function ImageToVideoPage() {
                     )}
                   </div>
                 )}
-                {(isNbT2V || nbApiModel === 'nexavids_t2v' || nbApiModel === 'happywan_t2v' || isNbPremiumWebT2V) && (
+                {(isNbT2V || nbApiModel === 'nexavids_t2v' || nbApiModel === 'happywan_t2v' || isNbPremiumWebT2V || (isNbPremiumBeta && nbBetaMode === 't2v')) && (
                   <div className="aspect-[9/16] rounded-2xl border border-dashed border-border/60 bg-card/20 grid place-items-center text-center px-4">
                     <div>
                       <div className="text-3xl">✍️</div>
@@ -10568,7 +10572,7 @@ export default function ImageToVideoPage() {
 
             <div className="mt-4">
               <div className="flex items-center justify-between gap-2">
-                <Label>{isNbNexavids ? (nvModeUi === 'img' ? 'Deskripsi gambar yang kamu mau' : 'Deskripsi video yang kamu mau') : 'Tulis prompt — deskripsi video yang kamu mau'}</Label>
+                <Label>{isNbPremiumBeta ? `Deskripsi video ${currentModel?.label || 'Premium Beta'} (${nbBetaModeLabel})` : isNbNexavids ? (nvModeUi === 'img' ? 'Deskripsi gambar yang kamu mau' : 'Deskripsi video yang kamu mau') : 'Tulis prompt — deskripsi video yang kamu mau'}</Label>
                 {isNbNexavids && (
                   <span className="text-[11px] tabular-nums text-muted-foreground" aria-live="polite">
                     {prompt.length.toLocaleString('id-ID')}/{ARKXVIDS_PROMPT_MAX.toLocaleString('id-ID')}

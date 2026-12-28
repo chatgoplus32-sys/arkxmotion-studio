@@ -69,6 +69,7 @@ import { cropGambarKeRasio, cropGambarListKeRasio, normalisasiGambarKeJpeg, norm
 import { recordUpstreamUsage, userIdFromRequest, type ResolvedCredential } from '../lib/nexabotUpstreamUsage.js'
 import { walletUserIdFor } from '../lib/effectiveWallet.js'
 import { premiumBetaBillingName, premiumBetaDurationMax, premiumBetaModel } from '../../shared/premiumBetaSpec.js'
+import { catatPremiumBetaJob, simpanHasilPremiumBeta, tandaiPremiumBetaGagal } from '../lib/premiumBetaJobs.js'
 import { canAccessProviderJob, providerJobOwnerId, recordProviderJobOwner } from '../lib/providerChargeTicket.js'
 import { getNexabotSubmitQueueConfig } from '../lib/nexabotQueueSettings.js'
 import { cookieSedangDitolak, tandaiCookieDitolak } from '../lib/nexabotCookieReject.js'
@@ -3075,6 +3076,7 @@ async function prosesSimpanHasilJob(
         hargaLabel: u ? (u.cost > 0 ? `Rp ${u.cost.toLocaleString('id-ID')}` : 'Paket Unlimited (Rp0)') : 'Sesuai saldo/paket',
       })
     } catch { /* notifikasi tidak boleh menggagalkan simpan */ }
+    simpanHasilPremiumBeta(jobId, url)
     if (markNexabotJobFinished(jobId)) console.log(`[nexabot-local] simpan ${jobId} sukses — kunci lane dilepas`)
     console.log(`[nexabot-local] save ${jobId} → ${stored.storage} ${(bufferHasil.length / 1024 / 1024).toFixed(1)} MB`)
     return { status: 200, body: { ok: true, url, key: stored.key, storage: stored.storage, bytes: bufferHasil.length, watermark, timing_ms: timingMs, ...(narasi ? { narasi } : {}) } }
@@ -4072,6 +4074,15 @@ router.post('/premium-beta', async (req: Request, res: Response) => {
   lepasReservasi(auth.accountId)
   if (hasil) {
     selesaikanRelay(req, tiket, hasil.status, hasil.text)
+    // Jejak server sejak submit diterima: Hasil Saya + Riwayat tidak
+    // bergantung tab browser (cacat live 28 Des 2026).
+    const jobBaru = jobIdDari(hasil.text)
+    if (jobBaru && upstreamMembuatJob(hasil.status, hasil.text)) {
+      catatPremiumBetaJob({
+        userId: userIdFromRequest(req), upstreamJobId: jobBaru,
+        model: billing, label: spec.label, mode, prompt,
+      })
+    }
     if (!hasil.antreanPenuh) recordUpstreamUsage({
       req,
       route: 'premium-beta',
@@ -4108,7 +4119,10 @@ router.get('/premium-beta/job/:id', async (req: Request, res: Response) => {
     if (isNexabotJobFinishedText(hasil.text)) {
       if (markNexabotJobFinished(jobId)) console.log(`[nexabot-local] job premium-beta ${jobId} selesai — kunci lane dilepas`)
       // Refund hanya gagal terminal.
-      if (isNexabotJobFailedText(hasil.text)) refundTiketJobGagal(jobId)
+      if (isNexabotJobFailedText(hasil.text)) {
+        refundTiketJobGagal(jobId)
+        tandaiPremiumBetaGagal(jobId, 'Generate Premium Beta gagal di provider — saldo dikembalikan.')
+      }
     } else {
       touchNexabotJob(jobId)
     }
