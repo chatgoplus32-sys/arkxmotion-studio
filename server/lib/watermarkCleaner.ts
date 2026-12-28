@@ -1383,8 +1383,8 @@ export const WM_ENGINE_SLOT_WAIT_MS = 5_000
  *  menggantung >4 menit. Sekarang slot + child dibatasi total <=45 detik. */
 export const WM_CHILD_SLOT_WAIT_MS = 5_000
 export const WM_CHILD_TIMEOUT_MS = 40_000
-async function acquireEngineSlot(): Promise<string | null> {
-  const deadline = Date.now() + WM_ENGINE_SLOT_WAIT_MS
+async function acquireEngineSlot(maksTungguMs: number = WM_ENGINE_SLOT_WAIT_MS): Promise<string | null> {
+  const deadline = Date.now() + Math.max(0, Math.min(WM_ENGINE_SLOT_WAIT_MS, maksTungguMs))
   for (;;) {
     for (let i = 0; i < 2; i++) {
       const slot = path.join(ENGINE_SEMAPHORE_DIR, `slot-${i}-${process.pid}`)
@@ -1412,9 +1412,16 @@ async function bersihkanDenganEngineResmi(
   inFile: string,
   outFile: string,
   info: ProbeInfo,
+  sisaBudgetMs: number = WM_ENGINE_SLOT_WAIT_MS + WM_ENGINE_TIMEOUT_MS,
 ): Promise<Buffer | null> {
   if (process.env.WM_ENGINE_RESMI === '0') return null
-  const slot = await acquireEngineSlot()
+  // Engine adalah fallback di dalam child berbatas WM_CHILD_TIMEOUT_MS:
+  // jangan mulai bila sisa budget tidak cukup untuk slot + engine +
+  // probe, karena child akan dibunuh SIGKILL di tengah (insiden dracin
+  // 28 Des 2026: semua scene "child pembersih keluar null") dan hasil
+  // lokal yang sudah ada ikut hilang.
+  if (sisaBudgetMs < 8_000) return null
+  const slot = await acquireEngineSlot(sisaBudgetMs - 8_000)
   if (!slot) {
     console.warn('[wm-engine] semaphore engine penuh >10 detik — fallback jalur lokal')
     return null
@@ -1428,7 +1435,7 @@ async function bersihkanDenganEngineResmi(
     }
     const hasil: any = await sdk.removeVideoWatermarkFromFile(inFile, {
       outputPath: outFile,
-      timeoutMs: WM_ENGINE_TIMEOUT_MS,
+      timeoutMs: Math.max(5_000, Math.min(WM_ENGINE_TIMEOUT_MS, sisaBudgetMs - WM_ENGINE_SLOT_WAIT_MS - 3_000)),
     })
     let buffer: Buffer | null = null
     if (hasil?.buffer?.length) buffer = Buffer.from(hasil.buffer)
@@ -1507,6 +1514,8 @@ async function cleanVideoWatermarkInternal(
     const info = await probeVideo(inFile)
 
     if (opts?.geminiKhusus) {
+      const tMulaiKhusus = Date.now()
+      const sisaBudgetChild = () => WM_CHILD_TIMEOUT_MS - (Date.now() - tMulaiKhusus) - 2_000
       // ── Remover khusus Gemini: LOGIKA MENU WATERMARK REMOVER ──────
       // Deteksi plan dari frame nyata (sampel menu detectGeminiInVideo:
       // frame pertama + t=durasi*i/5 i=1..4), reverse-alpha + contour
@@ -1539,19 +1548,62 @@ async function cleanVideoWatermarkInternal(
       // semua frame), dan geometri yang menyebar jauh antar-sampel
       // diperlakukan sebagai watermark bergerak (Shorts/Ken Burns).
       const titikSampel = [0, ...[1, 2, 3, 4].map((i) => Math.min(Math.max(0, info.duration - 0.1), (info.duration * i) / 5))]
+      // Sampel deteksi PARALEL (insiden dracin 28 Des 2026): 5 frame
+      // penuh 1080x1920 dideteksi sekuensial = 26,6 detik terukur,
+      // encode strip 12 detik, total child melewati batas 40 detik dan
+      // dibunuh SIGKILL ("child pembersih keluar null") di semua scene.
+      // Pool detektor 4 worker memang ada untuk ini; urutan sampel
+      // dipertahankan dari hasil Promise.all.
+      const hasilSampel = await Promise.all(titikSampel.map(async (t) => {
+        const rgba = await ambilFrameRgba(inFile, t, info)
+        if (!rgba) return null
+        // Frame >720p: deteksi di skala 720 (terukur 1,1 dtk vs 4,4 dtk
+        // frame penuh 1080x1920 per sampel), plan diskalakan naik dan
+        // tetap dinilai skor template di frame PENUH di bawah, jadi
+        // plan skala yang meleset tertolak skor, bukan lolos diam-diam.
+        // Miss di skala turun -> deteksi frame penuh seperti menu.
+        let kandidat: FramePlan | null = null
+        if (info.width > 760) {
+          const kecil = turunkanFrame(rgba, info.width, info.height, 720)
+          const planKecil = await (deteksiPlanDiWorker(kecil.width, kecil.height, new Uint8Array(kecil.data), true)
+            ?? buatPlanDariFrame(kecil.width, kecil.height, new Uint8Array(kecil.data), { framePenuh: true }).catch(() => null))
+          if (planKecil) {
+            const skala = info.width / kecil.width
+            kandidat = planSkala(
+              planKecil,
+              Math.round(planKecil.x * skala),
+              Math.round(planKecil.y * skala),
+              Math.max(8, Math.round(planKecil.width * skala)),
+            )
+          }
+        }
+        if (!kandidat && info.width <= 760) {
+          kandidat = await (deteksiPlanDiWorker(info.width, info.height, rgba, true)
+            ?? buatPlanDariFrame(info.width, info.height, rgba, { framePenuh: true }).catch(() => null))
+        }
+        return { t, rgba, kandidat }
+      }))
+      // Semua sampel skala-turun miss: deteksi frame penuh SATU frame
+      // tengah saja (menu), bukan lima — lima deteksi penuh 1080p
+      // adalah yang membunuh child di insiden ini. Kandidatnya tetap
+      // dinilai lintas semua frame sampel + template search di bawah.
+      if (info.width > 760 && hasilSampel.every((h) => !h?.kandidat)) {
+        const tengah = hasilSampel[Math.floor(hasilSampel.length / 2)]
+        if (tengah) {
+          tengah.kandidat = await (deteksiPlanDiWorker(info.width, info.height, tengah.rgba, true)
+            ?? buatPlanDariFrame(info.width, info.height, tengah.rgba, { framePenuh: true }).catch(() => null))
+        }
+      }
       const frameSampel: { t: number; rgba: Uint8Array }[] = []
       const kandidatMentah: { plan: FramePlan; sumber: string; skorSendiri: number; skorLintas: number }[] = []
-      for (const t of titikSampel) {
-        const rgba = await ambilFrameRgba(inFile, t, info)
-        if (!rgba) continue
-        frameSampel.push({ t, rgba })
-        const kandidat = await (deteksiPlanDiWorker(info.width, info.height, rgba, true)
-          ?? buatPlanDariFrame(info.width, info.height, rgba, { framePenuh: true }).catch(() => null))
-        if (!kandidat || kandidat.alphaGain < 0.4) continue
+      for (const hasil of hasilSampel) {
+        if (!hasil) continue
+        frameSampel.push({ t: hasil.t, rgba: hasil.rgba })
+        if (!hasil.kandidat || hasil.kandidat.alphaGain < 0.4) continue
         kandidatMentah.push({
-          plan: kandidat,
+          plan: hasil.kandidat,
           sumber: 'terdeteksi frame penuh',
-          skorSendiri: skorTemplatePlanWatermark(rgba, info.width, kandidat),
+          skorSendiri: skorTemplatePlanWatermark(hasil.rgba, info.width, hasil.kandidat),
           skorLintas: 0,
         })
       }
@@ -1610,7 +1662,7 @@ async function cleanVideoWatermarkInternal(
         const hasilBergerak = await bersihkanGeminiKhususBergerak(inFile, outFile, info, dir, !!opts?.normalisasiAudio)
         if (hasilBergerak.terverifikasi) return hasilBergerak
         const engineBufferGerak = info.duration * (info.fps || 25) <= 900
-          ? await bersihkanDenganEngineResmi(inFile, path.join(dir, 'gemini-engine-bergerak.mp4'), info).catch(() => null)
+          ? await bersihkanDenganEngineResmi(inFile, path.join(dir, 'gemini-engine-bergerak.mp4'), info, sisaBudgetChild()).catch(() => null)
           : null
         if (engineBufferGerak) {
           return {
@@ -1643,8 +1695,10 @@ async function cleanVideoWatermarkInternal(
         let skorSisa = -Infinity
         let ringTerburuk = -Infinity
         let sampelResiduKuat = 0
-        for (const t of titikSampel.slice(1, 4)) {
-          const rgbaHasil = await ambilFrameRgba(outUpaya, t, info)
+        const frameHasil = await Promise.all(
+          titikSampel.slice(1, 4).map((t) => ambilFrameRgba(outUpaya, t, info)),
+        )
+        for (const rgbaHasil of frameHasil) {
           if (!rgbaHasil) continue
           for (const cand of upaya) {
             skorSisa = Math.max(skorSisa, skorTemplatePlanWatermark(rgbaHasil, info.width, cand.plan))
@@ -1692,7 +1746,7 @@ async function cleanVideoWatermarkInternal(
       // jalur lokal/di bawah yang menangani). Gagal/tidak ada browser →
       // lanjut fallback lokal di bawah.
       const engineBuffer = info.duration * (info.fps || 25) <= 900
-        ? await bersihkanDenganEngineResmi(inFile, path.join(dir, 'gemini-engine.mp4'), info).catch(() => null)
+        ? await bersihkanDenganEngineResmi(inFile, path.join(dir, 'gemini-engine.mp4'), info, sisaBudgetChild()).catch(() => null)
         : null
       if (engineBuffer) {
         return {
@@ -1916,13 +1970,15 @@ async function cleanVideoWatermarkChild(
       child.stdout.on('data', (d) => { stdout += d.toString() })
       child.stderr.on('data', (d) => { stderr = (stderr + d.toString()).slice(-2000) })
       child.on('error', (e) => { clearTimeout(timer); reject(e) })
-      child.on('close', (code) => {
+      child.on('close', (code, signal) => {
         clearTimeout(timer)
         const barisTerakhir = stdout.trim().split('\n').filter(Boolean).pop() || ''
         try {
           resolve(JSON.parse(barisTerakhir) as HasilChildWatermark)
         } catch {
-          reject(new Error(`child pembersih keluar ${code}: ${stderr.slice(-300) || barisTerakhir.slice(-200)}`))
+          // code null = dibunuh sinyal (timeout SIGKILL di atas);
+          // sebut sinyalnya supaya insiden tidak terbaca "keluar null".
+          reject(new Error(`child pembersih keluar ${code ?? signal ?? 'tanpa kode'}${signal ? ' (timeout/batas child)' : ''}: ${stderr.slice(-300) || barisTerakhir.slice(-200)}`))
         }
       })
     })

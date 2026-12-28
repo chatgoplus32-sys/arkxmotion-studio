@@ -58,3 +58,20 @@ test('jalur scene: satu lintasan cleaning, semua tahap finalisasi berbatas, gerb
   assert.match(src, /video berwatermark tidak disimpan untuk diunduh\. Saldo belum direfund — tekan Retry untuk mengulang finishing job yang sama tanpa potong saldo baru/)
   assert.match(src, /timing finalisasi scene/)
 })
+
+// Insiden dracin 28 Des 2026 07:13 WIB: Scene 1-5 semua
+// "child pembersih gagal: child pembersih keluar null". Reproduksi
+// lokal scene 1080x1920 15 detik: deteksi 5 frame penuh sekuensial
+// 26,6 detik + encode strip 12 detik melewati batas child 40 detik,
+// child dibunuh SIGKILL (code null) dan hasil lokal ikut hilang.
+test('deteksi sampel geminiKhusus paralel + skala-turun 720, engine dibatasi sisa budget child', () => {
+  const src = fs.readFileSync(new URL('../server/lib/watermarkCleaner.ts', import.meta.url), 'utf8')
+  assert.match(src, /const hasilSampel = await Promise\.all\(titikSampel\.map/)
+  assert.match(src, /turunkanFrame\(rgba, info\.width, info\.height, 720\)/)
+  assert.match(src, /hasilSampel\.every\(\(h\) => !h\?\.kandidat\)/)
+  assert.match(src, /sisaBudgetChild\(\)/)
+  assert.match(src, /if \(sisaBudgetMs < 8_000\) return null/)
+  // Error child menyebut sinyal, bukan "keluar null" membingungkan.
+  assert.match(src, /child\.on\('close', \(code, signal\)/)
+  assert.doesNotMatch(src, /child pembersih keluar \$\{code\}:/)
+})
