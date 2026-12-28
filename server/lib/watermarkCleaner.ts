@@ -617,13 +617,28 @@ export const AMBANG_RING_OUTLINE_WATERMARK = 22
  * SATU encode geometri terbaik (logika menu terkunci) dan gerbang
  * verifikasi sesudah encode tidak dilonggarkan sama sekali.
  */
-export function refinePlanGeometriWatermark(
+export interface KandidatRefineWatermark {
+  plan: FramePlan
+  biaya: number
+}
+
+/**
+ * Daftar kandidat refine terurut biaya simulasi terkecil. Retry Scene 3
+ * 16:47 WIB sesudah 012a5c0 gagal dengan angka IDENTIK (plan 72 sisa 18
+ * ring 16): di frame nyata biaya simulasi bisa tetap memenangkan ukuran
+ * terdeteksi 72 (latar pojok ramai membuat kandidat 76 terlihat overshoot
+ * di simulasi pra-encode), jadi satu encode geometri terpilih mengulang
+ * kegagalan yang sama persis. Daftar ini memungkinkan encode kedua
+ * geometri BERBEDA bila encode pertama gagal verifikasi — Retry tidak
+ * bisa berakhir pada plan gagal yang sama tanpa mencoba 76/80.
+ */
+export function daftarKandidatRefineWatermark(
   plan: FramePlan,
   frames: Uint8Array[],
   frameWidth: number,
   frameHeight: number,
-): FramePlan {
-  if (!frames.length || plan.width !== plan.height) return plan
+): KandidatRefineWatermark[] {
+  if (!frames.length || plan.width !== plan.height) return [{ plan, biaya: Infinity }]
   const margin = 48
   const cx = plan.x + plan.width / 2
   const cy = plan.y + plan.height / 2
@@ -631,8 +646,11 @@ export function refinePlanGeometriWatermark(
   const ry = Math.max(0, Math.floor(plan.y - margin))
   const rw = Math.min(frameWidth - rx, plan.width + margin * 2)
   const rh = Math.min(frameHeight - ry, plan.height + margin * 2)
-  if (rw < plan.width || rh < plan.height) return plan
-  const crops = frames.slice(0, 3).map((rgba) => {
+  if (rw < plan.width || rh < plan.height) return [{ plan, biaya: Infinity }]
+  // Sampel yang sama dengan verifikasi sesudah encode (titik 1..3),
+  // bukan titik 0 yang bisa fade-in/hitam dan menggeser biaya simulasi.
+  const framesPakai = frames.length >= 4 ? frames.slice(1, 4) : frames.slice(0, 3)
+  const crops = framesPakai.map((rgba) => {
     const crop = new Uint8Array(rw * rh * 4)
     for (let y = 0; y < rh; y++) {
       const src = ((ry + y) * frameWidth + rx) * 4
@@ -640,8 +658,7 @@ export function refinePlanGeometriWatermark(
     }
     return crop
   })
-  let terbaik = plan
-  let biayaTerbaik = Infinity
+  const daftar: KandidatRefineWatermark[] = []
   for (const delta of [-8, -4, 0, 4, 8]) {
     const size = plan.width + delta
     if (size < 24 || size > 192) continue
@@ -666,13 +683,20 @@ export function refinePlanGeometriWatermark(
         // kegagalan ketiga. Biaya = yang terburuk di semua sampel.
         biaya = Math.max(biaya, sisa, -sisa * 0.7, ring)
       }
-      if (biaya < biayaTerbaik) {
-        biayaTerbaik = biaya
-        terbaik = kandidat
-      }
+      if (Number.isFinite(biaya)) daftar.push({ plan: kandidat, biaya })
     }
   }
-  return terbaik
+  daftar.sort((a, b) => a.biaya - b.biaya)
+  return daftar.length ? daftar : [{ plan, biaya: Infinity }]
+}
+
+export function refinePlanGeometriWatermark(
+  plan: FramePlan,
+  frames: Uint8Array[],
+  frameWidth: number,
+  frameHeight: number,
+): FramePlan {
+  return daftarKandidatRefineWatermark(plan, frames, frameWidth, frameHeight)[0].plan
 }
 
 export interface KandidatTemplateSparkle {
@@ -1900,22 +1924,40 @@ async function cleanVideoWatermarkInternal(
       // Refine geometri+gain plan terbaik via simulasi residu pada
       // frame sampel (plan 72 kekecilan dari sparkle 76 menyisakan
       // sisa 18 = ambang, insiden Scene 3 28 Des 2026 16:32 WIB).
-      // Tetap satu encode; gerbang verifikasi di bawah utuh.
-      if (ranked.length) {
-        const planRefine = refinePlanGeometriWatermark(
-          ranked[0].plan,
-          frameSampel.map((f) => f.rgba),
-          info.width,
-          info.height,
-        )
-        if (planRefine !== ranked[0].plan) {
-          ranked[0] = { ...ranked[0], plan: planRefine, skorLintas: skorLintasDari(planRefine) }
-        }
+      // Retry 16:47 sesudah refine 012a5c0 gagal angka IDENTIK: biaya
+      // simulasi frame nyata tetap memenangkan 72, satu encode geometri
+      // terpilih mengulang kegagalan sama. Sekarang encode pertama gagal
+      // verifikasi -> encode KEDUA geometri refine berbeda ukuran
+      // (76/80) dari buffer asli, hanya bila budget child cukup
+      // (encode strip ~12 detik; finalisasi tetap <=60 detik, gerbang
+      // verifikasi utuh, tidak dilonggarkan).
+      const planAwalTerdeteksi = ranked[0].plan
+      const kandidatRefine = daftarKandidatRefineWatermark(
+        planAwalTerdeteksi,
+        frameSampel.map((f) => f.rgba),
+        info.width,
+        info.height,
+      )
+      const upaya: typeof ranked = []
+      for (const k of kandidatRefine) {
+        if (upaya.some((u) => u.plan.width === k.plan.width)) continue
+        upaya.push({
+          plan: k.plan,
+          sumber: `${ranked[0].sumber} refine ${planAwalTerdeteksi.width}->${k.plan.width} biaya ${Number.isFinite(k.biaya) ? k.biaya.toFixed(0) : '?'}`,
+          skorSendiri: ranked[0].skorSendiri,
+          skorLintas: skorLintasDari(k.plan),
+        })
+        if (upaya.length >= 2) break
       }
-      const upaya = ranked.slice(0, 1) // satu geometri terbaik (logika menu terkunci); 3 geometri = 3x encode menit-menitan (#2167)
+      console.warn(`[wm-refine] plan terdeteksi ${planAwalTerdeteksi.width}@(${planAwalTerdeteksi.x},${planAwalTerdeteksi.y}) kandidat ${kandidatRefine.slice(0, 4).map((k) => `${k.plan.width}/g${k.plan.alphaGain.toFixed(2)}/b${Number.isFinite(k.biaya) ? k.biaya.toFixed(0) : '?'}`).join(' ')} upaya ${upaya.map((u) => u.plan.width).join(',')}`)
       let bufferTerbaik: Buffer | null = null
       let reasonTerbaik = ''
       for (let i = 0; i < upaya.length; i++) {
+        // Encode kedua hanya bila budget child masih cukup untuk satu
+        // encode strip + verifikasi; kalau tidak, hasil pertama yang
+        // tak terverifikasi dikembalikan jujur di bawah (bukan digantung
+        // sampai child dibunuh SIGKILL).
+        if (i > 0 && sisaBudgetChild() < 16_000) break
         const upayaIni = upaya[i]
         const planK = upayaIni.plan
         const outUpaya = i === 0 ? outFile : path.join(dir, `gemini-upaya${i}.mp4`)
@@ -1935,8 +1977,12 @@ async function cleanVideoWatermarkInternal(
         )
         for (const rgbaHasil of frameHasil) {
           if (!rgbaHasil) continue
-          for (const cand of upaya) {
-            skorSisa = Math.max(skorSisa, skorTemplatePlanWatermark(rgbaHasil, info.width, cand.plan))
+          // Sisa dinilai pada plan encode ini + plan terdeteksi awal +
+          // katalog: crescent sparkle yang lolos geometri terpilih tetap
+          // tertangkap geometri awal/katalog, tanpa menghukum encode
+          // pertama atas skor geometri kedua yang belum dicoba.
+          for (const candPlan of [planK, planAwalTerdeteksi]) {
+            skorSisa = Math.max(skorSisa, skorTemplatePlanWatermark(rgbaHasil, info.width, candPlan))
           }
           ringTerburuk = Math.max(ringTerburuk, skorOutlineRingPlanWatermark(rgbaHasil, info.width, info.height, planK))
           if (katalogPlan) {

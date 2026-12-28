@@ -23,6 +23,7 @@ import {
   lebarTargetDeteksiSkalaWatermark,
   snapPlanKeKatalogWatermark,
   refinePlanGeometriWatermark,
+  daftarKandidatRefineWatermark,
   skorOutlineRingPlanWatermark,
   watermarkExactTerverifikasi,
   dimensiTampilWatermark,
@@ -854,4 +855,48 @@ test('refine plan 72 kekecilan: simulasi residu memilih geometri bersih terverif
   assert.ok(skorOutlineRingPlanWatermark(hasil, W, H, refined) < 22, 'ring lolos gerbang portrait')
   // Gerbang tidak dilonggarkan: sparkle utuh tetap di atas ambang.
   assert.ok(skorTemplatePlanWatermark(frame, W, refined) >= AMBANG_SKOR_TEMPLATE_WATERMARK)
+})
+
+// Retry Scene 3 16:47 WIB sesudah refine 012a5c0: angka identik plan 72
+// sisa 18 ring 16. Biaya simulasi frame nyata bisa tetap memenangkan 72,
+// jadi jalur statis wajib mencoba encode kedua geometri refine BERBEDA
+// ukuran bila encode pertama gagal verifikasi (budget child cukup),
+// bukan mengulang plan gagal yang sama.
+test('daftar kandidat refine: terurut biaya + wiring encode kedua geometri berbeda', async () => {
+  const W = 1080
+  const H = 1920
+  const katalog = await buatPlanKatalogGemini(W, H)
+  assert.ok(katalog)
+  const alpha76 = resampleAlphaBilinear(katalog.alphaMap, 96, 96, 76, 76)
+  const frame = new Uint8Array(W * H * 4)
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const i = (y * W + x) * 4
+      const v = 90 + ((x * 7 + y * 13) % 50)
+      frame[i] = v; frame[i + 1] = v + 8; frame[i + 2] = v + 16; frame[i + 3] = 255
+    }
+  }
+  for (let py = 0; py < 76; py++) {
+    for (let px = 0; px < 76; px++) {
+      const a = Math.min(0.99, Math.abs(alpha76[py * 76 + px]) * 0.85)
+      const i = ((1702 + py) * W + 862 + px) * 4
+      for (let c = 0; c < 3; c++) frame[i + c] = Math.round(frame[i + c] * (1 - a) + 255 * a)
+    }
+  }
+  const plan72 = {
+    x: 864, y: 1704, width: 72, height: 72,
+    alphaMap: resampleAlphaBilinear(katalog.alphaMap, 96, 96, 72, 72),
+    alphaGain: 1,
+  }
+  const daftar = daftarKandidatRefineWatermark(plan72, [frame, frame, frame, frame, frame], W, H)
+  assert.ok(daftar.length >= 5)
+  for (let i = 1; i < daftar.length; i++) assert.ok(daftar[i].biaya >= daftar[i - 1].biaya)
+  const ukuranBeda: number[] = []
+  for (const k of daftar) if (!ukuranBeda.includes(k.plan.width)) ukuranBeda.push(k.plan.width)
+  assert.ok(ukuranBeda.length >= 2 && ukuranBeda.includes(76), `kandidat ukuran ${ukuranBeda}`)
+  const src = fs.readFileSync(new URL('../server/lib/watermarkCleaner.ts', import.meta.url), 'utf8')
+  assert.match(src, /daftarKandidatRefineWatermark\(/)
+  assert.match(src, /upaya\.length >= 2/)
+  assert.match(src, /i > 0 && sisaBudgetChild\(\) < 16_000/)
+  assert.match(src, /\[wm-refine\] plan terdeteksi/)
 })
