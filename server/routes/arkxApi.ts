@@ -1524,8 +1524,8 @@ async function refreshTaskFromUpstreamInner(task: ArkxTaskRow): Promise<ArkxTask
     } else if (status.state === 'failed') {
       // Termasuk completed_with_error (dipetakan failed di arkxNexabot).
       refundArkxApiTask(task.id, status.error)
-    } else if (status.state === 'unknown' && !task.error) {
-      setTaskStatusDetail(task, 'Job upstream belum ditemukan/terkonfirmasi. Task tetap diproses; saldo akan direfund otomatis bila melewati batas waktu.')
+    } else if (status.state === 'unknown') {
+      setTaskStatusDetail(task, `Status job upstream belum terbaca (${status.error}). Task tetap diproses; saldo akan direfund otomatis bila melewati batas waktu.`)
     }
     // Status tak dikenal: tetap processing sampai reaper.
     return db.prepare('SELECT * FROM arkx_api_task WHERE id = ?').get(task.id) as ArkxTaskRow

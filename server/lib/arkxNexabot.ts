@@ -948,8 +948,30 @@ export type NexabotStatusResult =
   | { state: 'processing' }
   | { state: 'success'; resultUrl: string }
   | { state: 'failed'; error: string }
-  | { state: 'unknown' }
+  | { state: 'unknown'; error: string; httpStatus?: number; jobHilang?: boolean }
 
+/**
+ * Poll status job upstream dengan afinitas akun pembuat job.
+ *
+ * Insiden dracin 28 Des 2026 15:56 WIB Scene 1+3: "Status tidak bisa
+ * dibaca 12x berturut-turut" tanpa sebab apa pun. Dulu semua kegagalan
+ * poll ditelan jadi { state: 'unknown' } polos: timeout/koneksi dan
+ * 429/5xx langsung menyerah pada kandidat pertama, 401/403/404 lanjut
+ * kandidat lain lalu hilang tanpa jejak, body non-JSON dan ok:false
+ * sama bisunya. Akibatnya tidak bisa dibedakan cookie pembuat ditolak,
+ * job dibuat akun lain, job benar hilang (404/410), rate limit, atau
+ * upstream 5xx — dan worker memvonis error hanya dari hitungan 12x.
+ *
+ * Sekarang: kandidat akun pembuat tetap pertama, kandidat lain tetap
+ * dicoba (afinitas basi/salah akun masih bisa menemukan job), sebab
+ * HTTP persis per kandidat dicatat dan sebab akun pembuat yang
+ * dikembalikan. jobHilang hanya true bila akun pembuat menjawab
+ * 404/410 (atau ok:false "tidak ditemukan") dan tidak ada kandidat
+ * yang menjawab gangguan sesaat (429/5xx/timeout/non-JSON) — pemanggil
+ * tetap memberi jendela tenggang sebelum vonis terminal, karena job
+ * yang baru disubmit bisa belum tereplikasi di endpoint status.
+ * Kredensial tidak pernah masuk pesan/log.
+ */
 export async function fetchNexabotStatus(
   kind: string,
   upstreamTaskId: string,
@@ -957,7 +979,14 @@ export async function fetchNexabotStatus(
   opts: { cookieOnly?: boolean } = {},
 ): Promise<NexabotStatusResult> {
   const isGpt = kind === 'gpt_image'
-  for (const candidate of candidateForAccount(accountId, opts)) {
+  const daftar = candidateForAccount(accountId, opts)
+  const adaAkunPembuat = daftar.some((c) => c.account.id === accountId)
+  interface SebabPoll { pesan: string; httpStatus?: number; sendiri: boolean; hilang: boolean; sesaat: boolean }
+  const sebab: SebabPoll[] = []
+  const catat = (candidate: Candidate, pesan: string, httpStatus?: number, hilang = false, sesaat = false) => {
+    sebab.push({ pesan, httpStatus, sendiri: candidate.account.id === accountId, hilang, sesaat })
+  }
+  for (const candidate of daftar) {
     let response: Response
     let text: string
     try {
@@ -970,14 +999,42 @@ export async function fetchNexabotStatus(
       )
       response = result.response
       text = await result.response.text()
-    } catch {
-      return { state: 'unknown' }
+    } catch (e: any) {
+      // Timeout/koneksi kandidat pertama bukan vonis: kandidat lain
+      // (atau poll berikutnya) masih bisa membaca job yang sama.
+      catat(candidate, `poll status job gagal koneksi/timeout: ${String(e?.message || e).slice(0, 140)}`, undefined, false, true)
+      continue
     }
-    if (response.status === 404 || response.status === 401 || response.status === 403) continue
-    if (!response.ok) return { state: 'unknown' }
     let data: any = null
-    try { data = JSON.parse(text) } catch { return { state: 'unknown' } }
-    if (data?.ok === false) continue
+    try { data = JSON.parse(text) } catch { /* ditangani per status di bawah */ }
+    const pesanUpstream = safeUpstreamMessage(data, '')
+    if (response.status === 404 || response.status === 410) {
+      catat(candidate, `poll status job HTTP ${response.status}${pesanUpstream ? `: ${pesanUpstream}` : ' (job tidak ditemukan di akun ini)'}`, response.status, true)
+      continue
+    }
+    if (response.status === 401 || response.status === 403) {
+      // Cookie akun pembuat ditolak = sesi kedaluwarsa; tandai seperti
+      // jalur submit supaya admin tahu dan submit baru tidak menembak
+      // lane mati. Penolakan akun lain wajar (job bukan miliknya).
+      if (candidate.account.id === accountId && candidate.kind === 'cookie') {
+        tandaiCookieDitolak(candidate.account, candidate.secret)
+      }
+      catat(candidate, `poll status job HTTP ${response.status} (sesi/akun ini ditolak upstream)`, response.status)
+      continue
+    }
+    if (!response.ok) {
+      catat(candidate, `poll status job HTTP ${response.status}${pesanUpstream ? `: ${pesanUpstream}` : ''}`, response.status, false, true)
+      continue
+    }
+    if (!data || typeof data !== 'object') {
+      catat(candidate, `poll status job HTTP ${response.status} tetapi body bukan JSON`, response.status, false, true)
+      continue
+    }
+    if (data?.ok === false) {
+      const hilang = /tidak ditemukan|not found|kedaluwarsa|expired|\bgone\b/i.test(pesanUpstream)
+      catat(candidate, `poll status job ditolak upstream${pesanUpstream ? `: ${pesanUpstream}` : ''}`, response.status, hilang, !hilang)
+      continue
+    }
     const job = data?.job ?? data
     const status = String(job?.status || data?.status || '').toLowerCase()
     if (['done', 'completed', 'success', 'succeeded'].includes(status)) {
@@ -1006,10 +1063,24 @@ export async function fetchNexabotStatus(
         ),
       }
     }
+    if (!status) {
+      // 200 tanpa status: bentuk respons berubah, bukan bukti render
+      // berjalan. Catat sebabnya, jangan pura-pura processing.
+      catat(candidate, `poll status job HTTP ${response.status} tanpa field status`, response.status, false, true)
+      continue
+    }
     touchNexabotJob(upstreamTaskId)
     return { state: 'processing' }
   }
-  return { state: 'unknown' }
+  // Job mungkin tetap hidup walau status tidak terbaca: tahan lane-nya
+  // supaya submit lain tidak menembak akun yang sama di tengah render.
+  touchNexabotJob(upstreamTaskId)
+  const utama = sebab.find((x) => x.sendiri) ?? sebab[0]
+  const jobHilang = !!utama?.hilang && !sebab.some((x) => x.sesaat)
+  const pesan = !adaAkunPembuat
+    ? `akun pembuat job (${accountId || 'tidak tercatat'}) tidak ada lagi di pool sesi server${utama ? `; ${utama.pesan}` : ''}`
+    : utama?.pesan || 'tidak ada sesi server yang bisa membaca status job'
+  return { state: 'unknown', error: pesan.slice(0, 240), httpStatus: utama?.httpStatus, jobHilang }
 }
 
 export async function fetchNexabotOmniStatus(upstreamTaskId: string, accountId: string) {

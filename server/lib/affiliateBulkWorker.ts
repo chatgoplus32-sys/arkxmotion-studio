@@ -1617,6 +1617,7 @@ async function prosesSatuVarianBulkDalam(
   // ── Poll sampai selesai/gagal/timeout (juga dipakai jalur resume).
   let mulaiPoll = Date.now()
   let logPollTerakhir = Date.now()
+  let sebabPollTerakhir = ''
   while (true) {
     if (runHarusBerhenti(runId)) {
       deps.refund(usageId)
@@ -1631,7 +1632,7 @@ async function prosesSatuVarianBulkDalam(
     } catch (e: any) {
       // Poll gagal (jaringan/timeout) — bukan vonis atas job; coba lagi tick berikut.
       console.warn(`[affiliate-bulk] poll ${jobId} gagal:`, e?.message || e)
-      status = { state: 'unknown' }
+      status = { state: 'unknown', error: String(e?.message || e).slice(0, 200) }
     }
     if (status.state === 'success') {
       // Unduhan + pembersihan bisa lama — segarkan varian dulu supaya
@@ -1867,11 +1868,12 @@ async function prosesSatuVarianBulkDalam(
       tambahLogBulkRun(runId, `Gagal: ${label} — ${status.error || 'render gagal'} (job ${jobId})`)
       return 'gagal'
     }
+    if (status.state === 'unknown') sebabPollTerakhir = status.error
     // 'processing' / 'unknown' — tunggu.
     if (Date.now() - mulaiPoll > deps.maksPollMs) {
       deps.refund(usageId)
       bersihkanStateFinishing(variant.id, userId)
-      gagalkanVarian(variant.id, userId, `ARKX Nxbot polling timeout (${Math.round(deps.maksPollMs / 60000)} menit) — cek status job ${jobId} di nexabot.id, lalu coba lagi.`)
+      gagalkanVarian(variant.id, userId, `ARKX Nxbot polling timeout (${Math.round(deps.maksPollMs / 60000)} menit)${sebabPollTerakhir ? ` — sebab terakhir: ${sebabPollTerakhir}` : ''} — cek status job ${jobId} di nexabot.id, lalu coba lagi.`)
       tambahLogBulkRun(runId, `Gagal: ${label} — polling timeout (job ${jobId})`)
       return 'gagal'
     }

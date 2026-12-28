@@ -77,7 +77,38 @@ export function jedaPollSceneBerikutnya(msBerlalu: number): number {
 // pasti antre kuota upstream (insiden #2187 17m53s). Terminal + refund
 // cepat lebih baik daripada scene menggantung lalu gagal juga.
 const MAKS_POLL_MS = 10 * 60 * 1000
-const POLL_GAGAL_MAKS = 12
+/**
+ * Jendela status tidak terbaca (unknown) sebelum scene boleh divonis.
+ * Dulu vonis hanya dari hitungan 12x gagal berurutan: poll adaptif
+ * awal berjeda 2 detik, jadi 12x gagal cepat = ~24 detik lalu error
+ * "Status tidak bisa dibaca 12x" (insiden dracin 28 Des 2026 15:56
+ * WIB Scene 1+3, scene lain bersih) — padahal render sehat saja
+ * 43-214 detik dan file upstream baru kedaluwarsa 30 menit sesudah
+ * job selesai. Sekarang berbasis WAKTU: gangguan sesaat
+ * (429/5xx/timeout/sesi ditolak) ditunggu 5 menit penuh, lalu
+ * rekonsiliasi otomatis job yang sama (maks 2x, jeda 45s/2m) jauh
+ * sebelum kedaluwarsa; job benar hilang (404/410 akun pembuat +
+ * semua kandidat) diberi tenggang replikasi 2 menit, lalu terminal
+ * refund + Ulangi scene saja. Admin = member, Animasi = Dracin
+ * (satu worker yang sama).
+ */
+export const POLL_UNKNOWN_JENDELA_MS = 5 * 60 * 1000
+export const POLL_JOB_HILANG_JENDELA_MS = 2 * 60 * 1000
+
+export type KeputusanPollUnknown = 'tunggu' | 'hilang-terminal' | 'rekonsiliasi-otomatis'
+
+export function putuskanPollUnknownScene(params: {
+  gagalBeruntun: number
+  unknownSejakMs: number
+  sekarangMs: number
+  jobHilang: boolean
+}): KeputusanPollUnknown {
+  const berlaluMs = Math.max(0, params.sekarangMs - params.unknownSejakMs)
+  if (params.jobHilang) {
+    return berlaluMs >= POLL_JOB_HILANG_JENDELA_MS ? 'hilang-terminal' : 'tunggu'
+  }
+  return berlaluMs >= POLL_UNKNOWN_JENDELA_MS ? 'rekonsiliasi-otomatis' : 'tunggu'
+}
 const SUBMIT_TENGGAT_MS = 10 * 60 * 1000
 const tidur = (ms: number) => new Promise<void>((r) => setTimeout(r, Math.max(0, ms)))
 
@@ -365,24 +396,24 @@ export function hasilUpstreamHilang(sebab: string): boolean {
  * jauh di dalam jendela 30 menit. Hitungan di memori proses:
  * restart menghilangkan jadwal, Retry manual tetap jalan.
  */
-const upayaUnduhOtomatis = new Map<number, number>()
-export const MAKS_UNDUH_OTOMATIS = 2
-const JEDA_UNDUH_OTOMATIS_MS = [45_000, 120_000]
+const upayaRekonsiliasiOtomatis = new Map<number, number>()
+export const MAKS_REKONSILIASI_OTOMATIS = 2
+const JEDA_REKONSILIASI_OTOMATIS_MS = [45_000, 120_000]
 
-function jadwalkanUnduhOtomatis(batchId: number, idx: number, sceneId: number): boolean {
-  const upaya = upayaUnduhOtomatis.get(sceneId) ?? 0
-  if (upaya >= MAKS_UNDUH_OTOMATIS) return false
-  upayaUnduhOtomatis.set(sceneId, upaya + 1)
-  const jeda = JEDA_UNDUH_OTOMATIS_MS[upaya] ?? 120_000
+function jadwalkanRekonsiliasiOtomatis(batchId: number, idx: number, sceneId: number): boolean {
+  const upaya = upayaRekonsiliasiOtomatis.get(sceneId) ?? 0
+  if (upaya >= MAKS_REKONSILIASI_OTOMATIS) return false
+  upayaRekonsiliasiOtomatis.set(sceneId, upaya + 1)
+  const jeda = JEDA_REKONSILIASI_OTOMATIS_MS[upaya] ?? 120_000
   setTimeout(() => {
     try {
       const hasil = antrekanUlangSceneBatch(batchId, idx, { bolehSaatBatchJalan: true })
       if (hasil.ok) {
-        console.log(`[animasi-worker] unduh otomatis scene ${idx + 1} batch ${batchId}: rekonsiliasi job yang sama (upaya ${upaya + 1}/${MAKS_UNDUH_OTOMATIS})`)
+        console.log(`[animasi-worker] rekonsiliasi otomatis scene ${idx + 1} batch ${batchId}: rekonsiliasi job yang sama (upaya ${upaya + 1}/${MAKS_REKONSILIASI_OTOMATIS})`)
         kickAnimasiBatch()
       }
     } catch (e) {
-      console.warn('[animasi-worker] jadwal unduh otomatis gagal:', String((e as Error)?.message || e).slice(0, 160))
+      console.warn('[animasi-worker] jadwal rekonsiliasi otomatis gagal:', String((e as Error)?.message || e).slice(0, 160))
     }
   }, jeda).unref()
   return true
@@ -1010,6 +1041,9 @@ async function prosesScene(
     // ── Poll (juga jalur resume setelah restart) ──
     const mulaiPoll = Date.now()
     let gagalBeruntun = 0
+    let unknownSejakMs = 0
+    let sebabPoll = ''
+    let logUnknownTerakhirMs = 0
     let hasilUrl = ''
     // Finishing ulang dengan job asli kedaluwarsa (poll unknown terus /
     // failed / timeout): jangan pulihkan dulu — turun ke unduhan yang
@@ -1037,14 +1071,63 @@ async function prosesScene(
         refund(usageId)
         throw new Error(st.error || 'Render ARKX Nxbot gagal')
       }
-      gagalBeruntun = st.state === 'unknown' ? gagalBeruntun + 1 : 0
-      if (gagalBeruntun >= POLL_GAGAL_MAKS) {
-        // Job mungkin tetap jadi: jangan refund. Retry = rekonsiliasi
-        // job yang sama (poll lagi); bila ternyata gagal, refund di sana.
-        if (finishingUlang) { pakaiFinalLama = true; break }
-        simpanScene(scene.id, { status: 'error', error: `Status tidak bisa dibaca ${POLL_GAGAL_MAKS}× berturut-turut; job ${jobId} mungkin tetap selesai di ARKX Nxbot. Saldo belum direfund — tekan Retry untuk memeriksa job yang sama tanpa potong saldo baru.` })
-        return
+      if (st.state === 'unknown') {
+        const sekarangMs = Date.now()
+        if (!unknownSejakMs) unknownSejakMs = sekarangMs
+        gagalBeruntun += 1
+        sebabPoll = st.error
+        // Sebab persis tercatat (HTTP/timeout/sesi ditolak/job hilang)
+        // tanpa kredensial: log pertama + maks 1x/menit selama unknown.
+        if (!logUnknownTerakhirMs || sekarangMs - logUnknownTerakhirMs >= 60_000) {
+          logUnknownTerakhirMs = sekarangMs
+          console.warn(`[animasi-worker] poll scene ${scene.idx + 1} batch ${batch.id} job ${jobId} tidak terbaca ${gagalBeruntun}x (${Math.round((sekarangMs - unknownSejakMs) / 1000)}s): ${sebabPoll}`)
+        }
+        const keputusan = putuskanPollUnknownScene({
+          gagalBeruntun,
+          unknownSejakMs,
+          sekarangMs,
+          jobHilang: st.jobHilang === true,
+        })
+        if (keputusan === 'hilang-terminal') {
+          // 404/410 persisten melewati tenggang replikasi: job benar
+          // hilang di upstream. Refund terminal + jejak job mati
+          // dibersihkan, Ulangi generate scene ini saja — bukan Retry
+          // memeriksa job yang sama selamanya.
+          if (finishingUlang) { pakaiFinalLama = true; break }
+          upayaRekonsiliasiOtomatis.delete(scene.id)
+          refund(usageId)
+          simpanScene(scene.id, { status: 'error', upstream_job_id: '', upstream_account_id: '', video_url: '', error: `Job upstream tidak ditemukan lagi (${sebabPoll}) — saldo scene ini dikembalikan, tekan Ulangi untuk generate ulang scene ini saja.` })
+          return
+        }
+        if (keputusan === 'rekonsiliasi-otomatis') {
+          // Gangguan sesaat persisten 5 menit: jangan vonis hilang dan
+          // jangan menunggu Retry manual sampai file kedaluwarsa 30
+          // menit. Rekonsiliasi otomatis job yang sama (maks 2x).
+          if (finishingUlang) { pakaiFinalLama = true; break }
+          const otomatis = jadwalkanRekonsiliasiOtomatis(batch.id, scene.idx, scene.id)
+          simpanScene(scene.id, { status: 'error', error: otomatis
+            ? `Status job belum bisa dibaca (${sebabPoll}). Pemeriksaan job yang sama diulang otomatis sebelum hasil kedaluwarsa, tanpa potong saldo baru — tidak perlu menekan apa pun.`
+            : `Status job belum bisa dibaca (${sebabPoll}). Saldo belum direfund — tekan Retry untuk memeriksa job yang sama tanpa potong saldo baru.` })
+          return
+        }
+        // Masih dalam jendela unknown: tunggu dengan backoff lebih
+        // longgar daripada poll processing (tiap poll unknown mencoba
+        // semua kandidat sesi; menembak 2 detik sekali justru memicu
+        // 429 upstream). Batas keras total poll tetap ada di bawah.
+        if (sekarangMs - mulaiPoll > MAKS_POLL_MS + POLL_UNKNOWN_JENDELA_MS) {
+          if (finishingUlang) { pakaiFinalLama = true; break }
+          refund(usageId)
+          simpanScene(scene.id, { status: 'error', upstream_job_id: '', upstream_account_id: '', video_url: '', error: `Status job tidak bisa dibaca melewati batas poll (${sebabPoll}) — saldo scene ini dikembalikan, tekan Ulangi untuk generate ulang scene ini saja.` })
+          return
+        }
+        const unknownBerlaluMs = sekarangMs - unknownSejakMs
+        await tidur(unknownBerlaluMs < 60_000 ? 5_000 : unknownBerlaluMs < 180_000 ? 10_000 : 15_000)
+        continue
       }
+      // processing terbaca lagi: jendela unknown reset.
+      gagalBeruntun = 0
+      unknownSejakMs = 0
+      sebabPoll = ''
       if (Date.now() - mulaiPoll > MAKS_POLL_MS) {
         if (finishingUlang) { pakaiFinalLama = true; break }
         refund(usageId)
@@ -1100,7 +1183,7 @@ async function prosesScene(
           }
         },
       })
-      upayaUnduhOtomatis.delete(scene.id)
+      upayaRekonsiliasiOtomatis.delete(scene.id)
       console.log(`[animasi-worker] unduh hasil scene ${scene.idx + 1} batch ${batch.id}: ${(videoBuf.length / 1024 / 1024).toFixed(1)}MB dalam ${Date.now() - tMulaiUnduhHasil}ms`)
     } catch (eUnduh: any) {
       console.warn(`[animasi-worker] unduh hasil scene ${scene.idx + 1} batch ${batch.id} gagal sesudah ${Date.now() - tMulaiUnduhHasil}ms: ${String(eUnduh?.message || eUnduh).slice(0, 200)}`)
@@ -1126,14 +1209,14 @@ async function prosesScene(
         // menunggu Retry manual user sampai jadi 410).
         const sebabUnduh = String(eUnduh?.message || eUnduh).slice(0, 160)
         if (hasilUpstreamHilang(sebabUnduh)) {
-          upayaUnduhOtomatis.delete(scene.id)
+          upayaRekonsiliasiOtomatis.delete(scene.id)
           refund(usageId)
           // Jejak job mati dibersihkan: member sesudah refund memang
           // submit-baru, tetapi admin tanpa usage akan direkonsiliasi
           // ke job kedaluwarsa yang sama selamanya bila job_id utuh.
           simpanScene(scene.id, { status: 'error', upstream_job_id: '', upstream_account_id: '', video_url: '', error: `Hasil job upstream sudah kedaluwarsa/tidak tersedia (${sebabUnduh}) — saldo scene ini dikembalikan, tekan Ulangi untuk generate ulang scene ini saja.` })
         } else {
-          const otomatis = jadwalkanUnduhOtomatis(batch.id, scene.idx, scene.id)
+          const otomatis = jadwalkanRekonsiliasiOtomatis(batch.id, scene.idx, scene.id)
           simpanScene(scene.id, { status: 'error', error: otomatis
             ? `Hasil sudah jadi di ARKX Nxbot tetapi gagal diunduh (${sebabUnduh}). Unduhan diulang otomatis sebelum file kedaluwarsa, tanpa potong saldo baru — tidak perlu menekan apa pun.`
             : `Hasil sudah jadi di ARKX Nxbot tetapi gagal diunduh (${sebabUnduh}). Saldo belum direfund — tekan Retry untuk mengambil job yang sama tanpa potong saldo baru.` })
