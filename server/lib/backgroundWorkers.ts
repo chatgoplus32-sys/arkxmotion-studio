@@ -27,7 +27,6 @@
 import { startQueueWorker } from './queueWorker.js'
 import { startNexabotOrchestrator } from './nexabotOrchestratorWorker.js'
 import { pulihkanShortsJobs, kickQueuedShortsJobs } from './shortsWorker.js'
-import { kickQueuedFacelessGeminiJobs } from './facelessGemini.js'
 import { startAffiliateBulkWorker } from './affiliateBulkWorker.js'
 import { startAnimasiWorker } from './animasiWorker.js'
 import { startSocialPostingWorker } from './socialPosting.js'
@@ -121,7 +120,6 @@ export function startBackgroundWorkers(): void {
   setInterval(() => {
     try {
       kickQueuedShortsJobs()
-      kickQueuedFacelessGeminiJobs()
     } catch (e) {
       console.warn('[shorts] poll antrean gagal:', e)
     }
