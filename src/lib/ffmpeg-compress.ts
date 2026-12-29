@@ -1,18 +1,279 @@
 import { FFmpeg } from '@ffmpeg/ffmpeg'
-import { fetchFile, toBlobURL } from '@ffmpeg/util'
+import { fetchFile } from '@ffmpeg/util'
 
-let ffmpegInstance: FFmpeg | null = null
+// ── Pemuatan FFmpeg (dipakai semua tool video di browser) ──────────────────
+// Core FFmpeg (±31 MB wasm) dimuat dari CDN saat pertama kali dibutuhkan.
+// Dulu hanya dari unpkg, tanpa retry/fallback/timeout: di jaringan atau
+// perangkat member tertentu unduhan gagal/menggantung dan error-nya tampil
+// sebagai "undefined" karena penolakan dari worker ffmpeg.wasm bukan objek
+// Error standar (tidak punya .message). Sekarang: unpkg tetap sumber utama
+// (perilaku user yang selama ini lancar tidak berubah), lalu fallback
+// jsDelivr untuk paket/versi/path yang sama, lalu unpkg sekali lagi untuk
+// gangguan sesaat. API publik getFFmpeg() tidak berubah.
 
-export async function getFFmpeg(): Promise<FFmpeg> {
-  if (ffmpegInstance) return ffmpegInstance
-  const ffmpeg = new FFmpeg()
-  const baseURL = 'https://unpkg.com/@ffmpeg/core@0.12.6/dist/esm'
-  await ffmpeg.load({
-    coreURL: await toBlobURL(`${baseURL}/ffmpeg-core.js`, 'text/javascript'),
-    wasmURL: await toBlobURL(`${baseURL}/ffmpeg-core.wasm`, 'application/wasm'),
-  })
-  ffmpegInstance = ffmpeg
-  return ffmpeg
+/**
+ * Ubah nilai error apa pun menjadi teks yang layak ditampilkan ke user.
+ * Tidak pernah menghasilkan "undefined"/kosong: worker ffmpeg.wasm bisa
+ * menolak promise dengan string atau objek tanpa .message.
+ */
+export function formatUnknownError(
+  error: unknown,
+  fallback = 'penyebab tidak diketahui (browser tidak memberikan detail error)'
+): string {
+  const MAX = 500
+  const clean = (s: string): string | null => {
+    const t = s.trim()
+    if (!t || t === 'undefined' || t === 'null') return null
+    return t.length > MAX ? `${t.slice(0, MAX)}…` : t
+  }
+
+  if (typeof error === 'string') return clean(error) ?? fallback
+  if (typeof error === 'number' || typeof error === 'boolean' || typeof error === 'bigint') {
+    return String(error)
+  }
+  if (error && typeof error === 'object') {
+    const e = error as { message?: unknown; name?: unknown; code?: unknown }
+    const message = typeof e.message === 'string' ? clean(e.message) : null
+    const name = typeof e.name === 'string' ? clean(e.name) : null
+    if (message) {
+      // DOMException-like: sertakan nama bila memberi konteks (mis. AbortError).
+      return name && name !== 'Error' && !message.includes(name) ? `${name}: ${message}` : message
+    }
+    if (name) {
+      const code = typeof e.code === 'string' || typeof e.code === 'number' ? ` (kode ${e.code})` : ''
+      return `${name}${code}`
+    }
+    try {
+      const json = JSON.stringify(error)
+      if (json && json !== '{}') return clean(json) ?? fallback
+    } catch {
+      // Objek sirkular dsb. — jatuh ke fallback di bawah.
+    }
+  }
+  return fallback
+}
+
+export interface FFmpegCoreSource {
+  name: string
+  baseURL: string
+}
+
+/** Urutan percobaan muat core: utama, fallback, lalu utama sekali lagi. */
+export const FFMPEG_CORE_SOURCES: FFmpegCoreSource[] = [
+  { name: 'unpkg', baseURL: 'https://unpkg.com/@ffmpeg/core@0.12.6/dist/esm' },
+  { name: 'jsDelivr', baseURL: 'https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.6/dist/esm' },
+  { name: 'unpkg', baseURL: 'https://unpkg.com/@ffmpeg/core@0.12.6/dist/esm' },
+]
+
+/**
+ * Batas total per percobaan (unduh core.js + wasm ±31 MB + inisialisasi).
+ * 150 detik memberi ruang jaringan lambat yang masih bergerak (±1,7 Mbps
+ * sudah cukup), tapi tidak menggantung selamanya. Unduhan yang berhenti
+ * total terdeteksi lebih cepat lewat batas stall di bawah, jadi fallback
+ * ke CDN lain tidak perlu menunggu 150 detik pada kasus yang umum
+ * (CDN terblokir/putus). Trade-off: koneksi yang sangat lambat tapi stabil
+ * di bawah ±1,7 Mbps kini gagal dengan pesan jelas, bukan menunggu tanpa
+ * kepastian seperti sebelumnya.
+ */
+export const FFMPEG_LOAD_TIMEOUT_MS = 150_000
+/** Unduhan dianggap berhenti bila tidak ada data baru selama ini. */
+export const FFMPEG_LOAD_STALL_TIMEOUT_MS = 30_000
+export const FFMPEG_LOAD_RETRY_DELAY_MS = 1_000
+
+export interface FFmpegLike {
+  load: (
+    config: { coreURL: string; wasmURL: string },
+    options?: { signal?: AbortSignal }
+  ) => Promise<unknown>
+  terminate: () => void
+}
+
+export interface FFmpegLoaderDeps {
+  createFFmpeg: () => FFmpegLike
+  fetchBlobURL: (
+    url: string,
+    mimeType: string,
+    signal: AbortSignal,
+    onActivity: () => void
+  ) => Promise<string>
+  revokeBlobURL?: (url: string) => void
+  sources?: FFmpegCoreSource[]
+  timeoutMs?: number
+  stallTimeoutMs?: number
+  retryDelayMs?: number
+  sleep?: (ms: number) => Promise<void>
+}
+
+/**
+ * Muat FFmpeg dengan retry/fallback antar-CDN. Dependensi diinjeksi supaya
+ * logikanya bisa diuji unit tanpa jaringan dan tanpa wasm asli.
+ */
+export async function loadFFmpegWithFallback(deps: FFmpegLoaderDeps): Promise<FFmpegLike> {
+  const sources = deps.sources ?? FFMPEG_CORE_SOURCES
+  const timeoutMs = deps.timeoutMs ?? FFMPEG_LOAD_TIMEOUT_MS
+  const stallTimeoutMs = deps.stallTimeoutMs ?? FFMPEG_LOAD_STALL_TIMEOUT_MS
+  const retryDelayMs = deps.retryDelayMs ?? FFMPEG_LOAD_RETRY_DELAY_MS
+  const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)))
+  const failures: string[] = []
+
+  for (let attempt = 0; attempt < sources.length; attempt++) {
+    const source = sources[attempt]
+    const controller = new AbortController()
+    let timeoutKind: 'total' | 'stall' | null = null
+    let stallTimer: ReturnType<typeof setTimeout> | null = null
+    const armStallTimer = () => {
+      if (stallTimer) clearTimeout(stallTimer)
+      stallTimer = setTimeout(() => {
+        timeoutKind = 'stall'
+        controller.abort()
+      }, stallTimeoutMs)
+    }
+    const totalTimer = setTimeout(() => {
+      timeoutKind = 'total'
+      controller.abort()
+    }, timeoutMs)
+    const blobURLs: string[] = []
+    let ffmpeg: FFmpegLike | null = null
+    try {
+      ffmpeg = deps.createFFmpeg()
+      armStallTimer()
+      const coreURL = await deps.fetchBlobURL(
+        `${source.baseURL}/ffmpeg-core.js`,
+        'text/javascript',
+        controller.signal,
+        armStallTimer
+      )
+      blobURLs.push(coreURL)
+      const wasmURL = await deps.fetchBlobURL(
+        `${source.baseURL}/ffmpeg-core.wasm`,
+        'application/wasm',
+        controller.signal,
+        armStallTimer
+      )
+      blobURLs.push(wasmURL)
+      // Unduhan selesai: yang tersisa inisialisasi wasm, cukup dijaga
+      // batas total (tidak ada data jaringan lagi yang bisa di-stall).
+      if (stallTimer) clearTimeout(stallTimer)
+      stallTimer = null
+      await ffmpeg.load({ coreURL, wasmURL }, { signal: controller.signal })
+      return ffmpeg
+    } catch (e) {
+      // Instance yang gagal jangan dipakai lagi; blob URL percobaan ini
+      // dibuang supaya tidak menahan memori (wasm ±31 MB) di HP member.
+      try {
+        ffmpeg?.terminate()
+      } catch {
+        // Sudah mati — abaikan.
+      }
+      for (const url of blobURLs) {
+        try {
+          deps.revokeBlobURL?.(url)
+        } catch {
+          // Abaikan; kegagalan revoke tidak boleh menutupi error asli.
+        }
+      }
+      const detail =
+        timeoutKind === 'total'
+          ? `melewati batas waktu ${Math.round(timeoutMs / 1000)} detik (koneksi terlalu lambat)`
+          : timeoutKind === 'stall'
+            ? `unduhan berhenti, tidak ada data selama ${Math.round(stallTimeoutMs / 1000)} detik`
+            : formatUnknownError(e)
+      failures.push(`${source.name}: ${detail}`)
+    } finally {
+      clearTimeout(totalTimer)
+      if (stallTimer) clearTimeout(stallTimer)
+    }
+    if (attempt < sources.length - 1 && retryDelayMs > 0) await sleep(retryDelayMs)
+  }
+
+  throw new Error(
+    `FFmpeg gagal dimuat dari semua sumber (${failures.join('; ')}). ` +
+      'Periksa koneksi internet (coba WiFi), gunakan Chrome versi terbaru, tutup tab lain, lalu coba lagi.'
+  )
+}
+
+/**
+ * Unduh file core menjadi blob URL — setara toBlobURL dari @ffmpeg/util,
+ * ditambah: cek status HTTP (404 tidak lagi lolos jadi blob rusak),
+ * AbortSignal untuk timeout, dan callback aktivitas per potongan data
+ * untuk deteksi stall.
+ */
+async function fetchAsBlobURL(
+  url: string,
+  mimeType: string,
+  signal: AbortSignal,
+  onActivity: () => void
+): Promise<string> {
+  const resp = await fetch(url, { signal })
+  onActivity()
+  if (!resp.ok) {
+    throw new Error(`HTTP ${resp.status} saat mengunduh ${url.split('/').pop() ?? 'file FFmpeg'}`)
+  }
+  const reader = resp.body?.getReader()
+  if (!reader) {
+    const buf = await resp.arrayBuffer()
+    onActivity()
+    return URL.createObjectURL(new Blob([buf], { type: mimeType }))
+  }
+  const chunks: Uint8Array[] = []
+  let total = 0
+  for (;;) {
+    const { done, value } = await reader.read()
+    if (done) break
+    if (value) {
+      chunks.push(value)
+      total += value.byteLength
+      onActivity()
+    }
+  }
+  const data = new Uint8Array(total)
+  let offset = 0
+  for (const chunk of chunks) {
+    data.set(chunk, offset)
+    offset += chunk.byteLength
+  }
+  return URL.createObjectURL(new Blob([data], { type: mimeType }))
+}
+
+/**
+ * Singleton promise: panggilan paralel berbagi satu proses muat (dulu bisa
+ * membuat beberapa instance FFmpeg sekaligus), hasil sukses di-cache, dan
+ * kegagalan total mereset state supaya percobaan berikutnya benar-benar
+ * mencoba lagi dari awal.
+ */
+export function createFFmpegSingleton<T>(load: () => Promise<T>): () => Promise<T> {
+  let instance: T | null = null
+  let loading: Promise<T> | null = null
+  return () => {
+    if (instance) return Promise.resolve(instance)
+    if (!loading) {
+      loading = load().then(
+        (loaded) => {
+          instance = loaded
+          loading = null
+          return loaded
+        },
+        (e) => {
+          loading = null
+          throw e
+        }
+      )
+    }
+    return loading
+  }
+}
+
+const loadSharedFFmpeg = createFFmpegSingleton<FFmpeg>(
+  () =>
+    loadFFmpegWithFallback({
+      createFFmpeg: () => new FFmpeg(),
+      fetchBlobURL: fetchAsBlobURL,
+      revokeBlobURL: (url) => URL.revokeObjectURL(url),
+    }) as Promise<FFmpeg>
+)
+
+export function getFFmpeg(): Promise<FFmpeg> {
+  return loadSharedFFmpeg()
 }
 
 function formatSize(bytes: number): string {
@@ -878,13 +1139,37 @@ export async function compressVideoFFmpeg(
 
 const stripAnsi = (s: string) => s.replace(/\[[0-9;]*m/g, '')
 
+/**
+ * Baca file video ke filesystem FFmpeg di memori browser. Kegagalan di sini
+ * (umumnya memori HP habis untuk file besar + banyak tab) diberi konteks dan
+ * saran yang jelas, bukan error mentah/"undefined".
+ */
+async function readVideoIntoFFmpeg(ffmpeg: FFmpeg, file: File, inputFile: string): Promise<void> {
+  let inputData: Uint8Array
+  try {
+    inputData = await fetchFile(file)
+  } catch (e) {
+    throw new Error(
+      `Gagal membaca file video ke memori browser (${formatUnknownError(e)}). ` +
+        'Tutup tab lain atau coba file yang lebih kecil, lalu ulangi.'
+    )
+  }
+  try {
+    await ffmpeg.writeFile(inputFile, inputData)
+  } catch (e) {
+    throw new Error(
+      `Gagal menyiapkan file video di memori browser (${formatUnknownError(e)}). ` +
+        'Tutup tab lain atau coba file yang lebih kecil, lalu ulangi.'
+    )
+  }
+}
+
 /** Jalankan ffmpeg -i (tanpa output) dan parse blok "Metadata:" dari stderr. */
 export async function scanMetadataFFmpeg(file: File): Promise<string[]> {
   const ffmpeg = await getFFmpeg()
   const ext = (file.name.split('.').pop() || 'mp4').toLowerCase()
   const inputFile = `scan_in_${Date.now()}.${ext}`
-  const inputData = await fetchFile(file)
-  await ffmpeg.writeFile(inputFile, inputData)
+  await readVideoIntoFFmpeg(ffmpeg, file, inputFile)
 
   const lines: string[] = []
   const handler = ({ message }: { type: string; message: string }) => lines.push(stripAnsi(message))
@@ -921,8 +1206,7 @@ export async function stripMetadataFFmpeg(
   const isIsobmff = ['mp4', 'mov', 'm4v'].includes(ext)
   const inputFile = `clean_in_${Date.now()}.${ext}`
   const outputFile = `clean_out_${Date.now()}.${ext}`
-  const inputData = await fetchFile(file)
-  await ffmpeg.writeFile(inputFile, inputData)
+  await readVideoIntoFFmpeg(ffmpeg, file, inputFile)
 
   try {
     onProgress?.('Menyusun ulang container tanpa metadata...', 25)
