@@ -227,10 +227,10 @@ test('halaman tiga langkah jujur: generate belum dibuka, tanpa endpoint karangan
     assert.ok(page.includes(teks), `halaman memuat "${teks}"`)
   }
   const lib = read('src/lib/affiliateV2.ts')
-  for (const endpoint of ['/status', '/truth-sheet']) {
+  for (const endpoint of ['/status', '/truth-sheet', '/campaign']) {
     assert.ok(lib.includes(endpoint), `klien memakai endpoint yang ada ${endpoint}`)
   }
-  for (const karangan of ['/generate', '/batch', '/campaign', '/submit']) {
+  for (const karangan of ['/generate', '/submit']) {
     assert.ok(!lib.includes(`affiliate-v2${karangan}`), `tidak mengarang endpoint ${karangan}`)
     assert.ok(!page.includes(`/api/affiliate-v2${karangan}`), `halaman tidak memanggil ${karangan}`)
   }

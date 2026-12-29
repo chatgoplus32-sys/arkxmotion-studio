@@ -1,11 +1,11 @@
-// ─── Klien UI Affiliate Automation V2 (Fase 1 Paket 8, 29 Des 2026) ──────
-// Satu tempat untuk klien API V2 yang BENAR-BENAR ada (status + Product
-// Truth Sheet Paket 2), pemetaan status job Paket 7 ke label jujur untuk
-// user, gerbang langkah UI, dan aturan tampil gaya/harga. Endpoint
-// campaign/batch/generate belum ada di Fase 1: modul ini tidak mengarang
-// endpoint, tidak memanggil generate, dan harga per video belum ditetapkan
-// (formula harga terkunci di blueprint, angka margin belum diputuskan user).
-// UI bukan gerbang keamanan; server tetap menegakkan seluruh aturan.
+// ─── Klien UI Affiliate Automation V2 (Fase 1 Paket 8, Fase 2 Paket 1) ──
+// Satu tempat untuk klien API V2 yang BENAR-BENAR ada (status, Product
+// Truth Sheet, dan endpoint campaign/batch Fase 2 Paket 1), pemetaan status
+// job ke label jujur untuk user, gerbang langkah UI, dan aturan tampil
+// gaya/harga. Generate belum dibuka dan harga per video belum ditetapkan
+// (formula harga terkunci di blueprint, angka margin belum diputuskan
+// user): modul ini tidak memanggil generate dan tidak menampilkan angka
+// karangan. UI bukan gerbang keamanan; server menegakkan seluruh aturan.
 import { AFFILIATE_V2_STYLE_FLAGS } from './featureFlags'
 import type { AffiliateV2Style } from '../../shared/affiliateV2Styles.js'
 import {
@@ -38,6 +38,12 @@ import {
   type AffiliateV2ValidatorFailure,
   type AffiliateV2ValidatorTruthSheet,
 } from '../../shared/affiliateV2Validator.js'
+import {
+  AFFILIATE_V2_JOB_STATUSES,
+  AFFILIATE_V2_JOB_STATUS_LABELS,
+  affiliateV2JobStatusLabel,
+  type AffiliateV2JobStatus,
+} from '../../shared/affiliateV2JobStatus.js'
 
 export type {
   AffiliateV2Category,
@@ -54,9 +60,9 @@ export { detectAffiliateV2Category, detectAffiliateV2Platform }
 export const AFFILIATE_V2_ROUTE = '/generate/affiliate-v2'
 
 /**
- * Generate V2 belum dibuka: endpoint campaign/batch/generate adalah fase
- * eksekusi sesudah Fase 1. UI menampilkan keadaan ini apa adanya dan tidak
- * menyediakan tombol yang berpura-pura bekerja.
+ * Generate V2 belum dibuka: endpoint campaign/batch sudah ada (Fase 2
+ * Paket 1) tetapi worker eksekusi belum. UI menampilkan keadaan ini apa
+ * adanya dan tidak menyediakan tombol yang berpura-pura bekerja.
  */
 export const AFFILIATE_V2_GENERATE_OPEN = false
 
@@ -158,37 +164,13 @@ export function contohHookV2(card: AffiliateV2StyleCard): string {
 }
 
 // ─── Status job Paket 7 → label jujur ──────────────────────────────────────
-export const AFFILIATE_V2_JOB_STATUSES = [
-  'planned',
-  'script_validated',
-  'queued',
-  'generating',
-  'finishing',
-  'qa',
-  'delivered',
-  'retrying',
-  'failed_terminal',
-  'refunded',
-  'cancelled',
-] as const
-export type AffiliateV2JobStatus = (typeof AFFILIATE_V2_JOB_STATUSES)[number]
-
-export const LABEL_STATUS_JOB_V2: Record<AffiliateV2JobStatus, string> = {
-  planned: 'Antre',
-  script_validated: 'Antre',
-  queued: 'Antre',
-  generating: 'Generate',
-  finishing: 'Generate',
-  qa: 'Pemeriksaan kualitas',
-  retrying: 'Perbaikan otomatis',
-  delivered: 'Selesai',
-  failed_terminal: 'Gagal, saldo sedang dikembalikan',
-  refunded: 'Gagal, saldo kembali',
-  cancelled: 'Dibatalkan, saldo tidak terpakai',
-}
+// Status dan labelnya satu sumber dengan server di shared/affiliateV2JobStatus.
+export { AFFILIATE_V2_JOB_STATUSES }
+export type { AffiliateV2JobStatus }
+export const LABEL_STATUS_JOB_V2 = AFFILIATE_V2_JOB_STATUS_LABELS
 
 export function labelStatusJobV2(status: string): string {
-  return LABEL_STATUS_JOB_V2[status as AffiliateV2JobStatus] ?? 'Status tidak dikenal'
+  return affiliateV2JobStatusLabel(status)
 }
 
 /**
@@ -522,4 +504,134 @@ export function jumlahLatarV2(
   mode: AffiliateV2VisibleMode,
 ): number {
   return affiliateV2BackgroundsFor(style, category, mode).length
+}
+
+// ─── Klien campaign dan batch (Fase 2 Paket 1, tanpa generate) ────────────
+export interface CampaignV2 {
+  id: number
+  user_id: number
+  name: string
+  platform: AffiliateV2Platform
+  style_key: AffiliateV2Style
+  visible_mode: AffiliateV2VisibleMode
+  character_source: 'ai_default' | 'face_photo'
+  character_image_url: string
+  status: 'draft' | 'active' | 'archived'
+  created_at: string
+  updated_at: string
+}
+
+export interface IsianCampaignV2 {
+  name?: string
+  platform: AffiliateV2Platform
+  style_key: AffiliateV2Style
+  visible_mode: AffiliateV2VisibleMode
+  character_source?: 'ai_default' | 'face_photo'
+  character_image_url?: string
+}
+
+export interface JobBatchV2 {
+  id: number
+  batch_id: number
+  video_index: number
+  status: AffiliateV2JobStatus
+  status_label: string
+  dialog: string
+  hook: string
+  cta: string
+  caption: string
+  hashtags: string[]
+  attempt_count: number
+  result_url: string
+  error_code: string
+  error_message: string
+}
+
+export interface DetailBatchV2 {
+  batch: {
+    id: number
+    campaign_id: number
+    size: number
+    status: string
+    is_pilot: boolean
+    parent_batch_id: number | null
+    delivered_count: number
+    failed_count: number
+    completed_count: number
+    versions: Record<string, unknown>
+    created_at: string
+  }
+  jobs: JobBatchV2[]
+  created: boolean
+  /** Harga belum ditetapkan dan tidak ada charge pada submit batch. */
+  price: { price_per_video: null; currency: 'IDR'; status: 'belum_ditetapkan'; charged: false }
+  generate_open: false
+}
+
+type ResponsCampaign = { ok: true; campaign: CampaignV2 }
+
+export async function buatCampaignV2(token: string, isian: IsianCampaignV2): Promise<CampaignV2> {
+  return (await panggilV2<ResponsCampaign>(token, '/campaign', {
+    method: 'POST',
+    body: JSON.stringify(isian),
+  })).campaign
+}
+
+export async function daftarCampaignV2(token: string): Promise<CampaignV2[]> {
+  return (await panggilV2<{ ok: true; campaigns: CampaignV2[] }>(token, '/campaign')).campaigns
+}
+
+export async function ambilCampaignV2(token: string, campaignId: number): Promise<CampaignV2> {
+  return (await panggilV2<ResponsCampaign>(token, `/campaign/${campaignId}`)).campaign
+}
+
+/** Simpan pilihan gaya, mode, dan karakter langkah 2 ke campaign nyata. */
+export async function ubahCampaignV2(
+  token: string,
+  campaignId: number,
+  isian: Partial<IsianCampaignV2>,
+): Promise<CampaignV2> {
+  return (await panggilV2<ResponsCampaign>(token, `/campaign/${campaignId}`, {
+    method: 'PATCH',
+    body: JSON.stringify(isian),
+  })).campaign
+}
+
+export interface IsianSubmitBatchV2 {
+  size: number
+  submit_idempotency_key: string
+  seed?: string
+  is_pilot?: boolean
+  parent_batch_id?: number
+  edited_dialogs?: string[]
+}
+
+/**
+ * Submit batch merencanakan dan memvalidasi naskah di server. Generate
+ * belum dibuka dan saldo tidak dipotong; job berhenti tervalidasi.
+ */
+export async function submitBatchV2(
+  token: string,
+  campaignId: number,
+  isian: IsianSubmitBatchV2,
+): Promise<DetailBatchV2> {
+  return panggilV2(token, `/campaign/${campaignId}/batch`, {
+    method: 'POST',
+    body: JSON.stringify(isian),
+  })
+}
+
+export async function ambilBatchV2(token: string, batchId: number): Promise<DetailBatchV2> {
+  return panggilV2(token, `/batch/${batchId}`)
+}
+
+export async function batalkanBatchV2(token: string, batchId: number): Promise<DetailBatchV2> {
+  return panggilV2(token, `/batch/${batchId}/cancel`, { method: 'POST', body: '{}' })
+}
+
+export async function batalkanJobV2(token: string, jobId: number): Promise<JobBatchV2> {
+  return (await panggilV2<{ ok: true; job: JobBatchV2 }>(token, `/job/${jobId}/cancel`, {
+    method: 'POST',
+    body: '{}',
+  })).job
 }
