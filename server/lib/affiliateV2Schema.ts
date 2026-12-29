@@ -132,6 +132,15 @@ export function ensureAffiliateV2Schema(database: Database.Database = db): void 
       refund_idempotency_key TEXT UNIQUE,
       refunded_at DATETIME,
       result_url TEXT NOT NULL DEFAULT '',
+      -- File final hasil finishing (Fase 2 Paket 4): file persis yang
+      -- diperiksa QA Paket 5. result_url hanya diisi sesudah QA lolos
+      -- dan harus menunjuk file yang sama; raw upstream tidak pernah
+      -- tercatat di sini.
+      final_file_url TEXT NOT NULL DEFAULT '',
+      final_file_key TEXT NOT NULL DEFAULT '',
+      final_file_json TEXT NOT NULL DEFAULT '{}',
+      finishing_idempotency_key TEXT,
+      finishing_started_at DATETIME,
       qa_report_json TEXT NOT NULL DEFAULT '{}',
       error_code TEXT NOT NULL DEFAULT '',
       error_message TEXT NOT NULL DEFAULT '',
@@ -181,10 +190,27 @@ export function ensureAffiliateV2Schema(database: Database.Database = db): void 
   if (!punya.has('refund_amount')) {
     database.exec('ALTER TABLE affiliate_v2_job ADD COLUMN refund_amount INTEGER NOT NULL DEFAULT 0')
   }
+  // Kolom finishing Fase 2 Paket 4 untuk tabel yang sudah tercipta:
+  // aditif di namespace V2 saja, dijalankan ulang no-op.
+  const kolomFinishing: [string, string][] = [
+    ['final_file_url', "TEXT NOT NULL DEFAULT ''"],
+    ['final_file_key', "TEXT NOT NULL DEFAULT ''"],
+    ['final_file_json', "TEXT NOT NULL DEFAULT '{}'"],
+    ['finishing_idempotency_key', 'TEXT'],
+    ['finishing_started_at', 'DATETIME'],
+  ]
+  for (const [nama, definisi] of kolomFinishing) {
+    if (!punya.has(nama)) {
+      database.exec(`ALTER TABLE affiliate_v2_job ADD COLUMN ${nama} ${definisi}`)
+    }
+  }
   database.exec(`
     CREATE UNIQUE INDEX IF NOT EXISTS idx_affiliate_v2_job_charge_key
       ON affiliate_v2_job(charge_idempotency_key)
       WHERE charge_idempotency_key IS NOT NULL;
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_affiliate_v2_job_finishing_key
+      ON affiliate_v2_job(finishing_idempotency_key)
+      WHERE finishing_idempotency_key IS NOT NULL;
   `)
   if (database === db) sudahDibuat = true
 }
