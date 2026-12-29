@@ -120,7 +120,9 @@ function antarSampaiTerkirim(userId: number, jobId: number) {
   transitionAffiliateV2Job(userId, jobId, 'queued')
   transitionAffiliateV2Job(userId, jobId, 'generating')
   transitionAffiliateV2Job(userId, jobId, 'finishing')
-  transitionAffiliateV2Job(userId, jobId, 'qa')
+  transitionAffiliateV2Job(userId, jobId, 'qa', {
+    final_file_url: `https://contoh.test/video-${jobId}.mp4`,
+  })
   return transitionAffiliateV2Job(userId, jobId, 'delivered', {
     result_url: `https://contoh.test/video-${jobId}.mp4`,
   })
@@ -264,7 +266,9 @@ test('seluruh transisi sah diterima, termasuk retry terklasifikasi dari tiap tah
   // generating -> finishing -> qa -> retrying -> queued -> ... -> delivered
   transitionAffiliateV2Job(userId, a.id, 'generating')
   transitionAffiliateV2Job(userId, a.id, 'finishing')
-  transitionAffiliateV2Job(userId, a.id, 'qa')
+  transitionAffiliateV2Job(userId, a.id, 'qa', {
+    final_file_url: 'https://contoh.test/a.mp4',
+  })
   assertJobsError(() => transitionAffiliateV2Job(userId, a.id, 'retrying'), 'PERCOBAAN_HABIS')
   const terkirim = transitionAffiliateV2Job(userId, a.id, 'delivered', {
     result_url: 'https://contoh.test/a.mp4',
@@ -303,7 +307,9 @@ test('seluruh transisi sah diterima, termasuk retry terklasifikasi dari tiap tah
   transitionAffiliateV2Job(userId, g.id, 'queued')
   transitionAffiliateV2Job(userId, g.id, 'generating')
   transitionAffiliateV2Job(userId, g.id, 'finishing')
-  transitionAffiliateV2Job(userId, g.id, 'qa')
+  transitionAffiliateV2Job(userId, g.id, 'qa', {
+    final_file_url: 'https://contoh.test/g.mp4',
+  })
   assert.equal(
     transitionAffiliateV2Job(userId, g.id, 'failed_terminal').status,
     'failed_terminal',
@@ -347,7 +353,9 @@ test('transisi ilegal ditolak, termasuk lompatan dan keluar dari status akhir', 
   transitionAffiliateV2Job(userId, e.id, 'queued')
   transitionAffiliateV2Job(userId, e.id, 'generating')
   transitionAffiliateV2Job(userId, e.id, 'finishing')
-  transitionAffiliateV2Job(userId, e.id, 'qa')
+  transitionAffiliateV2Job(userId, e.id, 'qa', {
+    final_file_url: 'https://contoh.test/e.mp4',
+  })
   assertJobsError(() => transitionAffiliateV2Job(userId, e.id, 'delivered'), 'RESULT_URL_REQUIRED')
 })
 
@@ -369,7 +377,9 @@ test('attempt tercatat per percobaan dengan klasifikasi dan id upstream', () => 
   transitionAffiliateV2Job(userId, job.id, 'queued')
   transitionAffiliateV2Job(userId, job.id, 'generating', { upstream_job_id: 'up-2' })
   transitionAffiliateV2Job(userId, job.id, 'finishing')
-  transitionAffiliateV2Job(userId, job.id, 'qa')
+  transitionAffiliateV2Job(userId, job.id, 'qa', {
+    final_file_url: 'https://contoh.test/ok.mp4',
+  })
   finishAffiliateV2Attempt(userId, job.id, { qa_classification: 'lolos' })
   transitionAffiliateV2Job(userId, job.id, 'delivered', {
     result_url: 'https://contoh.test/ok.mp4',

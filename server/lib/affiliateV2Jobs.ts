@@ -177,6 +177,12 @@ export interface AffiliateV2Job {
   refund_idempotency_key: string | null
   refunded_at: string | null
   result_url: string
+  /** File final hasil finishing yang diperiksa QA; kosong sebelum finishing lolos. */
+  final_file_url: string
+  final_file_key: string
+  final_file: Record<string, unknown>
+  finishing_idempotency_key: string | null
+  finishing_started_at: string | null
   qa_report: unknown
   error_code: string
   error_message: string
@@ -241,6 +247,11 @@ interface JobRow {
   refund_idempotency_key: string | null
   refunded_at: string | null
   result_url: string
+  final_file_url: string
+  final_file_key: string
+  final_file_json: string
+  finishing_idempotency_key: string | null
+  finishing_started_at: string | null
   qa_report_json: string
   error_code: string
   error_message: string
@@ -285,6 +296,11 @@ function toJob(row: JobRow): AffiliateV2Job {
     refund_idempotency_key: row.refund_idempotency_key,
     refunded_at: row.refunded_at,
     result_url: row.result_url,
+    final_file_url: row.final_file_url ?? '',
+    final_file_key: row.final_file_key ?? '',
+    final_file: parseJson(row.final_file_json ?? '{}', {}),
+    finishing_idempotency_key: row.finishing_idempotency_key ?? null,
+    finishing_started_at: row.finishing_started_at ?? null,
     qa_report: parseJson(row.qa_report_json, {}),
     error_code: row.error_code,
     error_message: row.error_message,
@@ -576,6 +592,9 @@ export function getAffiliateV2Job(
 // ─── Transisi status dan percobaan ─────────────────────────────────────────
 export interface AffiliateV2JobTransitionPatch {
   result_url?: string
+  final_file_url?: string
+  final_file_key?: string
+  final_file?: Record<string, unknown>
   qa_report?: unknown
   error_code?: string
   error_message?: string
@@ -622,6 +641,35 @@ export function transitionAffiliateV2Job(
       'Job hanya bisa terkirim bila file final yang lolos QA tercatat.',
     )
   }
+  // Urutan finishing SEBELUM QA dikunci (Fase 2 Paket 4, prinsip
+  // terkunci 11): masuk QA wajib membawa file final hasil finishing,
+  // dan file terkirim harus file final yang sama persis — tidak ada
+  // transformasi/penggantian file sesudah QA tanpa QA ulang.
+  if (to === 'qa' && !(patch.final_file_url ?? row.final_file_url)) {
+    throw new AffiliateV2JobsError(
+      400,
+      'FINAL_FILE_REQUIRED',
+      'Job hanya bisa masuk QA bila file final hasil finishing tercatat.',
+    )
+  }
+  if (
+    to === 'delivered' &&
+    row.final_file_url &&
+    (patch.result_url ?? row.result_url) !== row.final_file_url
+  ) {
+    throw new AffiliateV2JobsError(
+      409,
+      'FILE_FINAL_BERUBAH_SESUDAH_QA',
+      'File terkirim harus file final yang sama dengan yang diperiksa QA.',
+    )
+  }
+  if (patch.final_file_url && to !== 'qa') {
+    throw new AffiliateV2JobsError(
+      409,
+      'FINAL_FILE_HANYA_SAAT_QA',
+      'File final hanya dicatat pada transisi finishing ke QA.',
+    )
+  }
   if (to === 'retrying' && row.attempt_count >= AFFILIATE_V2_JOB_MAX_ATTEMPTS) {
     throw new AffiliateV2JobsError(
       409,
@@ -662,6 +710,16 @@ export function transitionAffiliateV2Job(
            SET status = ?,
                attempt_count = attempt_count + ?,
                result_url = COALESCE(?, result_url),
+               final_file_url = CASE WHEN ? = 'generating' THEN ''
+                                     ELSE COALESCE(?, final_file_url) END,
+               final_file_key = CASE WHEN ? = 'generating' THEN ''
+                                     ELSE COALESCE(?, final_file_key) END,
+               final_file_json = CASE WHEN ? = 'generating' THEN '{}'
+                                      ELSE COALESCE(?, final_file_json) END,
+               finishing_idempotency_key = CASE WHEN ? = 'generating' THEN NULL
+                                                ELSE finishing_idempotency_key END,
+               finishing_started_at = CASE WHEN ? = 'generating' THEN NULL
+                                           ELSE finishing_started_at END,
                qa_report_json = COALESCE(?, qa_report_json),
                error_code = COALESCE(?, error_code),
                error_message = COALESCE(?, error_message),
@@ -675,6 +733,14 @@ export function transitionAffiliateV2Job(
         to,
         to === 'generating' ? 1 : 0,
         patch.result_url ?? null,
+        to,
+        patch.final_file_url ?? null,
+        to,
+        patch.final_file_key ?? null,
+        to,
+        patch.final_file === undefined ? null : JSON.stringify(patch.final_file),
+        to,
+        to,
         patch.qa_report === undefined ? null : JSON.stringify(patch.qa_report),
         patch.error_code ?? null,
         patch.error_message ?? null,
