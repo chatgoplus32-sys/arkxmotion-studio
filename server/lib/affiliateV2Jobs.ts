@@ -171,6 +171,9 @@ export interface AffiliateV2Job {
   validator_report: unknown
   attempt_count: number
   charge_usage_id: number | null
+  charge_amount: number
+  charge_idempotency_key: string | null
+  refund_amount: number
   refund_idempotency_key: string | null
   refunded_at: string | null
   result_url: string
@@ -232,6 +235,9 @@ interface JobRow {
   validator_report_json: string
   attempt_count: number
   charge_usage_id: number | null
+  charge_amount: number
+  charge_idempotency_key: string | null
+  refund_amount: number
   refund_idempotency_key: string | null
   refunded_at: string | null
   result_url: string
@@ -273,6 +279,9 @@ function toJob(row: JobRow): AffiliateV2Job {
     validator_report: parseJson(row.validator_report_json, {}),
     attempt_count: row.attempt_count,
     charge_usage_id: row.charge_usage_id,
+    charge_amount: row.charge_amount ?? 0,
+    charge_idempotency_key: row.charge_idempotency_key ?? null,
+    refund_amount: row.refund_amount ?? 0,
     refund_idempotency_key: row.refund_idempotency_key,
     refunded_at: row.refunded_at,
     result_url: row.result_url,
@@ -571,6 +580,8 @@ export interface AffiliateV2JobTransitionPatch {
   error_code?: string
   error_message?: string
   charge_usage_id?: number
+  charge_amount?: number
+  charge_idempotency_key?: string
   /** Id upstream untuk baris attempt yang lahir saat masuk generating. */
   upstream_job_id?: string
   upstream_account_id?: string
@@ -655,6 +666,8 @@ export function transitionAffiliateV2Job(
                error_code = COALESCE(?, error_code),
                error_message = COALESCE(?, error_message),
                charge_usage_id = COALESCE(?, charge_usage_id),
+               charge_amount = COALESCE(?, charge_amount),
+               charge_idempotency_key = COALESCE(?, charge_idempotency_key),
                updated_at = CURRENT_TIMESTAMP
          WHERE id = ? AND user_id = ?`,
       )
@@ -666,6 +679,8 @@ export function transitionAffiliateV2Job(
         patch.error_code ?? null,
         patch.error_message ?? null,
         patch.charge_usage_id ?? null,
+        patch.charge_amount ?? null,
+        patch.charge_idempotency_key ?? null,
         jobId,
         userId,
       )
@@ -791,6 +806,7 @@ export function recordAffiliateV2JobRefund(
   jobId: number,
   refundIdempotencyKey: string,
   database: Database.Database = db,
+  refundAmount = 0,
 ): AffiliateV2RefundResult {
   ensureAffiliateV2Schema(database)
   if (!refundIdempotencyKey.trim()) {
@@ -826,11 +842,12 @@ export function recordAffiliateV2JobRefund(
       .prepare(
         `UPDATE affiliate_v2_job
            SET status = 'refunded', refund_idempotency_key = ?,
+               refund_amount = ?,
                refunded_at = CURRENT_TIMESTAMP,
                updated_at = CURRENT_TIMESTAMP
          WHERE id = ? AND user_id = ? AND status = 'failed_terminal'`,
       )
-      .run(refundIdempotencyKey, jobId, userId)
+      .run(refundIdempotencyKey, refundAmount, jobId, userId)
     refreshBatchCounters(database, row.batch_id)
   })
   try {

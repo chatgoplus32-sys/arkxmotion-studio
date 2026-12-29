@@ -126,6 +126,9 @@ export function ensureAffiliateV2Schema(database: Database.Database = db): void 
       attempt_count INTEGER NOT NULL DEFAULT 0
         CHECK(attempt_count >= 0 AND attempt_count <= 3),
       charge_usage_id INTEGER,
+      charge_amount INTEGER NOT NULL DEFAULT 0,
+      charge_idempotency_key TEXT,
+      refund_amount INTEGER NOT NULL DEFAULT 0,
       refund_idempotency_key TEXT UNIQUE,
       refunded_at DATETIME,
       result_url TEXT NOT NULL DEFAULT '',
@@ -162,6 +165,26 @@ export function ensureAffiliateV2Schema(database: Database.Database = db): void 
       ON affiliate_v2_attempt(job_id);
     CREATE INDEX IF NOT EXISTS idx_affiliate_v2_attempt_user
       ON affiliate_v2_attempt(user_id);
+  `)
+  // Kolom billing Fase 2 Paket 3 untuk tabel yang sudah tercipta sebelum
+  // paket ini: aditif di namespace V2 saja, dijalankan ulang no-op.
+  const kolomJob = database
+    .prepare("PRAGMA table_info(affiliate_v2_job)")
+    .all() as { name: string }[]
+  const punya = new Set(kolomJob.map((kolom) => kolom.name))
+  if (!punya.has('charge_amount')) {
+    database.exec('ALTER TABLE affiliate_v2_job ADD COLUMN charge_amount INTEGER NOT NULL DEFAULT 0')
+  }
+  if (!punya.has('charge_idempotency_key')) {
+    database.exec('ALTER TABLE affiliate_v2_job ADD COLUMN charge_idempotency_key TEXT')
+  }
+  if (!punya.has('refund_amount')) {
+    database.exec('ALTER TABLE affiliate_v2_job ADD COLUMN refund_amount INTEGER NOT NULL DEFAULT 0')
+  }
+  database.exec(`
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_affiliate_v2_job_charge_key
+      ON affiliate_v2_job(charge_idempotency_key)
+      WHERE charge_idempotency_key IS NOT NULL;
   `)
   if (database === db) sudahDibuat = true
 }
