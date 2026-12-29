@@ -32,6 +32,15 @@ import {
   submitBatchV2,
   ubahCampaignV2,
 } from '../lib/affiliateV2CampaignBatch.js'
+import {
+  AffiliateV2PilotError,
+  batalkanSisaBatchSesudahPilotGagalAffiliateV2,
+  buatPratinjauKarakterAffiliateV2,
+  lanjutkanBatchSesudahPilotGagalAffiliateV2,
+  setujuiPratinjauKarakterAffiliateV2,
+  tolakPratinjauKarakterAffiliateV2,
+} from '../lib/affiliateV2Pilot.js'
+import { ringkasanEkonomiRetryAffiliateV2 } from '../lib/affiliateV2Retry.js'
 
 const router = Router()
 
@@ -53,6 +62,9 @@ router.get('/status', (_req, res) => {
 function tanganiGalat(res: Response, err: unknown) {
   if (err instanceof AffiliateV2TruthSheetError) {
     return res.status(err.status).json({ ok: false, error: err.message, code: err.code, fields: err.fields })
+  }
+  if (err instanceof AffiliateV2PilotError) {
+    return res.status(err.status).json({ ok: false, error: err.message, code: err.code })
   }
   if (err instanceof AffiliateV2CampaignBatchError) {
     return res.status(err.status).json({
@@ -196,6 +208,80 @@ router.post('/batch/:batchId/cancel', (req: AuthRequest, res) => {
 router.post('/job/:jobId/cancel', (req: AuthRequest, res) => {
   try {
     return res.json({ ok: true, job: batalkanJobV2(req.user!.id, req.params.jobId) })
+  } catch (err) {
+    return tanganiGalat(res, err)
+  }
+})
+
+
+// ─── Pratinjau karakter dan pilot (Fase 2 Paket 6) ────────────────────────
+// Pembuatan pratinjau AI belum disambungkan adaptornya: route menjawab
+// jujur 503 dari layanan, bukan gambar karangan. Persetujuan/penolakan
+// dan keputusan pilot bekerja di belakang gerbang flag yang sama.
+router.post('/campaign/:campaignId/character-preview', async (req: AuthRequest, res) => {
+  try {
+    const campaign = await buatPratinjauKarakterAffiliateV2(
+      req.user!.id,
+      Number(req.params.campaignId),
+    )
+    return res.json({ ok: true, campaign })
+  } catch (err) {
+    return tanganiGalat(res, err)
+  }
+})
+
+router.post('/campaign/:campaignId/character-preview/approve', (req: AuthRequest, res) => {
+  try {
+    const campaign = setujuiPratinjauKarakterAffiliateV2(
+      req.user!.id,
+      Number(req.params.campaignId),
+    )
+    return res.json({ ok: true, campaign })
+  } catch (err) {
+    return tanganiGalat(res, err)
+  }
+})
+
+router.post('/campaign/:campaignId/character-preview/reject', (req: AuthRequest, res) => {
+  try {
+    const campaign = tolakPratinjauKarakterAffiliateV2(req.user!.id, Number(req.params.campaignId))
+    return res.json({ ok: true, campaign })
+  } catch (err) {
+    return tanganiGalat(res, err)
+  }
+})
+
+router.post('/batch/:batchId/pilot/continue', (req: AuthRequest, res) => {
+  try {
+    const batch = lanjutkanBatchSesudahPilotGagalAffiliateV2(
+      req.user!.id,
+      Number(req.params.batchId),
+    )
+    return res.json({ ok: true, batch })
+  } catch (err) {
+    return tanganiGalat(res, err)
+  }
+})
+
+router.post('/batch/:batchId/pilot/cancel', (req: AuthRequest, res) => {
+  try {
+    const batch = batalkanSisaBatchSesudahPilotGagalAffiliateV2(
+      req.user!.id,
+      Number(req.params.batchId),
+    )
+    return res.json({ ok: true, batch })
+  } catch (err) {
+    return tanganiGalat(res, err)
+  }
+})
+
+router.get('/batch/:batchId/metrics', (req: AuthRequest, res) => {
+  try {
+    ambilBatchV2(req.user!.id, req.params.batchId)
+    return res.json({
+      ok: true,
+      metrics: ringkasanEkonomiRetryAffiliateV2(req.user!.id, Number(req.params.batchId)),
+    })
   } catch (err) {
     return tanganiGalat(res, err)
   }

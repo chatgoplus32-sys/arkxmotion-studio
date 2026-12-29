@@ -20,8 +20,9 @@
 // Kegagalan finishing terklasifikasi (kode + tindakan saran untuk retry
 // terklasifikasi Paket 6) dan pada paket ini berakhir gagal terminal
 // dengan refund idempoten Paket 3 — saldo tidak ditahan menunggu klik
-// user seperti perilaku lama. Retry penuh belum dikarang di sini;
-// klasifikasi `tindakan_saran` adalah bahan Paket 6.
+// user seperti perilaku lama. Penangan retry Paket 6 dari worker boleh
+// mengintersepsi klasifikasi `tindakan_saran` menjadi retrying; tanpa
+// penangan perilaku terminal Paket 4 dipertahankan.
 //
 // Adaptor nyata belum disambungkan ke worker produksi dan gerbang
 // kepatuhan belum lulus: layanan ini hanya berjalan bila adaptor
@@ -190,16 +191,43 @@ export interface AffiliateV2FinishingOptions {
   aiLabelRequired?: boolean
   /** Subtitle terbakar hanya bila dipilih user. */
   subtitleDipilih?: boolean
+  /**
+   * Penangan retry terklasifikasi Paket 6 (disuntikkan worker). Tanpa
+   * ini perilaku Paket 4 dipertahankan: gagal terminal + refund.
+   */
+  tanganiKegagalan?: (
+    info: AffiliateV2FinishingFailureInfo,
+  ) => AffiliateV2FinishingFailureDecision | Promise<AffiliateV2FinishingFailureDecision>
   now?: () => Date
   log?: (message: string) => void
 }
 
 export interface AffiliateV2FinishingResult {
   job: AffiliateV2Job
-  outcome: 'qa' | 'failed_terminal' | 'sudah_selesai' | 'diklaim_proses_lain'
+  outcome: 'qa' | 'failed_terminal' | 'retrying' | 'sudah_selesai' | 'diklaim_proses_lain'
   classification?: AffiliateV2FinishingClassification
   suggestedAction?: AffiliateV2FinishingSuggestedAction
 }
+
+/** Info kegagalan finishing untuk penangan retry Paket 6. */
+export interface AffiliateV2FinishingFailureInfo {
+  userId: number
+  jobId: number
+  job: AffiliateV2Job
+  classification: AffiliateV2FinishingClassification
+  suggestedAction: AffiliateV2FinishingSuggestedAction
+  code: string
+  message: string
+}
+
+export type AffiliateV2FinishingFailureDecision =
+  | { aksi: 'terminal' }
+  | {
+      aksi: 'retry'
+      target: 'queued' | 'finishing' | 'qa'
+      retry: Record<string, unknown>
+      retryNotBefore: string | null
+    }
 
 export function kunciFinishingAffiliateV2(jobId: number, attemptNumber: number): string {
   return `affiliate-v2-finishing:${jobId}:${attemptNumber}`
@@ -510,9 +538,6 @@ export async function jalankanFinishingAffiliateV2(
             'finishing_simpan_gagal',
           )
     const tindakan = TINDAKAN_SARAN[gagal.classification]
-    // Terklasifikasi, tidak menggantung, saldo tidak ditahan: gagal
-    // terminal + refund idempoten Paket 3. Paket 6 nanti boleh
-    // mengintersepsi klasifikasi ini menjadi retry sebelum terminal.
     try {
       finishAffiliateV2Attempt(
         userId,
@@ -521,8 +546,58 @@ export async function jalankanFinishingAffiliateV2(
         database,
       )
     } catch {
-      // Attempt belum lahir/tertutup: status terminal tetap dicatat.
+      // Attempt belum lahir/tertutup: status berikutnya tetap dicatat.
     }
+    // Retry terklasifikasi Paket 6: penangan worker boleh mengintersepsi
+    // kegagalan ini menjadi retrying (tanpa refund, tanpa charge ulang).
+    // Tanpa penangan atau keputusan terminal: perilaku Paket 4.
+    if (options.tanganiKegagalan) {
+      const keputusan = await options.tanganiKegagalan({
+        userId,
+        jobId,
+        job: getAffiliateV2Job(userId, jobId, database) ?? job,
+        classification: gagal.classification,
+        suggestedAction: tindakan,
+        code: gagal.code,
+        message: gagal.message,
+      })
+      if (keputusan.aksi === 'retry') {
+        const retrying = transitionAffiliateV2Job(
+          userId,
+          jobId,
+          'retrying',
+          {
+            error_code: gagal.code,
+            error_message: gagal.message,
+            retry_target: keputusan.target,
+            retry_not_before: keputusan.retryNotBefore,
+            retry: keputusan.retry,
+            qa_report: {
+              tahap: 'finishing_gagal_retry',
+              // Catatan raw upstream dipertahankan: ulang finishing
+              // mengunduh raw yang sama tanpa generate ulang.
+              upstream_job_id: ctx.upstreamJobId,
+              upstream_account_id: ctx.upstreamAccountId,
+              upstream_result_url: ctx.upstreamResultUrl,
+              klasifikasi: gagal.classification,
+              tindakan_saran: tindakan,
+              finishing_version: config.version,
+              durasi_tahap_ms: durasiTahapMs,
+              durasi_finishing_ms: Math.max(0, now().getTime() - tMulai),
+            },
+          },
+          database,
+        )
+        return {
+          job: retrying,
+          outcome: 'retrying',
+          classification: gagal.classification,
+          suggestedAction: tindakan,
+        }
+      }
+    }
+    // Terklasifikasi, tidak menggantung, saldo tidak ditahan: gagal
+    // terminal + refund idempoten Paket 3.
     const terminal = transitionAffiliateV2Job(
       userId,
       jobId,

@@ -461,6 +461,16 @@ function campaignSiapSubmit(database: Database.Database, role = 'user') {
     database,
   )
   confirmAffiliateV2TruthSheet(userId, campaign.id, { photo_rights_confirmed: true }, database)
+  // Paket 6: pratinjau karakter disetujui sebelum submit batch.
+  database
+    .prepare(
+      `UPDATE affiliate_v2_campaign
+          SET character_preview_url = 'https://contoh.test/karakter.jpg',
+              character_preview_status = 'disetujui',
+              character_approved_at = CURRENT_TIMESTAMP
+        WHERE id = ?`,
+    )
+    .run(campaign.id)
   return { userId, campaignId: campaign.id }
 }
 

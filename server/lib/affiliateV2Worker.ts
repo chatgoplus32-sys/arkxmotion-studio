@@ -19,7 +19,10 @@
 // job berhenti di `finishing` seperti sebelumnya. QA Paket 5 berjalan
 // atas file final bila adaptor QA disuntikkan: lolos delivered, gagal
 // terklasifikasi terminal + refund; tanpa adaptor QA job berhenti di
-// `qa`. Retry terklasifikasi (Paket 6) belum ada.
+// `qa`. Retry terklasifikasi Paket 6 menyala bawaan di worker ini:
+// gagal jelas/finishing/QA diulang sesuai klasifikasi maksimal 3 attempt
+// generate tanpa charge ulang, ekor tunggal dibisukan lalu QA ulang,
+// pilot menahan sisa batch; ambigu tetap terminal tanpa submit ulang.
 // Generate upstream masuk lewat adaptor yang bisa di-mock; adaptor nyata
 // ke session pool belum disambungkan karena gerbang kepatuhan belum
 // dilewati dan finishing/QA belum ada — worker produksi tanpa
@@ -58,6 +61,17 @@ import {
   type AffiliateV2QaAdapter,
   type AffiliateV2QaOptions,
 } from './affiliateV2Qa.js'
+import {
+  buatPenanganRetryFinishingAffiliateV2,
+  buatPenanganRetryQaAffiliateV2,
+  catatanRetryAffiliateV2,
+  catatMetrikAttemptAffiliateV2,
+  putuskanRetryAffiliateV2,
+  retryNotBeforeAffiliateV2,
+  type AffiliateV2RetryConfig,
+  type AffiliateV2TailMuteAdapter,
+} from './affiliateV2Retry.js'
+import { sapuKeadaanPilotAffiliateV2 } from './affiliateV2Pilot.js'
 
 /**
  * Konfigurasi worker berversi. Angka-angkanya BELUM final dan bukan
@@ -100,6 +114,10 @@ export interface AffiliateV2UpstreamContext {
   /** Id job upstream percobaan ini bila sudah tercatat (jalur resume). */
   upstreamJobId: string
   upstreamAccountId: string
+  /** Catatan retry Paket 6 attempt sebelumnya; null pada attempt pertama. */
+  retry: Record<string, unknown> | null
+  /** Lane attempt sebelumnya yang wajib dihindari (429/ditolak provider). */
+  excludeUpstreamAccountIds: string[]
 }
 
 export interface AffiliateV2UpstreamResult {
@@ -108,6 +126,8 @@ export interface AffiliateV2UpstreamResult {
   upstreamAccountId: string
   /** URL hasil mentah upstream; BUKAN file final, finishing Paket 4 yang mengolah. */
   resultUrl: string
+  /** Biaya provider attempt ini bila adaptor melaporkannya. */
+  biayaProvider?: number | null
 }
 
 /**
@@ -134,10 +154,13 @@ export interface AffiliateV2UpstreamAdapter {
 export class AffiliateV2UpstreamError extends Error {
   code: string
   ambiguous: boolean
-  constructor(code: string, message: string, ambiguous = false) {
+  /** Lane/session yang gagal, bila adaptor mengetahuinya (429/ditolak). */
+  upstreamAccountId: string
+  constructor(code: string, message: string, ambiguous = false, upstreamAccountId = '') {
     super(message)
     this.code = code
     this.ambiguous = ambiguous
+    this.upstreamAccountId = upstreamAccountId
   }
 }
 
@@ -158,7 +181,7 @@ export interface AffiliateV2WorkerOptions {
   finishingAdapter?: AffiliateV2FinishingAdapter
   finishingOptions?: Omit<
     AffiliateV2FinishingOptions,
-    'database' | 'adapter' | 'wallet' | 'now' | 'log'
+    'database' | 'adapter' | 'wallet' | 'now' | 'log' | 'tanganiKegagalan'
   >
   /**
    * Adaptor QA Paket 5. Tanpa ini job berhenti di `qa` (perilaku
@@ -166,7 +189,19 @@ export interface AffiliateV2WorkerOptions {
    * kepatuhan belum lulus.
    */
   qaAdapter?: AffiliateV2QaAdapter
-  qaOptions?: Omit<AffiliateV2QaOptions, 'database' | 'adapter' | 'wallet' | 'now' | 'log'>
+  qaOptions?: Omit<
+    AffiliateV2QaOptions,
+    'database' | 'adapter' | 'wallet' | 'now' | 'log' | 'tanganiKegagalan'
+  >
+  /**
+   * Retry terklasifikasi Paket 6. Bawaan menyala: kegagalan upstream
+   * tidak ambigu, finishing, dan QA diulang sesuai klasifikasi maksimal
+   * 3 attempt generate tanpa charge ulang. Adaptor bisukan ekor
+   * mockable; tanpa itu ekor tunggal jatuh ke generate ulang.
+   */
+  retry?: boolean
+  retryConfig?: Partial<AffiliateV2RetryConfig>
+  tailMuteAdapter?: AffiliateV2TailMuteAdapter
   now?: () => Date
   log?: (message: string) => void
 }
@@ -185,6 +220,8 @@ export interface AffiliateV2WorkerTickResult {
   qaDelivered: number
   /** Job QA tertunda yang dipulihkan tick ini (restart). */
   qaRecovered: number
+  /** Job yang masuk retry terklasifikasi pada tick ini (Paket 6). */
+  retrying: number
   breakerStyles: AffiliateV2Style[]
 }
 
@@ -209,6 +246,24 @@ export function createAffiliateV2Worker(options: AffiliateV2WorkerOptions = {}) 
   const now = options.now ?? (() => new Date())
   const log = options.log ?? ((message: string) => console.log(message))
   const adapter = options.adapter
+  const retryAktif = options.retry !== false
+  const penanganRetryFinishing = retryAktif
+    ? buatPenanganRetryFinishingAffiliateV2({
+        database,
+        config: options.retryConfig,
+        now,
+        log,
+      })
+    : undefined
+  const penanganRetryQa = retryAktif
+    ? buatPenanganRetryQaAffiliateV2({
+        database,
+        config: options.retryConfig,
+        tailMuteAdapter: options.tailMuteAdapter,
+        now,
+        log,
+      })
+    : undefined
   const inFlight = new Set<number>()
   let timer: ReturnType<typeof setInterval> | null = null
   let ticking = false
@@ -291,6 +346,11 @@ export function createAffiliateV2Worker(options: AffiliateV2WorkerOptions = {}) 
               AND c.style_key IN (${placeholders})
               AND j.status = 'queued'
               AND j.charge_idempotency_key IS NOT NULL
+              AND (j.retry_not_before IS NULL OR j.retry_not_before <= CURRENT_TIMESTAMP)
+              -- Pilot Paket 6: sisa batch induk ditahan sampai pilot
+              -- delivered atau keputusan user; job pilot sendiri jalan.
+              AND NOT (b.is_pilot = 0 AND b.pilot_state IN
+                ('menunggu_pilot', 'pilot_gagal_menunggu_keputusan'))
             ORDER BY b.created_at, b.id, j.video_index
             LIMIT 1`,
         )
@@ -381,12 +441,17 @@ export function createAffiliateV2Worker(options: AffiliateV2WorkerOptions = {}) 
     code: string,
     message: string,
     klasifikasi: string,
+    upstreamAccountId = '',
   ): void {
     try {
       finishAffiliateV2Attempt(
         candidate.user_id,
         candidate.id,
-        { qa_classification: klasifikasi, retry_reason: code },
+        {
+          qa_classification: klasifikasi,
+          retry_reason: code,
+          upstream_account_id: upstreamAccountId,
+        },
         database,
       )
     } catch {
@@ -418,46 +483,104 @@ export function createAffiliateV2Worker(options: AffiliateV2WorkerOptions = {}) 
   async function jalankanQa(
     userId: number,
     jobId: number,
-  ): Promise<'delivered' | 'failed_terminal' | 'qa'> {
+  ): Promise<'delivered' | 'failed_terminal' | 'qa' | 'retrying'> {
     if (!options.qaAdapter) return 'qa'
-    const hasil = await jalankanQaAffiliateV2(userId, jobId, {
-      ...options.qaOptions,
-      database,
-      adapter: options.qaAdapter,
-      wallet: options.wallet,
-      now,
-      log,
-    })
-    if (hasil.outcome === 'delivered') return 'delivered'
-    if (hasil.outcome === 'failed_terminal') return 'failed_terminal'
-    return 'qa'
+    // Loop retry QA/bisukan ekor terbatas penghitung Paket 6; retry
+    // generate berhenti di retrying dan diambil tick berikutnya.
+    for (;;) {
+      const hasil = await jalankanQaAffiliateV2(userId, jobId, {
+        ...options.qaOptions,
+        database,
+        adapter: options.qaAdapter,
+        wallet: options.wallet,
+        tanganiKegagalan: penanganRetryQa,
+        now,
+        log,
+      })
+      if (hasil.outcome === 'delivered') {
+        catatMetrikAttemptAffiliateV2(
+          userId,
+          jobId,
+          { tahap: 'delivered', klasifikasi: 'qa_lolos' },
+          database,
+          now,
+        )
+        return 'delivered'
+      }
+      if (hasil.outcome === 'failed_terminal') return 'failed_terminal'
+      if (hasil.outcome === 'retrying') {
+        const job = getAffiliateV2Job(userId, jobId, database)!
+        if (job.retry_target === 'qa') {
+          // Ulang QA / QA ulang file bisukan ekor: pasang file final
+          // (berubah bila bisukan) lalu nilai lagi dalam tick ini.
+          transitionAffiliateV2Job(
+            userId,
+            jobId,
+            'qa',
+            hasil.retryFinalFile
+              ? {
+                  final_file_url: hasil.retryFinalFile.url,
+                  final_file_key: hasil.retryFinalFile.key,
+                  final_file: hasil.retryFinalFile.file,
+                }
+              : {},
+            database,
+          )
+          continue
+        }
+        return 'retrying'
+      }
+      return 'qa'
+    }
   }
 
   async function jalankanFinishing(
     userId: number,
     jobId: number,
-  ): Promise<'qa' | 'delivered' | 'failed_terminal' | 'finishing'> {
+  ): Promise<'qa' | 'delivered' | 'failed_terminal' | 'finishing' | 'retrying'> {
     if (!options.finishingAdapter) return 'finishing'
-    const hasil = await jalankanFinishingAffiliateV2(userId, jobId, {
-      ...options.finishingOptions,
-      database,
-      adapter: options.finishingAdapter,
-      wallet: options.wallet,
-      now,
-      log,
-    })
-    if (hasil.outcome === 'qa') return jalankanQa(userId, jobId)
-    if (hasil.outcome === 'failed_terminal') return 'failed_terminal'
-    return 'finishing'
+    // Loop ulang finishing terbatas penghitung Paket 6 tanpa attempt baru.
+    for (;;) {
+      const hasil = await jalankanFinishingAffiliateV2(userId, jobId, {
+        ...options.finishingOptions,
+        database,
+        adapter: options.finishingAdapter,
+        wallet: options.wallet,
+        tanganiKegagalan: penanganRetryFinishing,
+        now,
+        log,
+      })
+      if (hasil.outcome === 'qa') return jalankanQa(userId, jobId)
+      if (hasil.outcome === 'failed_terminal') return 'failed_terminal'
+      if (hasil.outcome === 'retrying') {
+        const job = getAffiliateV2Job(userId, jobId, database)!
+        if (job.retry_target === 'finishing') {
+          transitionAffiliateV2Job(userId, jobId, 'finishing', {}, database)
+          continue
+        }
+        return 'retrying'
+      }
+      return 'finishing'
+    }
   }
 
   async function jalankanJob(
     candidate: CandidateRow,
-  ): Promise<'finishing' | 'qa' | 'delivered' | 'failed_terminal'> {
+  ): Promise<'finishing' | 'qa' | 'delivered' | 'failed_terminal' | 'retrying'> {
     inFlight.add(candidate.id)
     try {
       // Transisi queued -> generating + attempt sudah lahir di klaim atomik.
       const job = getAffiliateV2Job(candidate.user_id, candidate.id, database)!
+      const attemptSebelumnya = database
+        .prepare(
+          `SELECT upstream_account_id FROM affiliate_v2_attempt
+            WHERE job_id = ? AND attempt_number < ? AND upstream_account_id != ''
+            ORDER BY attempt_number DESC LIMIT 1`,
+        )
+        .get(candidate.id, job.attempt_count) as
+        | { upstream_account_id: string }
+        | undefined
+      const tGenerate = now().getTime()
       try {
         const hasil = await panggilAdaptor(
           {
@@ -466,10 +589,29 @@ export function createAffiliateV2Worker(options: AffiliateV2WorkerOptions = {}) 
             attemptNumber: job.attempt_count,
             upstreamJobId: '',
             upstreamAccountId: '',
+            retry:
+              job.attempt_count > 1 && Object.keys(job.retry).length > 0 ? job.retry : null,
+            excludeUpstreamAccountIds:
+              job.attempt_count > 1 && attemptSebelumnya
+                ? [attemptSebelumnya.upstream_account_id]
+                : [],
           },
           'generate',
         )
         selesaikanGenerate(candidate, hasil!)
+        catatMetrikAttemptAffiliateV2(
+          candidate.user_id,
+          candidate.id,
+          {
+            tahap: 'generate',
+            klasifikasi: 'generate_selesai_menunggu_finishing',
+            durasi_ms: Math.max(0, now().getTime() - tGenerate),
+            biaya: hasil!.biayaProvider ?? null,
+            lane: hasil!.upstreamAccountId,
+          },
+          database,
+          now,
+        )
         return jalankanFinishing(candidate.user_id, candidate.id)
       } catch (error) {
         const upstream =
@@ -479,12 +621,78 @@ export function createAffiliateV2Worker(options: AffiliateV2WorkerOptions = {}) 
                 'UPSTREAM_GAGAL',
                 error instanceof Error ? error.message : 'Generate upstream gagal.',
               )
-        gagalkanTerminal(
-          candidate,
-          upstream.code,
-          upstream.message,
-          upstream.ambiguous ? 'upstream_ambigu' : 'upstream_gagal',
+        const klasifikasi = upstream.ambiguous ? 'upstream_ambigu' : 'upstream_gagal'
+        // Ambigu (timeout/5xx submit): job mungkin sudah terbentuk di
+        // upstream, TIDAK disubmit ulang — terminal. Gagal jelas
+        // (termasuk 429/ditolak): generate ulang pindah lane, charge sama.
+        const keputusan = retryAktif
+          ? putuskanRetryAffiliateV2({
+              sumber: 'upstream',
+              klasifikasi,
+              tindakanSaran: upstream.ambiguous ? 'terminal' : 'generate_ulang',
+              attemptCount: job.attempt_count,
+              finishingRetryCount: job.finishing_retry_count,
+              qaRetryCount: job.qa_retry_count,
+              tailMuteCount: job.tail_mute_count,
+              config: options.retryConfig,
+            })
+          : null
+        catatMetrikAttemptAffiliateV2(
+          candidate.user_id,
+          candidate.id,
+          {
+            tahap: 'generate',
+            klasifikasi,
+            tindakan: keputusan?.aksi ?? 'terminal',
+            durasi_ms: Math.max(0, now().getTime() - tGenerate),
+          },
+          database,
+          now,
         )
+        if (keputusan && keputusan.aksi === 'generate_ulang' && keputusan.target) {
+          try {
+            finishAffiliateV2Attempt(
+              candidate.user_id,
+              candidate.id,
+              {
+                qa_classification: klasifikasi,
+                retry_reason: upstream.code,
+                upstream_account_id: upstream.upstreamAccountId,
+              },
+              database,
+            )
+          } catch {
+            // Status retrying tetap dicatat di bawah.
+          }
+          transitionAffiliateV2Job(
+            candidate.user_id,
+            candidate.id,
+            'retrying',
+            {
+              error_code: upstream.code,
+              error_message: upstream.message,
+              retry_target: keputusan.target,
+              retry_not_before: retryNotBeforeAffiliateV2(
+                keputusan,
+                options.retryConfig,
+                now,
+              ),
+              retry: {
+                ...catatanRetryAffiliateV2(keputusan, {
+                  sumber: 'upstream',
+                  klasifikasi,
+                  kode: upstream.code,
+                }),
+                pindah_lane: /429|DITOLAK|REJECT|RATE/i.test(
+                  `${upstream.code} ${upstream.message}`,
+                ),
+              },
+            },
+            database,
+          )
+          return 'retrying'
+        }
+        gagalkanTerminal(candidate, upstream.code, upstream.message, klasifikasi, upstream.upstreamAccountId)
         return 'failed_terminal'
       }
     } finally {
@@ -505,15 +713,26 @@ export function createAffiliateV2Worker(options: AffiliateV2WorkerOptions = {}) 
     const retrying = database
       .prepare(
         `SELECT j.id AS id, j.user_id AS user_id, j.attempt_count AS percobaan,
+                j.retry_target AS target, j.retry_not_before AS tidak_sebelum,
                 c.style_key AS style_key
            FROM affiliate_v2_job j
            JOIN affiliate_v2_batch b ON b.id = j.batch_id
            JOIN affiliate_v2_campaign c ON c.id = b.campaign_id
           WHERE j.status = 'retrying'`,
       )
-      .all() as (CandidateRow & { percobaan: number })[]
+      .all() as (CandidateRow & {
+      percobaan: number
+      target: string | null
+      tidak_sebelum: string | null
+    })[]
     for (const row of retrying) {
-      if (row.percobaan >= 3) {
+      if (row.tidak_sebelum && parseDbTime(row.tidak_sebelum) > now().getTime()) {
+        continue // backoff retry generate belum lewat; tidak menggantung
+      }
+      if (row.target === 'finishing' || row.target === 'qa') {
+        // Retry tahap: kembali ke tahap itu, attempt tidak bertambah.
+        transitionAffiliateV2Job(row.user_id, row.id, row.target, {}, database)
+      } else if (row.percobaan >= 3) {
         gagalkanTerminal(
           row,
           'PERCOBAAN_HABIS',
@@ -559,6 +778,8 @@ export function createAffiliateV2Worker(options: AffiliateV2WorkerOptions = {}) 
               attemptNumber: job.attempt_count,
               upstreamJobId: attempt.upstream_job_id,
               upstreamAccountId: attempt.upstream_account_id,
+              retry: null,
+              excludeUpstreamAccountIds: [],
             },
             'resume',
           )
@@ -593,6 +814,7 @@ export function createAffiliateV2Worker(options: AffiliateV2WorkerOptions = {}) 
       finishingRecovered: 0,
       qaDelivered: 0,
       qaRecovered: 0,
+      retrying: 0,
       breakerStyles: [],
     }
     if (!enabled) return { ...kosong, skipped: 'flag_mati' }
@@ -604,6 +826,7 @@ export function createAffiliateV2Worker(options: AffiliateV2WorkerOptions = {}) 
     } catch (error) {
       log(`[affiliate-v2] sapu refund gagal: ${(error as Error)?.message || error}`)
     }
+    sapuKeadaanPilotAffiliateV2(database)
     const recovered = await pulihkanMacet()
     // Pemulihan finishing tertunda (restart di tengah finishing): klaim
     // ber-lease di layanan finishing mencegah proses dobel/file dobel.
@@ -612,6 +835,7 @@ export function createAffiliateV2Worker(options: AffiliateV2WorkerOptions = {}) 
     let finishingFailed = 0
     let qaDelivered = 0
     let qaRecovered = 0
+    let retryingCount = 0
     if (options.finishingAdapter) {
       for (const tertunda of daftarFinishingAffiliateV2Tertunda({
         database,
@@ -624,6 +848,7 @@ export function createAffiliateV2Worker(options: AffiliateV2WorkerOptions = {}) 
         if (hasilFinishing === 'qa' || hasilFinishing === 'delivered') finishingToQa += 1
         if (hasilFinishing === 'delivered') qaDelivered += 1
         if (hasilFinishing === 'failed_terminal') finishingFailed += 1
+        if (hasilFinishing === 'retrying') retryingCount += 1
       }
     }
     // Pemulihan QA tertunda (restart di tengah QA): klaim ber-lease di
@@ -639,6 +864,7 @@ export function createAffiliateV2Worker(options: AffiliateV2WorkerOptions = {}) 
         qaRecovered += 1
         if (hasilQa === 'delivered') qaDelivered += 1
         if (hasilQa === 'failed_terminal') finishingFailed += 1
+        if (hasilQa === 'retrying') retryingCount += 1
       }
     }
     if (breakerGlobalTerbuka()) {
@@ -651,6 +877,7 @@ export function createAffiliateV2Worker(options: AffiliateV2WorkerOptions = {}) 
         finishingRecovered,
         qaDelivered,
         qaRecovered,
+        retrying: retryingCount,
         failedTerminal: finishingFailed,
       }
     }
@@ -662,6 +889,7 @@ export function createAffiliateV2Worker(options: AffiliateV2WorkerOptions = {}) 
       claimed.push(candidate)
     }
     const hasil = await Promise.all(claimed.map((candidate) => jalankanJob(candidate)))
+    sapuKeadaanPilotAffiliateV2(database)
     return {
       skipped: null,
       claimed: claimed.length,
@@ -674,6 +902,7 @@ export function createAffiliateV2Worker(options: AffiliateV2WorkerOptions = {}) 
       finishingRecovered,
       qaDelivered: qaDelivered + hasil.filter((h) => h === 'delivered').length,
       qaRecovered,
+      retrying: retryingCount + hasil.filter((h) => h === 'retrying').length,
       breakerStyles: terbuka,
     }
   }

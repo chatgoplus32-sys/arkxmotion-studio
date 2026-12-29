@@ -54,13 +54,22 @@ function buatUser(): number {
 }
 
 function campaignSah(userId: number, extra: Record<string, unknown> = {}) {
-  return buatCampaignV2(userId, {
+  const campaign = buatCampaignV2(userId, {
     name: 'Kemeja Linen',
     platform: 'tiktok',
     style_key: 'review_kamera',
     visible_mode: 'face_product',
     ...extra,
   })
+  // Paket 6: pratinjau karakter disetujui sebelum submit batch.
+  db.prepare(
+    `UPDATE affiliate_v2_campaign
+        SET character_preview_url = 'https://contoh.test/karakter.jpg',
+            character_preview_status = 'disetujui',
+            character_approved_at = CURRENT_TIMESTAMP
+      WHERE id = ?`,
+  ).run(campaign.id)
+  return campaign
 }
 
 function truthSheetTerkonfirmasi(userId: number, campaignId: number) {
