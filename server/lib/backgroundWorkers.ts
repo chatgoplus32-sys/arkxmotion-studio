@@ -28,6 +28,7 @@ import { startQueueWorker } from './queueWorker.js'
 import { startNexabotOrchestrator } from './nexabotOrchestratorWorker.js'
 import { pulihkanShortsJobs, kickQueuedShortsJobs } from './shortsWorker.js'
 import { startAffiliateBulkWorker } from './affiliateBulkWorker.js'
+import { startAffiliateV2Worker } from './affiliateV2Worker.js'
 import { startAnimasiWorker } from './animasiWorker.js'
 import { startSocialPostingWorker } from './socialPosting.js'
 import { startStuckChargeSweeper } from './stuckChargeSweeper.js'
@@ -110,6 +111,10 @@ export function startBackgroundWorkers(): void {
   // harus dilanjutkan di semua environment. Route bulk-start di proses API
   // tidak lagi menendang loop ini; tick worker (30 detik) mengambilnya.
   startAffiliateBulkWorker()
+  // Worker Affiliate Automation V2 (Fase 2 Paket 2): no-op selama flag V2
+  // mati dan selama adaptor upstream belum disambungkan paket berikutnya,
+  // jadi tidak mengambil job dan tidak generate live.
+  startAffiliateV2Worker()
   startAnimasiWorker()
   startSocialPostingWorker()
 
