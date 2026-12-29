@@ -110,16 +110,16 @@ test('katalog: semua entri punya combo harga, parse combo & harga server sinkron
   }
   assert.equal(getUniverseAiPrice('omni_flash_i2v', 't2v', '15 detik', '720p'), 540)
   assert.equal(getUniverseAiPrice('muse_ai', 'image-to-video', '10 detik', '720p'), 180)
-  assert.equal(getUniverseAiPrice('seedance_pro_video', 'image-to-video', '15', '720p'), 21600)
+  assert.equal(getUniverseAiPrice('seedance_pro_video', 'image-to-video', '15', '720p'), 12600)
   // Mode tanpa tabel harga di docs tidak ditawarkan (tidak ada harga dikarang).
   assert.equal(getUniverseAiPrice('seedance_pro_video', 'video-to-video', '15', '720p'), null)
   const combo = universeAiComboKey('seedance_flash_plus', 'image-to-video', '30', '720p')
   assert.deepEqual(parseUniverseAiComboKey(combo), {
-    apiModel: 'seedance_flash_plus', mode: 'image-to-video', duration: '30', resolution: '720p', price: 24750,
+    apiModel: 'seedance_flash_plus', mode: 'image-to-video', duration: '30', resolution: '720p', price: 21600,
   })
   assert.equal(parseUniverseAiComboKey('bukan-combo'), null)
-  assert.equal(UNIVERSEAI_MODEL_PRICES[combo], 24750)
-  assert.equal(providerUnitCharge('universeai', combo), 24750)
+  assert.equal(UNIVERSEAI_MODEL_PRICES[combo], 21600)
+  assert.equal(providerUnitCharge('universeai', combo), 21600)
   assert.ok(PROVIDER_IDS.includes('universeai'))
 })
 
@@ -132,7 +132,7 @@ test('buildUniverseAiPayload: durasi/resolusi dari combo, validasi jumlah foto &
   assert.equal(built.payload.model, 'seedance_pro_video')
   assert.equal(built.payload.duration, '15')
   assert.equal(built.comboKey, 'seedance_pro_video|image-to-video|15|720p')
-  assert.equal(built.price, 21600)
+  assert.equal(built.price, 12600)
   assert.throws(
     () => buildUniverseAiPayload(parsed, { prompt: 'x', imageUrls: [], aspectRatio: '9:16' }),
     /membutuhkan 1-10 foto/,
@@ -413,6 +413,25 @@ test('wallet: deduct per combo, combo asing ditolak, topup terdaftar di QRIS', a
   assert.equal(data.deducted, 180)
   assert.equal(data.balance, 99820)
   assert.ok(data.usage_id > 0)
+
+  // Potongan saldo = harga API developer (bukan web): Kling 4.5 15dtk.
+  const pix = await fetch(`${base}/api/universeai-wallet/deduct`, {
+    method: 'POST', headers,
+    body: JSON.stringify({ model: 'k45_video|text-to-video|15|480p', quantity: 1, batch_id: 'test-batch-kling45' }),
+  })
+  assert.equal(pix.status, 200, await pix.clone().text())
+  const pixData = await pix.json()
+  assert.equal(pixData.deducted, 13140)
+  assert.equal(pixData.balance, 99820 - 13140)
+  // Refund mengembalikan persis jumlah potongan yang sama.
+  const refund = await fetch(`${base}/api/universeai-wallet/refund`, {
+    method: 'POST', headers,
+    body: JSON.stringify({ usage_id: pixData.usage_id }),
+  })
+  assert.equal(refund.status, 200, await refund.clone().text())
+  const refundData = await refund.json()
+  assert.equal(refundData.refunded, 13140)
+  assert.equal(refundData.balance, 99820)
 })
 
 test('relay: tiket combo tidak cocok ditolak; combo cocok diteruskan dengan Idempotency-Key', async () => {
@@ -572,7 +591,7 @@ test('payload musik: suno dengan lirik/instrumental/judul, cover wajib audio', (
     prompt: 'pop akustik ceria tentang liburan', lyrics: '[Verse] pantai cerah',
     instrumental: false, title: 'Liburan di Pantai',
   })
-  assert.equal(built.price, 900)
+  assert.equal(built.price, 2700) // harga API developer 29 Des 2026
   assert.equal(built.comboKey, 'suno_v6|music||')
   assert.equal(built.payload.mode, 'music')
   assert.equal(built.payload.lyrics, '[Verse] pantai cerah')
@@ -777,4 +796,154 @@ test('katalog client & server tidak drift dari spec bersama', () => {
       assert.ok(price.price > 0)
     }
   }
+})
+
+
+
+test('harga API developer UniverseAI 29 Des 2026 (bukan harga web)', () => {
+  // Harga tampil katalog = harga potong wallet (providerUnitCharge) =
+  // harga API developer, untuk combo yang diubah/dicek. Satu sumber
+  // shared/universeaiSpec.ts; tidak ada tabel harga web terpisah.
+  const cekPotong = (apiModel: string, mode: string, duration: string, resolution: string, api: number) => {
+    assert.equal(getUniverseAiPrice(apiModel, mode, duration, resolution), api, `${apiModel} tampil`)
+    const combo = universeAiComboKey(apiModel, mode, duration, resolution)
+    assert.equal(UNIVERSEAI_MODEL_PRICES[combo], api, `${combo} katalog server`)
+    assert.equal(providerUnitCharge('universeai', combo), api, `${combo} potong saldo`)
+  }
+  // Kling 4.5 semua mode/durasi (docs API).
+  for (const mode of ['text-to-video', 'first-end-frame']) {
+    cekPotong('k45_video', mode, '15', '480p', 13140)
+    cekPotong('k45_video', mode, '30', '480p', 20880)
+    cekPotong('k45_video', mode, '45', '480p', 28530)
+  }
+  // Seedance 2.5 Flash Plus / 2.6 Flash / 2.5 Pro / 2.5 Video (docs API).
+  cekPotong('seedance_flash_plus', 'image-to-video', '15', '480p', 10800)
+  cekPotong('seedance_flash_plus', 'image-to-video', '15', '720p', 12600)
+  cekPotong('seedance_flash_plus', 'image-to-video', '30', '480p', 19800)
+  cekPotong('seedance_flash_plus', 'image-to-video', '30', '720p', 21600)
+  for (const mode of ['image-to-video', 'first-end-frame', 'text-to-video']) {
+    cekPotong('seedance26_flash', mode, '15', '720p', 11250)
+    cekPotong('seedance26_flash', mode, '15', '1080p', 18000)
+    cekPotong('seedance26_flash', mode, '30', '720p', 20250)
+    cekPotong('seedance26_flash', mode, '30', '1080p', 33750)
+    cekPotong('seedance_pro_video', mode, '15', '480p', 11700)
+    cekPotong('seedance_pro_video', mode, '15', '720p', 12600)
+    cekPotong('seedance_pro_video', mode, '30', '480p', 21600)
+    cekPotong('seedance_pro_video', mode, '30', '720p', 22500)
+    cekPotong('seedance_video', mode, '15', '480p', 11700)
+    cekPotong('seedance_video', mode, '30', '480p', 21600)
+    // Seedance 2.6 semua combo sudah = API (patch web dibalik).
+    cekPotong('seedance26_video', mode, '15', '720p', 33750)
+    cekPotong('seedance26_video', mode, '30', '720p', 67500)
+    cekPotong('seedance26_video', mode, '15', '1080p', 96300)
+    cekPotong('seedance26_video', mode, '30', '1080p', 191250)
+    cekPotong('seedance26_video', mode, '15', '4k', 148500)
+    cekPotong('seedance26_video', mode, '30', '4k', 297000)
+  }
+  // HappyWAN 4.0 Video Promo (docs API).
+  for (const mode of ['text-to-video', 'image-to-video']) {
+    cekPotong('wan4_promo', mode, '15', 'std', 5400)
+    cekPotong('wan4_promo', mode, '15', 'prime', 6300)
+    cekPotong('wan4_promo', mode, '30', 'std', 9900)
+    cekPotong('wan4_promo', mode, '30', 'prime', 11700)
+    cekPotong('wan4_promo', mode, '45', 'std', 14400)
+    cekPotong('wan4_promo', mode, '45', 'prime', 17100)
+  }
+  // Sudah persis API: Flash/Official/Official 30s mode utama, per detik
+  // HappyWAN 4.0/Video/Video Prime, Prime Spicy 20dtk, Premium Spicy,
+  // Minimax H3 Video, Omni Flash Referens.
+  cekPotong('seedance_pro_30s', 'image-to-video', '15', '480p', 6750)
+  cekPotong('seedance_pro_30s', 'image-to-video', '30', '720p', 13050)
+  cekPotong('seedance_official', 'image-to-video', '15', '480p', 9450)
+  cekPotong('seedance_official', 'image-to-video', '30', '720p', 18450)
+  cekPotong('seedance_cadangan_30s', 'image-to-video', '30', '720p', 18450)
+  cekPotong('happywan', 'text-to-video', '2', '480p', 6930)
+  cekPotong('happywan', 'text-to-video', '15', '720p', 8550 + 1440 * 13)
+  cekPotong('happywan', 'text-to-video', '45', '1080p', 11250 + 2880 * 43)
+  cekPotong('wan4v_std', 'text-to-video', '4', '480p', 8370)
+  cekPotong('wan4v_std', 'text-to-video', '45', '480p', 6930 + 720 * 43)
+  cekPotong('wan4v_prime', 'text-to-video', '4', '480p', 10800)
+  cekPotong('wan4v_prime', 'text-to-video', '45', '480p', 8100 + 1350 * 43)
+  cekPotong('wan30_prime_spicy', 'image-to-video', '20', '480p', 19350)
+  cekPotong('wan30_prime_spicy', 'image-to-video', '20', '720p', 20250)
+  cekPotong('wan30_premium_spicy', 'image-to-video', '30', '480p', 28800)
+  cekPotong('mmx_h3_spicy', 'image-to-video', '15', '1080p', 5850)
+  cekPotong('omni_flash_r2v', 'r2v', '10 detik', '720p', 630)
+  // Lanjutan docs API 29 Des 2026: diubah ke API — Nonax turun,
+  // Suno Studio/Wild/Cover naik. Musik flat per generate.
+  for (const mode of ['text-to-video', 'image-to-video']) {
+    cekPotong('nonax_video_v2', mode, '15', '720p', 2700)
+    cekPotong('nonax_video_v2', mode, '30', '720p', 4050)
+  }
+  cekPotong('suno_v6', 'music', '', '', 2700)
+  cekPotong('suno_v6_wild', 'music', '', '', 1800)
+  cekPotong('suno_cover_v6', 'cover', '', '', 2700)
+  // Sudah persis API: HappyWAN 4.0 Prime per detik (first2 + per x
+  // (detik-2)) beberapa durasi/resolusi/mode.
+  cekPotong('wan4_prime', 'text-to-video', '2', '480p', 8100)
+  cekPotong('wan4_prime', 'text-to-video', '15', '480p', 8100 + 1350 * 13)
+  cekPotong('wan4_prime', 'image-to-video', '2', '720p', 10800)
+  cekPotong('wan4_prime', 'image-to-video', '10', '720p', 10800 + 2700 * 8)
+  cekPotong('wan4_prime', 'first-end-frame', '45', '720p', 10800 + 2700 * 43)
+  cekPotong('wan4_prime', 'text-to-video', '2', '1080p', 16200)
+  cekPotong('wan4_prime', 'text-to-video', '30', '1080p', 16200 + 5400 * 28)
+  // Sudah persis API: Minimax H3 Spicy, Nano Banana 3, Seedream 5.0
+  // Pro, Nonax Cover, Suno v6 Mini, Motion Control 15s, Upscale Video.
+  cekPotong('minimaxh3_spicy', 'image-to-video', '15', 'pro_05m', 2700)
+  cekPotong('minimaxh3_spicy', 'image-to-video', '15', 'pro_075m', 4500)
+  cekPotong('minimaxh3_spicy', 'image-to-video', '15', 'max_05m', 4500)
+  cekPotong('minimaxh3_spicy', 'image-to-video', '15', 'max_075m', 8100)
+  cekPotong('hq_nano_banana_3', 'image', '', '1K', 585)
+  cekPotong('hq_nano_banana_3', 'image', '', '2K', 765)
+  cekPotong('hq_nano_banana_3', 'image', '', '4K', 990)
+  cekPotong('hq_seedream_5_pro', 'image', '', '', 585)
+  cekPotong('nonax_cover', 'cover', '', '', 1800)
+  cekPotong('suno_v6_mini', 'music', '', '', 900)
+  cekPotong('motion_control_15s', 'image-to-video', '15 detik', '720p', 1800)
+  cekPotong('video_upscale', 'upscale', 'Ikut video', '1080p', 1800)
+  cekPotong('video_upscale', 'upscale', 'Ikut video', '4K', 3600)
+  // Jenjang gambar + mode v2v docs API 29 Des 2026: diubah Seedream
+  // 5.5 Spicy dan Flash v2v 30dtk; sisanya sudah persis API.
+  cekPotong('hq_seedream_55_spicy', 'image', '', '1.5K', 1440)
+  cekPotong('hq_seedream_55_spicy', 'image', '', '2K', 2160)
+  cekPotong('seedance_pro_30s', 'video-to-video', '15', '480p', 9450)
+  cekPotong('seedance_pro_30s', 'video-to-video', '15', '720p', 10800)
+  cekPotong('seedance_pro_30s', 'video-to-video', '30', '480p', 18450)
+  cekPotong('seedance_pro_30s', 'video-to-video', '30', '720p', 19800)
+  cekPotong('seedance_official', 'video-to-video', '15', '480p', 13500)
+  cekPotong('seedance_official', 'video-to-video', '15', '720p', 14850)
+  cekPotong('seedance_official', 'video-to-video', '30', '480p', 25650)
+  cekPotong('seedance_official', 'video-to-video', '30', '720p', 27000)
+  cekPotong('hq_gpt_image_26', 'image', '', '1K', 720)
+  cekPotong('hq_kling_image_4', 'image', '', '2K', 900)
+  cekPotong('hq_seedream_55_flash', 'image', '', '1K', 900)
+  cekPotong('hq_seedream_55_flash', 'image', '', '1.5K', 1260)
+  cekPotong('hq_seedream_55_flash', 'image', '', '2K', 1800)
+  cekPotong('hq_qwen_image_3', 'image', '', '2K', 1350)
+  // Upscale Bytedance/Proteus combo overlap = tabel API; combo fps
+  // dan struktur 15dtk/4k tidak diubah di patch harga ini.
+  for (const model of ['upscale_bytedance', 'upscale_proteus']) {
+    cekPotong(model, 'upscale', '30', '1080p', 2700)
+    cekPotong(model, 'upscale', '30', '2k', 3600)
+    cekPotong(model, 'upscale', '60', '1080p', 5400)
+    cekPotong(model, 'upscale', '60', '2k', 7200)
+  }
+  // Dibalik dari harga web.
+  assert.equal(getUniverseAiPrice('seedance_2_15s', 'image-to-video', '15', '720p'), 3600)
+  assert.equal(getUniverseAiPrice('hwlite', 'text-to-video', '15', '480p'), 3150)
+  assert.equal(getUniverseAiPrice('muse_ai', 'image-to-video', '10 detik', '720p'), 180)
+  // Belum terverifikasi API = tidak diubah, tidak dikarang: PixVerse V7
+  // (tidak ada di API, maintenance notice 29 Des), WAN Prime Spicy 30dtk
+  // (tanpa padanan API), model tanpa API, Kling Image 4.0 combo 4K
+  // tanpa padanan API (dipertahankan menunggu keputusan), dan combo
+  // fps Upscale Bytedance/Proteus yang tidak ada di tabel API.
+  assert.equal(getUniverseAiPrice('pixverse_v7', 'image-to-video', '15', '720p'), 4950)
+  assert.equal(getUniverseAiPrice('pixverse_v7', 'video-to-video', '30', '720p'), 9450)
+  assert.equal(getUniverseAiPrice('wan30_prime_spicy', 'image-to-video', '30', '480p'), 26100)
+  assert.equal(getUniverseAiPrice('hq_kling_image_4', 'image', '', '4K'), 1350)
+  assert.equal(getUniverseAiPrice('magi_2', 'image-to-video', '30', '1080p'), 31500)
+  assert.equal(getUniverseAiPrice('kling4_720p', 'image-to-video', '15', '720p'), 6300)
+  assert.equal(getUniverseAiPrice('wan_30_lite', 'image-to-video', '14', '480p'), 4500)
+  assert.equal(getUniverseAiPrice('wan_30_prime', 'image-to-video', '30', '480p'), 6750)
+  assert.equal(getUniverseAiPrice('wan_30_pro', 'image-to-video', '30', '480p'), 7200)
 })
