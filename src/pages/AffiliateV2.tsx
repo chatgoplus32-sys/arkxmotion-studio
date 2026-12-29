@@ -1,10 +1,10 @@
 // ─── Affiliate Automation V2: UI tiga langkah (Fase 1 Paket 8) ───────────
 // Halaman terpisah total dari AffiliateAutomation lama, hanya tampil di
 // balik AFFILIATE_V2_ENABLED (registrasi di App.tsx/navMenu/CommandPalette).
-// Langkah 1 memakai endpoint truth-sheet Paket 2 yang sudah ada bila
-// campaign_id tersedia; tanpa campaign, ringkasan dikonfirmasi lokal sebagai
-// pratinjau dan ditandai belum tersimpan. Generate belum dibuka di Fase 1:
-// tidak ada tombol yang berpura-pura bekerja dan tidak ada endpoint karangan.
+// Campaign nyata dibuat lewat endpoint Fase 2 Paket 1 saat ringkasan
+// dikonfirmasi atau produk lama diimpor, lalu pilihan gaya/mode/karakter
+// langkah 2 disimpan ke campaign itu. Generate belum dibuka: tidak ada
+// tombol yang berpura-pura bekerja.
 import { useEffect, useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import {
@@ -32,6 +32,7 @@ import {
   ambilStatusV2,
   ambilTruthSheetV2,
   barisRingkasanTruthSheetV2,
+  buatCampaignV2,
   buatTruthSheetV2,
   contohHookV2,
   detectAffiliateV2Category,
@@ -48,6 +49,7 @@ import {
   pratinjauNaskahV2,
   pratinjauRencanaV2,
   ringkasanHasilV2,
+  ubahCampaignV2,
   ubahTruthSheetV2,
   validasiProdukV2,
   validasiSuntinganNaskahV2,
@@ -69,9 +71,11 @@ function daftarDariTeks(teks: string): string[] {
 
 export default function AffiliateV2Page() {
   const token = useAuthStore((s) => s.token)
-  const [params] = useSearchParams()
+  const [params, setParams] = useSearchParams()
   const campaignIdParam = Number(params.get('campaign_id') || '')
-  const campaignId = Number.isInteger(campaignIdParam) && campaignIdParam > 0 ? campaignIdParam : null
+  const [campaignId, setCampaignId] = useState<number | null>(
+    Number.isInteger(campaignIdParam) && campaignIdParam > 0 ? campaignIdParam : null,
+  )
 
   // Langkah 1 — Produk
   const [campaignUrl, setCampaignUrl] = useState('')
@@ -227,6 +231,41 @@ export default function AffiliateV2Page() {
     return dialog !== naskah.dialog && !validasiSuntinganNaskahV2(dialog, truthUntukNaskah).bisaSubmit
   })
 
+  // Campaign nyata dibuat sekali lalu campaign_id-nya mengalir ke truth
+  // sheet dan pilihan langkah 2. Gaya awal adalah gaya pertama urutan rilis
+  // sebagai draf; pilihan user di langkah 2 menimpanya lewat PATCH.
+  async function pastikanCampaign(): Promise<number | null> {
+    if (campaignId) return campaignId
+    if (!token || !platformEfektif) return null
+    const campaign = await buatCampaignV2(token, {
+      name: productName,
+      platform: platformEfektif,
+      style_key: style || 'review_kamera',
+      visible_mode: mode,
+      character_source: facePhotoUrl.trim() ? 'face_photo' : 'ai_default',
+      character_image_url: facePhotoUrl.trim(),
+    })
+    setCampaignId(campaign.id)
+    setParams({ campaign_id: String(campaign.id) }, { replace: true })
+    return campaign.id
+  }
+
+  async function simpanPilihanCampaign(pilihan: {
+    style_key?: AffiliateV2Style
+    visible_mode?: AffiliateV2VisibleMode
+  }) {
+    if (!token || !campaignId) return
+    try {
+      await ubahCampaignV2(token, campaignId, {
+        ...pilihan,
+        character_source: facePhotoUrl.trim() ? 'face_photo' : 'ai_default',
+        character_image_url: facePhotoUrl.trim(),
+      })
+    } catch (err) {
+      setPesan(err instanceof AffiliateV2ApiError ? err.message : 'Pilihan gaya belum tersimpan ke campaign.')
+    }
+  }
+
   async function konfirmasiRingkasan() {
     const galat = validasiProdukV2(inputProduk, true)
     if (adaHarga && !priceConfirmed) {
@@ -237,16 +276,19 @@ export default function AffiliateV2Page() {
       setPesan('Periksa isian yang ditandai, lalu konfirmasi lagi.')
       return
     }
-    if (!token || !campaignId) {
+    if (!token) {
       setRingkasanDikonfirmasi(true)
       setTersimpanDiServer(false)
-      setPesan('Ringkasan terkonfirmasi sebagai pratinjau lokal. Penyimpanan campaign dibuka bersama endpoint campaign di fase eksekusi, jadi belum ada data yang tersimpan dan saldo tidak terpakai.')
+      setPesan('Ringkasan terkonfirmasi sebagai pratinjau lokal karena belum masuk akun; belum ada data yang tersimpan dan saldo tidak terpakai.')
       return
     }
     setSibuk(true)
     try {
-      const draf = sheet ? await ubahTruthSheetV2(token, campaignId, inputProduk) : await buatTruthSheetV2(token, inputProduk)
-      const terkonfirmasi = await konfirmasiTruthSheetV2(token, campaignId, {
+      const idCampaign = await pastikanCampaign()
+      if (!idCampaign) throw new Error('platform belum dipilih')
+      const isian = { ...inputProduk, campaign_id: idCampaign }
+      const draf = sheet ? await ubahTruthSheetV2(token, idCampaign, isian) : await buatTruthSheetV2(token, isian)
+      const terkonfirmasi = await konfirmasiTruthSheetV2(token, idCampaign, {
         photo_rights_confirmed: photoRights,
         price_promo_confirmed: priceConfirmed,
         user_used_product: usedProduct,
@@ -269,13 +311,15 @@ export default function AffiliateV2Page() {
 
   async function imporProdukLama() {
     const id = Number(importProductId)
-    if (!token || !campaignId || !Number.isInteger(id) || id <= 0 || !platformEfektif) {
-      setPesan('Impor butuh campaign dan platform terpilih; produk lama masuk sebagai draf belum terkonfirmasi.')
+    if (!token || !Number.isInteger(id) || id <= 0 || !platformEfektif) {
+      setPesan('Impor butuh platform terpilih; produk lama masuk sebagai draf belum terkonfirmasi.')
       return
     }
     setSibuk(true)
     try {
-      const draf = await imporTruthSheetV2(token, campaignId, id, platformEfektif)
+      const idCampaign = await pastikanCampaign()
+      if (!idCampaign) throw new Error('platform belum dipilih')
+      const draf = await imporTruthSheetV2(token, idCampaign, id, platformEfektif)
       setSheet(draf)
       setProductName(draf.product_name)
       setCategory(draf.category)
@@ -532,7 +576,7 @@ export default function AffiliateV2Page() {
                       title={card.label}
                       description={`${card.description} Contoh pembuka: “${contohHookV2(card)}”`}
                       selected={style === card.key}
-                      onClick={() => setStyle(card.key)}
+                      onClick={() => { setStyle(card.key); void simpanPilihanCampaign({ style_key: card.key, visible_mode: mode }) }}
                     />
                   ))}
                 </div>
