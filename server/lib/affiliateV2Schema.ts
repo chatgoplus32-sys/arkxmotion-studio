@@ -141,6 +141,9 @@ export function ensureAffiliateV2Schema(database: Database.Database = db): void 
       final_file_json TEXT NOT NULL DEFAULT '{}',
       finishing_idempotency_key TEXT,
       finishing_started_at DATETIME,
+      -- Klaim QA (Fase 2 Paket 5): lease anti-dobel + kunci per percobaan.
+      qa_idempotency_key TEXT,
+      qa_started_at DATETIME,
       qa_report_json TEXT NOT NULL DEFAULT '{}',
       error_code TEXT NOT NULL DEFAULT '',
       error_message TEXT NOT NULL DEFAULT '',
@@ -204,6 +207,16 @@ export function ensureAffiliateV2Schema(database: Database.Database = db): void 
       database.exec(`ALTER TABLE affiliate_v2_job ADD COLUMN ${nama} ${definisi}`)
     }
   }
+  // Kolom klaim QA Fase 2 Paket 5 untuk tabel yang sudah tercipta.
+  const kolomQa: [string, string][] = [
+    ['qa_idempotency_key', 'TEXT'],
+    ['qa_started_at', 'DATETIME'],
+  ]
+  for (const [nama, definisi] of kolomQa) {
+    if (!punya.has(nama)) {
+      database.exec(`ALTER TABLE affiliate_v2_job ADD COLUMN ${nama} ${definisi}`)
+    }
+  }
   database.exec(`
     CREATE UNIQUE INDEX IF NOT EXISTS idx_affiliate_v2_job_charge_key
       ON affiliate_v2_job(charge_idempotency_key)
@@ -211,6 +224,9 @@ export function ensureAffiliateV2Schema(database: Database.Database = db): void 
     CREATE UNIQUE INDEX IF NOT EXISTS idx_affiliate_v2_job_finishing_key
       ON affiliate_v2_job(finishing_idempotency_key)
       WHERE finishing_idempotency_key IS NOT NULL;
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_affiliate_v2_job_qa_key
+      ON affiliate_v2_job(qa_idempotency_key)
+      WHERE qa_idempotency_key IS NOT NULL;
   `)
   if (database === db) sudahDibuat = true
 }

@@ -16,8 +16,10 @@
 // Finishing Paket 4 berjalan sesudah generate bila adaptor finishing
 // disuntikkan: sukses masuk QA dengan file final tercatat, gagal
 // terklasifikasi berakhir terminal + refund. Tanpa adaptor finishing
-// job berhenti di `finishing` seperti sebelumnya. QA (Paket 5) dan
-// retry terklasifikasi (Paket 6) belum ada.
+// job berhenti di `finishing` seperti sebelumnya. QA Paket 5 berjalan
+// atas file final bila adaptor QA disuntikkan: lolos delivered, gagal
+// terklasifikasi terminal + refund; tanpa adaptor QA job berhenti di
+// `qa`. Retry terklasifikasi (Paket 6) belum ada.
 // Generate upstream masuk lewat adaptor yang bisa di-mock; adaptor nyata
 // ke session pool belum disambungkan karena gerbang kepatuhan belum
 // dilewati dan finishing/QA belum ada — worker produksi tanpa
@@ -50,6 +52,12 @@ import {
   type AffiliateV2FinishingAdapter,
   type AffiliateV2FinishingOptions,
 } from './affiliateV2Finishing.js'
+import {
+  daftarQaAffiliateV2Tertunda,
+  jalankanQaAffiliateV2,
+  type AffiliateV2QaAdapter,
+  type AffiliateV2QaOptions,
+} from './affiliateV2Qa.js'
 
 /**
  * Konfigurasi worker berversi. Angka-angkanya BELUM final dan bukan
@@ -152,6 +160,13 @@ export interface AffiliateV2WorkerOptions {
     AffiliateV2FinishingOptions,
     'database' | 'adapter' | 'wallet' | 'now' | 'log'
   >
+  /**
+   * Adaptor QA Paket 5. Tanpa ini job berhenti di `qa` (perilaku
+   * Paket 4); produksi belum menyuntikkannya karena gerbang
+   * kepatuhan belum lulus.
+   */
+  qaAdapter?: AffiliateV2QaAdapter
+  qaOptions?: Omit<AffiliateV2QaOptions, 'database' | 'adapter' | 'wallet' | 'now' | 'log'>
   now?: () => Date
   log?: (message: string) => void
 }
@@ -166,6 +181,10 @@ export interface AffiliateV2WorkerTickResult {
   finishingToQa: number
   /** Job finishing tertunda yang dipulihkan tick ini (restart). */
   finishingRecovered: number
+  /** Job QA yang lolos delivered pada tick ini (Paket 5). */
+  qaDelivered: number
+  /** Job QA tertunda yang dipulihkan tick ini (restart). */
+  qaRecovered: number
   breakerStyles: AffiliateV2Style[]
 }
 
@@ -396,10 +415,28 @@ export function createAffiliateV2Worker(options: AffiliateV2WorkerOptions = {}) 
     }
   }
 
+  async function jalankanQa(
+    userId: number,
+    jobId: number,
+  ): Promise<'delivered' | 'failed_terminal' | 'qa'> {
+    if (!options.qaAdapter) return 'qa'
+    const hasil = await jalankanQaAffiliateV2(userId, jobId, {
+      ...options.qaOptions,
+      database,
+      adapter: options.qaAdapter,
+      wallet: options.wallet,
+      now,
+      log,
+    })
+    if (hasil.outcome === 'delivered') return 'delivered'
+    if (hasil.outcome === 'failed_terminal') return 'failed_terminal'
+    return 'qa'
+  }
+
   async function jalankanFinishing(
     userId: number,
     jobId: number,
-  ): Promise<'qa' | 'failed_terminal' | 'finishing'> {
+  ): Promise<'qa' | 'delivered' | 'failed_terminal' | 'finishing'> {
     if (!options.finishingAdapter) return 'finishing'
     const hasil = await jalankanFinishingAffiliateV2(userId, jobId, {
       ...options.finishingOptions,
@@ -409,14 +446,14 @@ export function createAffiliateV2Worker(options: AffiliateV2WorkerOptions = {}) 
       now,
       log,
     })
-    if (hasil.outcome === 'qa') return 'qa'
+    if (hasil.outcome === 'qa') return jalankanQa(userId, jobId)
     if (hasil.outcome === 'failed_terminal') return 'failed_terminal'
     return 'finishing'
   }
 
   async function jalankanJob(
     candidate: CandidateRow,
-  ): Promise<'finishing' | 'qa' | 'failed_terminal'> {
+  ): Promise<'finishing' | 'qa' | 'delivered' | 'failed_terminal'> {
     inFlight.add(candidate.id)
     try {
       // Transisi queued -> generating + attempt sudah lahir di klaim atomik.
@@ -554,6 +591,8 @@ export function createAffiliateV2Worker(options: AffiliateV2WorkerOptions = {}) 
       recovered: 0,
       finishingToQa: 0,
       finishingRecovered: 0,
+      qaDelivered: 0,
+      qaRecovered: 0,
       breakerStyles: [],
     }
     if (!enabled) return { ...kosong, skipped: 'flag_mati' }
@@ -571,6 +610,8 @@ export function createAffiliateV2Worker(options: AffiliateV2WorkerOptions = {}) 
     let finishingRecovered = 0
     let finishingToQa = 0
     let finishingFailed = 0
+    let qaDelivered = 0
+    let qaRecovered = 0
     if (options.finishingAdapter) {
       for (const tertunda of daftarFinishingAffiliateV2Tertunda({
         database,
@@ -580,8 +621,24 @@ export function createAffiliateV2Worker(options: AffiliateV2WorkerOptions = {}) 
         if (inFlight.has(tertunda.id)) continue
         const hasilFinishing = await jalankanFinishing(tertunda.user_id, tertunda.id)
         finishingRecovered += 1
-        if (hasilFinishing === 'qa') finishingToQa += 1
+        if (hasilFinishing === 'qa' || hasilFinishing === 'delivered') finishingToQa += 1
+        if (hasilFinishing === 'delivered') qaDelivered += 1
         if (hasilFinishing === 'failed_terminal') finishingFailed += 1
+      }
+    }
+    // Pemulihan QA tertunda (restart di tengah QA): klaim ber-lease di
+    // layanan QA mencegah QA dobel/delivered dobel/refund dobel.
+    if (options.qaAdapter) {
+      for (const tertunda of daftarQaAffiliateV2Tertunda({
+        database,
+        thresholds: options.qaOptions?.thresholds,
+        now,
+      })) {
+        if (inFlight.has(tertunda.id)) continue
+        const hasilQa = await jalankanQa(tertunda.user_id, tertunda.id)
+        qaRecovered += 1
+        if (hasilQa === 'delivered') qaDelivered += 1
+        if (hasilQa === 'failed_terminal') finishingFailed += 1
       }
     }
     if (breakerGlobalTerbuka()) {
@@ -592,6 +649,8 @@ export function createAffiliateV2Worker(options: AffiliateV2WorkerOptions = {}) 
         recovered,
         finishingToQa,
         finishingRecovered,
+        qaDelivered,
+        qaRecovered,
         failedTerminal: finishingFailed,
       }
     }
@@ -610,8 +669,11 @@ export function createAffiliateV2Worker(options: AffiliateV2WorkerOptions = {}) 
       failedTerminal:
         hasil.filter((h) => h === 'failed_terminal').length + finishingFailed,
       recovered,
-      finishingToQa: finishingToQa + hasil.filter((h) => h === 'qa').length,
+      finishingToQa:
+        finishingToQa + hasil.filter((h) => h === 'qa' || h === 'delivered').length,
       finishingRecovered,
+      qaDelivered: qaDelivered + hasil.filter((h) => h === 'delivered').length,
+      qaRecovered,
       breakerStyles: terbuka,
     }
   }

@@ -183,6 +183,8 @@ export interface AffiliateV2Job {
   final_file: Record<string, unknown>
   finishing_idempotency_key: string | null
   finishing_started_at: string | null
+  qa_idempotency_key: string | null
+  qa_started_at: string | null
   qa_report: unknown
   error_code: string
   error_message: string
@@ -252,6 +254,8 @@ interface JobRow {
   final_file_json: string
   finishing_idempotency_key: string | null
   finishing_started_at: string | null
+  qa_idempotency_key: string | null
+  qa_started_at: string | null
   qa_report_json: string
   error_code: string
   error_message: string
@@ -301,6 +305,8 @@ function toJob(row: JobRow): AffiliateV2Job {
     final_file: parseJson(row.final_file_json ?? '{}', {}),
     finishing_idempotency_key: row.finishing_idempotency_key ?? null,
     finishing_started_at: row.finishing_started_at ?? null,
+    qa_idempotency_key: row.qa_idempotency_key ?? null,
+    qa_started_at: row.qa_started_at ?? null,
     qa_report: parseJson(row.qa_report_json, {}),
     error_code: row.error_code,
     error_message: row.error_message,
@@ -720,6 +726,10 @@ export function transitionAffiliateV2Job(
                                                 ELSE finishing_idempotency_key END,
                finishing_started_at = CASE WHEN ? = 'generating' THEN NULL
                                            ELSE finishing_started_at END,
+               qa_idempotency_key = CASE WHEN ? = 'generating' THEN NULL
+                                         ELSE qa_idempotency_key END,
+               qa_started_at = CASE WHEN ? = 'generating' THEN NULL
+                                    ELSE qa_started_at END,
                qa_report_json = COALESCE(?, qa_report_json),
                error_code = COALESCE(?, error_code),
                error_message = COALESCE(?, error_message),
@@ -739,6 +749,8 @@ export function transitionAffiliateV2Job(
         patch.final_file_key ?? null,
         to,
         patch.final_file === undefined ? null : JSON.stringify(patch.final_file),
+        to,
+        to,
         to,
         to,
         patch.qa_report === undefined ? null : JSON.stringify(patch.qa_report),
