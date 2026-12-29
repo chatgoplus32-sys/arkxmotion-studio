@@ -8,11 +8,16 @@
 // menyentuh job tools lain, dan kuota lane konservatif memastikan V2 tidak
 // memonopoli session pool bersama.
 //
-// Batas paket ini (sesuai rencana Fase 2): belum ada charge (Paket 3),
-// finishing (Paket 4), QA (Paket 5), dan retry terklasifikasi (Paket 6).
+// Charge/refund Paket 3: worker hanya mengambil job `queued` yang sudah
+// ter-charge (atau waived admin) oleh layanan billing; job
+// script_validated yang belum ter-charge tidak pernah generate. Gagal
+// terminal langsung mencoba refund idempoten; refund yang gagal
+// meninggalkan status failed_terminal untuk disapu tick berikutnya.
+// Finishing (Paket 4), QA (Paket 5), retry terklasifikasi (Paket 6)
+// belum ada.
 // Generate upstream masuk lewat adaptor yang bisa di-mock; adaptor nyata
 // ke session pool belum disambungkan karena gerbang kepatuhan belum
-// dilewati dan finishing/QA/charge belum ada — worker produksi tanpa
+// dilewati dan finishing/QA belum ada — worker produksi tanpa
 // adaptor menolak berjalan, jadi tidak ada generate live dari paket ini.
 // Hasil sukses berhenti di status `finishing` (file final belum ada,
 // belum boleh terkirim); kegagalan berakhir `failed_terminal` terklasifikasi
@@ -31,6 +36,11 @@ import {
   type AffiliateV2Job,
 } from './affiliateV2Jobs.js'
 import { AFFILIATE_V2_STYLES, type AffiliateV2Style } from '../../shared/affiliateV2Styles.js'
+import {
+  refundAffiliateV2Job,
+  sapuRefundAffiliateV2,
+  type AffiliateV2WalletAdapter,
+} from './affiliateV2Billing.js'
 
 /**
  * Konfigurasi worker berversi. Angka-angkanya BELUM final dan bukan
@@ -56,11 +66,7 @@ export const AFFILIATE_V2_WORKER_CONFIG = {
    * terminal terklasifikasi), bukan dibiarkan menggantung.
    */
   stuckGeneratingMs: 25 * 60_000,
-  /**
-   * Job `queued` hanya boleh diklaim ulang bila lebih tua dari ini: klaim
-   * normal bergerak queued -> generating seketika, jadi queued yang masih
-   * segar adalah milik worker lain yang sedang memprosesnya.
-   */
+  /** Cadangan konfigurasi v1; klaim kini transisi atomik ke generating. */
   queuedLeaseMs: 60_000,
   pollMs: 15_000,
 } as const
@@ -125,6 +131,8 @@ export interface AffiliateV2WorkerOptions {
   enabled?: boolean
   styleFlags?: Record<AffiliateV2Style, boolean>
   config?: Partial<AffiliateV2WorkerConfig>
+  /** Wallet refund; bawaan adaptor wallet produksi. Test menyuntikkan uji. */
+  wallet?: AffiliateV2WalletAdapter
   now?: () => Date
   log?: (message: string) => void
 }
@@ -223,23 +231,14 @@ export function createAffiliateV2Worker(options: AffiliateV2WorkerOptions = {}) 
       (style) => styleFlags[style] && !excludedStyles.includes(style),
     )
     if (gayaSah.length === 0) return null
-    const leaseCutoff = new Date(now().getTime() - config.queuedLeaseMs)
-      .toISOString()
-      .replace('T', ' ')
-      .slice(0, 19)
     const klaim = database.transaction((): CandidateRow | null => {
-      // Job yang baru diklaim masih `queued` segar sebelum transisi ke
-      // generating; keduanya memakan lane, selain itu loop klaim satu tick
-      // bisa mengambil seluruh batch sebelum ada yang generating.
       const generating = database
-        .prepare(
-          `SELECT COUNT(*) AS n FROM affiliate_v2_job
-            WHERE status = 'generating'
-               OR (status = 'queued' AND updated_at > ?)`,
-        )
-        .get(leaseCutoff) as { n: number }
+        .prepare("SELECT COUNT(*) AS n FROM affiliate_v2_job WHERE status = 'generating'")
+        .get() as { n: number }
       if (generating.n >= config.laneQuota) return null
       const placeholders = gayaSah.map(() => '?').join(', ')
+      // Hanya job antre yang sudah ter-charge/waived: charge mendahului
+      // antre, jadi job tanpa kunci charge tidak pernah generate.
       const candidate = database
         .prepare(
           `SELECT j.id AS id, j.user_id AS user_id, c.style_key AS style_key
@@ -248,23 +247,24 @@ export function createAffiliateV2Worker(options: AffiliateV2WorkerOptions = {}) 
              JOIN affiliate_v2_campaign c ON c.id = b.campaign_id
             WHERE b.status = 'active'
               AND c.style_key IN (${placeholders})
-              AND (
-                j.status = 'script_validated'
-                OR (j.status = 'queued' AND j.updated_at <= ?)
-              )
+              AND j.status = 'queued'
+              AND j.charge_idempotency_key IS NOT NULL
             ORDER BY b.created_at, b.id, j.video_index
             LIMIT 1`,
         )
-        .get(...gayaSah, leaseCutoff) as CandidateRow | undefined
+        .get(...gayaSah) as CandidateRow | undefined
       if (!candidate) return null
-      const info = database
-        .prepare(
-          `UPDATE affiliate_v2_job
-              SET status = 'queued', updated_at = CURRENT_TIMESTAMP
-            WHERE id = ? AND status IN ('script_validated', 'queued')`,
-        )
-        .run(candidate.id)
-      return info.changes === 1 ? candidate : null
+      // queued -> generating + baris attempt lahir di transaksi klaim yang
+      // sama: dua worker/proses tidak bisa mengklaim job sama atau
+      // menembus kuota lane bersama-sama.
+      transitionAffiliateV2Job(
+        candidate.user_id,
+        candidate.id,
+        'generating',
+        { error_code: '', error_message: '' },
+        database,
+      )
+      return candidate
     })
     return klaim.immediate()
   }
@@ -358,19 +358,26 @@ export function createAffiliateV2Worker(options: AffiliateV2WorkerOptions = {}) 
       { error_code: code, error_message: message },
       database,
     )
+    // Refund terminal tepat sekali; gagal refund tidak mengubah status
+    // terminal dan tidak dinyatakan kembali — sapuan tick berikutnya
+    // mengulanginya sampai tercatat.
+    try {
+      refundAffiliateV2Job(candidate.user_id, candidate.id, {
+        wallet: options.wallet,
+        database,
+      })
+    } catch (error) {
+      log(
+        `[affiliate-v2] refund job ${candidate.id} tertunda: ${(error as Error)?.message || error}`,
+      )
+    }
   }
 
   async function jalankanJob(candidate: CandidateRow): Promise<'finishing' | 'failed_terminal'> {
     inFlight.add(candidate.id)
     try {
-      // queued -> generating lahir bersama baris attempt (mesin Paket 7).
-      const job = transitionAffiliateV2Job(
-        candidate.user_id,
-        candidate.id,
-        'generating',
-        { error_code: '', error_message: '' },
-        database,
-      )
+      // Transisi queued -> generating + attempt sudah lahir di klaim atomik.
+      const job = getAffiliateV2Job(candidate.user_id, candidate.id, database)!
       try {
         const hasil = await panggilAdaptor(
           {
@@ -435,13 +442,6 @@ export function createAffiliateV2Worker(options: AffiliateV2WorkerOptions = {}) 
         )
       } else {
         transitionAffiliateV2Job(row.user_id, row.id, 'queued', {}, database)
-        // queued hasil pemulihan bukan milik worker lain; mundurkan cap
-        // waktunya melewati lease klaim agar bisa diambil tick ini juga.
-        database
-          .prepare(
-            "UPDATE affiliate_v2_job SET updated_at = datetime('now', '-1 hour') WHERE id = ?",
-          )
-          .run(row.id)
       }
       recovered += 1
     }
@@ -513,6 +513,12 @@ export function createAffiliateV2Worker(options: AffiliateV2WorkerOptions = {}) 
     if (!enabled) return { ...kosong, skipped: 'flag_mati' }
     if (!adapter) return { ...kosong, skipped: 'tanpa_adaptor' }
     ensureAffiliateV2Schema(database)
+    // Sapu refund tertunda dari kegagalan/restart sebelumnya; idempoten.
+    try {
+      sapuRefundAffiliateV2({ wallet: options.wallet, database })
+    } catch (error) {
+      log(`[affiliate-v2] sapu refund gagal: ${(error as Error)?.message || error}`)
+    }
     const recovered = await pulihkanMacet()
     if (breakerGlobalTerbuka()) {
       log('[affiliate-v2] circuit breaker global terbuka; berhenti mengambil job baru.')

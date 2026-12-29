@@ -254,5 +254,8 @@ test('endpoint truth sheet di belakang gerbang 503 Paket 1 dan skema hanya tabel
   const skema = read('server/lib/affiliateV2Schema.ts')
   assert.match(skema, /CREATE TABLE IF NOT EXISTS affiliate_v2_product_truth/)
   assert.ok(!/CREATE TABLE IF NOT EXISTS (?!affiliate_v2_)/.test(skema), 'skema hanya membuat tabel affiliate_v2_')
-  assert.ok(!/ALTER TABLE/.test(skema), 'skema tidak mengubah tabel lama')
+  assert.ok(
+    !/ALTER TABLE (?!affiliate_v2_)/.test(skema),
+    'skema hanya menambah kolom tabel affiliate_v2_ sendiri, tidak mengubah tabel lama',
+  )
 })

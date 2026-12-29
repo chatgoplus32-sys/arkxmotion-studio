@@ -4,7 +4,7 @@
 // saldo apa pun, meniru gerbang AFFILIATE_AUTOMATION_DISABLED di
 // affiliateAuto.ts. Paket 2 menambah endpoint Product Truth Sheet dan
 // Fase 2 Paket 1 endpoint campaign/batch di belakang gerbang yang sama;
-// generate dan charge saldo belum ada.
+// generate belum dibuka dan harga belum ditetapkan, jadi belum ada charge nyata.
 import { Router, type Response } from 'express'
 import { authenticateToken, type AuthRequest } from '../middleware/auth.js'
 import { requirePro } from '../middleware/requirePro.js'
@@ -28,6 +28,7 @@ import {
   buatCampaignV2,
   daftarBatchV2,
   daftarCampaignV2,
+  rekonsiliasiBatchV2,
   submitBatchV2,
   ubahCampaignV2,
 } from '../lib/affiliateV2CampaignBatch.js'
@@ -171,6 +172,14 @@ router.get('/campaign/:campaignId/batch', (req: AuthRequest, res) => {
 router.get('/batch/:batchId', (req: AuthRequest, res) => {
   try {
     return res.json({ ok: true, ...ambilBatchV2(req.user!.id, req.params.batchId) })
+  } catch (err) {
+    return tanganiGalat(res, err)
+  }
+})
+
+router.get('/batch/:batchId/billing', (req: AuthRequest, res) => {
+  try {
+    return res.json({ ok: true, billing: rekonsiliasiBatchV2(req.user!.id, req.params.batchId) })
   } catch (err) {
     return tanganiGalat(res, err)
   }

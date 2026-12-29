@@ -57,7 +57,7 @@ function buatBatch(
   db: Database.Database,
   style: AffiliateV2Style,
   jumlahJob: number,
-  status = 'script_validated',
+  status = 'queued',
 ): { userId: number; jobIds: number[] } {
   const userId = userBerikutnya++
   db.prepare(
@@ -81,10 +81,12 @@ function buatBatch(
   for (let i = 0; i < jumlahJob; i++) {
     const job = db
       .prepare(
-        `INSERT INTO affiliate_v2_job (batch_id, user_id, video_index, status, dialog)
-         VALUES (?, ?, ?, ?, 'dialog terkunci')`,
+        `INSERT INTO affiliate_v2_job
+           (batch_id, user_id, video_index, status, dialog,
+            charge_usage_id, charge_amount, charge_idempotency_key)
+         VALUES (?, ?, ?, ?, 'dialog terkunci', ?, 1000, ?)`,
       )
-      .run(batchId, userId, i, status)
+      .run(batchId, userId, i, status, 500000 + kunciBerikutnya * 100 + i, `charge-uji-${kunciBerikutnya}-${i}`)
     jobIds.push(Number(job.lastInsertRowid))
   }
   return { userId, jobIds }
@@ -114,6 +116,10 @@ function workerUji(
     enabled: true,
     styleFlags: SEMUA_GAYA_MENYALA,
     log: () => {},
+    wallet: {
+      charge: () => { throw new Error('worker tidak charge') },
+      refund: ({ amount }) => ({ refunded: true, amount }),
+    },
     ...extra,
   })
 }
@@ -134,7 +140,7 @@ test('flag mati dan tanpa adaptor: worker tidak mengambil job, start no-op', asy
   assert.equal(hasil.claimed, 0)
   assert.equal(catatan.length, 0)
   assert.equal(mati.start(), false)
-  assert.equal(getAffiliateV2Job(userId, jobIds[0], db)?.status, 'script_validated')
+  assert.equal(getAffiliateV2Job(userId, jobIds[0], db)?.status, 'queued')
 
   const tanpaAdaptor = createAffiliateV2Worker({
     database: db,
@@ -207,7 +213,7 @@ test('mock gagal, ambigu, dan timeout berakhir terminal terklasifikasi', async (
     }).tick()
     assert.equal(hasil.failedTerminal, 1)
     const job = getAffiliateV2Job(userId, jobIds[0], db)!
-    assert.equal(job.status, 'failed_terminal', 'tidak menggantung di generating')
+    assert.equal(job.status, 'refunded', 'gagal terminal lalu refund tercatat, tidak menggantung')
     assert.equal(job.error_code, code)
     const attempts = listAffiliateV2Attempts(userId, jobIds[0], db)
     assert.equal(attempts[0].qa_classification, klasifikasi)
@@ -235,7 +241,7 @@ test('kuota lane menahan batch 15: hanya 2 generating, sisanya antre di V2', asy
   assert.equal(dipanggil, 2, 'kuota lane bawaan 2')
   const status = jobIds.map((id) => getAffiliateV2Job(userId, id, db)?.status)
   assert.equal(status.filter((s) => s === 'generating').length, 2)
-  assert.equal(status.filter((s) => s === 'script_validated').length, 13)
+  assert.equal(status.filter((s) => s === 'queued').length, 13)
   lepaskan()
   const hasil = await tick
   assert.equal(hasil.claimed, 2)
@@ -275,7 +281,7 @@ test('gaya flag mati tidak diambil walau gaya lain jalan', async () => {
     styleFlags: { ...SEMUA_GAYA_MENYALA, racun_live: false },
   }).tick()
   assert.equal(hasil.claimed, 1)
-  assert.equal(getAffiliateV2Job(mati.userId, mati.jobIds[0], db)?.status, 'script_validated')
+  assert.equal(getAffiliateV2Job(mati.userId, mati.jobIds[0], db)?.status, 'queued')
   assert.equal(getAffiliateV2Job(hidup.userId, hidup.jobIds[0], db)?.status, 'finishing')
 })
 
@@ -299,7 +305,7 @@ test('circuit breaker per gaya menjeda gaya gagal beruntun, gaya lain jalan', as
   const hasil = await workerUji(db, adaptorSukses()).tick()
   assert.deepEqual(hasil.breakerStyles, ['review_kamera'])
   assert.equal(hasil.claimed, 1)
-  assert.equal(getAffiliateV2Job(dijeda.userId, dijeda.jobIds[0], db)?.status, 'script_validated')
+  assert.equal(getAffiliateV2Job(dijeda.userId, dijeda.jobIds[0], db)?.status, 'queued')
   assert.equal(getAffiliateV2Job(jalan.userId, jalan.jobIds[0], db)?.status, 'finishing')
 })
 
@@ -315,7 +321,7 @@ test('circuit breaker global menghentikan pengambilan job baru', async () => {
   assert.equal(hasil.skipped, 'breaker_global')
   assert.equal(hasil.claimed, 0)
   assert.equal(catatan.length, 0)
-  assert.equal(getAffiliateV2Job(userId, jobIds[0], db)?.status, 'script_validated')
+  assert.equal(getAffiliateV2Job(userId, jobIds[0], db)?.status, 'queued')
 })
 
 test('resume restart: generating macet dilanjutkan tanpa submit ulang', async () => {
@@ -364,7 +370,7 @@ test('restart tanpa jejak upstream dan retrying tidak menggantung', async () => 
   const hasil = await workerUji(db, adaptorSukses()).tick()
   assert.equal(hasil.recovered, 2)
   const jobMacet = getAffiliateV2Job(macet.userId, macet.jobIds[0], db)!
-  assert.equal(jobMacet.status, 'failed_terminal')
+  assert.equal(jobMacet.status, 'refunded', 'macet tanpa jejak gagal terminal lalu refund')
   assert.equal(jobMacet.error_code, 'WORKER_RESTART_TIDAK_TERLACAK')
   // retrying kembali antre lalu diambil tick yang sama.
   assert.equal(getAffiliateV2Job(retry.userId, retry.jobIds[0], db)?.status, 'finishing')

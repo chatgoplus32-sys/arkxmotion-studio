@@ -563,8 +563,18 @@ export interface DetailBatchV2 {
   }
   jobs: JobBatchV2[]
   created: boolean
-  /** Harga belum ditetapkan dan tidak ada charge pada submit batch. */
-  price: { price_per_video: null; currency: 'IDR'; status: 'belum_ditetapkan'; charged: false }
+  /** Snapshot harga batch; belum ditetapkan berarti tanpa charge. */
+  price: {
+    version: number | null
+    price_per_video: number | null
+    currency: 'IDR'
+    status: 'belum_ditetapkan' | 'ditetapkan'
+    charged: boolean
+  }
+  billing: {
+    totals: { charged: number; refunded: number; net: number; pending_refund_count: number }
+    balanced: boolean
+  }
   generate_open: false
 }
 

@@ -54,6 +54,18 @@ import {
 import { AFFILIATE_V2_CLAIM_RULES_VERSION } from '../../shared/affiliateV2ClaimRules.js'
 import { affiliateV2JobStatusLabel } from '../../shared/affiliateV2JobStatus.js'
 import type { AffiliateV2ValidatorFailure } from '../../shared/affiliateV2Validator.js'
+import {
+  AFFILIATE_V2_PRICE_SNAPSHOT_BELUM_DITETAPKAN,
+  AffiliateV2BillingError,
+  chargeAffiliateV2Batch,
+  isAffiliateV2Admin,
+  parseAffiliateV2PriceSnapshot,
+  refundAffiliateV2Job,
+  rekonsiliasiAffiliateV2Batch,
+  type AffiliateV2BillingReconciliation,
+  type AffiliateV2PriceSnapshot,
+  type AffiliateV2WalletAdapter,
+} from './affiliateV2Billing.js'
 
 export class AffiliateV2CampaignBatchError extends Error {
   status: number
@@ -274,36 +286,54 @@ export interface AffiliateV2SubmitBatchOptions {
   /** Flag rilis per gaya; bawaan flag server yang semuanya mati. */
   styleFlags?: Record<AffiliateV2Style, boolean>
   now?: Date
+  /**
+   * Snapshot harga ditetapkan. Route produksi TIDAK menyerahkannya
+   * selama harga final belum diputuskan user, jadi submit produksi
+   * tetap tanpa charge dan job berhenti tervalidasi.
+   */
+  priceSnapshot?: unknown
+  /** Wallet uji lokal di test; bawaan adaptor wallet produksi. */
+  wallet?: AffiliateV2WalletAdapter
+  admin?: boolean
 }
 
 export interface AffiliateV2BatchDetail {
   batch: AffiliateV2Batch
   jobs: (AffiliateV2Job & { status_label: string })[]
   created: boolean
-  /** Harga belum ditetapkan; tidak ada charge di paket ini. */
-  price: { price_per_video: null; currency: 'IDR'; status: 'belum_ditetapkan'; charged: false }
+  price: AffiliateV2PriceSnapshot & { charged: boolean }
+  billing: AffiliateV2BillingReconciliation
   generate_open: false
 }
 
-const HARGA_BELUM_DITETAPKAN = {
-  price_per_video: null,
-  currency: 'IDR',
-  status: 'belum_ditetapkan',
-  charged: false,
-} as const
-
 function detailBatch(
+  userId: number,
   batch: AffiliateV2Batch,
   jobs: AffiliateV2Job[],
   created: boolean,
+  database: Database.Database,
 ): AffiliateV2BatchDetail {
+  const billing = rekonsiliasiAffiliateV2Batch(userId, batch.id, database)
   return {
     batch,
     jobs: jobs.map((job) => ({ ...job, status_label: affiliateV2JobStatusLabel(job.status) })),
     created,
-    price: { ...HARGA_BELUM_DITETAPKAN },
+    price: {
+      ...billing.price,
+      charged: jobs.length > 0 && jobs.every((job) => job.charge_idempotency_key),
+    },
+    billing,
     generate_open: false,
   }
+}
+
+function sebagaiGalatCampaign(err: unknown): unknown {
+  if (err instanceof AffiliateV2BillingError) {
+    return new AffiliateV2CampaignBatchError(err.status, err.code, err.message, {
+      suggestion: err.suggestion,
+    })
+  }
+  return err
 }
 
 export function submitBatchV2(
@@ -339,9 +369,11 @@ export function submitBatchV2(
       )
     }
     return detailBatch(
+      userId,
       getAffiliateV2Batch(userId, sudahAda.id, database)!,
       listAffiliateV2Jobs(userId, sudahAda.id, database),
       false,
+      database,
     )
   }
 
@@ -418,6 +450,31 @@ export function submitBatchV2(
       'Gaya ini tidak ditawarkan untuk kategori dan mode yang dipilih.',
       { suggestion: 'Pilih gaya atau mode lain untuk kategori produk ini. Saldo tidak terpakai.' },
     )
+  }
+
+  // Snapshot harga: bawaan belum ditetapkan (tanpa charge, job berhenti
+  // tervalidasi). Snapshot ditetapkan menuntut saldo cukup untuk SELURUH
+  // batch sebelum batch dibuat; admin tidak ditagih.
+  let priceSnapshot: AffiliateV2PriceSnapshot
+  try {
+    priceSnapshot = parseAffiliateV2PriceSnapshot(
+      options.priceSnapshot ?? AFFILIATE_V2_PRICE_SNAPSHOT_BELUM_DITETAPKAN,
+    )
+  } catch (err) {
+    throw sebagaiGalatCampaign(err)
+  }
+  const admin = isAffiliateV2Admin(userId, database, options.admin)
+  if (priceSnapshot.status === 'ditetapkan' && !admin && options.wallet?.balance) {
+    const total = priceSnapshot.price_per_video! * size
+    const saldo = options.wallet.balance(userId)
+    if (saldo < total) {
+      throw new AffiliateV2CampaignBatchError(
+        402,
+        'SALDO_TIDAK_CUKUP',
+        `Saldo tidak cukup untuk batch ini. Butuh Rp${total.toLocaleString('id-ID')} (${size} × Rp${priceSnapshot.price_per_video!.toLocaleString('id-ID')}), saldo Rp${saldo.toLocaleString('id-ID')}.`,
+        { suggestion: 'Top up saldo dulu, lalu submit ulang. Tidak ada batch yang dibuat dan tidak ada potongan.' },
+      )
+    }
   }
 
   if (!isPilot) {
@@ -537,52 +594,67 @@ export function submitBatchV2(
     relaxations: rencana.relaxations,
   }
 
+  // Buat batch + charge + kunci truth sheet dalam satu transaksi: charge
+  // gagal (saldo berubah di tengah, wallet menolak) membatalkan batch
+  // juga, dan kompensasi di layanan billing mengembalikan potongan yang
+  // sudah terjadi. Tidak ada batch antre tanpa bayar.
   let hasil
   try {
-    hasil = createAffiliateV2Batch(
-      userId,
-      {
-        campaign_id: campaign.id,
-        size,
-        seed,
-        submit_idempotency_key: submitKey,
-        versions,
-        price_snapshot: { ...HARGA_BELUM_DITETAPKAN },
-        is_pilot: isPilot,
-        parent_batch_id: parentBatchId,
-        jobs: rencana.cards.map((card, index) => ({
-          angle: card,
-          dialog: scripts[index].dialog,
-          hook: scripts[index].hook,
-          cta: scripts[index].cta,
-          caption: scripts[index].caption,
-          hashtags: scripts[index].hashtags,
-          prompt_json: scripts[index].prompt_json,
-          validator_report: scripts[index].validator_report,
-          initial_status: 'script_validated' as const,
-        })),
-      },
-      database,
-    )
+    hasil = database.transaction(() => {
+      const dibuat = createAffiliateV2Batch(
+        userId,
+        {
+          campaign_id: campaign.id,
+          size,
+          seed,
+          submit_idempotency_key: submitKey,
+          versions,
+          price_snapshot: { ...priceSnapshot },
+          is_pilot: isPilot,
+          parent_batch_id: parentBatchId,
+          jobs: rencana.cards.map((card, index) => ({
+            angle: card,
+            dialog: scripts[index].dialog,
+            hook: scripts[index].hook,
+            cta: scripts[index].cta,
+            caption: scripts[index].caption,
+            hashtags: scripts[index].hashtags,
+            prompt_json: scripts[index].prompt_json,
+            validator_report: scripts[index].validator_report,
+            initial_status: 'script_validated' as const,
+          })),
+        },
+        database,
+      )
+      if (dibuat.created && priceSnapshot.status === 'ditetapkan') {
+        const tercharge = chargeAffiliateV2Batch(userId, dibuat.batch.id, {
+          wallet: options.wallet,
+          database,
+          admin,
+        })
+        dibuat.batch = tercharge.batch
+        dibuat.jobs = tercharge.jobs
+      }
+      if (dibuat.created) {
+        // Truth sheet terkunci pada submit pertama; batch yang sudah
+        // berjalan tetap memakai versi ini walau lembar diubah sesudahnya.
+        lockAffiliateV2TruthSheet(userId, campaign.id, database)
+        database
+          .prepare(
+            `UPDATE affiliate_v2_campaign SET status = 'active', updated_at = CURRENT_TIMESTAMP
+              WHERE id = ? AND user_id = ?`,
+          )
+          .run(campaign.id, userId)
+      }
+      return dibuat
+    }).immediate()
   } catch (err) {
     if (err instanceof AffiliateV2JobsError) {
       throw new AffiliateV2CampaignBatchError(err.status, err.code, err.message)
     }
-    throw err
+    throw sebagaiGalatCampaign(err)
   }
-
-  if (hasil.created) {
-    // Truth sheet terkunci pada submit pertama; batch yang sudah berjalan
-    // tetap memakai versi ini walau lembar diubah sesudahnya.
-    lockAffiliateV2TruthSheet(userId, campaign.id, database)
-    database
-      .prepare(
-        `UPDATE affiliate_v2_campaign SET status = 'active', updated_at = CURRENT_TIMESTAMP
-          WHERE id = ? AND user_id = ?`,
-      )
-      .run(campaign.id, userId)
-  }
-  return detailBatch(hasil.batch, hasil.jobs, hasil.created)
+  return detailBatch(userId, hasil.batch, hasil.jobs, hasil.created, database)
 }
 
 export function daftarBatchV2(
@@ -609,7 +681,7 @@ export function ambilBatchV2(
   if (!batch) {
     throw new AffiliateV2CampaignBatchError(404, 'BATCH_NOT_FOUND', 'Batch tidak ditemukan.')
   }
-  return detailBatch(batch, listAffiliateV2Jobs(userId, batch.id, database), false)
+  return detailBatch(userId, batch, listAffiliateV2Jobs(userId, batch.id, database), false, database)
 }
 
 /** Batalkan satu job yang belum mulai generate; saldo tidak pernah terpakai. */
@@ -617,7 +689,8 @@ export function batalkanJobV2(
   userId: number,
   jobIdInput: unknown,
   database: Database.Database = db,
-): AffiliateV2Job & { status_label: string } {
+  options: { wallet?: AffiliateV2WalletAdapter } = {},
+): AffiliateV2Job & { status_label: string; refund_status: string } {
   const jobId = idPositif(jobIdInput)
   const job = jobId ? getAffiliateV2Job(userId, jobId, database) : null
   if (!job) {
@@ -625,7 +698,20 @@ export function batalkanJobV2(
   }
   try {
     const batal = transitionAffiliateV2Job(userId, job.id, 'cancelled', {}, database)
-    return { ...batal, status_label: affiliateV2JobStatusLabel(batal.status) }
+    // Job ter-charge yang batal sebelum generate: saldo kembali tepat
+    // sekali. Refund wallet gagal tidak membatalkan pembatalannya; ia
+    // tercatat tertunda di rekonsiliasi dan disapu ulang.
+    let refundStatus = 'tidak_ada'
+    if (batal.charge_usage_id) {
+      try {
+        refundAffiliateV2Job(userId, batal.id, { wallet: options.wallet, database })
+        refundStatus = 'tercatat'
+      } catch {
+        refundStatus = 'tertunda'
+      }
+    }
+    const segar = getAffiliateV2Job(userId, batal.id, database)!
+    return { ...segar, status_label: affiliateV2JobStatusLabel(segar.status), refund_status: refundStatus }
   } catch (err) {
     if (err instanceof AffiliateV2JobsError) {
       throw new AffiliateV2CampaignBatchError(err.status, err.code, err.message, {
@@ -641,12 +727,30 @@ export function batalkanBatchV2(
   userId: number,
   batchIdInput: unknown,
   database: Database.Database = db,
+  options: { wallet?: AffiliateV2WalletAdapter } = {},
 ): AffiliateV2BatchDetail {
   const detail = ambilBatchV2(userId, batchIdInput, database)
   for (const job of detail.jobs) {
     if (['planned', 'script_validated', 'queued'].includes(job.status)) {
-      transitionAffiliateV2Job(userId, job.id, 'cancelled', {}, database)
+      batalkanJobV2(userId, job.id, database, options)
     }
   }
   return ambilBatchV2(userId, detail.batch.id, database)
+}
+
+/** Rekonsiliasi charge/refund satu batch milik user. */
+export function rekonsiliasiBatchV2(
+  userId: number,
+  batchIdInput: unknown,
+  database: Database.Database = db,
+): AffiliateV2BillingReconciliation {
+  const batchId = idPositif(batchIdInput)
+  if (!batchId) {
+    throw new AffiliateV2CampaignBatchError(404, 'BATCH_NOT_FOUND', 'Batch tidak ditemukan.')
+  }
+  try {
+    return rekonsiliasiAffiliateV2Batch(userId, batchId, database)
+  } catch (err) {
+    throw sebagaiGalatCampaign(err)
+  }
 }
