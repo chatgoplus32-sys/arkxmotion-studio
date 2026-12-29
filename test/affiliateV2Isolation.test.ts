@@ -80,12 +80,22 @@ test('flag affiliate lama tetap mati dan jalur lama tidak berubah', () => {
   }
 })
 
-test('belum ada menu atau tautan V2 selama Paket 1 (UI adalah Paket 8)', () => {
+test('menu dan tautan V2 hanya di balik flag mati (UI Paket 8)', () => {
+  // Paket 8 mendaftarkan menu/command palette/rute V2, tetapi semuanya
+  // digerbangi AFFILIATE_V2_ENABLED yang mati: selama mati tidak tampil.
   for (const file of ['src/lib/navMenu.ts', 'src/components/layout/CommandPalette.tsx']) {
     const src = read(file)
-    assert.ok(!src.includes('affiliate-v2'), `${file} belum menautkan V2`)
-    assert.ok(!src.includes('AFFILIATE_V2'), `${file} belum menyebut flag V2`)
+    const gerbang = src.indexOf('...(AFFILIATE_V2_ENABLED')
+    const tautan = src.indexOf('/generate/affiliate-v2')
+    assert.ok(gerbang > 0, `${file} menggerbangi V2 dengan flag`)
+    assert.ok(tautan > gerbang, `${file} menautkan V2 hanya di dalam gerbang flag`)
+    assert.equal(src.split('/generate/affiliate-v2').length - 1, 1, `${file} tepat satu tautan V2`)
   }
+  const app = read('src/App.tsx')
+  assert.ok(
+    app.includes('path="/generate/affiliate-v2" element={AFFILIATE_V2_ENABLED ?'),
+    'rute V2 digerbangi flag, mati berarti halaman dinonaktifkan',
+  )
 })
 
 test('fitur lain tetap ada: Generate, Animasi, Drama Cina, Premium Beta, Hasil Saya', () => {
