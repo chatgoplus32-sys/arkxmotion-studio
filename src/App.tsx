@@ -13,7 +13,7 @@ import ProRoute from '@/components/auth/ProRoute'
 import { ToastContainer } from '@/components/ui/Toast'
 import { ErrorBoundary } from '@/components/ErrorBoundary'
 import { lazyWithRetry } from '@/lib/lazyWithRetry'
-import { AFFILIATE_AUTOMATION_ENABLED, CLONE_VOICE_ENABLED } from '@/lib/featureFlags'
+import { AFFILIATE_AUTOMATION_ENABLED, AFFILIATE_V2_ENABLED, CLONE_VOICE_ENABLED } from '@/lib/featureFlags'
 import { initChunkErrorInterceptor } from '@/lib/chunkInterceptor'
 import { useProviderManager } from '@/stores/providerManager'
 import { useToastStore } from '@/stores/toastStore'
@@ -118,6 +118,7 @@ const StudioRedirectPage = lazyWithRetry(() => import('@/pages/StudioRedirect'))
 const HealthAnimPage = lazyWithRetry(() => import('@/pages/HealthAnimPage'))
 const DracinPage = lazyWithRetry(() => import('@/pages/DracinPage'))
 const AffiliateAutomationPage = lazyWithRetry(() => import('@/pages/AffiliateAutomation'))
+const AffiliateV2Page = lazyWithRetry(() => import('@/pages/AffiliateV2'))
 const ShortsStudioPage = lazyWithRetry(() => import('@/pages/ShortsStudio'))
 const FeaturePausedPage = lazyWithRetry(() => import('@/pages/FeaturePaused'))
 const GeminiKeysPage = lazyWithRetry(() => import('@/pages/GeminiKeys'))
@@ -457,6 +458,9 @@ export default function App() {
                          <Route path="/generate/dracin" element={<ProRoute><DracinPage /></ProRoute>} />
                          <Route path="/generate/arkx-health" element={<ProRoute><HealthAnimPage /></ProRoute>} />
                         <Route path="/generate/affiliate-automation" element={AFFILIATE_AUTOMATION_ENABLED ? <ProRoute><AffiliateAutomationPage /></ProRoute> : <FeaturePausedPage title="Affiliate Automation sedang dinonaktifkan sementara" description="Fitur Affiliate Automation ditutup sementara untuk dikembangkan terpisah. Campaign, hasil video, riwayat, dan saldo kamu tetap tersimpan aman." />} />
+                        {/* Affiliate Automation V2 di balik flag mati (Paket 8): menu/tautan tidak tampil,
+                            rute langsung menampilkan halaman dinonaktifkan, API tetap 503 sebelum auth. */}
+                        <Route path="/generate/affiliate-v2" element={AFFILIATE_V2_ENABLED ? <ProRoute><AffiliateV2Page /></ProRoute> : <FeaturePausedPage title="Video Produk Massal V2 belum dibuka" description="Fitur ini sedang dikembangkan terpisah dan belum dibuka untuk member. Tools lain tetap berjalan seperti biasa." />} />
                         <Route path="/generate/shorts" element={<ProRoute><ShortsStudioPage /></ProRoute>} />
                         <Route path="/tools/gemini-keys" element={<GeminiKeysPage />} />
                         <Route path="/generate/sml" element={<ProRoute><SmlStudioPage /></ProRoute>} />
