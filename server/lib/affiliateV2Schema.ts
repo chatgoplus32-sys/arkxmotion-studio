@@ -1,9 +1,10 @@
-// ─── Skema aditif Affiliate Automation V2 (Fase 1 Paket 2) ───────────────
+// ─── Skema aditif Affiliate Automation V2 (Fase 1 Paket 2 + Paket 7) ─────
 // Hanya membuat tabel berawalan affiliate_v2_ secara aditif; tabel lama tidak
-// diubah. Paket 2 membuat affiliate_v2_product_truth saja, tabel V2 lain
-// menyusul di Paket 7 di modul yang sama. Pembuatan dipanggil malas dari
-// layanan truth sheet (di belakang gerbang flag Paket 1), jadi selama flag
-// mati tidak ada perubahan skema apa pun di produksi.
+// diubah dan tidak ada foreign key ke tabel affiliate lama. Satu-satunya
+// foreign key keluar namespace V2 adalah ke users, sejajar tabel lama.
+// Pembuatan dipanggil malas dari layanan V2 (di belakang gerbang flag
+// Paket 1), bukan dari registrasi server, jadi selama flag mati tidak ada
+// perubahan skema apa pun di produksi. Menjalankannya dua kali no-op.
 import type Database from 'better-sqlite3'
 import db from '../db.js'
 
@@ -12,6 +13,25 @@ let sudahDibuat = false
 export function ensureAffiliateV2Schema(database: Database.Database = db): void {
   if (database === db && sudahDibuat) return
   database.exec(`
+    CREATE TABLE IF NOT EXISTS affiliate_v2_campaign (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      name TEXT NOT NULL DEFAULT '',
+      platform TEXT NOT NULL CHECK(platform IN ('tiktok','shopee')),
+      style_key TEXT NOT NULL,
+      visible_mode TEXT NOT NULL,
+      character_source TEXT NOT NULL DEFAULT 'ai_default'
+        CHECK(character_source IN ('ai_default','face_photo')),
+      character_image_url TEXT NOT NULL DEFAULT '',
+      face_photo_delete_at DATETIME,
+      status TEXT NOT NULL DEFAULT 'draft'
+        CHECK(status IN ('draft','active','archived')),
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE INDEX IF NOT EXISTS idx_affiliate_v2_campaign_user
+      ON affiliate_v2_campaign(user_id);
+
     CREATE TABLE IF NOT EXISTS affiliate_v2_product_truth (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -49,6 +69,99 @@ export function ensureAffiliateV2Schema(database: Database.Database = db): void 
       ON affiliate_v2_product_truth(user_id);
     CREATE INDEX IF NOT EXISTS idx_affiliate_v2_product_truth_campaign
       ON affiliate_v2_product_truth(campaign_id, version DESC);
+
+    CREATE TABLE IF NOT EXISTS affiliate_v2_batch (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      campaign_id INTEGER NOT NULL
+        REFERENCES affiliate_v2_campaign(id) ON DELETE CASCADE,
+      -- 5/10/15 untuk batch utama; 1 hanya untuk batch pilot satu video,
+      -- ditegakkan layanan job.
+      size INTEGER NOT NULL CHECK(size IN (1,5,10,15)),
+      seed TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'active'
+        CHECK(status IN ('active','completed','partially_failed','failed','cancelled')),
+      submit_idempotency_key TEXT NOT NULL,
+      versions_json TEXT NOT NULL DEFAULT '{}',
+      price_snapshot_json TEXT NOT NULL DEFAULT '{}',
+      delivered_count INTEGER NOT NULL DEFAULT 0,
+      failed_count INTEGER NOT NULL DEFAULT 0,
+      completed_count INTEGER NOT NULL DEFAULT 0,
+      is_pilot INTEGER NOT NULL DEFAULT 0,
+      parent_batch_id INTEGER REFERENCES affiliate_v2_batch(id) ON DELETE SET NULL,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      finished_at DATETIME,
+      UNIQUE (user_id, submit_idempotency_key)
+    );
+    CREATE INDEX IF NOT EXISTS idx_affiliate_v2_batch_user
+      ON affiliate_v2_batch(user_id);
+    CREATE INDEX IF NOT EXISTS idx_affiliate_v2_batch_campaign
+      ON affiliate_v2_batch(campaign_id, status);
+    -- Satu batch utama aktif per campaign, guard di level database
+    -- meneruskan pola lama. Batch pilot dikecualikan agar pilot bisa
+    -- berjalan sebelum batch induknya aktif.
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_affiliate_v2_batch_one_active
+      ON affiliate_v2_batch(campaign_id)
+      WHERE status = 'active' AND is_pilot = 0;
+
+    CREATE TABLE IF NOT EXISTS affiliate_v2_job (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      batch_id INTEGER NOT NULL
+        REFERENCES affiliate_v2_batch(id) ON DELETE CASCADE,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      video_index INTEGER NOT NULL,
+      status TEXT NOT NULL DEFAULT 'planned' CHECK(status IN (
+        'planned','script_validated','queued','generating','finishing','qa',
+        'delivered','retrying','failed_terminal','refunded','cancelled'
+      )),
+      angle_json TEXT NOT NULL DEFAULT '{}',
+      dialog TEXT NOT NULL DEFAULT '',
+      hook TEXT NOT NULL DEFAULT '',
+      cta TEXT NOT NULL DEFAULT '',
+      caption TEXT NOT NULL DEFAULT '',
+      hashtags_json TEXT NOT NULL DEFAULT '[]',
+      prompt_json TEXT NOT NULL DEFAULT '{}',
+      validator_report_json TEXT NOT NULL DEFAULT '{}',
+      attempt_count INTEGER NOT NULL DEFAULT 0
+        CHECK(attempt_count >= 0 AND attempt_count <= 3),
+      charge_usage_id INTEGER,
+      refund_idempotency_key TEXT UNIQUE,
+      refunded_at DATETIME,
+      result_url TEXT NOT NULL DEFAULT '',
+      qa_report_json TEXT NOT NULL DEFAULT '{}',
+      error_code TEXT NOT NULL DEFAULT '',
+      error_message TEXT NOT NULL DEFAULT '',
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      UNIQUE (batch_id, video_index)
+    );
+    CREATE INDEX IF NOT EXISTS idx_affiliate_v2_job_batch
+      ON affiliate_v2_job(batch_id, status);
+    CREATE INDEX IF NOT EXISTS idx_affiliate_v2_job_user
+      ON affiliate_v2_job(user_id, status);
+
+    CREATE TABLE IF NOT EXISTS affiliate_v2_attempt (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      job_id INTEGER NOT NULL
+        REFERENCES affiliate_v2_job(id) ON DELETE CASCADE,
+      user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      attempt_number INTEGER NOT NULL
+        CHECK(attempt_number >= 1 AND attempt_number <= 3),
+      upstream_job_id TEXT NOT NULL DEFAULT '',
+      upstream_account_id TEXT NOT NULL DEFAULT '',
+      qa_classification TEXT NOT NULL DEFAULT '',
+      retry_reason TEXT NOT NULL DEFAULT '',
+      started_at DATETIME,
+      finished_at DATETIME,
+      created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      UNIQUE (job_id, attempt_number)
+    );
+    CREATE INDEX IF NOT EXISTS idx_affiliate_v2_attempt_job
+      ON affiliate_v2_attempt(job_id);
+    CREATE INDEX IF NOT EXISTS idx_affiliate_v2_attempt_user
+      ON affiliate_v2_attempt(user_id);
   `)
   if (database === db) sudahDibuat = true
 }
