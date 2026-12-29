@@ -6,6 +6,8 @@
 // agar jalur lama yang nonaktif tidak ikut berubah. Gaya tanpa kartu lengkap
 // tidak boleh dirilis; flag per gaya Paket 1 adalah saklar rilisnya dan
 // tetap mati. Batch yang sudah berjalan memakai versi kartu saat submit.
+// Setiap kartu menyatakan minimal 4 jenis hook: jarak jenis hook yang sama
+// minimal 4 video pada batch 15 (Paket 5) mustahil dipenuhi subset 3 jenis.
 import type { AffiliateV2Style } from './affiliateV2Styles.js'
 import type { AffiliateV2Category } from './affiliateV2TruthSheet.js'
 
@@ -241,11 +243,12 @@ export const AFFILIATE_V2_STYLE_CARDS: Record<AffiliateV2Style, AffiliateV2Style
       'aksi yang tidak mungkin dilakukan satu pasang tangan',
       'menunjukkan produk lain atau merek lain',
     ],
-    hook_types: ['situasi_relatable', 'pengakuan_nyesel', 'rahasia_kecil'],
+    hook_types: ['situasi_relatable', 'pengakuan_nyesel', 'rahasia_kecil', 'pertanyaan_penasaran'],
     hook_examples: {
       situasi_relatable: ['Rutinitas pagi yang berantakan itu sering mulai dari hal kecil.'],
       pengakuan_nyesel: ['Nyesel baru tahu cara pakai sesederhana ini dari dulu.'],
       rahasia_kecil: ['Bagian ini yang bikin cara pakainya terasa lebih gampang.'],
+      pertanyaan_penasaran: ['Kenapa urutan pakainya ternyata nggak bisa dibalik?'],
     },
     background_tags: ['rumahan', 'terang', 'rapi', 'hangat'],
     category_rules: {
@@ -295,11 +298,12 @@ export const AFFILIATE_V2_STYLE_CARDS: Record<AffiliateV2Style, AffiliateV2Style
       'bahasa testimoni tanpa user_used_product',
       'menunjukkan produk lain atau merek lain',
     ],
-    hook_types: ['pengakuan_nyesel', 'situasi_relatable', 'pertanyaan_penasaran'],
+    hook_types: ['pengakuan_nyesel', 'situasi_relatable', 'pertanyaan_penasaran', 'rahasia_kecil'],
     hook_examples: {
       pengakuan_nyesel: ['Dulu tiap pagi selalu ribet gara-gara satu hal kecil ini.'],
       situasi_relatable: ['Pernah nggak, lagi siap-siap malah ada aja yang ngerepotin?'],
       pertanyaan_penasaran: ['Kenapa hal sekecil ini bisa bikin rutinitas terasa berat?'],
+      rahasia_kecil: ['Ada satu kebiasaan kecil yang diam-diam bikin ribet.'],
     },
     background_tags: ['rumahan', 'hangat', 'santai', 'ceria'],
     category_rules: {
@@ -349,11 +353,12 @@ export const AFFILIATE_V2_STYLE_CARDS: Record<AffiliateV2Style, AffiliateV2Style
       'klaim mutu dari kesan pertama',
       'menunjukkan produk lain atau merek lain',
     ],
-    hook_types: ['pertanyaan_penasaran', 'pernyataan_greget', 'tantangan'],
+    hook_types: ['pertanyaan_penasaran', 'pernyataan_greget', 'tantangan', 'rahasia_kecil'],
     hook_examples: {
       pertanyaan_penasaran: ['Isi kotaknya apa aja, ya? Kita buka bareng.'],
       pernyataan_greget: ['Segelnya masih rapat, isinya bikin penasaran.'],
       tantangan: ['Bisa nggak buka paket ini tanpa alat bantu?'],
+      rahasia_kecil: ['Ada satu isi tambahan yang nggak kelihatan dari kotaknya.'],
     },
     background_tags: ['terang', 'rapi', 'rumahan', 'profesional'],
     category_rules: {
@@ -411,11 +416,12 @@ export const AFFILIATE_V2_STYLE_CARDS: Record<AffiliateV2Style, AffiliateV2Style
       'langkah berbahaya atau memakai alat tajam',
       'menunjukkan produk lain atau merek lain',
     ],
-    hook_types: ['tantangan', 'larangan', 'angka_alasan'],
+    hook_types: ['tantangan', 'larangan', 'angka_alasan', 'pertanyaan_penasaran'],
     hook_examples: {
       tantangan: ['Coba pasang sendiri tanpa lihat panduan, bisa?'],
       larangan: ['Jangan asal pasang, urutannya ternyata penting.'],
       angka_alasan: ['Dua langkah sederhana ini sering kelewat.'],
+      pertanyaan_penasaran: ['Kenapa langkah pertamanya justru sering kelewat?'],
     },
     background_tags: ['terang', 'rapi', 'profesional', 'rumahan'],
     category_rules: {
@@ -465,11 +471,12 @@ export const AFFILIATE_V2_STYLE_CARDS: Record<AffiliateV2Style, AffiliateV2Style
       'janji harga naik atau hasil tertentu',
       'menunjukkan produk lain atau merek lain',
     ],
-    hook_types: ['pernyataan_greget', 'larangan', 'rahasia_kecil'],
+    hook_types: ['pernyataan_greget', 'larangan', 'rahasia_kecil', 'tantangan'],
     hook_examples: {
       pernyataan_greget: ['Lihat detailnya dari dekat, ini yang bikin beda.'],
       larangan: ['Jangan cuma lihat dari jauh, cek detailnya dulu.'],
       rahasia_kecil: ['Ada detail kecil yang jarang kelihatan di foto produk.'],
+      tantangan: ['Coba tebak detail mana yang sering kelewat.'],
     },
     background_tags: ['ceria', 'terang', 'santai', 'profesional'],
     category_rules: {
