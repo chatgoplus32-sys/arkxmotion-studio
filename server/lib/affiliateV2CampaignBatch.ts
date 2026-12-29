@@ -198,11 +198,29 @@ export function daftarCampaignV2(
   database: Database.Database = db,
 ): AffiliateV2Campaign[] {
   ensureAffiliateV2Schema(database)
-  return database
+  const rows = database
     .prepare(
       'SELECT * FROM affiliate_v2_campaign WHERE user_id = ? ORDER BY updated_at DESC, id DESC',
     )
-    .all(userId) as AffiliateV2Campaign[]
+    .all(userId) as (AffiliateV2Campaign & {
+    character_preview_json?: string
+    character_sheet_json?: string
+  })[]
+  return rows.map((row) => {
+    const { character_preview_json, character_sheet_json, ...rest } = row
+    const parse = (raw?: string) => {
+      try {
+        return JSON.parse(raw ?? '{}') as Record<string, unknown>
+      } catch {
+        return {}
+      }
+    }
+    return {
+      ...rest,
+      character_preview: parse(character_preview_json),
+      character_sheet: parse(character_sheet_json),
+    }
+  })
 }
 
 export function ambilCampaignV2(
@@ -252,11 +270,24 @@ export function ubahCampaignV2(
     )
   }
   const tervalidasi = validasiCampaign(body ?? {}, campaign)
+  // Ganti gaya/mode/sumber karakter membatalkan pratinjau lama: karakter
+  // yang disetujui harus karakter yang benar-benar dipakai batch.
+  const karakterBerubah =
+    tervalidasi.style_key !== campaign.style_key ||
+    tervalidasi.visible_mode !== campaign.visible_mode ||
+    tervalidasi.character_source !== campaign.character_source ||
+    tervalidasi.character_image_url !== campaign.character_image_url
   database
     .prepare(
       `UPDATE affiliate_v2_campaign
          SET name = ?, style_key = ?, visible_mode = ?, character_source = ?,
-             character_image_url = ?, updated_at = CURRENT_TIMESTAMP
+             character_image_url = ?,
+             character_preview_url = CASE WHEN ? THEN '' ELSE character_preview_url END,
+             character_preview_status = CASE WHEN ? THEN 'belum' ELSE character_preview_status END,
+             character_preview_json = CASE WHEN ? THEN '{}' ELSE character_preview_json END,
+             character_sheet_json = CASE WHEN ? THEN '{}' ELSE character_sheet_json END,
+             character_approved_at = CASE WHEN ? THEN NULL ELSE character_approved_at END,
+             updated_at = CURRENT_TIMESTAMP
        WHERE id = ? AND user_id = ?`,
     )
     .run(
@@ -265,6 +296,11 @@ export function ubahCampaignV2(
       tervalidasi.visible_mode,
       tervalidasi.character_source,
       tervalidasi.character_image_url,
+      karakterBerubah ? 1 : 0,
+      karakterBerubah ? 1 : 0,
+      karakterBerubah ? 1 : 0,
+      karakterBerubah ? 1 : 0,
+      karakterBerubah ? 1 : 0,
       campaign.id,
       userId,
     )
@@ -441,6 +477,22 @@ export function submitBatchV2(
       'GAYA_BELUM_DIBUKA',
       'Gaya ini belum dibuka untuk generate.',
       { suggestion: 'Gaya dibuka satu per satu sesudah bukti live-nya terpenuhi. Saldo tidak terpakai.' },
+    )
+  }
+  // Pratinjau karakter Paket 6: mode wajah wajib pratinjau disetujui
+  // sebelum submit batch pertama (dan pilotnya), sebelum saldo disentuh.
+  if (
+    affiliateV2ModeNeedsFacePhoto(campaign.visible_mode) &&
+    campaign.character_preview_status !== 'disetujui'
+  ) {
+    throw new AffiliateV2CampaignBatchError(
+      422,
+      'PRATINJAU_KARAKTER_BELUM_DISETUJUI',
+      'Pratinjau karakter belum disetujui.',
+      {
+        suggestion:
+          'Buat dan setujui pratinjau karakter dulu, lalu submit batch. Saldo tidak terpakai.',
+      },
     )
   }
   if (!affiliateV2StyleOffered(campaign.style_key, sheet.category, campaign.visible_mode)) {
@@ -634,6 +686,27 @@ export function submitBatchV2(
         })
         dibuat.batch = tercharge.batch
         dibuat.jobs = tercharge.jobs
+      }
+      if (dibuat.created && !isPilot) {
+        // Batch induk menahan sisa job sampai pilot delivered atau
+        // keputusan user sesudah pilot gagal (Paket 6).
+        database
+          .prepare(
+            `UPDATE affiliate_v2_batch SET pilot_state = 'menunggu_pilot',
+                    updated_at = CURRENT_TIMESTAMP WHERE id = ?`,
+          )
+          .run(dibuat.batch.id)
+        dibuat.batch = getAffiliateV2Batch(userId, dibuat.batch.id, database)!
+      }
+      if (dibuat.created && isPilot && parentBatchId) {
+        database
+          .prepare(
+            `UPDATE affiliate_v2_batch
+                SET pilot_batch_id = ?, pilot_state = 'menunggu_pilot',
+                    pilot_decision_at = NULL, updated_at = CURRENT_TIMESTAMP
+              WHERE id = ? AND user_id = ?`,
+          )
+          .run(dibuat.batch.id, parentBatchId, userId)
       }
       if (dibuat.created) {
         // Truth sheet terkunci pada submit pertama; batch yang sudah

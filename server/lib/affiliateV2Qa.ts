@@ -2,8 +2,9 @@
 // Fase 2 Paket 5 (29 Des 2026): QA memeriksa file final hasil finishing
 // Paket 4 saja — file persis yang akan diserahkan. Lolos menjadi
 // `delivered` dengan result_url = final_file_url; gagal terklasifikasi
-// berakhir `failed_terminal` + refund idempoten Paket 3 pada paket ini,
-// dengan `tindakan_saran` sebagai bahan retry terklasifikasi Paket 6.
+// berakhir `failed_terminal` + refund idempoten Paket 3, kecuali
+// penangan retry Paket 6 dari worker mengintersepsi `tindakan_saran`
+// menjadi retrying (generate ulang/ulang QA/bisukan ekor).
 // QA yang error/timeout tidak pernah meloloskan video dan tidak
 // menggantung: ia terklasifikasi qa_error/qa_timeout lalu terminal.
 //
@@ -255,16 +256,47 @@ export interface AffiliateV2QaOptions {
    * gagal QA.
    */
   aiLabelRequired?: boolean
+  /**
+   * Penangan retry terklasifikasi Paket 6 (disuntikkan worker). Tanpa
+   * ini perilaku Paket 5 dipertahankan: gagal terminal + refund.
+   */
+  tanganiKegagalan?: (
+    info: AffiliateV2QaFailureInfo,
+  ) => AffiliateV2QaFailureDecision | Promise<AffiliateV2QaFailureDecision>
   now?: () => Date
   log?: (message: string) => void
 }
 
 export interface AffiliateV2QaResult {
   job: AffiliateV2Job
-  outcome: 'delivered' | 'failed_terminal' | 'sudah_selesai' | 'diklaim_proses_lain'
+  outcome: 'delivered' | 'failed_terminal' | 'retrying' | 'sudah_selesai' | 'diklaim_proses_lain'
   classification?: AffiliateV2QaClassification
   suggestedAction?: AffiliateV2QaSuggestedAction
+  /** File final berubah (bisukan ekor) untuk QA ulang; worker memasangnya. */
+  retryFinalFile?: { url: string; key: string; file: Record<string, unknown> }
 }
+
+/** Info kegagalan QA untuk penangan retry Paket 6. */
+export interface AffiliateV2QaFailureInfo {
+  userId: number
+  jobId: number
+  job: AffiliateV2Job
+  classification: AffiliateV2QaClassification
+  suggestedAction: AffiliateV2QaSuggestedAction
+  code: string
+  message: string
+  report: Record<string, unknown>
+}
+
+export type AffiliateV2QaFailureDecision =
+  | { aksi: 'terminal' }
+  | {
+      aksi: 'retry'
+      target: 'queued' | 'finishing' | 'qa'
+      retry: Record<string, unknown>
+      retryNotBefore: string | null
+      finalFile?: { url: string; key: string; file: Record<string, unknown> }
+    }
 
 export function kunciQaAffiliateV2(jobId: number, attemptNumber: number): string {
   return `affiliate-v2-qa:${jobId}:${attemptNumber}`
@@ -609,6 +641,43 @@ function klasifikasiPrimer(
 }
 
 // ─── Layanan QA atas job ───────────────────────────────────────────────────
+/**
+ * Tanyakan penangan retry Paket 6; bila retry, pindahkan job ke
+ * `retrying` (tanpa refund/charge ulang) dan kembalikan hasilnya.
+ * Null berarti terminal seperti Paket 5.
+ */
+async function cobaRetryQa(
+  options: AffiliateV2QaOptions,
+  database: Database.Database,
+  info: AffiliateV2QaFailureInfo,
+  laporan: Record<string, unknown>,
+): Promise<AffiliateV2QaResult | null> {
+  if (!options.tanganiKegagalan) return null
+  const keputusan = await options.tanganiKegagalan(info)
+  if (keputusan.aksi !== 'retry') return null
+  const retrying = transitionAffiliateV2Job(
+    info.userId,
+    info.jobId,
+    'retrying',
+    {
+      error_code: info.code,
+      error_message: info.message,
+      retry_target: keputusan.target,
+      retry_not_before: keputusan.retryNotBefore,
+      retry: keputusan.retry,
+      qa_report: laporan,
+    },
+    database,
+  )
+  return {
+    job: retrying,
+    outcome: 'retrying',
+    classification: info.classification,
+    suggestedAction: info.suggestedAction,
+    retryFinalFile: keputusan.finalFile,
+  }
+}
+
 export async function jalankanQaAffiliateV2(
   userId: number,
   jobId: number,
@@ -855,8 +924,25 @@ export async function jalankanQaAffiliateV2(
         database,
       )
     } catch {
-      // Status terminal tetap dicatat di bawah.
+      // Status berikutnya tetap dicatat di bawah.
     }
+    const laporanGagal = { ...laporan, klasifikasi: primer, tindakan_saran: tindakan }
+    const retry = await cobaRetryQa(
+      options,
+      database,
+      {
+        userId,
+        jobId,
+        job: getAffiliateV2Job(userId, jobId, database) ?? job,
+        classification: primer,
+        suggestedAction: tindakan,
+        code: `QA_GAGAL_${primer.toUpperCase()}`,
+        message: `QA gagal: ${[...kegagalan].join(', ')}`,
+        report: laporanGagal,
+      },
+      laporanGagal,
+    )
+    if (retry) return retry
     const terminal = transitionAffiliateV2Job(
       userId,
       jobId,
@@ -864,7 +950,7 @@ export async function jalankanQaAffiliateV2(
       {
         error_code: `QA_GAGAL_${primer.toUpperCase()}`,
         error_message: `QA gagal: ${[...kegagalan].join(', ')}`,
-        qa_report: { ...laporan, klasifikasi: primer, tindakan_saran: tindakan },
+        qa_report: laporanGagal,
       },
       database,
     )
@@ -900,8 +986,35 @@ export async function jalankanQaAffiliateV2(
         database,
       )
     } catch {
-      // Status terminal tetap dicatat di bawah.
+      // Status berikutnya tetap dicatat di bawah.
     }
+    const laporanError = {
+      ...laporanDasar,
+      tahap: 'qa_error',
+      lolos: false,
+      kegagalan: [gagal.classification],
+      klasifikasi: gagal.classification,
+      tindakan_saran: tindakan,
+      durasi_tahap_ms: durasiTahapMs,
+      durasi_qa_ms: Math.max(0, now().getTime() - tMulai),
+      selesai_at: now().toISOString(),
+    }
+    const retry = await cobaRetryQa(
+      options,
+      database,
+      {
+        userId,
+        jobId,
+        job: getAffiliateV2Job(userId, jobId, database) ?? job,
+        classification: gagal.classification,
+        suggestedAction: tindakan,
+        code: gagal.code,
+        message: gagal.message,
+        report: laporanError,
+      },
+      laporanError,
+    )
+    if (retry) return retry
     const terminal = transitionAffiliateV2Job(
       userId,
       jobId,
@@ -909,17 +1022,7 @@ export async function jalankanQaAffiliateV2(
       {
         error_code: gagal.code,
         error_message: gagal.message,
-        qa_report: {
-          ...laporanDasar,
-          tahap: 'qa_error',
-          lolos: false,
-          kegagalan: [gagal.classification],
-          klasifikasi: gagal.classification,
-          tindakan_saran: tindakan,
-          durasi_tahap_ms: durasiTahapMs,
-          durasi_qa_ms: Math.max(0, now().getTime() - tMulai),
-          selesai_at: now().toISOString(),
-        },
+        qa_report: laporanError,
       },
       database,
     )

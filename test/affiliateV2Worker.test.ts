@@ -177,7 +177,7 @@ test('mock sukses: job berhenti di finishing, attempt tercatat, belum terkirim',
   assert.ok(attempts[0].finished_at)
 })
 
-test('mock gagal, ambigu, dan timeout berakhir terminal terklasifikasi', async () => {
+test('mock gagal jelas masuk retry, ambigu dan timeout terminal terklasifikasi', async () => {
   const db = buatDb()
   const kasus: { adapter: AffiliateV2UpstreamAdapter; code: string; klasifikasi: string }[] = [
     {
@@ -211,9 +211,18 @@ test('mock gagal, ambigu, dan timeout berakhir terminal terklasifikasi', async (
     const hasil = await workerUji(db, adapter, {
       config: { laneQuota: 1, upstreamTimeoutMs: 20 },
     }).tick()
-    assert.equal(hasil.failedTerminal, 1)
     const job = getAffiliateV2Job(userId, jobIds[0], db)!
-    assert.equal(job.status, 'refunded', 'gagal terminal lalu refund tercatat, tidak menggantung')
+    if (klasifikasi === 'upstream_gagal') {
+      // Paket 6: gagal jelas di-retry generate ulang, belum refund.
+      assert.equal(hasil.retrying, 1)
+      assert.equal(hasil.failedTerminal, 0)
+      assert.equal(job.status, 'retrying')
+      assert.equal(job.retry_target, 'queued')
+    } else {
+      // Ambigu tidak disubmit ulang: terminal lalu refund tercatat.
+      assert.equal(hasil.failedTerminal, 1)
+      assert.equal(job.status, 'refunded', 'gagal terminal lalu refund tercatat, tidak menggantung')
+    }
     assert.equal(job.error_code, code)
     const attempts = listAffiliateV2Attempts(userId, jobIds[0], db)
     assert.equal(attempts[0].qa_classification, klasifikasi)

@@ -24,6 +24,14 @@ export function ensureAffiliateV2Schema(database: Database.Database = db): void 
         CHECK(character_source IN ('ai_default','face_photo')),
       character_image_url TEXT NOT NULL DEFAULT '',
       face_photo_delete_at DATETIME,
+      -- Pratinjau karakter Fase 2 Paket 6: dibuat sekali per campaign lewat
+      -- adaptor mockable, disetujui user sebelum submit batch pertama.
+      character_preview_url TEXT NOT NULL DEFAULT '',
+      character_preview_status TEXT NOT NULL DEFAULT 'belum'
+        CHECK(character_preview_status IN ('belum','menunggu_persetujuan','disetujui','ditolak')),
+      character_preview_json TEXT NOT NULL DEFAULT '{}',
+      character_sheet_json TEXT NOT NULL DEFAULT '{}',
+      character_approved_at DATETIME,
       status TEXT NOT NULL DEFAULT 'draft'
         CHECK(status IN ('draft','active','archived')),
       created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
@@ -89,6 +97,13 @@ export function ensureAffiliateV2Schema(database: Database.Database = db): void 
       completed_count INTEGER NOT NULL DEFAULT 0,
       is_pilot INTEGER NOT NULL DEFAULT 0,
       parent_batch_id INTEGER REFERENCES affiliate_v2_batch(id) ON DELETE SET NULL,
+      -- Pilot Fase 2 Paket 6: batch induk menahan sisa job sampai pilot
+      -- delivered atau keputusan user lanjut/batal sesudah pilot gagal.
+      pilot_batch_id INTEGER REFERENCES affiliate_v2_batch(id) ON DELETE SET NULL,
+      pilot_state TEXT NOT NULL DEFAULT 'tidak_ada'
+        CHECK(pilot_state IN ('tidak_ada','menunggu_pilot','pilot_lolos',
+          'pilot_gagal_menunggu_keputusan','dilanjutkan_user','dibatalkan_user')),
+      pilot_decision_at DATETIME,
       created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
       updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
       finished_at DATETIME,
@@ -145,6 +160,14 @@ export function ensureAffiliateV2Schema(database: Database.Database = db): void 
       qa_idempotency_key TEXT,
       qa_started_at DATETIME,
       qa_report_json TEXT NOT NULL DEFAULT '{}',
+      -- Retry terklasifikasi Fase 2 Paket 6. Retry finishing/QA/bisukan
+      -- ekor tidak membakar attempt generate; penghitungnya terpisah.
+      finishing_retry_count INTEGER NOT NULL DEFAULT 0,
+      qa_retry_count INTEGER NOT NULL DEFAULT 0,
+      tail_mute_count INTEGER NOT NULL DEFAULT 0,
+      retry_target TEXT CHECK(retry_target IS NULL OR retry_target IN ('queued','finishing','qa')),
+      retry_not_before DATETIME,
+      retry_json TEXT NOT NULL DEFAULT '{}',
       error_code TEXT NOT NULL DEFAULT '',
       error_message TEXT NOT NULL DEFAULT '',
       created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
@@ -167,6 +190,9 @@ export function ensureAffiliateV2Schema(database: Database.Database = db): void 
       upstream_account_id TEXT NOT NULL DEFAULT '',
       qa_classification TEXT NOT NULL DEFAULT '',
       retry_reason TEXT NOT NULL DEFAULT '',
+      -- Metrik ekonomi per percobaan (tahap, durasi, biaya bila adaptor
+      -- melaporkannya, klasifikasi, tindakan retry) untuk faktor retry.
+      metrics_json TEXT NOT NULL DEFAULT '{}',
       started_at DATETIME,
       finished_at DATETIME,
       created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
@@ -215,6 +241,43 @@ export function ensureAffiliateV2Schema(database: Database.Database = db): void 
   for (const [nama, definisi] of kolomQa) {
     if (!punya.has(nama)) {
       database.exec(`ALTER TABLE affiliate_v2_job ADD COLUMN ${nama} ${definisi}`)
+    }
+  }
+  // Kolom Paket 6 untuk tabel yang sudah tercipta: aditif V2 saja,
+  // ALTER eksplisit hanya ke tabel affiliate_v2_ sendiri.
+  const kolomPaket6: [string, string, string][] = [
+    // [tabel, kolom, definisi] — tabel dicek di bawah sebelum ALTER.
+    ['affiliate_v2_campaign', 'character_preview_url', "TEXT NOT NULL DEFAULT ''"],
+    ['affiliate_v2_campaign', 'character_preview_status', "TEXT NOT NULL DEFAULT 'belum'"],
+    ['affiliate_v2_campaign', 'character_preview_json', "TEXT NOT NULL DEFAULT '{}'"],
+    ['affiliate_v2_campaign', 'character_sheet_json', "TEXT NOT NULL DEFAULT '{}'"],
+    ['affiliate_v2_campaign', 'character_approved_at', 'DATETIME'],
+    ['affiliate_v2_batch', 'pilot_batch_id', 'INTEGER'],
+    ['affiliate_v2_batch', 'pilot_state', "TEXT NOT NULL DEFAULT 'tidak_ada'"],
+    ['affiliate_v2_batch', 'pilot_decision_at', 'DATETIME'],
+    ['affiliate_v2_job', 'finishing_retry_count', 'INTEGER NOT NULL DEFAULT 0'],
+    ['affiliate_v2_job', 'qa_retry_count', 'INTEGER NOT NULL DEFAULT 0'],
+    ['affiliate_v2_job', 'tail_mute_count', 'INTEGER NOT NULL DEFAULT 0'],
+    ['affiliate_v2_job', 'retry_target', 'TEXT'],
+    ['affiliate_v2_job', 'retry_not_before', 'DATETIME'],
+    ['affiliate_v2_job', 'retry_json', "TEXT NOT NULL DEFAULT '{}'"],
+    ['affiliate_v2_attempt', 'metrics_json', "TEXT NOT NULL DEFAULT '{}'"],
+  ]
+  for (const [tabel, nama, definisi] of kolomPaket6) {
+    const ada = new Set(
+      (database.prepare(`PRAGMA table_info(${tabel})`).all() as { name: string }[]).map(
+        (k) => k.name,
+      ),
+    )
+    if (ada.has(nama)) continue
+    if (tabel === 'affiliate_v2_campaign') {
+      database.exec(`ALTER TABLE affiliate_v2_campaign ADD COLUMN ${nama} ${definisi}`)
+    } else if (tabel === 'affiliate_v2_batch') {
+      database.exec(`ALTER TABLE affiliate_v2_batch ADD COLUMN ${nama} ${definisi}`)
+    } else if (tabel === 'affiliate_v2_job') {
+      database.exec(`ALTER TABLE affiliate_v2_job ADD COLUMN ${nama} ${definisi}`)
+    } else if (tabel === 'affiliate_v2_attempt') {
+      database.exec(`ALTER TABLE affiliate_v2_attempt ADD COLUMN ${nama} ${definisi}`)
     }
   }
   database.exec(`

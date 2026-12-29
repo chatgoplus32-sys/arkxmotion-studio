@@ -55,7 +55,9 @@ const TRANSISI_SAH: Record<AffiliateV2JobStatus, AffiliateV2JobStatus[]> = {
   finishing: ['qa', 'retrying', 'failed_terminal'],
   qa: ['delivered', 'retrying', 'failed_terminal'],
   delivered: [],
-  retrying: ['queued', 'failed_terminal'],
+  // Paket 6: retry finishing/QA kembali ke tahap itu tanpa attempt baru;
+  // retry generate kembali antre. Targetnya tercatat di retry_target.
+  retrying: ['queued', 'finishing', 'qa', 'failed_terminal'],
   failed_terminal: ['refunded'],
   refunded: [],
   cancelled: [],
@@ -111,6 +113,11 @@ export interface AffiliateV2Campaign {
   character_source: 'ai_default' | 'face_photo'
   character_image_url: string
   face_photo_delete_at: string | null
+  character_preview_url: string
+  character_preview_status: 'belum' | 'menunggu_persetujuan' | 'disetujui' | 'ditolak'
+  character_preview: Record<string, unknown>
+  character_sheet: Record<string, unknown>
+  character_approved_at: string | null
   status: 'draft' | 'active' | 'archived'
   created_at: string
   updated_at: string
@@ -186,6 +193,12 @@ export interface AffiliateV2Job {
   qa_idempotency_key: string | null
   qa_started_at: string | null
   qa_report: unknown
+  finishing_retry_count: number
+  qa_retry_count: number
+  tail_mute_count: number
+  retry_target: 'queued' | 'finishing' | 'qa' | null
+  retry_not_before: string | null
+  retry: Record<string, unknown>
   error_code: string
   error_message: string
   created_at: string
@@ -207,6 +220,15 @@ export interface AffiliateV2Batch {
   completed_count: number
   is_pilot: boolean
   parent_batch_id: number | null
+  pilot_batch_id: number | null
+  pilot_state:
+    | 'tidak_ada'
+    | 'menunggu_pilot'
+    | 'pilot_lolos'
+    | 'pilot_gagal_menunggu_keputusan'
+    | 'dilanjutkan_user'
+    | 'dibatalkan_user'
+  pilot_decision_at: string | null
   created_at: string
   updated_at: string
   finished_at: string | null
@@ -221,6 +243,7 @@ export interface AffiliateV2Attempt {
   upstream_account_id: string
   qa_classification: string
   retry_reason: string
+  metrics: Record<string, unknown>
   started_at: string | null
   finished_at: string | null
   created_at: string
@@ -257,6 +280,12 @@ interface JobRow {
   qa_idempotency_key: string | null
   qa_started_at: string | null
   qa_report_json: string
+  finishing_retry_count: number
+  qa_retry_count: number
+  tail_mute_count: number
+  retry_target: 'queued' | 'finishing' | 'qa' | null
+  retry_not_before: string | null
+  retry_json: string
   error_code: string
   error_message: string
   created_at: string
@@ -308,10 +337,36 @@ function toJob(row: JobRow): AffiliateV2Job {
     qa_idempotency_key: row.qa_idempotency_key ?? null,
     qa_started_at: row.qa_started_at ?? null,
     qa_report: parseJson(row.qa_report_json, {}),
+    finishing_retry_count: row.finishing_retry_count ?? 0,
+    qa_retry_count: row.qa_retry_count ?? 0,
+    tail_mute_count: row.tail_mute_count ?? 0,
+    retry_target: row.retry_target ?? null,
+    retry_not_before: row.retry_not_before ?? null,
+    retry: parseJson(row.retry_json ?? '{}', {}),
     error_code: row.error_code,
     error_message: row.error_message,
     created_at: row.created_at,
     updated_at: row.updated_at,
+  }
+}
+
+interface CampaignRow extends Omit<
+  AffiliateV2Campaign,
+  'character_preview' | 'character_sheet'
+> {
+  character_preview_json: string
+  character_sheet_json: string
+}
+
+function toCampaign(row: CampaignRow): AffiliateV2Campaign {
+  const { character_preview_json, character_sheet_json, ...rest } = row
+  return {
+    ...rest,
+    character_preview_url: row.character_preview_url ?? '',
+    character_preview_status: row.character_preview_status ?? 'belum',
+    character_preview: parseJson(character_preview_json ?? '{}', {}),
+    character_sheet: parseJson(character_sheet_json ?? '{}', {}),
+    character_approved_at: row.character_approved_at ?? null,
   }
 }
 
@@ -418,8 +473,8 @@ export function getAffiliateV2Campaign(
   ensureAffiliateV2Schema(database)
   const row = database
     .prepare('SELECT * FROM affiliate_v2_campaign WHERE id = ? AND user_id = ?')
-    .get(campaignId, userId) as AffiliateV2Campaign | undefined
-  return row ?? null
+    .get(campaignId, userId) as CampaignRow | undefined
+  return row ? toCampaign(row) : null
 }
 
 // ─── Batch dan job ─────────────────────────────────────────────────────────
@@ -610,6 +665,10 @@ export interface AffiliateV2JobTransitionPatch {
   /** Id upstream untuk baris attempt yang lahir saat masuk generating. */
   upstream_job_id?: string
   upstream_account_id?: string
+  /** Target retry Paket 6; queued = generate ulang (membakar attempt). */
+  retry_target?: 'queued' | 'finishing' | 'qa' | null
+  retry_not_before?: string | null
+  retry?: Record<string, unknown>
 }
 
 export function transitionAffiliateV2Job(
@@ -676,7 +735,15 @@ export function transitionAffiliateV2Job(
       'File final hanya dicatat pada transisi finishing ke QA.',
     )
   }
-  if (to === 'retrying' && row.attempt_count >= AFFILIATE_V2_JOB_MAX_ATTEMPTS) {
+  // Retry finishing/QA/bisukan ekor (target finishing/qa) tidak membakar
+  // attempt generate, jadi tetap sah pada attempt terakhir. Retry generate
+  // (target queued atau tanpa target, perilaku lama) ditolak bila habis.
+  if (
+    to === 'retrying' &&
+    patch.retry_target !== 'finishing' &&
+    patch.retry_target !== 'qa' &&
+    row.attempt_count >= AFFILIATE_V2_JOB_MAX_ATTEMPTS
+  ) {
     throw new AffiliateV2JobsError(
       409,
       'PERCOBAAN_HABIS',
@@ -725,10 +792,12 @@ export function transitionAffiliateV2Job(
                finishing_idempotency_key = CASE WHEN ? = 'generating' THEN NULL
                                                 ELSE finishing_idempotency_key END,
                finishing_started_at = CASE WHEN ? = 'generating' THEN NULL
+                                           WHEN ? = 'retrying' AND ? = 'finishing' THEN NULL
                                            ELSE finishing_started_at END,
                qa_idempotency_key = CASE WHEN ? = 'generating' THEN NULL
                                          ELSE qa_idempotency_key END,
                qa_started_at = CASE WHEN ? = 'generating' THEN NULL
+                                    WHEN (? = 'retrying' AND ? = 'qa') OR ? = 'qa' THEN NULL
                                     ELSE qa_started_at END,
                qa_report_json = COALESCE(?, qa_report_json),
                error_code = COALESCE(?, error_code),
@@ -736,6 +805,19 @@ export function transitionAffiliateV2Job(
                charge_usage_id = COALESCE(?, charge_usage_id),
                charge_amount = COALESCE(?, charge_amount),
                charge_idempotency_key = COALESCE(?, charge_idempotency_key),
+               finishing_retry_count = CASE WHEN ? = 'generating' THEN 0
+                                            ELSE finishing_retry_count END,
+               qa_retry_count = CASE WHEN ? = 'generating' THEN 0
+                                     ELSE qa_retry_count END,
+               tail_mute_count = CASE WHEN ? = 'generating' THEN 0
+                                      ELSE tail_mute_count END,
+               retry_target = CASE WHEN ? = 'retrying' THEN ?
+                                   WHEN ? IN ('generating','delivered','failed_terminal','cancelled') THEN NULL
+                                   ELSE retry_target END,
+               retry_not_before = CASE WHEN ? = 'retrying' THEN ?
+                                       WHEN ? IN ('generating','delivered','failed_terminal','cancelled') THEN NULL
+                                       ELSE retry_not_before END,
+               retry_json = COALESCE(?, retry_json),
                updated_at = CURRENT_TIMESTAMP
          WHERE id = ? AND user_id = ?`,
       )
@@ -752,6 +834,11 @@ export function transitionAffiliateV2Job(
         to,
         to,
         to,
+        patch.retry_target ?? null,
+        to,
+        to,
+        to,
+        patch.retry_target ?? null,
         to,
         patch.qa_report === undefined ? null : JSON.stringify(patch.qa_report),
         patch.error_code ?? null,
@@ -759,6 +846,16 @@ export function transitionAffiliateV2Job(
         patch.charge_usage_id ?? null,
         patch.charge_amount ?? null,
         patch.charge_idempotency_key ?? null,
+        to,
+        to,
+        to,
+        to,
+        patch.retry_target ?? null,
+        to,
+        to,
+        patch.retry_not_before ?? null,
+        to,
+        patch.retry === undefined ? null : JSON.stringify(patch.retry),
         jobId,
         userId,
       )
@@ -773,6 +870,10 @@ export interface AffiliateV2AttemptFinish {
   retry_reason?: string
   upstream_job_id?: string
   upstream_account_id?: string
+  /** Target retry Paket 6; queued = generate ulang (membakar attempt). */
+  retry_target?: 'queued' | 'finishing' | 'qa' | null
+  retry_not_before?: string | null
+  retry?: Record<string, unknown>
 }
 
 /** Tutup baris attempt terakhir dengan klasifikasi QA dan alasan retry. */
@@ -819,9 +920,10 @@ export function finishAffiliateV2Attempt(
       finish.upstream_account_id ?? '',
       attempt.id,
     )
-  return database
+  const segar = database
     .prepare('SELECT * FROM affiliate_v2_attempt WHERE id = ?')
-    .get(attempt.id) as AffiliateV2Attempt
+    .get(attempt.id) as AffiliateV2Attempt & { metrics_json?: string }
+  return { ...segar, metrics: parseJson(segar.metrics_json ?? '{}', {}) }
 }
 
 export function listAffiliateV2Attempts(
@@ -830,12 +932,13 @@ export function listAffiliateV2Attempts(
   database: Database.Database = db,
 ): AffiliateV2Attempt[] {
   ensureAffiliateV2Schema(database)
-  return database
+  const rows = database
     .prepare(
       `SELECT * FROM affiliate_v2_attempt
         WHERE job_id = ? AND user_id = ? ORDER BY attempt_number`,
     )
-    .all(jobId, userId) as AffiliateV2Attempt[]
+    .all(jobId, userId) as (AffiliateV2Attempt & { metrics_json?: string })[]
+  return rows.map((row) => ({ ...row, metrics: parseJson(row.metrics_json ?? '{}', {}) }))
 }
 
 // ─── Tautan uang idempoten ─────────────────────────────────────────────────
