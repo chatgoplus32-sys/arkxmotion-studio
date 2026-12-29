@@ -3,7 +3,7 @@ import { PageHeader, PageContent } from '@/components/layout'
 import { Section, Button, Dropzone, ProgressBar, Badge } from '@/components/ui'
 import { useToastStore } from '@/stores/toastStore'
 import { Upload, Loader2, ShieldCheck, Download, FileVideo, Eraser, Sparkles, ScanSearch, MonitorPlay } from 'lucide-react'
-import { scanMetadataFFmpeg, stripMetadataFFmpeg } from '@/lib/ffmpeg-compress'
+import { formatUnknownError, scanMetadataFFmpeg, stripMetadataFFmpeg } from '@/lib/ffmpeg-compress'
 
 const REMOVED_CATEGORIES = [
   { label: 'C2PA', desc: 'Manifest & jejak provenance AI' },
@@ -47,7 +47,7 @@ export default function MetadataCleanerPage() {
       )
     } catch (e) {
       setFound([])
-      addToast(`Scan gagal: ${(e as Error).message}`, 'error')
+      addToast(`Scan gagal: ${formatUnknownError(e)}`, 'error')
     } finally {
       setScanning(false)
     }
@@ -67,7 +67,7 @@ export default function MetadataCleanerPage() {
       setResult({ file: out, url, before: file.size, after: out.size })
       addToast('Metadata berhasil dibersihkan!', 'success')
     } catch (e) {
-      addToast(`Gagal: ${(e as Error).message}`, 'error')
+      addToast(`Gagal: ${formatUnknownError(e)}`, 'error')
     } finally {
       setCleaning(false)
       setProgress(null)
