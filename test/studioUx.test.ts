@@ -131,7 +131,7 @@ test('model baru 21 Des 2026: Kling 4.5 + PixVerse V7 (kelompok/mode/harga/lampi
   const kling45 = metaOf('k45_video', 'text-to-video').meta
   assert.equal(kling45.group, 'kling-minimax')
   assert.equal(kling45.label, 'Kling 4.5')
-  assert.equal(kling45.minPrice, 6840)
+  assert.equal(kling45.minPrice, 13140)
   assert.equal(kling45.promptMax, 50000)
   assert.deepEqual(kling45.aspects, ['9:16', '16:9', '1:1', '4:3', '3:4', '21:9'])
   assert.deepEqual(kling45.modes.map((m) => studioModeMetaOf(kling45, m.value).labelId),
@@ -141,7 +141,7 @@ test('model baru 21 Des 2026: Kling 4.5 + PixVerse V7 (kelompok/mode/harga/lampi
   // Harga combo upstream apa adanya (tanpa markup), resolusi otomatis 480p.
   for (const mode of ['text-to-video', 'first-end-frame']) {
     assert.deepEqual(studioCombos(kling45, mode).map((c) => [c.duration, c.resolution, c.price]),
-      [['15', '480p', 6840], ['30', '480p', 9630], ['45', '480p', 12330]])
+      [['15', '480p', 13140], ['30', '480p', 20880], ['45', '480p', 28530]])
   }
   assert.equal(kling45.perDetik, false)
 
@@ -177,7 +177,7 @@ test('model baru 21 Des 2026: Kling 4.5 + PixVerse V7 (kelompok/mode/harga/lampi
     model: 'k45_video', mode: 'first-end-frame', resolution: '480p',
     prompt: 'kamera mendekat', aspect: '21:9', images: img(2), duration: '45',
   })
-  assert.equal(k45.price, 12330)
+  assert.equal(k45.price, 28530)
   assert.equal(k45.comboKey, 'k45_video|first-end-frame|45|480p')
   const pixV2v = buildUniverseAiPayload(getUniverseAiParsed('ua:pixverse_v7:video-to-video')!, {
     prompt: 'ubah jadi anime', videoUrl: 'https://x/v.mp4', aspectRatio: '9:16', duration: 30, resolution: '720p',

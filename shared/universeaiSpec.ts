@@ -23,6 +23,38 @@
 // harga di file ini = harga live apa adanya. Model yang hilang dari
 // /models (maintenance) dibuang dari katalog; model baru live ditambahkan
 // dengan harga live-nya.
+// Audit 29 Des 2026 vs developer API UniverseAI (keputusan user: ikut
+// harga API, BUKAN harga web): harga API banyak model = harga di file
+// ini (90% dari harga web). Patch ke harga web sebelumnya dibalik.
+// Yang diubah ke tabel docs API: Kling 4.5, Seedance 2.5 Flash Plus,
+// Seedance 2.6 Flash, Seedance 2.5 Pro, Seedance 2.5 Video, dan
+// HappyWAN 4.0 Video Promo. Seedance 2.6/2.5 Flash/2.5 Official/Official
+// 30s, tarif per detik HappyWAN 4.0/Video/Video Prime, WAN Prime Spicy
+// 20dtk, Premium Spicy, Minimax H3 Video, Omni Flash Referens sudah
+// persis API. PixVerse V7 TIDAK diubah: verifikasi ulang docs gagal
+// (tidak ada di pilihan docs/daftar aktif, diduga maintenance).
+// Lanjutan audit 29 Des 2026 (docs API): tarif per detik HappyWAN 4.0
+// Prime, Minimax H3 Spicy, MuseAI, Nano Banana 3, Seedream 5.0 Pro,
+// Nonax Cover, Suno v6 Mini, Motion Control 15s, Upscale Video sudah
+// persis API. Diubah ke API: Nonax Video v2 (3000/4500 -> 2700/4050),
+// Suno v6 Studio (900 -> 2700), Suno v6 Wild (900 -> 1800), Suno Cover
+// v6 (900 -> 2700). PixVerse V7 tetap tidak ada di API (maintenance
+// notice 29 Des 01.23-01.24) — harga tidak diubah. MAGI 2/Kling 4.0/
+// WAN Lite/Prime 30s/Pro/Promo 30S/Reference/Premium/OmniFlash 1.2/
+// Seedance 2.0/Promo 15s tidak ada di API. Gambar GPT Image 2.6
+// (1K 720), Kling Image 4.0 (2K 900; combo 4K 1350 di kode tanpa
+// padanan API, dipertahankan menunggu keputusan), Seedream 5.5 Flash,
+// Qween (2K 1350) sudah persis API. Diubah ke API: Seedream 5.5 Spicy
+// 1.5K/2K 1800/2700 -> 1440/2160 (API juga punya 1K 1080, combo 1K
+// belum ditambah — opsi terpisah), Seedance 2.5 Flash mode v2v 30dtk
+// 17550/18900 -> 18450/19800; v2v Seedance 2.5 Official sudah persis
+// API. Upscale Bytedance/Proteus: combo tumpang tindih (30/60dtk x
+// 1080p/2k) disamakan ke tabel API (2700/3600/5400/7200); struktur
+// katalog kode beda dari API (kode 30/60 + varian fps tanpa 15dtk/4k,
+// API 15/30/60 x 1080p/2k/4k tanpa fps) — restruktur katalog/UI/relay
+// pekerjaan terpisah menunggu keputusan, combo fps tidak diubah.
+// Model API yang belum ada di katalog ini (Seedance 2.6 Official,
+// Nonax Motion V2/V3, LipSync V2) tidak ditambahkan di patch ini.
 
 export interface UniverseAiModeSpec {
   /** Nilai `mode` upstream. */
@@ -127,21 +159,21 @@ export const UNIVERSEAI_MODELS: Record<string, UniverseAiModelSpec> = {
     durations: ['15', '30'], resolutions: ['720p', '1080p'], aspects: ['9:16', '16:9', '1:1', '4:3', '3:4', '21:9'],
     defaults: { duration: '15', resolution: '720p', aspect: '9:16' }, sendDuration: true,
     modes: [{ value: 'image-to-video', label: 'Foto ke Video', minImages: 1, maxImages: 10, promptRequired: true, durations: ['15', '30'] }, { value: 'first-end-frame', label: 'Frame Awal & Akhir', minImages: 1, maxImages: 2, promptRequired: true, durations: ['15', '30'] }, { value: 'text-to-video', label: 'Teks ke Video', minImages: 0, maxImages: 0, promptRequired: true, durations: ['15', '30'] }],
-    prices: hargaPer(['image-to-video', 'first-end-frame', 'text-to-video'], [['15', '720p', 11250], ['15', '1080p', 27000], ['30', '720p', 21150], ['30', '1080p', 53550]]),
+    prices: hargaPer(['image-to-video', 'first-end-frame', 'text-to-video'], [['15', '720p', 11250], ['15', '1080p', 18000], ['30', '720p', 20250], ['30', '1080p', 33750]]),
   },
   seedance_pro_video: {
     id: 'seedance_pro_video', name: 'Seedance 2.5 Pro', stable: false, promptMax: 15000,
     durations: ['15', '30'], resolutions: ['480p', '720p'], aspects: ['9:16', '16:9', '1:1', '4:3', '3:4', '21:9'],
     defaults: { duration: '15', resolution: '720p', aspect: '9:16' }, sendDuration: true,
     modes: [{ value: 'image-to-video', label: 'Foto ke Video', minImages: 1, maxImages: 10, promptRequired: true, durations: ['15', '30'] }, { value: 'first-end-frame', label: 'Frame Awal & Akhir', minImages: 1, maxImages: 2, promptRequired: true, durations: ['15', '30'] }, { value: 'text-to-video', label: 'Teks ke Video', minImages: 0, maxImages: 0, promptRequired: true, durations: ['15', '30'] }],
-    prices: hargaPer(['image-to-video', 'first-end-frame', 'text-to-video'], [['15', '480p', 11700], ['15', '720p', 21600], ['30', '480p', 19800], ['30', '720p', 39600]]),
+    prices: hargaPer(['image-to-video', 'first-end-frame', 'text-to-video'], [['15', '480p', 11700], ['15', '720p', 12600], ['30', '480p', 21600], ['30', '720p', 22500]]),
   },
   seedance_video: {
     id: 'seedance_video', name: 'Seedance 2.5 Video', stable: false, promptMax: 15000,
     durations: ['15', '30'], resolutions: ['480p'], aspects: ['9:16', '16:9', '1:1', '4:3', '3:4', '21:9'],
     defaults: { duration: '15', resolution: '480p', aspect: '9:16' }, sendDuration: true,
     modes: [{ value: 'image-to-video', label: 'Foto ke Video', minImages: 1, maxImages: 10, promptRequired: true, durations: ['15', '30'] }, { value: 'first-end-frame', label: 'Frame Awal & Akhir', minImages: 1, maxImages: 2, promptRequired: true, durations: ['15', '30'] }, { value: 'text-to-video', label: 'Teks ke Video', minImages: 0, maxImages: 0, promptRequired: true, durations: ['15', '30'] }],
-    prices: hargaPer(['image-to-video', 'first-end-frame', 'text-to-video'], [['15', '480p', 11700], ['30', '480p', 19800]]),
+    prices: hargaPer(['image-to-video', 'first-end-frame', 'text-to-video'], [['15', '480p', 11700], ['30', '480p', 21600]]),
   },
   seedance_official: {
     id: 'seedance_official', name: 'Seedance 2.5 Official', stable: false, promptMax: 15000,
@@ -162,7 +194,7 @@ export const UNIVERSEAI_MODELS: Record<string, UniverseAiModelSpec> = {
     durations: ['15', '30'], resolutions: ['480p', '720p'], aspects: ['9:16', '16:9', '1:1', '4:3', '3:4', '21:9'],
     defaults: { duration: '15', resolution: '720p', aspect: '9:16' }, sendDuration: true,
     modes: [{ value: 'image-to-video', label: 'Foto ke Video', minImages: 1, maxImages: 10, promptRequired: true, durations: ['15', '30'] }],
-    prices: hargaPer(['image-to-video'], [['15', '480p', 7650], ['15', '720p', 13950], ['30', '480p', 13050], ['30', '720p', 24750]]),
+    prices: hargaPer(['image-to-video'], [['15', '480p', 10800], ['15', '720p', 12600], ['30', '480p', 19800], ['30', '720p', 21600]]),
   },
   magi_2: {
     id: 'magi_2', name: 'MAGI 2', stable: false, promptMax: 15000,
@@ -220,7 +252,7 @@ export const UNIVERSEAI_MODELS: Record<string, UniverseAiModelSpec> = {
     durations: ['15', '30', '45'], resolutions: ['std', 'prime'], aspects: ['16:9', '9:16', '1:1'],
     defaults: { duration: '15', resolution: 'std', aspect: '16:9' }, sendDuration: true,
     modes: [{ value: 'text-to-video', label: 'Teks ke Video', minImages: 0, maxImages: 0, promptRequired: true, durations: ['15', '30', '45'] }, { value: 'image-to-video', label: 'Reference to Video', minImages: 1, maxImages: 50, promptRequired: true, durations: ['15', '30', '45'], audio: 'optional' }],
-    prices: hargaPer(['text-to-video', 'image-to-video'], [['15', 'std', 5400], ['15', 'prime', 6300], ['30', 'std', 18900], ['30', 'prime', 12600], ['45', 'std', 13500], ['45', 'prime', 16200]]),
+    prices: hargaPer(['text-to-video', 'image-to-video'], [['15', 'std', 5400], ['15', 'prime', 6300], ['30', 'std', 9900], ['30', 'prime', 11700], ['45', 'std', 14400], ['45', 'prime', 17100]]),
   },
   wan4p_30s: {
     id: 'wan4p_30s', name: 'HappyWAN 4.0 Promo 30S', stable: false, promptMax: 19500,
@@ -241,7 +273,7 @@ export const UNIVERSEAI_MODELS: Record<string, UniverseAiModelSpec> = {
     durations: ['15', '30'], resolutions: ['480p', '720p'], aspects: ['9:16', '16:9'],
     defaults: { duration: '15', resolution: '720p', aspect: '9:16' }, sendDuration: true,
     modes: [{ value: 'image-to-video', label: 'Foto ke Video', minImages: 1, maxImages: 10, promptRequired: true, durations: ['15', '30'] }, { value: 'video-to-video', label: 'Video ke Video', minImages: 0, maxImages: 10, promptRequired: true, durations: ['15', '30'], video: 'required' }, { value: 'text-to-video', label: 'Teks ke Video', minImages: 0, maxImages: 0, promptRequired: true, durations: ['15', '30'] }],
-    prices: [...hargaPer(['image-to-video', 'text-to-video'], [['15', '480p', 6750], ['15', '720p', 7650], ['30', '480p', 12150], ['30', '720p', 13050]]), ...hargaPer(['video-to-video'], [['15', '480p', 9450], ['15', '720p', 10800], ['30', '480p', 17550], ['30', '720p', 18900]])],
+    prices: [...hargaPer(['image-to-video', 'text-to-video'], [['15', '480p', 6750], ['15', '720p', 7650], ['30', '480p', 12150], ['30', '720p', 13050]]), ...hargaPer(['video-to-video'], [['15', '480p', 9450], ['15', '720p', 10800], ['30', '480p', 18450], ['30', '720p', 19800]])],
   },
   wan_30_std: {
     id: 'wan_30_std', name: 'WAN 3.0 Premium', stable: false, promptMax: 4500,
@@ -304,7 +336,7 @@ export const UNIVERSEAI_MODELS: Record<string, UniverseAiModelSpec> = {
     durations: ['15', '30', '45'], resolutions: ['480p'], aspects: ['9:16', '16:9', '1:1', '4:3', '3:4', '21:9'],
     defaults: { duration: '15', resolution: '480p', aspect: '9:16' }, sendDuration: true,
     modes: [{ value: 'text-to-video', label: 'Teks ke Video', minImages: 0, maxImages: 0, promptRequired: true, durations: ['15', '30', '45'] }, { value: 'first-end-frame', label: 'Frame Awal & Akhir', minImages: 1, maxImages: 2, promptRequired: true, durations: ['15', '30', '45'] }],
-    prices: hargaPer(['text-to-video', 'first-end-frame'], [['15', '480p', 6840], ['30', '480p', 9630], ['45', '480p', 12330]]),
+    prices: hargaPer(['text-to-video', 'first-end-frame'], [['15', '480p', 13140], ['30', '480p', 20880], ['45', '480p', 28530]]),
   },
   seedance_2_15s: {
     id: 'seedance_2_15s', name: 'Seedance 2.0 15s', stable: false, promptMax: 2000,
@@ -402,7 +434,7 @@ export const UNIVERSEAI_MODELS: Record<string, UniverseAiModelSpec> = {
     durations: ['15', '30'], resolutions: ['720p'], aspects: ['9:16', '16:9', '1:1', '4:3', '3:4', '21:9'],
     defaults: { duration: '15', resolution: '720p', aspect: '9:16' }, sendDuration: true,
     modes: [{ value: 'text-to-video', label: 'Teks ke Video', minImages: 0, maxImages: 0, promptRequired: true }, { value: 'image-to-video', label: 'Foto ke Video', minImages: 1, maxImages: 10, promptRequired: true }],
-    prices: hargaPer(['text-to-video', 'image-to-video'], [['15', '720p', 3000], ['30', '720p', 4500]]),
+    prices: hargaPer(['text-to-video', 'image-to-video'], [['15', '720p', 2700], ['30', '720p', 4050]]),
   },
   pixverse_v7: {
     id: 'pixverse_v7', name: 'PixVerse V7', stable: false, promptMax: 20000,
@@ -423,14 +455,14 @@ export const UNIVERSEAI_MODELS: Record<string, UniverseAiModelSpec> = {
     durations: ['30', '60'], resolutions: ['1080p', '1080p60', '2k', '2k60'], aspects: [],
     defaults: { duration: '30', resolution: '1080p', aspect: '' }, sendDuration: true,
     modes: [{ value: 'upscale', label: 'Upscale Video', minImages: 0, maxImages: 0, promptRequired: false, durations: ['30', '60'], video: 'required', aspectUsed: false }],
-    prices: hargaPer(['upscale'], [['30', '1080p', 2250], ['30', '1080p60', 4500], ['30', '2k', 4950], ['30', '2k60', 9900], ['60', '1080p', 4500], ['60', '1080p60', 9000], ['60', '2k', 9900], ['60', '2k60', 19800]]),
+    prices: hargaPer(['upscale'], [['30', '1080p', 2700], ['30', '1080p60', 4500], ['30', '2k', 3600], ['30', '2k60', 9900], ['60', '1080p', 5400], ['60', '1080p60', 9000], ['60', '2k', 7200], ['60', '2k60', 19800]]),
   },
   upscale_proteus: {
     id: 'upscale_proteus', name: 'Upscale Proteus', stable: false, promptMax: 20000,
     durations: ['30', '60'], resolutions: ['1080p', '1080p60', '2k', '2k60'], aspects: [],
     defaults: { duration: '30', resolution: '1080p', aspect: '' }, sendDuration: true,
     modes: [{ value: 'upscale', label: 'Upscale Video', minImages: 0, maxImages: 0, promptRequired: false, durations: ['30', '60'], video: 'required', aspectUsed: false }],
-    prices: hargaPer(['upscale'], [['30', '1080p', 3150], ['30', '1080p60', 6300], ['30', '2k', 6750], ['30', '2k60', 13500], ['60', '1080p', 6300], ['60', '1080p60', 12600], ['60', '2k', 13500]]),
+    prices: hargaPer(['upscale'], [['30', '1080p', 2700], ['30', '1080p60', 6300], ['30', '2k', 3600], ['30', '2k60', 13500], ['60', '1080p', 5400], ['60', '1080p60', 12600], ['60', '2k', 7200]]),
   },
   hq_nano_banana_3: {
     id: 'hq_nano_banana_3', name: 'Nano Banana 3', kind: 'image', stable: true, promptMax: 20000,
@@ -474,7 +506,7 @@ export const UNIVERSEAI_MODELS: Record<string, UniverseAiModelSpec> = {
     defaults: { duration: '', resolution: '', aspect: '' }, sendDuration: false,
     music: { lyrics: true, lyricsMax: 5000, title: true },
     modes: [{ value: 'music', label: 'Buat lagu', minImages: 0, maxImages: 0, promptRequired: true, aspectUsed: false }],
-    prices: hargaPer(['music'], [['', '', 900]]),
+    prices: hargaPer(['music'], [['', '', 2700]]),
   },
   suno_v6_mini: {
     id: 'suno_v6_mini', name: 'Suno v6 Mini', kind: 'audio', stable: false, promptMax: 5000,
@@ -490,7 +522,7 @@ export const UNIVERSEAI_MODELS: Record<string, UniverseAiModelSpec> = {
     defaults: { duration: '', resolution: '', aspect: '' }, sendDuration: false,
     music: { lyrics: true, lyricsMax: 5000, title: true },
     modes: [{ value: 'music', label: 'Buat lagu', minImages: 0, maxImages: 0, promptRequired: true, aspectUsed: false }],
-    prices: hargaPer(['music'], [['', '', 900]]),
+    prices: hargaPer(['music'], [['', '', 1800]]),
   },
   suno_cover_v6: {
     id: 'suno_cover_v6', name: 'Suno Cover v6', kind: 'audio', stable: false, promptMax: 1000,
@@ -498,7 +530,7 @@ export const UNIVERSEAI_MODELS: Record<string, UniverseAiModelSpec> = {
     defaults: { duration: '', resolution: '', aspect: '' }, sendDuration: false,
     music: { lyrics: true, title: true },
     modes: [{ value: 'cover', label: 'Cover lagu', minImages: 0, maxImages: 0, promptRequired: false, audio: 'required', aspectUsed: false }],
-    prices: hargaPer(['cover'], [['', '', 900]]),
+    prices: hargaPer(['cover'], [['', '', 2700]]),
   },
   hq_seedream_55_flash: {
     id: 'hq_seedream_55_flash', name: 'Seedream 5.5 Flash', kind: 'image', stable: false, promptMax: 5000,
@@ -512,7 +544,7 @@ export const UNIVERSEAI_MODELS: Record<string, UniverseAiModelSpec> = {
     durations: [], resolutions: ['1.5K', '2K'], aspects: ['9:16', '16:9', '1:1', '4:3', '3:4', '2:3', '3:2', '21:9'],
     defaults: { duration: '', resolution: '1.5K', aspect: '9:16' }, sendDuration: false,
     modes: [{ value: 'image', label: 'Buat gambar', minImages: 0, maxImages: 5, promptRequired: true }],
-    prices: hargaPer(['image'], [['', '1.5K', 1800], ['', '2K', 2700]]),
+    prices: hargaPer(['image'], [['', '1.5K', 1440], ['', '2K', 2160]]),
   },
   hq_qwen_image_3: {
     id: 'hq_qwen_image_3', name: 'Qween Image 3.0 Spicy', kind: 'image', stable: true, promptMax: 4000,
