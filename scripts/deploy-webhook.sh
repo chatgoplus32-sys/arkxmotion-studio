@@ -161,7 +161,7 @@ sinkron_nginx() {
     # Nama berkas conf live bisa beda dari tebakan baku (sites-enabled,
     # conf.d, nama lain): cari berkas yang benar-benar memuat vhost ini.
     local cari
-    cari=$(grep -rl 'server_name arkxmotion-studio\.win' \
+    cari=$(grep -rl --exclude='*.bak-*' 'server_name arkxmotion-studio\.win' \
       /etc/nginx/sites-enabled /etc/nginx/conf.d /etc/nginx/sites-available \
       2>/dev/null | head -1)
     if [ -n "$cari" ]; then
@@ -177,7 +177,12 @@ sinkron_nginx() {
     log "sinkron nginx GAGAL: binary $bin tidak ditemukan padahal $dst ada"
     return 1
   fi
-  local blok="$dst.blok.$$" kandidat="$dst.tmp.$$"
+  # Berkas sementara di /tmp: user deploy (arkxmotion) tidak punya hak
+  # tulis /etc/nginx (permission denied 30 Des 2026); pemasangan ke conf
+  # live lewat helper root terbatas di bawah.
+  local blok kandidat
+  blok=$(mktemp /tmp/arkx-nginx-blok.XXXXXX) || return 1
+  kandidat=$(mktemp /tmp/arkx-nginx-kandidat.XXXXXX) || { rm -f "$blok"; return 1; }
   # Ambil blok Studio bertanda dari conf repo (penanda ikut terbawa supaya
   # jalan berikutnya mengenali + mengganti blok yang sama).
   if ! awk '/# >>> ARKX STUDIO/{f=1} f{print} /# <<< ARKX STUDIO/{f=0}' "$src" > "$blok" \
@@ -221,6 +226,21 @@ sinkron_nginx() {
     log "blok Studio nginx sudah sama dengan repo"
     rm -f "$kandidat"
     return 0
+  fi
+  # Conf live di /etc/nginx tidak bisa ditulis user deploy, dan nginx -t
+  # butuh baca kunci TLS + reload butuh root: serahkan pemasangan ke
+  # helper root terbatas (sudoers NOPASSWD hanya helper ini; helper
+  # memvalidasi kandidat, backup, nginx -t, reload, pulihkan bila gagal).
+  if [ -x /usr/local/sbin/arkx-sinkron-nginx ] && [ ! -w "$(dirname "$dst")" ]; then
+    log "blok Studio nginx beda — pasang lewat helper root terbatas"
+    if timeout -k 5 60 sudo -n /usr/local/sbin/arkx-sinkron-nginx "$kandidat"; then
+      log "blok Studio nginx tersinkron + reload ok"
+      rm -f "$kandidat"
+      return 0
+    fi
+    log "sinkron nginx GAGAL lewat helper root terbatas"
+    rm -f "$kandidat"
+    return 1
   fi
   local backup="$dst.bak-$(date +%Y%m%d%H%M%S)-$$"
   if ! cp "$dst" "$backup"; then
