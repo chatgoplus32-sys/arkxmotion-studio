@@ -1951,7 +1951,7 @@ async function cleanVideoWatermarkInternal(
         if (hasilBergerak.terverifikasi) return hasilBergerak
         const fileEngineGerak = path.join(dir, 'gemini-engine-bergerak.mp4')
         const engineBufferGerak = info.duration * (info.fps || 25) <= 900
-          ? await bersihkanDenganEngineResmi(inFile, fileEngineGerak, info, Math.min(sisaBudgetChild(), 90_000)).catch(() => null)
+          ? await bersihkanDenganEngineResmi(inFile, fileEngineGerak, info, Math.min(sisaBudgetChild(), 30_000)).catch(() => null)
           : null
         if (engineBufferGerak && sisaBudgetChild() > 3_000) {
           const bukti = await verifikasiFrameHasilEngine(
@@ -1990,14 +1990,14 @@ async function cleanVideoWatermarkInternal(
       )
       const upaya: typeof ranked = []
       for (const k of kandidatRefine) {
-        if (upaya.some((u) => u.plan.width === k.plan.width)) continue
+        if (upaya.some((u) => u.plan.width === k.plan.width && Math.abs(u.plan.alphaGain - k.plan.alphaGain) < 0.01)) continue
         upaya.push({
           plan: k.plan,
           sumber: `${ranked[0].sumber} refine ${planAwalTerdeteksi.width}->${k.plan.width} biaya ${Number.isFinite(k.biaya) ? k.biaya.toFixed(0) : '?'}`,
           skorSendiri: ranked[0].skorSendiri,
           skorLintas: skorLintasDari(k.plan),
         })
-        if (upaya.length >= 2) break
+        if (upaya.length >= 3) break
       }
       console.warn(`[wm-refine] plan terdeteksi ${planAwalTerdeteksi.width}@(${planAwalTerdeteksi.x},${planAwalTerdeteksi.y}) kandidat ${kandidatRefine.slice(0, 4).map((k) => `${k.plan.width}/g${k.plan.alphaGain.toFixed(2)}/b${Number.isFinite(k.biaya) ? k.biaya.toFixed(0) : '?'}`).join(' ')} upaya ${upaya.map((u) => u.plan.width).join(',')}`)
       let bufferTerbaik: Buffer | null = null
@@ -2075,10 +2075,14 @@ async function cleanVideoWatermarkInternal(
       // yang terbukti bersih untuk Omni 1.2 di semua orientasi. Dibatasi
       // maks ~900 frame (di atas itu waktu engine tidak sebanding dan
       // jalur lokal/di bawah yang menangani). Gagal/tidak ada browser →
-      // lanjut fallback lokal di bawah.
+      // lanjut fallback lokal di bawah. Budget engine dibatasi 30 detik
+      // (target finalisasi total <60 detik): di browser pengguna menu
+      // remover engine ini cepat, tapi di server headless terukur
+      // menggantung >180 detik (30 Des 2026), jadi engine tidak boleh
+      // menahan finalisasi menit-menitan.
       const fileEngine = path.join(dir, 'gemini-engine.mp4')
       const engineBuffer = info.duration * (info.fps || 25) <= 900
-        ? await bersihkanDenganEngineResmi(inFile, fileEngine, info, Math.min(sisaBudgetChild(), 90_000)).catch(() => null)
+        ? await bersihkanDenganEngineResmi(inFile, fileEngine, info, Math.min(sisaBudgetChild(), 30_000)).catch(() => null)
         : null
       if (engineBuffer && sisaBudgetChild() > 3_000) {
         const bukti = await verifikasiFrameHasilEngine(
