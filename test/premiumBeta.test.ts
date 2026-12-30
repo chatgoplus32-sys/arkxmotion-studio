@@ -58,16 +58,24 @@ test('route + UI premium-beta terpasang', () => {
   assert.match(ui, /\/premium-beta\/save\//)
 })
 
-test('picker Premium hanya ARKXVids 2.0 + Premium Beta, Seedance 2.5 Flash dihapus (terkunci)', () => {
+test('picker Premium: Premium Beta disembunyikan 30 Des 2026, ARKXVids tetap (terkunci)', async () => {
   const ui = fs.readFileSync(new URL('../src/pages/ImageToVideo.tsx', import.meta.url), 'utf8')
-  // Dua pilihan di picker Premium: ARKXVids + Premium Beta. Seedance
-  // 2.5 Flash Premium dihapus 28 Des 2026 (sudah ada di Premium Beta).
+  // Seedance 2.5 Flash Premium dihapus 28 Des 2026 (sudah ada di Premium Beta).
   assert.match(ui, /id: 'arkxvids', nama: 'ARKXVids 2\.0'/)
   assert.doesNotMatch(ui, /id: 'seedance', nama: 'Seedance 2\.5 Flash'/)
-  assert.match(ui, /id: 'beta', nama: 'Premium Beta'/)
-  assert.match(ui, /berisi ARKXVids 2\.0 dan Premium Beta/)
+  // Premium Beta disembunyikan dari picker member lewat flag konstanta;
+  // entri picker + section-nya hanya dirender bila flag menyala.
+  assert.match(ui, /PREMIUM_BETA_DITAMPILKAN/)
+  assert.match(ui, /\.\.\.\(PREMIUM_BETA_DITAMPILKAN/)
+  assert.match(ui, /PREMIUM_BETA_DITAMPILKAN && premiumModel === 'beta'/)
   assert.match(ui, /premiumBetaModels = PROVIDER_MODELS\.nexabot\.filter/)
-  assert.match(ui, /premiumModel === 'beta'/)
+  const { PREMIUM_BETA_DITAMPILKAN, PROVIDER_MODELS } =
+    await import('../src/pages/image-to-video/constants.ts')
+  assert.equal(PREMIUM_BETA_DITAMPILKAN, false)
+  // Katalog yang ditampilkan member bebas Premium Beta…
+  assert.ok(!PROVIDER_MODELS.nexabot.some((m) => String(m.apiModel || '').startsWith('premiumbeta_')))
+  // …tetapi ARKXVids 2.0 Premium tidak ikut tersembunyi.
+  assert.ok(PROVIDER_MODELS.nexabot.some((m) => m.apiModel === 'nexavids_t2v'))
   const katalog = fs.readFileSync(new URL('../src/pages/image-to-video/constants.ts', import.meta.url), 'utf8')
   // Entri katalog Seedance 2.5 Flash Premium dibuang tuntas; Seedance
   // di Premium Beta (premiumBetaSpec) tetap ada.

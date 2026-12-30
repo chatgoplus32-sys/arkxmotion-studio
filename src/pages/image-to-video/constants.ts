@@ -29,6 +29,15 @@ export interface ModelOption {
  * Entri katalog, tarif, dan jalur backend sengaja tetap ada; untuk
  * menampilkan lagi cukup kosongkan set ini.
  */
+/**
+ * Premium Beta disembunyikan dari UI/picker member atas permintaan
+ * operator 30 Des 2026. Hanya penyajian yang dimatikan: katalog
+ * shared/premiumBetaSpec, relay, route, dan billing backend tetap utuh
+ * (job lama tetap bisa dipolling/disimpan). Untuk menampilkan lagi
+ * cukup ubah flag ini jadi true.
+ */
+export const PREMIUM_BETA_DITAMPILKAN = false
+
 export const MODEL_NEXABOT_DI_SEMBUNYIKAN_SEMENTARA = new Set([
   'happywan45_t2v', 'happywan45_i2v', 'happywan45_r2v',
   // Seedance 2.5 Flash Premium DIHAPUS 28 Des 2026 atas permintaan
@@ -225,7 +234,8 @@ export const PROVIDER_MODELS: Record<ProviderId, ModelOption[]> = {
       apiModel: premiumBetaBillingName(m.id, mode),
       upstreamModel: m.id,
     }))),
-  ] as ModelOption[]).filter((m) => !MODEL_NEXABOT_DI_SEMBUNYIKAN_SEMENTARA.has(m.apiModel || '')),
+  ] as ModelOption[]).filter((m) => !MODEL_NEXABOT_DI_SEMBUNYIKAN_SEMENTARA.has(m.apiModel || '')
+    && (PREMIUM_BETA_DITAMPILKAN || !String(m.apiModel || '').startsWith('premiumbeta_'))),
   // MarkasTools (ai.markastools.id): model Motion Control "Markasflow"
   // (MarkasFlow Motion HD/V2.5, Markas H3 Studio, Kling 2.6/V3, Seedance 2.0)
   // dipesan lewat /api/order/generate memakai session cookie — dipasang

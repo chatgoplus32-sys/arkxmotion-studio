@@ -49,7 +49,7 @@ import { isLowConfidenceRejection } from '@/lib/watermark-engine'
 import { precheckProviderBalance } from '@/lib/balancePrecheck'
 import type { NexabotSessionInfo } from '@/lib/nexabot'
 
-import { PROVIDER_MODELS, QUALITY_OPTIONS, RATIOS, MODEL_RATIO_RESTRICTIONS, TEMPLATES, CREATEPULSE_API } from './image-to-video/constants'
+import { PROVIDER_MODELS, QUALITY_OPTIONS, RATIOS, MODEL_RATIO_RESTRICTIONS, TEMPLATES, CREATEPULSE_API, PREMIUM_BETA_DITAMPILKAN } from './image-to-video/constants'
 
 import VideoPlayer from './image-to-video/VideoPlayer'
 import ModelPicker from './image-to-video/ModelPicker'
@@ -5396,7 +5396,7 @@ export default function ImageToVideoPage() {
         eyebrow="Buat Video"
         title="Gambar Jadi"
         highlight="Video"
-        desc="Ubah foto/gambar menjadi video, atau buat video dari tulisan saja. Pertama pilih jalurnya di bawah — Model Video Biasa atau Paket Premium (ARKXVids 2.0 / Premium Beta) — lalu ikuti langkahnya dari atas ke bawah."
+        desc={`Ubah foto/gambar menjadi video, atau buat video dari tulisan saja. Pertama pilih jalurnya di bawah — Model Video Biasa atau Paket Premium (ARKXVids 2.0${PREMIUM_BETA_DITAMPILKAN ? ' / Premium Beta' : ''}) — lalu ikuti langkahnya dari atas ke bawah.`}
       />
 
       {isPremiumJalur ? (
@@ -5601,10 +5601,10 @@ export default function ImageToVideoPage() {
                   <span className="text-base font-bold">Paket Premium</span>
                 </span>
                 <span className="mt-1 block text-xs leading-relaxed text-muted-foreground">
-                  ARKXVids 2.0 (video &amp; gambar, 5 mode, s/d 30 detik) dan Premium Beta (54 model, semua mode).
+                  ARKXVids 2.0 (video &amp; gambar, 5 mode, s/d 30 detik){PREMIUM_BETA_DITAMPILKAN ? ' dan Premium Beta (54 model, semua mode)' : ''}.
                 </span>
                 <span className="mt-1.5 block text-xs font-semibold text-foreground">
-                  0,5–1 Premium Credit per generate (ARKXVids Rp500 · Premium Beta Rp1.000) — <span className="text-amber-600 dark:text-amber-300">bukan Paket Unlimited</span>
+                  {PREMIUM_BETA_DITAMPILKAN ? '0,5–1 Premium Credit per generate (ARKXVids Rp500 · Premium Beta Rp1.000)' : '0,5 Premium Credit per generate (ARKXVids Rp500)'} — <span className="text-amber-600 dark:text-amber-300">bukan Paket Unlimited</span>
                 </span>
                 {nbWallet && (
                   <span className="mt-1 block text-[11px] text-muted-foreground">
@@ -5627,7 +5627,7 @@ export default function ImageToVideoPage() {
         </div>
         <p className="mt-3 text-[11px] leading-relaxed text-muted-foreground">
           Bingung? Kalau baru pertama kali, pakai <b className="text-foreground">Model Video Biasa</b> dulu.
-          Jalur <b className="text-foreground">Premium</b> berisi ARKXVids 2.0 dan Premium Beta, selalu berbayar
+          Jalur <b className="text-foreground">Premium</b> berisi ARKXVids 2.0{PREMIUM_BETA_DITAMPILKAN ? ' dan Premium Beta' : ''}, selalu berbayar
           Premium Credit (atau saldo Rupiah) per generate — tidak gratis oleh Paket Unlimited.
         </p>
       </Section>
@@ -6014,7 +6014,10 @@ export default function ImageToVideoPage() {
           <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2" role="group" aria-label="Pilih model premium">
             {([
               { id: 'arkxvids', nama: 'ARKXVids 2.0', ket: '5 mode · 0,5 Premium Credit (Rp500)/generate', ikon: '🎬' },
-              { id: 'beta', nama: 'Premium Beta', ket: '54 model Beta · semua mode · 1 Premium Credit (Rp1.000)/generate', ikon: '🧪' },
+              // Premium Beta disembunyikan 30 Des 2026 (flag di constants).
+              ...(PREMIUM_BETA_DITAMPILKAN
+                ? [{ id: 'beta', nama: 'Premium Beta', ket: '54 model Beta · semua mode · 1 Premium Credit (Rp1.000)/generate', ikon: '🧪' } as const]
+                : []),
             ] as const).map((m) => {
               const aktif = premiumModel === m.id
               return (
@@ -6060,7 +6063,7 @@ export default function ImageToVideoPage() {
         </div>
       )}
 
-      {isPremiumJalur && premiumModel === 'beta' && (
+      {isPremiumJalur && PREMIUM_BETA_DITAMPILKAN && premiumModel === 'beta' && (
         <Section
           title="◆ 2 · Pilih Model Premium Beta"
           sub="54 model Beta, tarif flat Rp1.000 (1 Premium Credit) per generate. Ketuk kartu model + modenya, lalu atur ukuran & durasi, lampiran, dan prompt di langkah berikutnya."
