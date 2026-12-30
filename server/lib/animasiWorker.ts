@@ -51,7 +51,7 @@ import {
 } from './arkxNexabot.js'
 import { serverCookieEligible } from './nexabotAccounts.js'
 import { nexabotSessionParallelism } from './nexabotQueueSettings.js'
-import { storeMedia, DISK_FILE_BASE } from './mediaStorage.js'
+import { storeMedia, DISK_FILE_BASE, R2_OBJECT_BASE, UPLOAD_DIR, getR2Client, r2BucketName } from './mediaStorage.js'
 import { gabungVideo, gabungVideoDracin, tempelSuaraVideo } from './ffmpegServer.js'
 import { ALLOWED_VOICES, DELIVERY, MAX_TEXT_CHARS, TTS_MODEL, mintaGeminiTts, wavDariJawabanTts } from './geminiTts.js'
 import { recordStudioUsage, studioGeminiKey } from './studioAi.js'
@@ -873,6 +873,43 @@ async function ambilBuffer(url: string, timeoutMs: number = 60_000): Promise<Buf
   return hasil.buffer
 }
 
+/**
+ * Ambil file final scene milik sendiri TANPA lewat domain publik:
+ * final_url r2-object dibaca langsung dari R2 (GetObject), r2-file dari
+ * disk uploads. Jalur publik (Cloudflare -> route proxy -> R2) terukur
+ * ~1MB/detik sehingga merge 3 scene batch 39 timeout 180 detik dan
+ * batch gagal digabung padahal scene selesai. Gagal jalur langsung ->
+ * jatuh ke ambilBuffer publik seperti sebelumnya.
+ */
+async function ambilBufferInternal(url: string, timeoutMs: number = 180_000): Promise<Buffer> {
+  try {
+    const pathname = new URL(url).pathname
+    if (pathname.startsWith(`${R2_OBJECT_BASE}/`)) {
+      const key = decodeURIComponent(pathname.slice(R2_OBJECT_BASE.length + 1))
+      const r2 = await getR2Client()
+      if (r2 && key && !key.includes('..')) {
+        const hasil = await r2.client.send(
+          new r2.GetObjectCommand({ Bucket: r2BucketName(), Key: key }),
+          { abortSignal: AbortSignal.timeout(timeoutMs) },
+        )
+        const buf = Buffer.from(await hasil.Body.transformToByteArray())
+        if (buf.length) return buf
+      }
+    } else if (pathname.startsWith(`${DISK_FILE_BASE}/`)) {
+      const key = decodeURIComponent(pathname.slice(DISK_FILE_BASE.length + 1))
+      if (key && !key.includes('..')) {
+        const fs = await import('node:fs')
+        const pathMod = await import('node:path')
+        const buf = await fs.promises.readFile(pathMod.join(UPLOAD_DIR, key))
+        if (buf.length) return buf
+      }
+    }
+  } catch (e: any) {
+    console.warn(`[animasi-worker] ambil internal gagal, jatuh ke publik: ${String(e?.message || e).slice(0, 160)}`)
+  }
+  return ambilBuffer(url, timeoutMs)
+}
+
 /** Voice-over Gemini untuk satu scene (mode narasi). */
 async function buatVoiceover(userId: number, text: string, voice: string, delivery: string): Promise<Buffer> {
   const apiKey = studioGeminiKey()
@@ -1207,7 +1244,7 @@ async function prosesScene(
         // terverifikasi bersih, selain itu file lama dipulihkan jujur.
         let bufFallback: Buffer | null = null
         try {
-          const buf = await ambilBuffer(finalLama, UNDUH_HASIL_SCENE_PERCOBAAN_TIMEOUT_MS)
+          const buf = await ambilBufferInternal(finalLama, UNDUH_HASIL_SCENE_PERCOBAAN_TIMEOUT_MS)
           if (buf.length > 0) bufFallback = buf
         } catch { /* pulihkan di bawah */ }
         if (!bufFallback) { pulihkanFinishingUlang('hasil job asli gagal diunduh dari upstream'); return }
@@ -1257,6 +1294,7 @@ async function prosesScene(
     // jelas tanpa final_url. Job/usage/video_url utuh, Retry manual
     // merekonsiliasi job yang sama (unduh + finishing ulang) tanpa
     // potong saldo baru.
+    const tMulaiBersihScene = Date.now()
     let bersihWatermark: Awaited<ReturnType<typeof cleanVideoWatermark>> | null = null
     let galatWatermark = ''
     // Satu lintasan cleaning saja (logika menu terkunci, samakan Generate
@@ -1366,8 +1404,10 @@ async function prosesScene(
     // dulu membuat finalisasi menggantung. Gagal simpan tetap error
     // rekonsiliasi di catch (usage/job/video_url utuh, Retry finishing
     // tanpa potong baru), video berwatermark tidak pernah disimpan.
+    const msBersihScene = Date.now() - tMulaiBersihScene
+    const tMulaiSimpanScene = Date.now()
     const finalUrl = await denganBatasFinalisasi(simpanVideo(akhirBuf, 'animasi-batch'), 'simpan hasil')
-    console.log(`[animasi-worker] timing finalisasi scene ${scene.idx + 1} batch ${batch.id} mode=${input.mode}: total=${Date.now() - tMulaiFinalisasiScene}ms`)
+    console.log(`[animasi-worker] timing finalisasi scene ${scene.idx + 1} batch ${batch.id} mode=${input.mode}: bersihFinishing=${msBersihScene}ms simpan=${Date.now() - tMulaiSimpanScene}ms total=${Date.now() - tMulaiFinalisasiScene}ms`)
     // Watermark sudah gerbang keras di atas; peringatan tersisa hanya
     // dialog yang benar-benar anomali sesudah retry.
     const peringatan = seamDiblur
@@ -1541,7 +1581,7 @@ async function prosesBatch(batch: BatchRow): Promise<void> {
     try {
       // Unduh scene paralel berbatas 15 detik: serial 60 detik/scene
       // membuat merge episode jadi tahap paling lambat sesudah render.
-      const buffers = await Promise.all(semua.map((x) => ambilBuffer(x.final_url, 180_000)))
+      const buffers = await Promise.all(semua.map((x) => ambilBufferInternal(x.final_url, 180_000)))
       // Dracin selalu finishing re-encode 1080 (satu scene pun); animasi lama tetap gabungVideo.
       const gabung = input.mode === 'dracin'
         ? await gabungVideoDracin(buffers, input.aspectRatio)
@@ -1659,7 +1699,7 @@ export async function gabungBatchSelesai(batchId: number): Promise<string> {
   const semua = db.prepare('SELECT * FROM animasi_batch_scene WHERE batch_id = ? ORDER BY idx').all(batchId) as SceneRow[]
   const selesai = semua.filter((x) => sceneLayakGabung(x))
   if (selesai.length < 2) throw new Error('Minimal 2 scene selesai untuk digabung')
-  const buffers = await Promise.all(selesai.map((x) => ambilBuffer(x.final_url, 180_000)))
+  const buffers = await Promise.all(selesai.map((x) => ambilBufferInternal(x.final_url, 180_000)))
   // Mode/aspek dari input batch tersimpan: dracin memakai finishing 1080
   // yang sama dengan merge otomatis worker; animasi lama tetap gabungVideo.
   const batchRow = db.prepare('SELECT input_json FROM animasi_batch WHERE id = ?').get(batchId) as { input_json: string } | undefined

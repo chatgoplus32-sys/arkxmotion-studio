@@ -126,18 +126,21 @@ const MAX_ALPHA = 0.99
 const BATAS_PROSES_MS = 10 * 60 * 1000
 
 /**
- * Preset/CRF encode hasil bersih. Ultrafast CRF 18 dipilih dari benchmark
- * 27 Des 2026 (video sintetis 720x1280 15 detik 30fps): 3,2 detik vs
- * 5,1 detik superfast CRF 17, PSNR terhadap sumber lebih tinggi
- * (54,8 vs 52,6 dB), harga file ~30% lebih besar. Encode adalah tahap
- * CPU terberat pembersihan; preset lambat hanya membakar menit di VPS
- * bersama tanpa kualitas yang terlihat. Bisa ditimpa env bila perlu.
+ * Preset/CRF encode hasil bersih. Superfast CRF 19 dipilih dari benchmark
+ * file nyata job #2388 di server #200 (30 Des 2026, 720x1280 15 detik):
+ * encode 2,5 detik (ultrafast CRF 18: 2,0 detik) tetapi file 17,8MB vs
+ * 35,2MB — separuhnya. File ultrafast 39MB membuat upload R2 melewati
+ * timeout simpan 15 detik lalu jatuh ke disk (simpan job #2388 = 16,5
+ * detik), jadi total finalisasi justru lebih lambat. PSNR superfast
+ * CRF 19 terhadap file ultrafast CRF 18 = 42,3 dB (beda tak terlihat).
+ * Semua encode juga +faststart supaya tahap simpan tidak remux ulang.
+ * Bisa ditimpa env bila perlu.
  */
 const PRESET_ENCODE = ['ultrafast', 'superfast', 'veryfast', 'faster', 'fast', 'medium']
-  .includes(String(process.env.WM_X264_PRESET || '')) ? String(process.env.WM_X264_PRESET) : 'ultrafast'
+  .includes(String(process.env.WM_X264_PRESET || '')) ? String(process.env.WM_X264_PRESET) : 'superfast'
 const CRF_ENCODE = (() => {
   const n = Number(process.env.WM_X264_CRF)
-  return Number.isFinite(n) && n >= 10 && n <= 30 ? String(Math.round(n)) : '18'
+  return Number.isFinite(n) && n >= 10 && n <= 30 ? String(Math.round(n)) : '19'
 })()
 
 /**
@@ -987,7 +990,7 @@ async function prosesExact(
     ...(info.width % 2 || info.height % 2
       ? ['-vf', 'pad=ceil(iw/2)*2:ceil(ih/2)*2']
       : []),
-    '-c:v', 'libx264', '-preset', PRESET_ENCODE, '-crf', CRF_ENCODE, '-pix_fmt', 'yuv420p',
+    '-c:v', 'libx264', '-preset', PRESET_ENCODE, '-crf', CRF_ENCODE, '-pix_fmt', 'yuv420p', '-movflags', '+faststart',
     ...(info.hasAudio
       ? normalisasiAudio
         ? ['-af', FILTER_NORMALISASI_AUDIO_AFFILIATE, '-c:a', 'aac', '-b:a', '160k']
@@ -1103,7 +1106,7 @@ async function prosesExactStrip(
   ]
   if (info.hasAudio) encodeArgs.push('-map', '0:a?')
   encodeArgs.push(
-    '-c:v', 'libx264', '-preset', PRESET_ENCODE, '-crf', CRF_ENCODE, '-pix_fmt', 'yuv420p',
+    '-c:v', 'libx264', '-preset', PRESET_ENCODE, '-crf', CRF_ENCODE, '-pix_fmt', 'yuv420p', '-movflags', '+faststart',
     ...(info.hasAudio
       ? normalisasiAudio
         ? ['-af', FILTER_NORMALISASI_AUDIO_AFFILIATE, '-c:a', 'aac', '-b:a', '160k']
@@ -1502,7 +1505,7 @@ async function prosesBlurRegion(
     '-filter_complex', filter,
     '-map', '[v]',
     ...(info.hasAudio ? ['-map', '0:a?'] : []),
-    '-c:v', 'libx264', '-preset', PRESET_ENCODE, '-crf', CRF_ENCODE, '-pix_fmt', 'yuv420p',
+    '-c:v', 'libx264', '-preset', PRESET_ENCODE, '-crf', CRF_ENCODE, '-pix_fmt', 'yuv420p', '-movflags', '+faststart',
     ...(info.hasAudio
       ? normalisasiAudio
         ? ['-af', FILTER_NORMALISASI_AUDIO_AFFILIATE, '-c:a', 'aac', '-b:a', '160k']
@@ -2086,16 +2089,21 @@ async function cleanVideoWatermarkInternal(
           skorLintas: skorLintasDari(k.plan),
         })
       }
-      // Upaya harus beda UKURAN dulu: tiga encode ukuran sama beda
-      // gain (job #2385: 56,56,56) membuang budget tanpa mencoba
-      // geometri lain. Isi sisa slot dengan gain lain bila perlu.
+      // Upaya: kandidat biaya terbaik, lalu geometri beda ukuran,
+      // lalu sisa kandidat biaya terbaik berikutnya (gain lain ukuran
+      // sama). Batch 39 Animasi konten terang: upaya 48/g0,83 sisa 7,8
+      // ring 23,4 (nyaris), tetapi kandidat 48/g0,93 berikutnya tidak
+      // pernah dicoba karena slot habis oleh ukuran lain yang jauh
+      // lebih buruk (44/40 sisa 35-39). Maks 5 upaya, tetap dijaga
+      // budget child di loop encode di bawah.
+      const MAKS_UPAYA_EXACT = 5
       for (const k of kandidatRefine) {
-        if (upaya.some((u) => u.plan.width === k.plan.width)) continue
+        if (upaya.length && upaya.some((u) => u.plan.width === k.plan.width)) continue
         tambahUpaya(k)
         if (upaya.length >= 3) break
       }
       for (const k of kandidatRefine) {
-        if (upaya.length >= 3) break
+        if (upaya.length >= MAKS_UPAYA_EXACT) break
         if (upaya.some((u) => u.plan.width === k.plan.width && Math.abs(u.plan.alphaGain - k.plan.alphaGain) < 0.01)) continue
         tambahUpaya(k)
       }
@@ -2413,7 +2421,20 @@ async function cleanVideoWatermarkChild(
       // margin untuk sampling + lintasan ulang geminiKhusus.
       const timer = setTimeout(() => child.kill('SIGKILL'), opts?.geminiKhusus ? WM_CHILD_TIMEOUT_MS : BATAS_PROSES_MS * 3)
       child.stdout.on('data', (d) => { stdout += d.toString() })
-      child.stderr.on('data', (d) => { stderr = (stderr + d.toString()).slice(-2000) })
+      // Log diagnostik cleaner ([wm-refine]/[wm-verifikasi]/[wm-engine])
+      // hidup di stderr child; tanpa diteruskan, kegagalan exact di
+      // Animasi/Dracin tidak bisa dibedah dari log worker (batch 39:
+      // 3 scene blur tanpa satu pun skor upaya tercatat).
+      let sisaBarisStderr = ''
+      child.stderr.on('data', (d) => {
+        const teks = d.toString()
+        stderr = (stderr + teks).slice(-2000)
+        const baris = (sisaBarisStderr + teks).split('\n')
+        sisaBarisStderr = baris.pop() || ''
+        for (const b of baris) {
+          if (b.includes('[wm-')) console.warn(b.trim())
+        }
+      })
       child.on('error', (e) => { clearTimeout(timer); reject(e) })
       child.on('close', (code, signal) => {
         clearTimeout(timer)
