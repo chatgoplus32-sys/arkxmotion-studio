@@ -812,9 +812,23 @@ interface ProbeInfo {
 }
 
 async function probeVideo(file: string): Promise<ProbeInfo> {
-  const { stdout } = await execFileAsync('ffprobe', ['-protocol_whitelist', 'file,crypto,pipe', 
-    '-v', 'error', '-show_streams', '-show_format', '-of', 'json', file,
-  ], { timeout: 30000, maxBuffer: 4 * 1024 * 1024 })
+  // ffprobe bisa menggantung sesaat saat server sibuk (insiden job #2361
+  // 30 Des 2026: dua kali timeout 30 detik stderr kosong pada file yang
+  // terbukti sehat). Dua percobaan 15 detik: total budget sama, tapi
+  // hang sesaat tidak langsung menggagalkan finalisasi.
+  let stdout = ''
+  let galatTerakhir: any = null
+  for (let percobaan = 0; percobaan < 2 && !stdout; percobaan++) {
+    try {
+      const hasil = await execFileAsync('ffprobe', ['-protocol_whitelist', 'file,crypto,pipe',
+        '-v', 'error', '-show_streams', '-show_format', '-of', 'json', file,
+      ], { timeout: 15000, maxBuffer: 4 * 1024 * 1024 })
+      stdout = hasil.stdout
+    } catch (e: any) { galatTerakhir = e }
+  }
+  if (!stdout) {
+    throw new Error(`ffprobe gagal 2x (signal=${galatTerakhir?.signal || '-'} code=${galatTerakhir?.code ?? '-'}): ${String(galatTerakhir?.stderr || galatTerakhir?.message || '').slice(0, 200)}`)
+  }
   const j = JSON.parse(stdout)
   const video = (j.streams || []).find((s: any) => s.codec_type === 'video')
   if (!video?.width || !video?.height) throw new Error('ffprobe: stream video tidak ditemukan')
@@ -1561,14 +1575,14 @@ const ENGINE_SEMAPHORE_DIR = path.join(os.tmpdir(), 'arkx-wm-engine-semaphore')
  *  10 menit membuat finalisasi terlihat PROCESSING >4m30s padahal
  *  upstream sudah selesai dan lane kosong). Lewat batas ini engine
  *  menyerah dan pemanggil memakai hasil lokal yang sudah ada. */
-export const WM_ENGINE_TIMEOUT_MS = 30_000
-export const WM_ENGINE_SLOT_WAIT_MS = 5_000
+export const WM_ENGINE_TIMEOUT_MS = Math.max(10_000, Number(process.env.WM_ENGINE_TIMEOUT_MS) || 240_000)
+export const WM_ENGINE_SLOT_WAIT_MS = Math.max(1_000, Number(process.env.WM_ENGINE_SLOT_WAIT_MS) || 300_000)
 /** Batas keras cleaning geminiKhusus (insiden #2167): fix f9c8e7a hanya
  *  membatasi engine DI DALAM child, tapi antre slot child tanpa batas dan
  *  child boleh hidup BATAS_PROSES_MS*3 = 30 menit, jadi finalisasi tetap
  *  menggantung >4 menit. Sekarang slot + child dibatasi total <=45 detik. */
-export const WM_CHILD_SLOT_WAIT_MS = 5_000
-export const WM_CHILD_TIMEOUT_MS = 40_000
+export const WM_CHILD_SLOT_WAIT_MS = Math.max(1_000, Number(process.env.WM_CHILD_SLOT_WAIT_MS) || 300_000)
+export const WM_CHILD_TIMEOUT_MS = Math.max(10_000, Number(process.env.WM_CHILD_TIMEOUT_MS) || 600_000)
 async function acquireEngineSlot(maksTungguMs: number = WM_ENGINE_SLOT_WAIT_MS): Promise<string | null> {
   const deadline = Date.now() + Math.max(0, Math.min(WM_ENGINE_SLOT_WAIT_MS, maksTungguMs))
   for (;;) {
@@ -1901,7 +1915,7 @@ async function cleanVideoWatermarkInternal(
         if (hasilBergerak.terverifikasi) return hasilBergerak
         const fileEngineGerak = path.join(dir, 'gemini-engine-bergerak.mp4')
         const engineBufferGerak = info.duration * (info.fps || 25) <= 900
-          ? await bersihkanDenganEngineResmi(inFile, fileEngineGerak, info, sisaBudgetChild()).catch(() => null)
+          ? await bersihkanDenganEngineResmi(inFile, fileEngineGerak, info, Math.min(sisaBudgetChild(), 90_000)).catch(() => null)
           : null
         if (engineBufferGerak && sisaBudgetChild() > 3_000) {
           const bukti = await verifikasiFrameHasilEngine(
@@ -2028,7 +2042,7 @@ async function cleanVideoWatermarkInternal(
       // lanjut fallback lokal di bawah.
       const fileEngine = path.join(dir, 'gemini-engine.mp4')
       const engineBuffer = info.duration * (info.fps || 25) <= 900
-        ? await bersihkanDenganEngineResmi(inFile, fileEngine, info, sisaBudgetChild()).catch(() => null)
+        ? await bersihkanDenganEngineResmi(inFile, fileEngine, info, Math.min(sisaBudgetChild(), 90_000)).catch(() => null)
         : null
       if (engineBuffer && sisaBudgetChild() > 3_000) {
         const bukti = await verifikasiFrameHasilEngine(
@@ -2060,12 +2074,12 @@ async function cleanVideoWatermarkInternal(
       // live). Seperti menu Watermark Remover, tutup bintang dengan
       // blur katalog lebar dan tandai seam-area jujur (bukan bersih),
       // alih-alih menyerahkan hasil exact setengah jadi.
-      if (info.width > info.height) {
+      if (true) {
         const outBlur = path.join(dir, 'gemini-landscape-blur.mp4')
         await prosesBlurRegion(inFile, outBlur, info, !!opts?.normalisasiAudio, true)
         const bufferBlur = await fs.promises.readFile(outBlur)
         if (!bufferBlur.length) throw new Error('Hasil blur landscape kosong')
-        const reason = 'exact landscape tidak terverifikasi (deteksi tidak reliabel), pojok ditutup blur lebar seperti menu Watermark Remover'
+        const reason = 'exact tidak terverifikasi sesudah engine resmi, pojok ditutup blur lebar seperti menu Watermark Remover'
         return {
           buffer: bufferBlur, applied: true, via: 'seam-area', reason,
           terverifikasi: false, peringatan: peringatanWatermarkBelumBersih(reason),
@@ -2190,7 +2204,7 @@ const WM_CHILD_MAKS = (() => {
   // Default 6 (cap yang sama): pool cookie naik ke ~7 membuat 7 finalisasi
   // bersamaan; cap 4 + antre slot 5 detik membuat scene/varian menyerah
   // applied=false padahal lane render bebas.
-  return Number.isFinite(n) && n > 0 ? Math.min(6, Math.max(1, Math.floor(n))) : 6
+  return Number.isFinite(n) && n > 0 ? Math.min(3, Math.max(1, Math.floor(n))) : 3
 })()
 let wmChildBerjalan = 0
 const wmChildAntre: (() => boolean)[] = []

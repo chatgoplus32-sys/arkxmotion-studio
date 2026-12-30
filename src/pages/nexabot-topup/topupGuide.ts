@@ -59,7 +59,7 @@ export function buildTopupSummary(input: TopupSummaryInput): TopupSummary {
       gets: `Saldo Premium Credit bertambah ${formatCredit(credits)} kredit (${estimatePremiumGenerates(credits).label} model premium).`,
       expiry: 'Berlaku 48 jam sejak pembayaran lunas — sisa yang tidak terpakai hangus.',
       warnings: [
-        'Premium Credit hanya untuk model premium (ARKXVids 2.0, Premium Beta, HappyWAN, HappyWan 45 detik, Kling Motion Control 3.0).',
+        'Premium Credit hanya untuk model premium (ARKXVids 2.0, HappyWAN, HappyWan 45 detik, Kling Motion Control 3.0).',
         'Ini BUKAN saldo Rupiah dan BUKAN Paket Unlimited.',
         'Beli secukupnya: kredit hangus 48 jam setelah lunas dan pembelian tidak dapat direfund.',
       ],
@@ -82,7 +82,7 @@ export function buildTopupSummary(input: TopupSummaryInput): TopupSummary {
         'Paket ini TIDAK menambah saldo Rupiah dan TIDAK menambah Premium Credit.',
         input.nexavids
           ? 'Hanya ARKXVIDS 2.0 yang gratis dari paket ini; model premium lain dan model reguler tetap berbayar.'
-          : 'Model premium (ARKXVids 2.0, Premium Beta, HappyWAN, HappyWan 45 detik, Kling Motion Control 3.0) tetap berbayar Premium Credit/saldo — tidak gratis dari paket ini.',
+          : 'Model premium (ARKXVids 2.0, HappyWAN, HappyWan 45 detik, Kling Motion Control 3.0) tetap berbayar Premium Credit/saldo — tidak gratis dari paket ini.',
       ],
     }
   }

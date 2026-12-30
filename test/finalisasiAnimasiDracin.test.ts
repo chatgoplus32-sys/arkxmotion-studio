@@ -20,8 +20,8 @@ after(() => bersihkanTempDb())
 // Animasi + Drama Cina. Audit: keduanya satu worker (animasiWorker),
 // tapi lapisannya masih longgar — unduh 60s x3 coba, cleaning diulang
 // 2x penuh, simpan R2 120s x3 coba.
-test('batas finalisasi scene Animasi+Dracin sama dengan Generate: cleaning total 60s, simpan 15s', () => {
-  assert.equal(FINALISASI_SCENE_DEADLINE_MS, 60_000)
+test('batas finalisasi scene Animasi+Dracin: cleaning total 600s (batch #37), simpan 15s', () => {
+  assert.equal(FINALISASI_SCENE_DEADLINE_MS, 600_000)
   assert.ok(UNDUH_SCENE_TIMEOUT_MS <= 15_000, `unduh musik ${UNDUH_SCENE_TIMEOUT_MS}ms`)
   assert.ok(SIMPAN_SCENE_TIMEOUT_MS <= 15_000, `simpan ${SIMPAN_SCENE_TIMEOUT_MS}ms`)
   // Unduh hasil budget sendiri di luar cleaning: total 120s, per
@@ -112,11 +112,11 @@ test('unduh hasil lambat tapi sehat (>timeout lama) berhasil di budget unduh sen
       // 300ms di skala test = 30 detik nyata: lewat timeout lama 15s,
       // muat di timeout percobaan baru 45s.
       await new Promise((r) => setTimeout(r, 300))
-      return Buffer.from('video-1080p')
+      return Buffer.concat([Buffer.from([0,0,0,24]), Buffer.from('ftypvideo-1080p')])
     },
     unduhSesi: async () => { throw new Error('sesi tidak boleh dipakai bila URL berhasil') },
   })
-  assert.equal(buf.toString(), 'video-1080p')
+  assert.equal(buf.subarray(8).toString(), 'video-1080p')
   assert.deepEqual(timeouts, [450])
 })
 
@@ -128,9 +128,9 @@ test('unduh hasil retry bergantian sumber: URL gagal cepat, sesi berhasil', asyn
     percobaanTimeoutMs: 450,
     tidur: async () => {},
     unduhUrl: async () => { urutan.push('url'); throw new Error('HTTP 502') },
-    unduhSesi: async () => { urutan.push('sesi'); return Buffer.from('dari-sesi') },
+    unduhSesi: async () => { urutan.push('sesi'); return Buffer.concat([Buffer.from([0,0,0,24]), Buffer.from('ftypdari-sesi')]) },
   })
-  assert.equal(buf.toString(), 'dari-sesi')
+  assert.equal(buf.subarray(8).toString(), 'dari-sesi')
   assert.deepEqual(urutan, ['url', 'sesi'])
 })
 
@@ -177,10 +177,10 @@ test('unduh hasil menunggu file siap: 404 cepat diulang otomatis + URL disegarka
     unduhSesi: async () => {
       urutan.push('sesi')
       if (urutan.filter((u) => u === 'sesi').length < 2) throw new Error('unduhan upstream tidak tersedia (HTTP 404)')
-      return Buffer.from('scene4-siap')
+      return Buffer.concat([Buffer.from([0,0,0,24]), Buffer.from('ftypscene4-siap')])
     },
   })
-  assert.equal(buf.toString(), 'scene4-siap')
+  assert.equal(buf.subarray(8).toString(), 'scene4-siap')
   assert.deepEqual(jeda, [2_000, 4_000, 8_000])
   assert.ok(segar >= 1, 'URL hasil disegarkan lewat poll ulang')
   assert.ok(urutan.some((u) => u.includes('scene4-baru')), 'URL segar dipakai')
@@ -192,10 +192,10 @@ test('unduh hasil tanpa URL awal: poll ulang mengisi URL lalu berhasil', async (
     hasilUrl: '',
     tidur: async () => {},
     segarkanHasilUrl: async () => { segar += 1; return segar >= 1 ? 'https://cdn.example/segar.mp4' : '' },
-    unduhUrl: async () => Buffer.from('dari-url-segar'),
+    unduhUrl: async () => Buffer.concat([Buffer.from([0,0,0,24]), Buffer.from('ftypdari-url-segar')]),
     unduhSesi: async () => { throw new Error('unduhan upstream tidak tersedia (HTTP 409)') },
   })
-  assert.equal(buf.toString(), 'dari-url-segar')
+  assert.equal(buf.subarray(8).toString(), 'dari-url-segar')
 })
 
 test('unduh hasil 404 persisten sesudah jendela tunggu: error HTTP 404 terminal untuk refund', async () => {
@@ -241,9 +241,9 @@ test('unduh hasil URL 410 tetapi sesi sehat: berhasil dari sesi tanpa jeda', asy
     hasilUrl: 'https://cdn.example/mati.mp4',
     tidur: async (ms) => { jeda.push(ms) },
     unduhUrl: async () => { throw new Error('Gagal mengunduh media (HTTP 410)') },
-    unduhSesi: async () => Buffer.from('dari-sesi'),
+    unduhSesi: async () => Buffer.concat([Buffer.from([0,0,0,24]), Buffer.from('ftypdari-sesi')]),
   })
-  assert.equal(buf.toString(), 'dari-sesi')
+  assert.equal(buf.subarray(8).toString(), 'dari-sesi')
   assert.deepEqual(jeda, [])
 })
 

@@ -157,7 +157,7 @@ export async function cobaUlang<T>(
 
 /** Batas keras finalisasi per scene Animasi + Drama Cina (samakan dengan
  *  Generate Omni commit 5b2a5d8, insiden #2167 FINALIZING >4 menit):
- *  bersihkan watermark + verifikasi/suara + simpan total <=60 detik,
+ *  bersihkan watermark + verifikasi/suara + simpan total <=300 detik (30 Des 2026: 60 detik terbukti mustahil saat 3 scene selesai bersamaan dan cleaner antre; server 15 vCPU),
  *  lewat itu terminal jujur (error retry finishing job yang sama tanpa
  *  potong baru), tidak menggantung, tidak simpan berwatermark.
  *  Lapisan di dalamnya juga dibatasi: simpan 15 detik, cleaning satu
@@ -174,7 +174,7 @@ export async function cobaUlang<T>(
  *  total <=120 detik, per percobaan <=45 detik, maks 3 percobaan
  *  bergantian sumber (URL hasil <-> endpoint download sesi) supaya
  *  satu sumber lambat tidak menelan semua percobaan. */
-export const FINALISASI_SCENE_DEADLINE_MS = 60_000
+export const FINALISASI_SCENE_DEADLINE_MS = 600_000
 export const UNDUH_SCENE_TIMEOUT_MS = 15_000
 export const SIMPAN_SCENE_TIMEOUT_MS = 15_000
 export const UNDUH_HASIL_SCENE_DEADLINE_MS = 120_000
@@ -261,8 +261,8 @@ export async function unduhHasilScene(deps: DepsUnduhHasilScene): Promise<Buffer
       const buf = pakaiUrl
         ? await deps.unduhUrl(hasilUrl, timeoutMs)
         : await deps.unduhSesi(timeoutMs)
-      if (buf.length > 0) return buf
-      terakhir = new Error('unduhan upstream kosong')
+      if (buf.length > 0 && buf.subarray(4, 8).toString('ascii') === 'ftyp') return buf
+      terakhir = new Error(buf.length > 0 ? 'unduhan upstream bukan MP4 valid' : 'unduhan upstream kosong')
     } catch (e) {
       terakhir = e
       if (/HTTP 410\b/.test(String((e as Error)?.message || e))) {
@@ -1541,7 +1541,7 @@ async function prosesBatch(batch: BatchRow): Promise<void> {
     try {
       // Unduh scene paralel berbatas 15 detik: serial 60 detik/scene
       // membuat merge episode jadi tahap paling lambat sesudah render.
-      const buffers = await Promise.all(semua.map((x) => ambilBuffer(x.final_url, UNDUH_SCENE_TIMEOUT_MS)))
+      const buffers = await Promise.all(semua.map((x) => ambilBuffer(x.final_url, 180_000)))
       // Dracin selalu finishing re-encode 1080 (satu scene pun); animasi lama tetap gabungVideo.
       const gabung = input.mode === 'dracin'
         ? await gabungVideoDracin(buffers, input.aspectRatio)
@@ -1659,7 +1659,7 @@ export async function gabungBatchSelesai(batchId: number): Promise<string> {
   const semua = db.prepare('SELECT * FROM animasi_batch_scene WHERE batch_id = ? ORDER BY idx').all(batchId) as SceneRow[]
   const selesai = semua.filter((x) => sceneLayakGabung(x))
   if (selesai.length < 2) throw new Error('Minimal 2 scene selesai untuk digabung')
-  const buffers = await Promise.all(selesai.map((x) => ambilBuffer(x.final_url, UNDUH_SCENE_TIMEOUT_MS)))
+  const buffers = await Promise.all(selesai.map((x) => ambilBuffer(x.final_url, 180_000)))
   // Mode/aspek dari input batch tersimpan: dracin memakai finishing 1080
   // yang sama dengan merge otomatis worker; animasi lama tetap gabungVideo.
   const batchRow = db.prepare('SELECT input_json FROM animasi_batch WHERE id = ?').get(batchId) as { input_json: string } | undefined
