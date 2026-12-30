@@ -1584,6 +1584,11 @@ export const WM_ENGINE_SLOT_WAIT_MS = Math.max(1_000, Number(process.env.WM_ENGI
 export const WM_CHILD_SLOT_WAIT_MS = Math.max(1_000, Number(process.env.WM_CHILD_SLOT_WAIT_MS) || 300_000)
 export const WM_CHILD_TIMEOUT_MS = Math.max(10_000, Number(process.env.WM_CHILD_TIMEOUT_MS) || 600_000)
 async function acquireEngineSlot(maksTungguMs: number = WM_ENGINE_SLOT_WAIT_MS): Promise<string | null> {
+  // Direktori induk semaphore WAJIB dibuat dulu: tanpa ini mkdir slot
+  // selalu gagal ENOENT dan pemanggil menunggu sia-sia sampai deadline
+  // (terukur 30 Des 2026: fallback seam-area bersih 92-95 detik, ~82
+  // detiknya habis menunggu slot yang tidak akan pernah didapat).
+  await fs.promises.mkdir(ENGINE_SEMAPHORE_DIR, { recursive: true }).catch(() => {})
   const deadline = Date.now() + Math.max(0, Math.min(WM_ENGINE_SLOT_WAIT_MS, maksTungguMs))
   for (;;) {
     for (let i = 0; i < 2; i++) {
@@ -1608,6 +1613,22 @@ async function acquireEngineSlot(maksTungguMs: number = WM_ENGINE_SLOT_WAIT_MS):
   }
 }
 
+let chromiumEnginePromise: Promise<boolean> | null = null
+function chromiumEngineTersedia(): Promise<boolean> {
+  if (!chromiumEnginePromise) {
+    chromiumEnginePromise = (async () => {
+      try {
+        const pw: any = await import('playwright').catch(() => null)
+        const exe = pw?.chromium?.executablePath?.()
+        return !!exe && fs.existsSync(exe)
+      } catch {
+        return false
+      }
+    })()
+  }
+  return chromiumEnginePromise
+}
+
 async function bersihkanDenganEngineResmi(
   inFile: string,
   outFile: string,
@@ -1621,7 +1642,17 @@ async function bersihkanDenganEngineResmi(
   // 28 Des 2026: semua scene "child pembersih keluar null") dan hasil
   // lokal yang sudah ada ikut hilang.
   if (sisaBudgetMs < 8_000) return null
-  const slot = await acquireEngineSlot(sisaBudgetMs - 8_000)
+  // Preflight Chromium: engine resmi butuh browser Playwright. Bila
+  // executable-nya tidak terpasang di server, launch SDK retry
+  // puluhan detik lalu gagal — lewati engine seketika dan pakai
+  // fallback lokal (hasil sama seperti selama ini, tanpa menunggu).
+  if (!(await chromiumEngineTersedia())) {
+    console.warn('[wm-engine] Chromium Playwright tidak terpasang — engine dilewati, fallback jalur lokal')
+    return null
+  }
+  // Antre slot maks 10 detik: engine hanya fallback, menunggu lebih
+  // lama dari itu lebih mahal daripada langsung blur seam-area.
+  const slot = await acquireEngineSlot(Math.min(sisaBudgetMs - 8_000, 10_000))
   if (!slot) {
     console.warn('[wm-engine] semaphore engine penuh >10 detik — fallback jalur lokal')
     return null
@@ -1633,10 +1664,15 @@ async function bersihkanDenganEngineResmi(
       console.warn('[wm-engine] SDK video tidak tersedia — fallback jalur lokal')
       return null
     }
+    const tEngine = Date.now()
     const hasil: any = await sdk.removeVideoWatermarkFromFile(inFile, {
       outputPath: outFile,
-      timeoutMs: Math.max(5_000, Math.min(WM_ENGINE_TIMEOUT_MS, sisaBudgetMs - WM_ENGINE_SLOT_WAIT_MS - 3_000)),
+      // sisaBudgetMs sudah budget total pemanggil (maks 90 detik dari
+      // jalur geminiKhusus); jangan kurangi lagi WM_ENGINE_SLOT_WAIT_MS
+      // (300 detik) — itu membuat timeout engine selalu mentok 5 detik.
+      timeoutMs: Math.max(5_000, Math.min(WM_ENGINE_TIMEOUT_MS, sisaBudgetMs - 8_000)),
     })
+    console.warn(`[wm-engine] engine resmi selesai ${Date.now() - tEngine}ms`)
     let buffer: Buffer | null = null
     if (hasil?.buffer?.length) buffer = Buffer.from(hasil.buffer)
     else if (fs.existsSync(outFile)) buffer = await fs.promises.readFile(outFile)
