@@ -1934,12 +1934,16 @@ interface KiePoolSummaryView {
   rejected: number
   envConfigured: boolean
   max: number
+  byKind?: {
+    key: { total: number; usable: number; rejected: number }
+    web: { total: number; usable: number; rejected: number }
+  }
 }
 
 interface KiePoolTokenView {
   id: number
   label: string
-  kind: 'key'
+  kind: 'key' | 'web'
   account: string
   status: 'active' | 'cooldown' | 'rejected'
   cooldown_until: number
@@ -1999,6 +2003,7 @@ function KiePoolSection({
   const [summary, setSummary] = useState<KiePoolSummaryView | null>(null)
   const [tokens, setTokens] = useState<KiePoolTokenView[]>([])
   const [bulk, setBulk] = useState('')
+  const [bulkKind, setBulkKind] = useState<'key' | 'web'>('key')
   const [label, setLabel] = useState('')
   const [saving, setSaving] = useState(false)
   const [loading, setLoading] = useState(true)
@@ -2098,7 +2103,7 @@ function KiePoolSection({
   const filteredTokens = tokens.filter((t) => {
     if (statusFilter !== 'all' && t.status !== statusFilter) return false
     if (!q) return true
-    return [t.label, t.account, 'api key']
+    return [t.label, t.account, t.kind === 'web' ? 'web auth cookie' : 'api key']
       .join(' ')
       .toLowerCase()
       .includes(q)
@@ -2184,11 +2189,11 @@ function KiePoolSection({
       const res = await fetch('/api/admin/kie/pool', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', ...auth() },
-        body: JSON.stringify({ tokens: bulk, label: label.trim() }),
+        body: JSON.stringify({ tokens: bulk, label: label.trim(), kind: bulkKind }),
       })
       const data = await res.json()
       if (res.ok) {
-        addToast(`+${data.added ?? 0} token ditambahkan (duplikat ${data.skipped ?? 0}, invalid ${data.invalid ?? 0})`, 'success')
+        addToast(`+${data.added ?? 0} token ditambahkan${data.converted ? `, ${data.converted} di-convert ke ${bulkKind === 'web' ? 'web auth' : 'API key'}` : ''} (duplikat ${data.skipped ?? 0}, invalid ${data.invalid ?? 0})`, 'success')
         setBulk('')
         setLabel('')
         apply(data)
@@ -2361,6 +2366,16 @@ function KiePoolSection({
           <span className={`rounded-full border px-2.5 py-0.5 ${summary?.envConfigured ? 'border-sky-500/30 bg-sky-500/10 text-sky-400' : 'border-border bg-card text-muted-foreground'}`}>
             Token .env {summary?.envConfigured ? 'aktif' : 'tidak ada'}
           </span>
+          {summary?.byKind && (
+            <>
+              <span className="rounded-full border border-border bg-card px-2.5 py-0.5">
+                API key <b className="text-foreground">{summary.byKind.key.usable}</b>/{summary.byKind.key.total} siap
+              </span>
+              <span className="rounded-full border border-violet-500/30 bg-violet-500/10 px-2.5 py-0.5 text-violet-400">
+                Web auth <b>{summary.byKind.web.usable}</b>/{summary.byKind.web.total} siap
+              </span>
+            </>
+          )}
         </div>
 
         <p className="mt-2 text-[12px] text-muted-foreground leading-relaxed">
@@ -2470,10 +2485,17 @@ function KiePoolSection({
                   ) : (
                     <span className="text-[12px] font-medium">{t.label}</span>
                   )}
-                  <span className="inline-flex items-center gap-1 rounded-full border border-border bg-card px-1.5 py-0.5 text-[9px] text-muted-foreground">
-                    <KeyRound className="h-3 w-3" />
-                    Key
-                  </span>
+                  {t.kind === 'web' ? (
+                    <span className="inline-flex items-center gap-1 rounded-full border border-violet-500/30 bg-violet-500/10 px-1.5 py-0.5 text-[9px] text-violet-400">
+                      <KeyRound className="h-3 w-3" />
+                      Web auth
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1 rounded-full border border-border bg-card px-1.5 py-0.5 text-[9px] text-muted-foreground">
+                      <KeyRound className="h-3 w-3" />
+                      API key
+                    </span>
+                  )}
                   <span className="min-w-0 break-all font-mono text-[10px] text-muted-foreground">{t.account}</span>
                   {statusBadge(t)}
                   <span className="ml-auto flex items-center gap-1">
@@ -2535,10 +2557,32 @@ function KiePoolSection({
               />
             </div>
           </div>
+          <div className="mt-2 flex flex-wrap items-center gap-1.5">
+            {([
+              ['key', 'API key'],
+              ['web', 'Web auth (cookie login kie.ai)'],
+            ] as Array<['key' | 'web', string]>).map(([id, labelKind]) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setBulkKind(id)}
+                className={`rounded-full border px-2.5 py-1 text-[11px] transition-colors ${bulkKind === id ? 'border-primary bg-primary/15 text-primary' : 'border-border bg-card text-muted-foreground hover:text-foreground'}`}
+              >
+                {labelKind}
+              </button>
+            ))}
+            <span className="text-[11px] text-muted-foreground">
+              {bulkKind === 'web'
+                ? 'Nilai cookie authorization (UUID) dari login kie.ai. Token lama yang sama di-convert ke web auth dan diaktifkan lagi.'
+                : 'API key resmi Kie AI (Bearer).'}
+            </span>
+          </div>
           <textarea
             value={bulk}
             onChange={(e) => setBulk(e.target.value)}
-            placeholder={'Tempel banyak token sekaligus — satu per baris, atau dipisah koma/titik koma.\nAPI key Kie AI (api.kie.ai) — satu token per baris.'}
+            placeholder={bulkKind === 'web'
+              ? 'Tempel token web auth sekaligus — satu UUID cookie authorization per baris.\nSesi kedaluwarsa = login ulang di kie.ai, lalu tambahkan ulang tokennya di sini.'
+              : 'Tempel banyak token sekaligus — satu per baris, atau dipisah koma/titik koma.\nAPI key Kie AI (api.kie.ai) — satu token per baris.'}
             rows={4}
             autoComplete="off"
             spellCheck={false}
@@ -2580,8 +2624,10 @@ function KiePoolSection({
             </Button>
           </div>
           <div className="mt-2 text-[11px] text-muted-foreground leading-relaxed">
-            Duplikat otomatis dilewati. Maksimal {summary?.max ?? 1000} token. Token yang ditolak permanen (invalid/dicabut) tidak
-            dipakai lagi sampai dihapus dan diganti baru. Kebenaaran token dicek lewat endpoint kredit Kie saat Cek / Cek Semua.
+            Duplikat kind sama otomatis dilewati; token yang sudah ada dengan kind berbeda di-convert dan diaktifkan lagi.
+            Maksimal {summary?.max ?? 1000} token. Token yang ditolak permanen (invalid/dicabut/sesi web mati) tidak
+            dipakai lagi sampai diganti baru. Kebenaran token dicek lewat endpoint kredit Kie sesuai kind saat Cek / Cek Semua.
+            Web auth dipakai Motion Control + Edit Gambar; Suno tetap API key, dan upload tanpa API key memakai penyimpanan server.
           </div>
         </div>
       </div>

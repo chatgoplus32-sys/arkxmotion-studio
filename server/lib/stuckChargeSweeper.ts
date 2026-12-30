@@ -29,6 +29,7 @@ import { masterKey, PROVIDER_SPECS, type ServerKeyProvider } from './providerMas
 import { rhPoolTokenById, rhTaskTokenId } from './runninghubPool.js'
 import { pollDirghiJob, pollNexabotJob, pollPosbotJob, pollUniverseAiJob, type PollHasil } from './queueWorker.js'
 import { kieBodyCode, kiePoolCandidates, kiePoolTokenById, kieTaskTokenId } from './kiePool.js'
+import { kieUpstreamFetch } from './kieTransport.js'
 import { kieTaskState } from './kieStatus.js'
 import { MuseApiError, museRequest } from './museAi.js'
 import { biayaAkhirTaskMuller, settleMullerUsage } from './mullerSettle.js'
@@ -289,16 +290,17 @@ export async function checkSmlJob(jobId: string, fetchImpl: typeof fetch = fetch
   }
 }
 
-const KIE_BASE = 'https://api.kie.ai/api/v1'
-
-/** Status task Kie AI lewat token pool pembuat task (afinitas DB) atau kandidat pertama. */
+/** Status task Kie AI lewat token pool pembuat task (afinitas DB) atau kandidat pertama.
+ *  Kind token pembuat menentukan transport: key = recordInfo Bearer,
+ *  web = forwarder recordInfo dengan cookie login (di-pacing). */
 export async function checkKieTask(taskId: string, fetchImpl: typeof fetch = fetch): Promise<UpstreamJobStatus> {
   const tokenId = kieTaskTokenId(taskId)
   const cand = (tokenId !== null ? kiePoolTokenById(tokenId, { allowUnusable: true }) : null) ?? kiePoolCandidates()[0] ?? null
   if (!cand) return 'unknown'
   try {
-    const res = await fetchImpl(`${KIE_BASE}/jobs/recordInfo?taskId=${encodeURIComponent(taskId)}`, {
-      headers: { Authorization: `Bearer ${cand.token}`, Accept: 'application/json' },
+    const res = await kieUpstreamFetch(cand.kind, cand.token, 'status', {
+      taskId,
+      fetchImpl,
       signal: AbortSignal.timeout(30000),
     })
     if (res.status === 404) return 'not-found'

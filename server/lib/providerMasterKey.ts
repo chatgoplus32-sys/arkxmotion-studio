@@ -1,4 +1,5 @@
 import db from '../db.js'
+import { kieUpstreamFetch } from './kieTransport.js'
 
 /**
  * Kunci API milik operator untuk ARKX SV labs.
@@ -184,6 +185,23 @@ export function masterKey(provider: ServerKeyProvider): string | null {
   // pemilihan token per submit dilakukan relay (rotasi + cooldown).
   const tabelPool = provider === 'kie' ? 'kie_master_token' : 'runninghub_master_token'
   try {
+    if (provider === 'kie') {
+      // Pool Kie dua kind: utamakan API key (Bearer). Bila hanya ada token
+      // web-auth non-rejected, pool tetap terhitung terkonfigurasi untuk
+      // gerbang kelayakan — tapi nilai cookie-nya TIDAK dikembalikan di
+      // sini, supaya tidak ada pemanggil generik yang tanpa sadar
+      // mengirimnya sebagai Bearer. Relay Kie memilih token+kind sendiri
+      // dari pool; placeholder ini bukan kredensial.
+      const row = db
+        .prepare(
+          `SELECT token, kind FROM kie_master_token
+           WHERE status != 'rejected'
+           ORDER BY CASE WHEN kind = 'web' THEN 1 ELSE 0 END, id LIMIT 1`,
+        )
+        .get() as { token: string; kind: string } | undefined
+      if (!row) return null
+      return row.kind === 'web' ? KIE_WEB_POOL_PLACEHOLDER : row.token
+    }
     const row = db
       .prepare(`SELECT token FROM ${tabelPool} WHERE status != 'rejected' ORDER BY id LIMIT 1`)
       .get() as { token: string } | undefined
@@ -192,6 +210,9 @@ export function masterKey(provider: ServerKeyProvider): string | null {
     return null
   }
 }
+
+/** Penanda "pool Kie terkonfigurasi via web-auth" — BUKAN kredensial. */
+export const KIE_WEB_POOL_PLACEHOLDER = '__arkxmotion_kie_web_pool__'
 
 export interface MasterKeyStatus {
   configured: boolean
@@ -395,6 +416,50 @@ function ringkasanAkun(provider: ServerKeyProvider, raw: any): string | undefine
 export async function checkMasterKey(provider: ServerKeyProvider, timeoutMs = 20000): Promise<MasterKeyCheck> {
   const kunci = masterKey(provider)
   if (!kunci) return { ...KOSONG, error: `Kunci ${providerLabel(provider)} milik server belum diatur` }
+
+  // Pool Kie hanya berisi token web-auth: probe generik Bearer tidak boleh
+  // dipakai (cookie login bukan API key). Probe endpoint kredit web dengan
+  // cookie-nya langsung dari pool — nilai token tidak keluar modul ini.
+  if (provider === 'kie' && kunci === KIE_WEB_POOL_PLACEHOLDER) {
+    try {
+      const row = db
+        .prepare("SELECT token FROM kie_master_token WHERE status != 'rejected' AND kind = 'web' ORDER BY id LIMIT 1")
+        .get() as { token: string } | undefined
+      if (!row) return { ...KOSONG, error: `Kunci ${providerLabel(provider)} milik server belum diatur` }
+      const res = await kieUpstreamFetch('web', row.token, 'credit', {
+        signal: AbortSignal.timeout(timeoutMs),
+      })
+      const raw = (await res.json().catch(() => null)) as any
+      const code = typeof raw?.code === 'number' ? raw.code : res.status
+      if (code === 401 || code === 403) {
+        return {
+          ...KOSONG,
+          status: code,
+          error: 'Sesi web Kie AI mati/ditolak — login ulang di kie.ai lalu tambahkan ulang token web-nya di pool Kie',
+        }
+      }
+      if (code === 429 || res.status >= 500) {
+        return { ...KOSONG, status: code, transient: true, error: `Cek sesi web Kie gagal sementara: HTTP ${code}` }
+      }
+      if (!res.ok || code !== 200) {
+        return { ...KOSONG, status: code, error: `Cek sesi web Kie gagal: HTTP ${code}` }
+      }
+      const credit = typeof raw?.data?.credit === 'number' ? raw.data.credit : undefined
+      return {
+        ok: true,
+        valid: true,
+        status: 200,
+        detail: credit !== undefined ? `sesi web valid · sisa ${credit} kredit Kie` : 'sesi web valid',
+      }
+    } catch (err: any) {
+      const timeout = err?.name === 'TimeoutError' || err?.name === 'AbortError'
+      return {
+        ...KOSONG,
+        transient: true,
+        error: timeout ? 'Cek sesi web Kie timeout — upstream tidak menjawab' : 'Cek sesi web Kie gagal — coba lagi',
+      }
+    }
+  }
 
   const { url, headers } = probeRequest(provider, kunci)
   try {
