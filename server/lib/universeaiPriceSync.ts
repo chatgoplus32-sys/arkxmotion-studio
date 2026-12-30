@@ -232,10 +232,18 @@ function validPrice(raw: unknown): number | null {
 }
 
 function parsePerSecond(raw: unknown): UpstreamPerSecondRate[] {
-  const rows: any[] = Array.isArray(raw) ? raw : raw && typeof raw === 'object' ? Object.entries(raw as any).map(([resolution, v]: any) => ({ resolution, ...(v || {}) })) : []
+  // Bentuk berkey produksi: { min_seconds, edit_mode, rates: [{ resolution,
+  // first_2s_rupiah, per_second_rupiah }] }.
+  const rows: any[] = Array.isArray(raw)
+    ? raw
+    : raw && typeof raw === 'object' && Array.isArray((raw as any).rates)
+      ? (raw as any).rates
+      : raw && typeof raw === 'object'
+        ? Object.entries(raw as any).map(([resolution, v]: any) => ({ resolution, ...(v || {}) }))
+        : []
   const out: UpstreamPerSecondRate[] = []
   for (const r of rows) {
-    const firstPrice = validPrice(r?.first_price_rupiah ?? r?.first_price ?? r?.firstPrice)
+    const firstPrice = validPrice(r?.first_2s_rupiah ?? r?.first_price_rupiah ?? r?.first_price ?? r?.firstPrice)
     const perSecond = validPrice(r?.per_second_rupiah ?? r?.per_second ?? r?.perSecond ?? r?.rate_rupiah)
     const firstSeconds = Number(r?.first_seconds ?? r?.firstSeconds ?? 2)
     if (firstPrice == null || perSecond == null || !Number.isFinite(firstSeconds) || firstSeconds < 0) continue

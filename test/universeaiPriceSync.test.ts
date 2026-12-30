@@ -83,6 +83,16 @@ test('parser + pemetaan fixture probe: cakupan tinggi, model baru dikenal, per-d
   assert.equal(mapped.prices['kmc_26_std|image-to-video|Ikut video (maks 30 detik)|720p'], 3600)
 })
 
+test('parser menerima bentuk per_second berkey produksi (rates + first_2s_rupiah)', () => {
+  const { models } = sync.parseUniverseAiModels({
+    data: [{
+      id: 'happywan', name: 'HappyWAN 4.0', kind: 'video', status: 'ready', prices: [],
+      per_second: { min_seconds: 2, edit_mode: 'video-to-video', rates: [{ resolution: '480p', first_2s_rupiah: 6930, per_second_rupiah: 720 }] },
+    }],
+  })
+  assert.deepEqual(models[0].perSecond, [{ resolution: '480p', firstSeconds: 2, firstPrice: 6930, perSecond: 720 }])
+})
+
 test('parser menolak format rusak dan harga tidak wajar', () => {
   assert.throws(() => sync.parseUniverseAiModels({ data: [] }), /tidak berisi/)
   assert.throws(() => sync.parseUniverseAiModels({ data: [{ id: 'x', prices: [{ mode: null, duration: '15', resolution: '720p', price_rupiah: 0 }] }] }), /tidak wajar/)
