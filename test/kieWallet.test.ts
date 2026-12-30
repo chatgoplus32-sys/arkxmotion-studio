@@ -243,7 +243,7 @@ test('migrasi saldo RunningHub 0 tidak memindahkan apa pun tapi tetap teraudit',
 
 test('pool token Kie: bulk duplikat dilewati, token berspasi ditolak, batas 1000', () => {
   const hasil = kiePoolAddBulk('token-a\ntoken-b, token-a, \nbad token\ntoken-c', 'Batch uji')
-  assert.deepEqual(hasil, { added: 3, skipped: 1, invalid: 1 })
+  assert.deepEqual(hasil, { added: 3, converted: 0, skipped: 1, invalid: 1 })
   const kandidat = kiePoolCandidates()
   assert.equal(kandidat.length, 3)
   assert.deepEqual(kandidat.map((k) => k.token).sort(), ['token-a', 'token-b', 'token-c'])

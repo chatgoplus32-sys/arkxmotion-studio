@@ -745,14 +745,16 @@ db.exec(`
 // ─── Pool token master Kie AI (milik operator) ────────────────────────────
 // Meniru runninghub_master_token, TANPA kolom klaim harian RunningHub
 // (points_balance / last_claim_day): Kie AI tidak punya klaim harian.
-// credit_balance = snapshot kredit Kie terakhir dari probe /chat/credit
+// credit_balance = snapshot kredit Kie terakhir dari probe kredit
 // (null = belum pernah dicek). Token TIDAK PERNAH dikembalikan ke browser.
+// kind 'key' = API key Bearer; kind 'web' = nilai cookie `authorization`
+// login web kie.ai (jalur web-auth, lihat server/lib/kieTransport.ts).
 db.exec(`
   CREATE TABLE IF NOT EXISTS kie_master_token (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     label TEXT NOT NULL DEFAULT '',
     token TEXT NOT NULL UNIQUE,
-    kind TEXT NOT NULL DEFAULT 'key' CHECK(kind IN ('key')),
+    kind TEXT NOT NULL DEFAULT 'key' CHECK(kind IN ('key', 'web')),
     account TEXT NOT NULL DEFAULT '',
     status TEXT NOT NULL DEFAULT 'active' CHECK(status IN ('active', 'cooldown', 'rejected')),
     cooldown_until INTEGER NOT NULL DEFAULT 0,
@@ -764,6 +766,67 @@ db.exec(`
     updated_at INTEGER NOT NULL
   )
 `)
+// Migrasi: DB lama punya CHECK kind hanya ('key'). Rebuild dengan CHECK
+// dilebarkan ke ('key', 'web') mengikuti pola license_memberships — hanya
+// jalan bila SQL tabel belum menyebut 'web' (idempoten; DB baru langsung
+// benar dari CREATE di atas). Semua baris + id dipertahankan apa adanya:
+// baris rejected lama TIDAK di-convert otomatis — konversi ke web terjadi
+// hanya saat admin menambahkan ulang token yang sama sebagai kind web
+// (gerbang aktivasi), jadi merge/deploy migrasi ini tidak mengubah
+// perilaku member. sqlite_sequence dipulihkan supaya id tidak dipakai
+// ulang (afinitas kie_task_token + cache cek bergantung pada id).
+{
+  const baris = db.prepare(
+    "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'kie_master_token'",
+  ).get() as { sql?: string } | undefined
+  if (baris?.sql && !baris.sql.includes("'web'")) {
+    const seqRow = db.prepare(
+      "SELECT seq FROM sqlite_sequence WHERE name = 'kie_master_token'",
+    ).get() as { seq?: number } | undefined
+    const seqLama = typeof seqRow?.seq === 'number' ? seqRow.seq : 0
+    db.pragma('foreign_keys = OFF')
+    try {
+      db.transaction(() => {
+        db.exec(`
+          CREATE TABLE kie_master_token_new (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            label TEXT NOT NULL DEFAULT '',
+            token TEXT NOT NULL UNIQUE,
+            kind TEXT NOT NULL DEFAULT 'key' CHECK(kind IN ('key', 'web')),
+            account TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'active' CHECK(status IN ('active', 'cooldown', 'rejected')),
+            cooldown_until INTEGER NOT NULL DEFAULT 0,
+            last_error TEXT NOT NULL DEFAULT '',
+            last_used_at INTEGER,
+            credit_balance REAL,
+            credit_checked_at INTEGER,
+            created_at INTEGER NOT NULL,
+            updated_at INTEGER NOT NULL
+          );
+          INSERT INTO kie_master_token_new
+            (id, label, token, kind, account, status, cooldown_until, last_error,
+             last_used_at, credit_balance, credit_checked_at, created_at, updated_at)
+          SELECT id, label, token, kind, account, status, cooldown_until, last_error,
+             last_used_at, credit_balance, credit_checked_at, created_at, updated_at
+          FROM kie_master_token;
+          DROP TABLE kie_master_token;
+          ALTER TABLE kie_master_token_new RENAME TO kie_master_token;
+        `)
+        // INSERT ber-id eksplisit hanya menaikkan sequence sampai id
+        // terbesar yang masih ada; pulihkan nilai lama bila lebih besar
+        // (baris ber-id terbesar mungkin sudah dihapus sebelum migrasi).
+        const maks = db.prepare('SELECT COALESCE(MAX(id), 0) AS m FROM kie_master_token').get() as { m: number }
+        const seqBaru = Math.max(seqLama, maks.m)
+        db.prepare("DELETE FROM sqlite_sequence WHERE name = 'kie_master_token'").run()
+        if (seqBaru > 0) {
+          db.prepare("INSERT INTO sqlite_sequence (name, seq) VALUES ('kie_master_token', ?)").run(seqBaru)
+        }
+      })()
+    } finally {
+      db.pragma('foreign_keys = ON')
+    }
+  }
+}
 
 // Afinitas task → token pool Kie: polling status Kie harus memakai token yang
 // sama dengan submit (task terikat akun pembuatnya). token_id 0 = token env

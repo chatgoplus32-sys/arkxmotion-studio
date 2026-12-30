@@ -17,6 +17,9 @@ import {
 } from '../lib/kiePool.js'
 import { kieTaskState } from '../lib/kieStatus.js'
 import { isKieRelayAction, kieRelayTarget } from '../lib/providerRelay.js'
+import { kieUpstreamFetch } from '../lib/kieTransport.js'
+import { diskPublicUrl, makeSecureStorageKey, storeMedia } from '../lib/mediaStorage.js'
+import { resolveMediaTypeFromBytes, UploadError } from '../lib/uploadGuards.js'
 
 const router = Router()
 router.use((_req, res, next) => {
@@ -40,6 +43,12 @@ const SERVER_KEY_SENTINEL = '__arkxmotion_server_key__'
 // klien hanya menyebut action (submit/status/credit/upload), tidak pernah
 // host/path. Upload memakai host file Kie (kieai.redpandaai.co) lewat server
 // karena banyak jaringan browser tidak menjangkaunya langsung.
+// Pool server dua kind (kieTransport.ts): 'key' = API key Bearer ke endpoint
+// resmi; 'web' = cookie login kie.ai lewat forwarder playground untuk
+// submit/status + endpoint kredit web. Suno dan upload redpanda tetap
+// key-only (mapping web Suno belum terbukti; upload web butuh Turnstile) —
+// upload tanpa kandidat key tapi ada web jatuh ke storage server (R2/disk)
+// dengan URL publik berkunci acak, bentuk respons sama.
 
 const KIE_IMAGE_EDIT_MODELS: readonly string[] = [
   'seedream/5-pro-image-to-image',
@@ -203,21 +212,35 @@ router.post('/', async (req: Request, res: Response) => {
 
   // Token efektif untuk panggilan upstream ini.
   let poolToken: KiePoolCandidate | null = null
+  // Upload redpanda hanya menerima API key: token web tidak pernah dipakai
+  // untuk upload. Bila tidak ada kandidat key tapi ada web, upload jatuh
+  // ke storage server sendiri (lihat cabang upload di bawah).
+  let uploadFallbackStorage = false
   const resolvePoolToken = (): KiePoolCandidate | null => {
     if (!isServerKey) return null
     if (action === 'status') return kieTokenForRead(typeof taskId === 'string' ? taskId : undefined)
+    if (action === 'upload') return kiePoolCandidates({ kinds: ['key'] })[0] ?? null
     return kiePoolCandidates()[0] ?? null
   }
   if (isServerKey && action !== 'submit') {
     poolToken = resolvePoolToken()
-    if (!poolToken) {
+    if (!poolToken && action === 'upload' && kiePoolCandidates({ kinds: ['web'] }).length > 0) {
+      uploadFallbackStorage = true
+    }
+    if (!poolToken && !uploadFallbackStorage) {
       return res.status(400).json({ ok: false, error: 'Token master Kie AI belum diatur admin — top up tidak bisa dipakai dulu' })
     }
   }
   const effectiveKey = isServerKey ? (poolToken?.token ?? '') : apiKey
-  const headers = { Authorization: `Bearer ${effectiveKey}`, 'Content-Type': 'application/json' }
   // Target tetap dari whitelist; action sudah divalidasi di atas.
   const targetUrl = (a: 'submit' | 'credit' | 'upload') => kieRelayTarget(a)!.url
+  // Panggilan submit/status/credit sesuai kind token efektif: pool server
+  // mengikuti kind kandidatnya (key Bearer / web cookie+forwarder); kunci
+  // member selalu API key Bearer seperti sebelumnya.
+  const upstreamKie = (a: 'submit' | 'status' | 'credit', opts?: { taskId?: string; body?: string; timeoutMs: number }) =>
+    isServerKey && poolToken
+      ? kieUpstreamFetch(poolToken.kind, poolToken.token, a, { taskId: opts?.taskId, body: opts?.body, signal: AbortSignal.timeout(opts?.timeoutMs ?? 30_000) })
+      : kieUpstreamFetch('key', apiKey, a, { taskId: opts?.taskId, body: opts?.body, signal: AbortSignal.timeout(opts?.timeoutMs ?? 30_000) })
 
   /** Upstream menolak sebelum job dibuat → tiket dilepas & saldo dikembalikan. */
   const refundServerTicket = () => {
@@ -247,6 +270,29 @@ router.post('/', async (req: Request, res: Response) => {
       if (buf.length > 64 * 1024 * 1024) {
         return res.status(400).json({ ok: false, error: 'File terlalu besar (maks 64 MB)' })
       }
+      if (uploadFallbackStorage) {
+        // Tidak ada kandidat API key, hanya web-auth: upload web Kie butuh
+        // Turnstile (belum terbukti dari server), jadi file disimpan ke
+        // storage server sendiri (R2 bila dikonfigurasi, selain itu disk)
+        // dan URL publiknya dipakai sebagai input URL submit web. Kunci
+        // objek UUID kriptografis (URL = satu-satunya pengaman), tipe dari
+        // magic bytes (klaim klien tidak dipercaya), respons sama bentuknya
+        // dengan upload Kie: { downloadUrl }.
+        let media: { mimeType: string; ext: string }
+        try {
+          media = resolveMediaTypeFromBytes(buf, String(mimeType || ''), String(fileName || ''))
+        } catch (err) {
+          if (err instanceof UploadError) return res.status(err.status).json({ ok: false, error: err.message })
+          throw err
+        }
+        const stored = await storeMedia(buf, {
+          ext: media.ext,
+          mimeType: media.mimeType,
+          prefix: 'kie-uploads',
+          key: makeSecureStorageKey('kie-uploads', media.ext),
+        })
+        return res.json({ ok: true, data: { downloadUrl: stored.cdnUrl || diskPublicUrl(req, stored.key) } })
+      }
       const fd = new FormData()
       fd.append(
         'file',
@@ -254,8 +300,8 @@ router.post('/', async (req: Request, res: Response) => {
         String(fileName || 'file.bin').split(/[\\/]/).pop()!.slice(0, 120) || 'file.bin',
       )
       fd.append('uploadPath', /^[A-Za-z0-9][A-Za-z0-9/_-]{0,80}$/.test(String(folder || '')) && !String(folder).includes('..') ? String(folder) : 'arkxmotion')
-      // Jangan pakai `headers` di sini: Content-Type multipart harus dibuat
-      // oleh FormData agar boundary-nya benar.
+      // Content-Type multipart harus dibuat oleh FormData agar boundary-nya benar.
+      // Upload hanya jalur API key (member / kandidat key pool).
       const upstream = await fetch(targetUrl('upload'), {
         method: 'POST',
         headers: { Authorization: `Bearer ${effectiveKey}` },
@@ -295,12 +341,7 @@ router.post('/', async (req: Request, res: Response) => {
 
       // Jalur kunci member: satu kali percobaan seperti sebelumnya.
       if (!isServerKey) {
-        const upstream = await fetch(targetUrl('submit'), {
-          method: 'POST',
-          headers,
-          body: JSON.stringify(payload),
-          signal: AbortSignal.timeout(120_000),
-        })
+        const upstream = await upstreamKie('submit', { body: JSON.stringify(payload), timeoutMs: 120_000 })
         const data: any = await upstream.json().catch(() => null)
         const bodyCode = kieBodyCode(data)
         const memberTask = data?.data?.taskId || data?.data?.task_id || data?.data?.id || data?.taskId
@@ -321,10 +362,20 @@ router.post('/', async (req: Request, res: Response) => {
       // Satu generate = satu tiket /deduct: rotasi di dalam loop ini tidak
       // memotong saldo dua kali, dan bila SEMUA token habis/ditolak, saldo
       // dikembalikan penuh (refundServerTicket di bawah).
-      const candidates = kiePoolCandidates()
+      // Suno key-only: mapping body web /api/v1/generate + bentuk respons
+      // record-info-nya belum terbukti jelas, jadi kandidat web tidak
+      // eligible untuk model Suno (generate maupun upload-and-cover).
+      // Motion Control + Seedream memakai kedua kind.
+      const candidates = kiePoolCandidates(isMusic ? { kinds: ['key'] } : undefined)
       if (candidates.length === 0) {
         refundServerTicket()
-        return res.status(400).json({ ok: false, error: 'Token master Kie AI belum diatur admin — top up tidak bisa dipakai dulu' })
+        const hanyaWeb = isMusic && kiePoolCandidates({ kinds: ['web'] }).length > 0
+        return res.status(400).json({
+          ok: false,
+          error: hanyaWeb
+            ? 'Suno Music hanya bisa memakai API key Kie AI — pool saat ini hanya berisi token web-auth, hubungi admin'
+            : 'Token master Kie AI belum diatur admin — top up tidak bisa dipakai dulu',
+        })
       }
       let lastError = 'Semua token Kie AI gagal'
       let lastData: any = null
@@ -334,9 +385,7 @@ router.post('/', async (req: Request, res: Response) => {
       // dikembalikan karena jelas tidak ada job yang terbentuk.
       let triedAll = true
       for (const cand of candidates) {
-        const upstream: globalThis.Response | null = await fetch(targetUrl('submit'), {
-          method: 'POST',
-          headers: { Authorization: `Bearer ${cand.token}`, 'Content-Type': 'application/json' },
+        const upstream: globalThis.Response | null = await kieUpstreamFetch(cand.kind, cand.token, 'submit', {
           body: JSON.stringify(payload),
           signal: AbortSignal.timeout(120_000),
         }).catch(() => null)
@@ -367,7 +416,7 @@ router.post('/', async (req: Request, res: Response) => {
         // Kie mengembalikan error sebagai HTTP 200 + kode di body, jadi
         // klasifikasi memakai status efektif (kode body bila ada).
         const eff = effectiveStatus(data, upstream.status)
-        if (eff === 401 || eff === 403 || /invalid|unauthor|expired|api.?key/i.test(msg)) {
+        if (eff === 401 || eff === 403 || /invalid|unauthor|expired|api.?key|not logged in/i.test(msg)) {
           kiePoolMarkFailure(cand.id, 'invalid', msg)
           continue
         }
@@ -407,11 +456,7 @@ router.post('/', async (req: Request, res: Response) => {
     }
 
     if (action === 'credit') {
-      const upstream = await fetch(targetUrl('credit'), {
-        method: 'GET',
-        headers,
-        signal: AbortSignal.timeout(30_000),
-      })
+      const upstream = await upstreamKie('credit', { timeoutMs: 30_000 })
       const data: any = await upstream.json().catch(() => null)
       if (!upstream.ok || (data?.code && data.code !== 200)) {
         if (isServerKey && poolToken && [401, 403].includes(effectiveStatus(data, upstream.status))) {
@@ -439,11 +484,7 @@ router.post('/', async (req: Request, res: Response) => {
       if (isServerKey && !canAccessProviderJob('kie', taskId, serverUserId, serverAdmin)) {
         return res.status(404).json({ ok: false, error: pesanJobTidakDitemukan('Task Kie AI') })
       }
-      const upstream = await fetch(kieRelayTarget('status', taskId)!.url, {
-        method: 'GET',
-        headers,
-        signal: AbortSignal.timeout(30_000),
-      })
+      const upstream = await upstreamKie('status', { taskId, timeoutMs: 30_000 })
       const data: any = await upstream.json().catch(() => null)
       if (!upstream.ok || (data?.code && data.code !== 200)) {
         if (isServerKey && poolToken && [401, 403].includes(effectiveStatus(data, upstream.status))) {

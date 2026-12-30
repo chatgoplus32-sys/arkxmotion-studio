@@ -1,3 +1,4 @@
+import crypto from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import type { Request } from 'express'
@@ -170,6 +171,18 @@ export function makeStorageKey(prefix: string, ext: string): string {
   return `${prefix}/${Date.now()}-${random}.${ext}`
 }
 
+/**
+ * Kunci storage tak-tertebak (UUID kriptografis) untuk file yang URL-nya
+ * menjadi satu-satunya pengaman — mis. upload input generate yang dibaca
+ * upstream lewat URL publik tanpa auth. makeStorageKey lama (timestamp +
+ * 6 char Math.random) terlalu mudah ditebak untuk itu.
+ */
+export function makeSecureStorageKey(prefix: string, ext: string): string {
+  const bersihPrefix = /^[A-Za-z0-9][A-Za-z0-9/_-]{0,60}$/.test(prefix) && !prefix.includes('..') ? prefix : 'uploads'
+  const bersihExt = /^[a-z0-9]{1,10}$/i.test(ext) ? ext.toLowerCase() : 'bin'
+  return `${bersihPrefix}/${crypto.randomUUID()}.${bersihExt}`
+}
+
 /** URL publik file disk — dibangun dari header request (di belakang nginx). */
 export function diskPublicUrl(req: Pick<Request, 'headers' | 'secure'>, key: string): string {
   const proto = String(req.headers['x-forwarded-proto'] || (req.secure ? 'https' : 'http')).split(',')[0].trim()
@@ -201,10 +214,14 @@ export async function getR2Client(): Promise<any> {
  */
 export async function storeMedia(
   buffer: Buffer,
-  opts: { ext: string; mimeType: string; prefix?: string; timeoutMs?: number },
+  opts: { ext: string; mimeType: string; prefix?: string; timeoutMs?: number; key?: string },
 ): Promise<StoredMedia> {
   const prefix = opts.prefix || 'videos'
-  const key = makeStorageKey(prefix, opts.ext)
+  // Kunci eksplisit hanya dari pemanggil server tepercaya; tetap divalidasi
+  // bentuknya supaya tidak bisa keluar folder / menimpa prefix privat.
+  const key = opts.key && /^[A-Za-z0-9][A-Za-z0-9/_.-]{0,200}$/.test(opts.key) && !opts.key.includes('..')
+    ? opts.key
+    : makeStorageKey(prefix, opts.ext)
 
   const r2 = await getR2Client()
   if (r2) {

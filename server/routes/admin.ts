@@ -1387,8 +1387,15 @@ router.get('/kie/pool', authenticateToken, requireAdmin, (_req: AuthRequest, res
 
 router.post('/kie/pool', authenticateToken, requireAdmin, (req: AuthRequest, res: Response) => {
   try {
-    const hasil = kiePoolAddBulk(req.body?.tokens, req.body?.label)
-    console.log(`[admin-kie-pool] tambah: +${hasil.added} (skip ${hasil.skipped}, invalid ${hasil.invalid})`)
+    // kind whitelist: 'key' (API key Bearer, default kompatibel klien lama)
+    // atau 'web' (cookie authorization login kie.ai). Nilai lain ditolak
+    // sebelum apa pun disimpan.
+    const kindMentah = req.body?.kind
+    if (kindMentah !== undefined && kindMentah !== 'key' && kindMentah !== 'web') {
+      return res.status(400).json({ error: "Kind token tidak dikenal — pakai 'key' (API key) atau 'web' (web auth)" })
+    }
+    const hasil = kiePoolAddBulk(req.body?.tokens, req.body?.label, kindMentah === 'web' ? 'web' : 'key')
+    console.log(`[admin-kie-pool] tambah kind=${kindMentah === 'web' ? 'web' : 'key'}: +${hasil.added} convert ${hasil.converted} (skip ${hasil.skipped}, invalid ${hasil.invalid})`)
     res.json({ ok: true, ...hasil, summary: kiePoolSummary(), tokens: kiePoolList() })
   } catch (error) {
     console.error('[admin-kie-pool] add error:', error)
@@ -1461,7 +1468,7 @@ router.post('/kie/pool/:id/check', authenticateToken, requireAdmin, async (req: 
     if (!Number.isInteger(id) || id < 0) return res.status(400).json({ error: 'ID token tidak valid' })
     const kandidat = kiePoolTokenById(id, { allowUnusable: true })
     if (!kandidat) return res.status(404).json({ error: 'Token tidak ditemukan' })
-    const hasil = await kieProbePoolToken(kandidat.token)
+    const hasil = await kieProbePoolToken(kandidat.token, { kind: kandidat.kind })
     kiePoolRecordCheck(id, { ok: hasil.ok, creditBalance: hasil.creditBalance, message: hasil.message, rejected: hasil.rejected })
     kiePoolRememberCheck(id, hasil)
     res.json({ ok: true, check: hasil, summary: kiePoolSummary(), tokens: kiePoolList() })
