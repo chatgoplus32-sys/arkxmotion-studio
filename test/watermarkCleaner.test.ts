@@ -896,7 +896,13 @@ test('daftar kandidat refine: terurut biaya + wiring encode kedua geometri berbe
   assert.ok(ukuranBeda.length >= 2 && ukuranBeda.includes(76), `kandidat ukuran ${ukuranBeda}`)
   const src = fs.readFileSync(new URL('../server/lib/watermarkCleaner.ts', import.meta.url), 'utf8')
   assert.match(src, /daftarKandidatRefineWatermark\(/)
-  assert.match(src, /upaya\.length >= 2/)
+  // Job #2385 konten terang: upaya wajib beda ukuran (bukan 56,56,56),
+  // gain plan awal median sampel, dan katalog jauh tanpa bukti mentah
+  // tidak ikut verifikasi.
+  assert.match(src, /upaya\.length >= 3/)
+  assert.match(src, /gainMedian/)
+  assert.match(src, /katalogRelevan/)
   assert.match(src, /i > 0 && sisaBudgetChild\(\) < 16_000/)
   assert.match(src, /\[wm-refine\] plan terdeteksi/)
+  assert.match(src, /\[wm-verifikasi\] upaya/)
 })
