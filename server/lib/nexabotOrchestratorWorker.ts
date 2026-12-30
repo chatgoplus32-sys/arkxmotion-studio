@@ -32,7 +32,17 @@ const execFileAsync = promisify(execFile)
  * 30 Des 2026). Remux -c copy dulu; gagal -> re-encode libx264/AAC;
  * masih gagal -> buffer asli (hasil tetap tersimpan).
  */
+/** MP4 sudah faststart bila box moov muncul sebelum mdat (hasil encode
+ *  watermarkCleaner sekarang +faststart) — remux ulang hanya membuang
+ *  detik di tahap simpan. */
+export function mp4SudahFaststart(buffer: Buffer): boolean {
+  const moov = buffer.indexOf('moov')
+  const mdat = buffer.indexOf('mdat')
+  return moov >= 0 && (mdat < 0 || moov < mdat)
+}
+
 export async function faststartMp4(buffer: Buffer): Promise<Buffer> {
+  if (mp4SudahFaststart(buffer)) return buffer
   const dir = await mkdtemp(join(tmpdir(), 'arkx-faststart-'))
   const masuk = join(dir, 'in.mp4')
   const keluar = join(dir, 'out.mp4')

@@ -195,13 +195,21 @@ export async function getR2Client(): Promise<any> {
   try {
     // Dynamic import: file ini ESM (package.json "type":"module"), jadi `require`
     // TIDAK ada saat runtime.
-    const { S3Client, PutObjectCommand, GetObjectCommand } = await import('@aws-sdk/client-s3')
+    const {
+      S3Client, PutObjectCommand, GetObjectCommand,
+      CreateMultipartUploadCommand, UploadPartCommand,
+      CompleteMultipartUploadCommand, AbortMultipartUploadCommand,
+    } = await import('@aws-sdk/client-s3')
     const client = new S3Client({
       region: 'auto',
       endpoint: `https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com`,
       credentials: { accessKeyId: R2_ACCESS_KEY_ID, secretAccessKey: R2_SECRET_ACCESS_KEY },
     })
-    return { client, PutObjectCommand, GetObjectCommand }
+    return {
+      client, PutObjectCommand, GetObjectCommand,
+      CreateMultipartUploadCommand, UploadPartCommand,
+      CompleteMultipartUploadCommand, AbortMultipartUploadCommand,
+    }
   } catch (err: any) {
     console.error('[media-storage] gagal memuat @aws-sdk/client-s3:', err?.message || err)
     return null
@@ -225,19 +233,59 @@ export async function storeMedia(
 
   const r2 = await getR2Client()
   if (r2) {
+    // Timeout keras: PutObject yang menggantung tanpa batas pernah
+    // membuat tahap simpan terlihat macet menit-menitan; lewat batas
+    // ini jatuh ke disk VPS (catch di bawah), hasil tidak hilang.
+    const abortSignal = AbortSignal.timeout(opts.timeoutMs ?? 120_000)
+    let uploadId: string | undefined
     try {
-      // Timeout keras: PutObject yang menggantung tanpa batas pernah
-      // membuat tahap simpan terlihat macet menit-menitan; lewat batas
-      // ini jatuh ke disk VPS (catch di bawah), hasil tidak hilang.
-      await r2.client.send(new r2.PutObjectCommand({
-        Bucket: R2_BUCKET_NAME,
-        Key: key,
-        Body: buffer,
-        ContentType: opts.mimeType,
-      }), { abortSignal: AbortSignal.timeout(opts.timeoutMs ?? 120_000) })
+      // File besar via multipart paralel: terukur di server #200
+      // 20MB single 10,4 detik vs 4 part paralel 3,7 detik (30 Des
+      // 2026). Upload single scene 1080p belasan MB melewati timeout
+      // simpan 15 detik lalu jatuh ke disk — 15 detik terbuang.
+      const UKURAN_PART = 5 * 1024 * 1024
+      if (buffer.length >= 8 * 1024 * 1024 && r2.CreateMultipartUploadCommand) {
+        const buat = await r2.client.send(new r2.CreateMultipartUploadCommand({
+          Bucket: R2_BUCKET_NAME, Key: key, ContentType: opts.mimeType,
+        }), { abortSignal })
+        uploadId = buat.UploadId
+        const jumlahPart = Math.ceil(buffer.length / UKURAN_PART)
+        const parts: { PartNumber: number; ETag: string }[] = []
+        let berikut = 0
+        const pekerja = async () => {
+          for (;;) {
+            const i = berikut++
+            if (i >= jumlahPart) return
+            const part = await r2.client.send(new r2.UploadPartCommand({
+              Bucket: R2_BUCKET_NAME, Key: key, UploadId: uploadId,
+              PartNumber: i + 1,
+              Body: buffer.subarray(i * UKURAN_PART, Math.min(buffer.length, (i + 1) * UKURAN_PART)),
+            }), { abortSignal })
+            parts.push({ PartNumber: i + 1, ETag: part.ETag })
+          }
+        }
+        await Promise.all(Array.from({ length: Math.min(4, jumlahPart) }, pekerja))
+        parts.sort((a, b) => a.PartNumber - b.PartNumber)
+        await r2.client.send(new r2.CompleteMultipartUploadCommand({
+          Bucket: R2_BUCKET_NAME, Key: key, UploadId: uploadId,
+          MultipartUpload: { Parts: parts },
+        }), { abortSignal })
+      } else {
+        await r2.client.send(new r2.PutObjectCommand({
+          Bucket: R2_BUCKET_NAME,
+          Key: key,
+          Body: buffer,
+          ContentType: opts.mimeType,
+        }), { abortSignal })
+      }
       return { key, storage: 'r2', cdnUrl: r2ObjectUrl(key) }
     } catch (err: any) {
       console.error('[media-storage] R2 error:', err?.message || err)
+      if (uploadId && r2.AbortMultipartUploadCommand) {
+        await r2.client.send(new r2.AbortMultipartUploadCommand({
+          Bucket: R2_BUCKET_NAME, Key: key, UploadId: uploadId,
+        })).catch(() => {})
+      }
     }
   }
 

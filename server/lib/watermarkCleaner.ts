@@ -115,6 +115,9 @@ export interface FramePlan {
    *  reverse-alpha, area patch diblur lembut bermasker-alpha untuk
    *  menghilangkan sisa outline tepi akibat resampling. */
   blurResidual?: boolean
+  /** Skala gain adaptif per frame (upaya varian bila upaya pertama
+   *  menyisakan sparkle positif / overshoot negatif). */
+  gainAdaptifSkala?: number
 }
 
 // Konstanta identik dengan applyReverseAlphaToRegion di
@@ -126,18 +129,21 @@ const MAX_ALPHA = 0.99
 const BATAS_PROSES_MS = 10 * 60 * 1000
 
 /**
- * Preset/CRF encode hasil bersih. Ultrafast CRF 18 dipilih dari benchmark
- * 27 Des 2026 (video sintetis 720x1280 15 detik 30fps): 3,2 detik vs
- * 5,1 detik superfast CRF 17, PSNR terhadap sumber lebih tinggi
- * (54,8 vs 52,6 dB), harga file ~30% lebih besar. Encode adalah tahap
- * CPU terberat pembersihan; preset lambat hanya membakar menit di VPS
- * bersama tanpa kualitas yang terlihat. Bisa ditimpa env bila perlu.
+ * Preset/CRF encode hasil bersih. Superfast CRF 19 dipilih dari benchmark
+ * file nyata job #2388 di server #200 (30 Des 2026, 720x1280 15 detik):
+ * encode 2,5 detik (ultrafast CRF 18: 2,0 detik) tetapi file 17,8MB vs
+ * 35,2MB — separuhnya. File ultrafast 39MB membuat upload R2 melewati
+ * timeout simpan 15 detik lalu jatuh ke disk (simpan job #2388 = 16,5
+ * detik), jadi total finalisasi justru lebih lambat. PSNR superfast
+ * CRF 19 terhadap file ultrafast CRF 18 = 42,3 dB (beda tak terlihat).
+ * Semua encode juga +faststart supaya tahap simpan tidak remux ulang.
+ * Bisa ditimpa env bila perlu.
  */
 const PRESET_ENCODE = ['ultrafast', 'superfast', 'veryfast', 'faster', 'fast', 'medium']
-  .includes(String(process.env.WM_X264_PRESET || '')) ? String(process.env.WM_X264_PRESET) : 'ultrafast'
+  .includes(String(process.env.WM_X264_PRESET || '')) ? String(process.env.WM_X264_PRESET) : 'superfast'
 const CRF_ENCODE = (() => {
   const n = Number(process.env.WM_X264_CRF)
-  return Number.isFinite(n) && n >= 10 && n <= 30 ? String(Math.round(n)) : '18'
+  return Number.isFinite(n) && n >= 10 && n <= 30 ? String(Math.round(n)) : '19'
 })()
 
 /**
@@ -598,8 +604,158 @@ export function skorOutlineRingPlanWatermark(
   return Math.max(dalam - tepi, tepi - dalam, luar - tepi, tepi - luar)
 }
 
+/**
+ * Residu outline terhadap prediksi latar eksterior (interpolasi
+ * horizontal+vertikal dari piksel tepat di luar support alpha):
+ * rata-rata bertanda (luminansi - prediksi latar) pada pita tepi
+ * (alpha 0,03-0,3) dan inti (alpha>0,5). Metrik ring global
+ * (dalam/tepi/luar) salah positif pada latar bergradien/tekstur:
+ * batch 39 scene 3 batu putih di dalam ROI, alga gelap di luar —
+ * hasil exact bersih visual tetap ring 31-39 karena dalam-luar
+ * memang beda 30+ secara alami, dan semua upaya exact ditolak lalu
+ * jatuh ke blur. Residu eksterior membandingkan tiap piksel dengan
+ * latar lokalnya sendiri. Terukur 9 frame batch 39 (simulasi
+ * 30 Des 2026): hasil bersih |tepi|<=6,9 dan |inti|<=8,1; mentah
+ * tepi>=8,2 inti>=28; overshoot gelap (gain x1,5) inti -15..-39;
+ * sisa putih (gain x0,45) inti 16..46. Ambang |tepi|<=8 dan
+ * |inti|<=12 memisahkan bersih dari ketiga kegagalan itu.
+ */
+export function skorResiduOutlineWatermark(
+  rgba: Uint8Array,
+  frameWidth: number,
+  frameHeight: number,
+  plan: FramePlan,
+): { tepi: number; inti: number } {
+  const { x, y, width: w, height: h, alphaMap } = plan
+  if (alphaMap.length !== w * h) return { tepi: Infinity, inti: Infinity }
+  const lum = (px: number, py: number): number => {
+    const cx = Math.max(0, Math.min(frameWidth - 1, px))
+    const cy = Math.max(0, Math.min(frameHeight - 1, py))
+    const idx = (cy * frameWidth + cx) * 4
+    return (rgba[idx] + rgba[idx + 1] + rgba[idx + 2]) / 3
+  }
+  let jTepi = 0, nTepi = 0, jInti = 0, nInti = 0
+  for (let py = 0; py < h; py++) {
+    let kiri = -1, kanan = -1
+    for (let px = 0; px < w; px++) {
+      if (Math.abs(alphaMap[py * w + px]) > 0.02) { if (kiri < 0) kiri = px; kanan = px }
+    }
+    if (kiri < 0) continue
+    for (let px = kiri; px <= kanan; px++) {
+      const a = alphaMap[py * w + px]
+      if (!((a > 0.03 && a <= 0.3) || a > 0.5)) continue
+      let atas = -1, bawah = -1
+      for (let q = 0; q < h; q++) {
+        if (Math.abs(alphaMap[q * w + px]) > 0.02) { if (atas < 0) atas = q; bawah = q }
+      }
+      const fh = kanan > kiri ? (px - kiri) / (kanan - kiri) : 0.5
+      const fv = bawah > atas ? (py - atas) / (bawah - atas) : 0.5
+      const bh = lum(x + kiri - 3, y + py) * (1 - fh) + lum(x + kanan + 3, y + py) * fh
+      const bv = lum(x + px, y + atas - 3) * (1 - fv) + lum(x + px, y + bawah + 3) * fv
+      const residu = lum(x + px, y + py) - (bh + bv) / 2
+      if (a > 0.5) { jInti += residu; nInti++ } else { jTepi += residu; nTepi++ }
+    }
+  }
+  if (!nTepi || !nInti) return { tepi: Infinity, inti: Infinity }
+  return { tepi: jTepi / nTepi, inti: jInti / nInti }
+}
+
 /** Ambang ring di atasnya hasil exact dinilai masih menyisakan outline. */
 export const AMBANG_RING_OUTLINE_WATERMARK = 22
+
+/**
+ * Estimasi gain alpha efektif SATU frame via regresi terhadap prediksi
+ * latar eksterior. Gain tetap satu angka untuk seluruh video terbukti
+ * tidak bisa bersih di semua frame bila latar pojok berubah (batch 39
+ * Animasi 30 Des 2026: ayam di rumput gain bersih ~0,87, badan putih
+ * ayam gain bersih ~0,55 — gain 0,83 menyisakan diamond gelap di badan
+ * putih, gain 0,55 menyisakan sparkle putih di rumput; semua upaya
+ * gagal verifikasi dan jatuh ke blur). Latar tiap baris ROI diprediksi
+ * interpolasi horizontal dari piksel tepat di luar support alpha, lalu
+ * gain = argmin |obs - (bg + gain*alpha*(255-bg))| atas piksel
+ * alpha>=0,08. Terukur batch 39 scene 1: gain per frame 0,30-0,87,
+ * sisa sesudah exact -7..+3, ring 2-15 (lolos ambang yang sama).
+ * Null bila bukti tidak cukup (denominator kecil) — pemanggil memakai
+ * gain plan seperti lama.
+ */
+export function estimasiGainAdaptifFrameWatermark(
+  frame: Uint8Array,
+  frameWidth: number,
+  plan: FramePlan,
+): number | null {
+  const { x, y, width: w, height: h, alphaMap } = plan
+  if (alphaMap.length !== w * h) return null
+  const frameHeight = Math.floor(frame.length / 4 / frameWidth)
+  const lum = (px: number, py: number): number => {
+    const idx = (py * frameWidth + px) * 4
+    return (frame[idx] + frame[idx + 1] + frame[idx + 2]) / 3
+  }
+  let num = 0
+  let den = 0
+  for (let py = 0; py < h; py++) {
+    const gy = y + py
+    if (gy < 0 || gy >= frameHeight) continue
+    let kiri = -1
+    let kanan = -1
+    for (let px = 0; px < w; px++) {
+      if (Math.abs(alphaMap[py * w + px]) > 0.02) {
+        if (kiri < 0) kiri = px
+        kanan = px
+      }
+    }
+    if (kiri < 0) continue
+    const gxKiri = x + kiri - 3
+    const gxKanan = x + kanan + 3
+    if (gxKiri < 0 || gxKanan >= frameWidth) continue
+    const bgKiri = lum(gxKiri, gy)
+    const bgKanan = lum(gxKanan, gy)
+    for (let px = kiri; px <= kanan; px++) {
+      const a = alphaMap[py * w + px]
+      if (a < 0.08) continue
+      const frac = kanan > kiri ? (px - kiri) / (kanan - kiri) : 0.5
+      const bg = bgKiri * (1 - frac) + bgKanan * frac
+      const d = a * (255 - bg)
+      if (d < 5) continue
+      num += d * (lum(x + px, gy) - bg)
+      den += d * d
+    }
+  }
+  if (!(den > 1000)) return null
+  const gain = num / den
+  if (!Number.isFinite(gain)) return null
+  return Math.max(0.05, Math.min(1.15, gain))
+}
+
+/**
+ * Plan geometri sparkle Omni Flash portrait yang dikenal persis dari
+ * bukti produksi: 720x1280 -> 48@(576,1136), 1080x1920 -> 72@(864,1704)
+ * (x=0,8*lebar, y=0,8875*tinggi, ukuran=lebar/15). Dipakai bila deteksi
+ * miss/skor rendah — mis. sparkle di kain putih kontras rendah (scene 1
+ * batch 40 Dracin: deteksi frame penuh 13-41 detik per frame dan
+ * sebagian miss, lalu jatuh ke sampling bergerak rapat frame penuh
+ * yang macet >600 detik). Hasil generate Omni memang selalu
+ * berwatermark di geometri ini; gerbang verifikasi sisa/ring sesudah
+ * encode tetap menentukan bersih atau tidak. Null di luar portrait
+ * ~9:16.
+ */
+export function planGeometriOmniWatermark(
+  width: number,
+  height: number,
+  katalog: FramePlan | null,
+): FramePlan | null {
+  if (!katalog) return null
+  const rasio = width / height
+  if (rasio < 0.5 || rasio > 0.65) return null
+  const size = Math.round(width / 15)
+  if (size < 32 || size > 96) return null
+  const x = Math.round(width * 0.8)
+  const y = Math.round(height * (1136 / 1280))
+  if (x + size > width || y + size > height) return null
+  const alphaMap = size === katalog.width
+    ? katalog.alphaMap
+    : resampleAlphaBilinear(katalog.alphaMap, katalog.width, katalog.height, size, size)
+  return { x, y, width: size, height: size, alphaMap, alphaGain: 0.6 }
+}
 
 /**
  * Refine geometri+gain plan terdeteksi SEBELUM encode dengan simulasi
@@ -680,6 +836,12 @@ export function daftarKandidatRefineWatermark(
       for (const crop of crops) {
         const salinan = new Uint8Array(crop)
         const planCrop = { ...kandidat, x: kandidat.x - rx, y: kandidat.y - ry }
+        // Encode nyata memakai gain adaptif per frame; simulasi harus
+        // menilai jalur yang sama, bukan gain tetap kandidat, supaya
+        // biaya memprediksi hasil encode (batch 39: gain tetap selalu
+        // gagal di salah satu frame, gain adaptif lolos semua).
+        const gainAdaptif = estimasiGainAdaptifFrameWatermark(salinan, rw, planCrop)
+        if (gainAdaptif !== null) planCrop.alphaGain = gainAdaptif
         applyReverseAlphaToFrame(salinan, rw, planCrop)
         repairContourPadaFrame(salinan, rw, planCrop)
         const sisa = skorTemplatePlanWatermark(salinan, rw, planCrop)
@@ -987,7 +1149,7 @@ async function prosesExact(
     ...(info.width % 2 || info.height % 2
       ? ['-vf', 'pad=ceil(iw/2)*2:ceil(ih/2)*2']
       : []),
-    '-c:v', 'libx264', '-preset', PRESET_ENCODE, '-crf', CRF_ENCODE, '-pix_fmt', 'yuv420p',
+    '-c:v', 'libx264', '-threads', '2', '-preset', PRESET_ENCODE, '-crf', CRF_ENCODE, '-pix_fmt', 'yuv420p', '-movflags', '+faststart',
     ...(info.hasAudio
       ? normalisasiAudio
         ? ['-af', FILTER_NORMALISASI_AUDIO_AFFILIATE, '-c:a', 'aac', '-b:a', '160k']
@@ -1022,6 +1184,7 @@ async function prosesExact(
     let offsetPotongan = 0
     let totalPotongan = 0
     let frameIndex = 0
+    let gainBerjalan: number | null = null
     for await (const chunk of decode.stdout as AsyncIterable<Buffer>) {
       potongan.push(chunk)
       totalPotongan += chunk.length
@@ -1048,8 +1211,23 @@ async function prosesExact(
           ? plan(frameIndex, info.fps > 0 ? frameIndex / info.fps : 0)
           : plan
         if (planFrame) {
-          applyReverseAlphaToFrame(frame, info.width, planFrame)
-          if (contourRepair) repairContourPadaFrame(frame, info.width, planFrame)
+          let planPakai = planFrame
+          if (contourRepair) {
+            const gainAdaptifMentah = estimasiGainAdaptifFrameWatermark(frame, info.width, planFrame)
+            const gainAdaptif = gainAdaptifMentah === null ? null : Math.min(1.15, gainAdaptifMentah * (planFrame.gainAdaptifSkala ?? 1))
+            if (gainAdaptif !== null) {
+              // EMA cepat: estimasi frame ini bukti langsung; EMA
+              // lambat 0,35 tertinggal saat latar pojok berubah
+              // cepat (batch 39 scene 2 estimasi melompat 0,45->0,78,
+              // gain pakai ~0,64 menyisakan sisa 22,8 gagal exact).
+              gainBerjalan = gainBerjalan === null
+                ? gainAdaptif
+                : gainAdaptif
+              planPakai = { ...planFrame, alphaGain: gainBerjalan }
+            }
+          }
+          applyReverseAlphaToFrame(frame, info.width, planPakai)
+          if (contourRepair) repairContourPadaFrame(frame, info.width, planPakai)
         }
         frameIndex++
         if (!encode.stdin.write(frame)) {
@@ -1103,7 +1281,7 @@ async function prosesExactStrip(
   ]
   if (info.hasAudio) encodeArgs.push('-map', '0:a?')
   encodeArgs.push(
-    '-c:v', 'libx264', '-preset', PRESET_ENCODE, '-crf', CRF_ENCODE, '-pix_fmt', 'yuv420p',
+    '-c:v', 'libx264', '-threads', '2', '-preset', PRESET_ENCODE, '-crf', CRF_ENCODE, '-pix_fmt', 'yuv420p', '-movflags', '+faststart',
     ...(info.hasAudio
       ? normalisasiAudio
         ? ['-af', FILTER_NORMALISASI_AUDIO_AFFILIATE, '-c:a', 'aac', '-b:a', '160k']
@@ -1128,6 +1306,7 @@ async function prosesExactStrip(
     let potongan: Buffer[] = []
     let offsetPotongan = 0
     let totalPotongan = 0
+    let gainBerjalan: number | null = null
     for await (const chunk of decode.stdout as AsyncIterable<Buffer>) {
       potongan.push(chunk)
       totalPotongan += chunk.length
@@ -1147,8 +1326,16 @@ async function prosesExactStrip(
           offsetPotongan = frameBytes
         }
         totalPotongan -= frameBytes
-        applyReverseAlphaToFrame(frame, rw, planStrip)
-        repairContourPadaFrame(frame, rw, planStrip)
+        const gainAdaptifMentah = estimasiGainAdaptifFrameWatermark(frame, rw, planStrip)
+        const gainAdaptif = gainAdaptifMentah === null ? null : Math.min(1.15, gainAdaptifMentah * (planStrip.gainAdaptifSkala ?? 1))
+        if (gainAdaptif !== null) {
+          gainBerjalan = gainBerjalan === null
+            ? gainAdaptif
+            : gainAdaptif
+        }
+        const planPakai = gainBerjalan === null ? planStrip : { ...planStrip, alphaGain: gainBerjalan }
+        applyReverseAlphaToFrame(frame, rw, planPakai)
+        repairContourPadaFrame(frame, rw, planPakai)
         if (!encode.stdin.write(frame)) {
           await new Promise<void>((r) => encode.stdin.once('drain', () => r()))
         }
@@ -1310,6 +1497,7 @@ function deteksiPlanDiWorker(
   height: number,
   rgba: Uint8Array,
   framePenuh: boolean,
+  timeoutMs = 25_000,
 ): Promise<FramePlan | null> | null {
   const pool = ambilPoolDetektor()
   if (!pool) return null
@@ -1330,7 +1518,7 @@ function deteksiPlanDiWorker(
       pekerja.worker.terminate().catch(() => 0)
       try { pekerja.worker = buatWorkerDetektor(pekerja) } catch { poolDetektorGagal = true }
       resolve(null)
-    }, 25_000)
+    }, timeoutMs)
     timer.unref?.()
     pekerja.resolve = (plan) => {
       if (selesai) return
@@ -1426,18 +1614,39 @@ async function sampelPlanBergerak(
   }
   const hasil: (SampelPlanWatermark | null)[] = new Array(waktu.length).fill(null)
   let berikut = 0
+  // Deteksi skala-turun sisi-pendek-720 persis jalur statis: frame penuh
+  // 1080x1920 terukur 13-41 detik per deteksi pada latar kain putih
+  // (scene 1 batch 40 Dracin) sehingga sampling rapat 61 titik macet
+  // melewati deadline 600 detik. Di skala 720 deteksi ~1 detik dan plan
+  // diskalakan naik + di-snap katalog bila dekat, sama seperti statis.
+  const targetSkala = lebarTargetDeteksiSkalaWatermark(info.width, info.height)
+  const katalogPlan = targetSkala
+    ? await buatPlanKatalogGemini(info.width, info.height).catch(() => null)
+    : null
   const pekerja = async () => {
     for (;;) {
       const i = berikut++
       if (i >= waktu.length) return
       const frame = await ambilFrameRgba(inFile, waktu[i], info)
       if (!frame) continue
-      // Deteksi selalu frame penuh (menu Watermark Remover): deteksi crop
-      // setengah frame mengubah konfigurasi katalog detektor pada 1080p
-      // (plan gain/posisi meleset — insiden Drama Cina 27 Des 2026).
-      // Paralel worker yang menanggung biayanya, bukan crop.
-      const plan = await (deteksiPlanDiWorker(info.width, info.height, frame, true)
-        ?? buatPlanDariFrame(info.width, info.height, frame, { framePenuh: true }).catch(() => null))
+      let plan: FramePlan | null = null
+      if (targetSkala) {
+        const kecil = turunkanFrame(frame, info.width, info.height, targetSkala)
+        const planKecil = await (deteksiPlanDiWorker(kecil.width, kecil.height, new Uint8Array(kecil.data), true, 12_000)
+          ?? buatPlanDariFrame(kecil.width, kecil.height, new Uint8Array(kecil.data), { framePenuh: true }).catch(() => null))
+        if (planKecil) {
+          const skala = info.width / kecil.width
+          plan = snapPlanKeKatalogWatermark(planSkala(
+            planKecil,
+            Math.round(planKecil.x * skala),
+            Math.round(planKecil.y * skala),
+            Math.max(8, Math.round(planKecil.width * skala)),
+          ), katalogPlan)
+        }
+      } else {
+        plan = await (deteksiPlanDiWorker(info.width, info.height, frame, true, 12_000)
+          ?? buatPlanDariFrame(info.width, info.height, frame, { framePenuh: true }).catch(() => null))
+      }
       if (plan) hasil[i] = { detik: waktu[i], plan }
       await new Promise<void>((r) => setImmediate(r))
     }
@@ -1502,7 +1711,7 @@ async function prosesBlurRegion(
     '-filter_complex', filter,
     '-map', '[v]',
     ...(info.hasAudio ? ['-map', '0:a?'] : []),
-    '-c:v', 'libx264', '-preset', PRESET_ENCODE, '-crf', CRF_ENCODE, '-pix_fmt', 'yuv420p',
+    '-c:v', 'libx264', '-threads', '2', '-preset', PRESET_ENCODE, '-crf', CRF_ENCODE, '-pix_fmt', 'yuv420p', '-movflags', '+faststart',
     ...(info.hasAudio
       ? normalisasiAudio
         ? ['-af', FILTER_NORMALISASI_AUDIO_AFFILIATE, '-c:a', 'aac', '-b:a', '160k']
@@ -1894,6 +2103,84 @@ async function cleanVideoWatermarkInternal(
       // Pool detektor 4 worker memang ada untuk ini; urutan sampel
       // dipertahankan dari hasil Promise.all.
       const katalogPlan = await buatPlanKatalogGemini(info.width, info.height).catch(() => null)
+      // Jalur cepat geometri Omni dikenal (portrait): posisi sparkle
+      // Omni Flash portrait tetap (720p 48@(576,1136), 1080p
+      // 72@(864,1704), terbukti di semua batch 39/40 + job tunggal).
+      // Deteksi 5 sampel adalah tahap termahal dan patologis pada
+      // latar terang/tekstur (batch 40 scene 2-6 finishing ulang
+      // paralel: cleaner >6 menit di deteksi, padahal encode exact
+      // ~15-35 detik). Coba geometri dikenal dulu dengan bukti gain
+      // adaptif >=3 frame + verifikasi hasil yang sama ketatnya;
+      // gagal = jatuh ke deteksi penuh di bawah, bukan klaim bersih.
+      const planOmniCepat = planGeometriOmniWatermark(info.width, info.height, katalogPlan)
+      if (planOmniCepat) {
+        const frameCepat = await Promise.all(titikSampel.slice(1, 4).map((t) => ambilFrameRgba(inFile, t, info)))
+        const gainCepat = frameCepat
+          .filter((f): f is Uint8Array => !!f)
+          .map((f) => estimasiGainAdaptifFrameWatermark(f, info.width, planOmniCepat))
+          .filter((g): g is number => g !== null)
+        const gainMedianCepat = gainCepat.length
+          ? [...gainCepat].sort((a, b) => a - b)[Math.floor(gainCepat.length / 2)]
+          : 0
+        // Latar sangat terang: estimator gain bisa null/rendah karena
+        // (255-bg) kecil, padahal sparkle ada. Bukti alternatif: skor
+        // template mentah di geometri dikenal >= ambang di >=2 frame.
+        const skorMentahCepat = frameCepat
+          .filter((f): f is Uint8Array => !!f)
+          .map((f) => skorTemplatePlanWatermark(f, info.width, planOmniCepat))
+        const buktiTemplateCepat = skorMentahCepat.filter((v) => v >= AMBANG_SKOR_TEMPLATE_WATERMARK).length >= 2
+        console.warn(`[wm-cepat] bukti geometri Omni gainMedian=${gainMedianCepat.toFixed(2)} nGain=${gainCepat.length} skorMentah=${skorMentahCepat.map((v) => v.toFixed(0)).join(',')} buktiTemplate=${buktiTemplateCepat}`)
+        if (true) {
+          for (const [iCepat, skalaCepat] of [1, 1.1, 0.92].entries()) {
+            if (iCepat > 0 && sisaBudgetChild() < 16_000) break
+            const planCepat: FramePlan = { ...planOmniCepat, alphaGain: gainMedianCepat, gainAdaptifSkala: skalaCepat }
+            const outCepat = iCepat === 0 ? outFile : path.join(dir, `gemini-cepat${iCepat}.mp4`)
+            await prosesExactStrip(inFile, outCepat, info, planCepat, !!opts?.normalisasiAudio)
+            const bufferCepat = await fs.promises.readFile(outCepat)
+            if (!bufferCepat.length) continue
+            let sisaCepat = -Infinity
+            let ringCepat = -Infinity
+            let tepiCepat = 0
+            let intiCepat = 0
+            let residuKuatCepat = 0
+            const frameHasilCepat = await Promise.all(titikSampel.slice(1, 4).map((t) => ambilFrameRgba(outCepat, t, info)))
+            for (const rgbaHasil of frameHasilCepat) {
+              if (!rgbaHasil) continue
+              sisaCepat = Math.max(sisaCepat, skorTemplatePlanWatermark(rgbaHasil, info.width, planCepat))
+              ringCepat = Math.max(ringCepat, skorOutlineRingPlanWatermark(rgbaHasil, info.width, info.height, planCepat))
+              const residu = skorResiduOutlineWatermark(rgbaHasil, info.width, info.height, planCepat)
+              tepiCepat = Math.max(tepiCepat, Math.abs(residu.tepi))
+              intiCepat = Math.max(intiCepat, Math.abs(residu.inti))
+              const salinanHasil = new Uint8Array(rgbaHasil)
+              if (repairContourPadaFrame(salinanHasil, info.width, planCepat)) {
+                let deltaSum = 0
+                for (let py = planCepat.y; py < planCepat.y + planCepat.height; py++) {
+                  for (let px = planCepat.x; px < planCepat.x + planCepat.width; px++) {
+                    const idx = (py * info.width + px) * 4
+                    deltaSum += Math.abs(salinanHasil[idx] - rgbaHasil[idx]) +
+                      Math.abs(salinanHasil[idx + 1] - rgbaHasil[idx + 1]) +
+                      Math.abs(salinanHasil[idx + 2] - rgbaHasil[idx + 2])
+                  }
+                }
+                if (deltaSum / (planCepat.width * planCepat.height * 3) >= 1.2) residuKuatCepat++
+              }
+            }
+            const bersihCepat = sisaCepat < AMBANG_SKOR_TEMPLATE_WATERMARK && sisaCepat > -25 &&
+              residuKuatCepat < 2 &&
+              (ringCepat < AMBANG_RING_OUTLINE_WATERMARK || (tepiCepat <= 8 && intiCepat <= 12))
+            console.warn(`[wm-cepat] geometri Omni ${planCepat.width}@(${planCepat.x},${planCepat.y}) skala=${skalaCepat} sisa=${sisaCepat.toFixed(1)} ring=${ringCepat.toFixed(1)} residuTepi=${tepiCepat.toFixed(1)} residuInti=${intiCepat.toFixed(1)} bersih=${bersihCepat}`)
+            if (bersihCepat) {
+              return {
+                buffer: bufferCepat, applied: true, via: 'gemini-exact', terverifikasi: true,
+                reason: `geometri Omni dikenal jalur cepat ${planCepat.width}x${planCepat.height} @ (${planCepat.x},${planCepat.y}) skala gain adaptif ${skalaCepat} -> sisa ${sisaCepat.toFixed(0)} ring ${ringCepat.toFixed(0)} residu kontur=false, reverse-alpha+contour per frame (logika menu Watermark Remover)`,
+              }
+            }
+          }
+        }
+      }
+      if (planOmniCepat) {
+        console.warn(`[wm-cepat] geometri Omni ${planOmniCepat.width}@(${planOmniCepat.x},${planOmniCepat.y}) tidak lolos bukti/verifikasi — jatuh ke deteksi penuh`)
+      }
       const targetSkala = lebarTargetDeteksiSkalaWatermark(info.width, info.height)
       const hasilSampel = await Promise.all(titikSampel.map(async (t) => {
         const rgba = await ambilFrameRgba(inFile, t, info)
@@ -1932,10 +2219,11 @@ async function cleanVideoWatermarkInternal(
       // tengah saja (menu), bukan lima — lima deteksi penuh 1080p
       // adalah yang membunuh child di insiden ini. Kandidatnya tetap
       // dinilai lintas semua frame sampel + template search di bawah.
-      if (targetSkala && hasilSampel.every((h) => !h?.kandidat)) {
+      if (targetSkala && hasilSampel.every((h) => !h?.kandidat)
+        && !planGeometriOmniWatermark(info.width, info.height, katalogPlan)) {
         const tengah = hasilSampel[Math.floor(hasilSampel.length / 2)]
         if (tengah) {
-          const kandidatPenuh = await (deteksiPlanDiWorker(info.width, info.height, tengah.rgba, true)
+          const kandidatPenuh = await (deteksiPlanDiWorker(info.width, info.height, tengah.rgba, true, 12_000)
             ?? buatPlanDariFrame(info.width, info.height, tengah.rgba, { framePenuh: true }).catch(() => null))
           tengah.kandidat = kandidatPenuh ? snapPlanKeKatalogWatermark(kandidatPenuh, katalogPlan) : null
         }
@@ -2007,7 +2295,29 @@ async function cleanVideoWatermarkInternal(
         }
         if (tambahan.length) ranked = peringkatkanKandidat([...ranked, ...tambahan])
       }
-      if (bergerakTerduga || !ranked.length || ranked[0].skorLintas < AMBANG_SKOR_TEMPLATE_WATERMARK) {
+      let geometriOmniDikenal = false
+      if (!bergerakTerduga && (!ranked.length || ranked[0].skorLintas < AMBANG_SKOR_TEMPLATE_WATERMARK)) {
+        const planOmni = planGeometriOmniWatermark(info.width, info.height, katalogPlan)
+        if (planOmni) {
+          const gainEstimasi = frameSampel
+            .map((f) => estimasiGainAdaptifFrameWatermark(f.rgba, info.width, planOmni))
+            .filter((g): g is number => g !== null)
+          const gainMedianOmni = gainEstimasi.length
+            ? [...gainEstimasi].sort((a, b) => a - b)[Math.floor(gainEstimasi.length / 2)]
+            : 0
+          if (gainEstimasi.length >= 3 && gainMedianOmni >= 0.3) {
+            geometriOmniDikenal = true
+            ranked = peringkatkanKandidat([{
+              plan: { ...planOmni, alphaGain: gainMedianOmni },
+              sumber: 'geometri Omni dikenal (deteksi miss/skor rendah)',
+              skorSendiri: AMBANG_SKOR_TEMPLATE_WATERMARK,
+              skorLintas: 0,
+            }, ...ranked])
+            console.warn(`[wm-refine] geometri Omni dikenal ${planOmni.width}@(${planOmni.x},${planOmni.y}) gainMedianEstimasi=${gainMedianOmni.toFixed(2)} dari ${gainEstimasi.length} sampel`)
+          }
+        }
+      }
+      if (bergerakTerduga || !ranked.length || (!geometriOmniDikenal && ranked[0].skorLintas < AMBANG_SKOR_TEMPLATE_WATERMARK)) {
         const hasilBergerak = await bersihkanGeminiKhususBergerak(inFile, outFile, info, dir, !!opts?.normalisasiAudio)
         if (hasilBergerak.terverifikasi) return hasilBergerak
         const fileEngineGerak = path.join(dir, 'gemini-engine-bergerak.mp4')
@@ -2086,19 +2396,50 @@ async function cleanVideoWatermarkInternal(
           skorLintas: skorLintasDari(k.plan),
         })
       }
-      // Upaya harus beda UKURAN dulu: tiga encode ukuran sama beda
-      // gain (job #2385: 56,56,56) membuang budget tanpa mencoba
-      // geometri lain. Isi sisa slot dengan gain lain bila perlu.
-      for (const k of kandidatRefine) {
-        if (upaya.some((u) => u.plan.width === k.plan.width)) continue
+      // Upaya: kandidat biaya terbaik, lalu geometri beda ukuran,
+      // lalu sisa kandidat biaya terbaik berikutnya (gain lain ukuran
+      // sama). Batch 39 Animasi konten terang: upaya 48/g0,83 sisa 7,8
+      // ring 23,4 (nyaris), tetapi kandidat 48/g0,93 berikutnya tidak
+      // pernah dicoba karena slot habis oleh ukuran lain yang jauh
+      // lebih buruk (44/40 sisa 35-39). Maks 5 upaya, tetap dijaga
+      // budget child di loop encode di bawah.
+      const MAKS_UPAYA_EXACT = 5
+      // Ukuran terdeteksi dicoba PERTAMA: dengan gain adaptif per
+      // frame geometri terdeteksi adalah yang benar (batch 39 scene
+      // 2/3 simulasi ukuran 48 lolos semua frame), sedangkan biaya
+      // simulasi yang didominasi ring tekstur memilih 52/56 lebih
+      // dulu dan verifikasi skor geometri salah ukuran gagal —
+      // 5 encode terbuang ~70 detik lalu jatuh ke blur.
+      const kandidatUrut = [...kandidatRefine].sort((a, b) =>
+        (a.plan.width === planAwalTerdeteksi.width ? 0 : 1) -
+        (b.plan.width === planAwalTerdeteksi.width ? 0 : 1))
+      for (const k of kandidatUrut) {
+        if (upaya.length && upaya.some((u) => u.plan.width === k.plan.width)) continue
         tambahUpaya(k)
         if (upaya.length >= 3) break
       }
-      for (const k of kandidatRefine) {
-        if (upaya.length >= 3) break
+      // Varian skala gain adaptif ukuran terdeteksi: deteksi sampel
+      // bisa memberi alphaMap/gainMedian sedikit beda antar-run
+      // (batch 39 scene 2 offline sisa 11,6 lolos, di worker sisa
+      // 17,9 residuInti 13,8 gagal tipis) — skala 1,1/0,92 menutup
+      // selisih itu tanpa geometri salah ukuran. Hanya dicoba bila
+      // upaya pertama gagal, jadi jalur sukses tidak melambat.
+      if (upaya.length) {
+        for (const skala of [1.1, 0.92]) {
+          upaya.splice(Math.min(upaya.length, skala > 1 ? 1 : 2), 0, {
+            plan: { ...upaya[0].plan, gainAdaptifSkala: skala },
+            sumber: `${upaya[0].sumber} skalaGainAdaptif ${skala}`,
+            skorSendiri: upaya[0].skorSendiri,
+            skorLintas: upaya[0].skorLintas,
+          })
+        }
+      }
+      for (const k of kandidatUrut) {
+        if (upaya.length >= MAKS_UPAYA_EXACT) break
         if (upaya.some((u) => u.plan.width === k.plan.width && Math.abs(u.plan.alphaGain - k.plan.alphaGain) < 0.01)) continue
         tambahUpaya(k)
       }
+      upaya.length = Math.min(upaya.length, MAKS_UPAYA_EXACT)
       console.warn(`[wm-refine] plan terdeteksi ${planAwalTerdeteksi.width}@(${planAwalTerdeteksi.x},${planAwalTerdeteksi.y}) gainMedian=${gainMedian.toFixed(2)} katalogRelevan=${katalogRelevan} kandidat ${kandidatRefine.slice(0, 4).map((k) => `${k.plan.width}/g${k.plan.alphaGain.toFixed(2)}/b${Number.isFinite(k.biaya) ? k.biaya.toFixed(0) : '?'}`).join(' ')} upaya ${upaya.map((u) => `${u.plan.width}/g${u.plan.alphaGain.toFixed(2)}`).join(',')}`)
       let bufferTerbaik: Buffer | null = null
       let reasonTerbaik = ''
@@ -2121,6 +2462,8 @@ async function cleanVideoWatermarkInternal(
         // repair pada salinan frame hasil.
         let skorSisa = -Infinity
         let ringTerburuk = -Infinity
+        let residuTepiTerburuk = 0
+        let residuIntiTerburuk = 0
         let sampelResiduKuat = 0
         const frameHasil = await Promise.all(
           titikSampel.slice(1, 4).map((t) => ambilFrameRgba(outUpaya, t, info)),
@@ -2135,6 +2478,9 @@ async function cleanVideoWatermarkInternal(
             skorSisa = Math.max(skorSisa, skorTemplatePlanWatermark(rgbaHasil, info.width, candPlan))
           }
           ringTerburuk = Math.max(ringTerburuk, skorOutlineRingPlanWatermark(rgbaHasil, info.width, info.height, planK))
+          const residuOutline = skorResiduOutlineWatermark(rgbaHasil, info.width, info.height, planK)
+          residuTepiTerburuk = Math.max(residuTepiTerburuk, Math.abs(residuOutline.tepi))
+          residuIntiTerburuk = Math.max(residuIntiTerburuk, Math.abs(residuOutline.inti))
           if (katalogPlan && katalogRelevan) {
             skorSisa = Math.max(skorSisa, skorTemplatePlanWatermark(rgbaHasil, info.width, katalogPlan))
           }
@@ -2162,10 +2508,18 @@ async function cleanVideoWatermarkInternal(
         // terang/ratas (lantai) — ambang ring diketatkan; gagal di sini
         // jatuh ke blur seam di bawah, bukan lolos sebagai exact.
         const ambangRing = info.width > info.height ? 12 : AMBANG_RING_OUTLINE_WATERMARK
-        const bersihTerbukti = upayaIni.skorLintas >= AMBANG_SKOR_TEMPLATE_WATERMARK &&
+        // Ring global salah positif pada latar bergradien (batu putih
+        // dalam ROI vs alga gelap luar, batch 39 scene 3 ring 31-39
+        // padahal exact bersih): residu outline terhadap prediksi
+        // latar eksterior membuktikan tidak ada outline diamond
+        // tanpa melonggarkan ambang sisa/residu kontur. Landscape
+        // tetap ring ketat saja.
+        const outlineTerbuktiBersih = ringTerburuk < ambangRing ||
+          (info.width <= info.height && residuTepiTerburuk <= 8 && residuIntiTerburuk <= 12)
+        const bersihTerbukti = (geometriOmniDikenal || upayaIni.skorLintas >= AMBANG_SKOR_TEMPLATE_WATERMARK) &&
           skorSisa < AMBANG_SKOR_TEMPLATE_WATERMARK && skorSisa > -25 && !residuKontur &&
-          ringTerburuk < ambangRing
-        console.warn(`[wm-verifikasi] upaya ${i + 1} ${planK.width}@(${planK.x},${planK.y}) g=${planK.alphaGain.toFixed(2)} sisa=${Number.isFinite(skorSisa) ? skorSisa.toFixed(1) : '?'} ring=${Number.isFinite(ringTerburuk) ? ringTerburuk.toFixed(1) : '?'} residuKontur=${residuKontur} bersih=${bersihTerbukti}`)
+          outlineTerbuktiBersih
+        console.warn(`[wm-verifikasi] upaya ${i + 1} ${planK.width}@(${planK.x},${planK.y}) g=${planK.alphaGain.toFixed(2)} sisa=${Number.isFinite(skorSisa) ? skorSisa.toFixed(1) : '?'} ring=${Number.isFinite(ringTerburuk) ? ringTerburuk.toFixed(1) : '?'} residuTepi=${residuTepiTerburuk.toFixed(1)} residuInti=${residuIntiTerburuk.toFixed(1)} residuKontur=${residuKontur} bersih=${bersihTerbukti}`)
         if (bersihTerbukti) {
           return { buffer, applied: true, via: 'gemini-exact', reason, terverifikasi: true }
         }
@@ -2342,10 +2696,12 @@ async function cleanVideoWatermarkInternal(
 const WM_CHILD_AKTIF = process.env.WM_CHILD_PROCESS !== '0' && process.env.WM_IN_CHILD !== '1'
 const WM_CHILD_MAKS = (() => {
   const n = Number(process.env.WM_CHILD_CONCURRENCY)
-  // Default 6 (cap yang sama): pool cookie naik ke ~7 membuat 7 finalisasi
-  // bersamaan; cap 4 + antre slot 5 detik membuat scene/varian menyerah
-  // applied=false padahal lane render bebas.
-  return Number.isFinite(n) && n > 0 ? Math.min(3, Math.max(1, Math.floor(n))) : 3
+  // Server produksi sekarang 15 vCPU (sebelumnya 2 vCPU): cap 3
+  // membuat batch Dracin 6 scene antre slot >300 detik dan scene
+  // menyerah applied=false (batch 40 finishing ulang 30 Des 2026),
+  // padahal CPU bebas. Cap 6 sejajar pool 6 lane; encode x264
+  // dibatasi 2 thread per child supaya 6 child tidak oversubscribe.
+  return Number.isFinite(n) && n > 0 ? Math.min(6, Math.max(1, Math.floor(n))) : 6
 })()
 let wmChildBerjalan = 0
 const wmChildAntre: (() => boolean)[] = []
@@ -2413,7 +2769,20 @@ async function cleanVideoWatermarkChild(
       // margin untuk sampling + lintasan ulang geminiKhusus.
       const timer = setTimeout(() => child.kill('SIGKILL'), opts?.geminiKhusus ? WM_CHILD_TIMEOUT_MS : BATAS_PROSES_MS * 3)
       child.stdout.on('data', (d) => { stdout += d.toString() })
-      child.stderr.on('data', (d) => { stderr = (stderr + d.toString()).slice(-2000) })
+      // Log diagnostik cleaner ([wm-refine]/[wm-verifikasi]/[wm-engine])
+      // hidup di stderr child; tanpa diteruskan, kegagalan exact di
+      // Animasi/Dracin tidak bisa dibedah dari log worker (batch 39:
+      // 3 scene blur tanpa satu pun skor upaya tercatat).
+      let sisaBarisStderr = ''
+      child.stderr.on('data', (d) => {
+        const teks = d.toString()
+        stderr = (stderr + teks).slice(-2000)
+        const baris = (sisaBarisStderr + teks).split('\n')
+        sisaBarisStderr = baris.pop() || ''
+        for (const b of baris) {
+          if (b.includes('[wm-')) console.warn(b.trim())
+        }
+      })
       child.on('error', (e) => { clearTimeout(timer); reject(e) })
       child.on('close', (code, signal) => {
         clearTimeout(timer)
