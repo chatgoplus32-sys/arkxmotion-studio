@@ -327,7 +327,20 @@ async function finalizeCompletedJobDalam(
 
   const msBersih = Date.now() - tMulaiFinalisasi - msUnduh
   if (finalMime === 'video/mp4') finalBuffer = await faststartMp4(finalBuffer)
-  const stored = await storeMedia(finalBuffer, { ext: finalExt, mimeType: finalMime, timeoutMs: 15_000 })
+  // Simpan disk-dulu + R2 latar: hasil bisa diunduh seketika sesudah
+  // bersih, upload R2 (2,9-8,4 dtk, kadang >15 dtk lalu jatuh ke disk
+  // juga — job #2396 simpan 15,7 dtk) tidak menahan finalisasi.
+  // Begitu R2 selesai, result_url diganti ke URL R2 (kunci sama);
+  // admin dan member sama, jalur global.
+  const stored = await storeMedia(finalBuffer, {
+    ext: finalExt, mimeType: finalMime, latarBelakangR2: true,
+    onR2Selesai: (cdnUrl, key) => {
+      const hasil = db.prepare(
+        "UPDATE nexabot_global_job SET result_url = ? WHERE id = ? AND result_url LIKE '%' || ?",
+      ).run(cdnUrl, row.id, key)
+      console.log(`[nexabot-orchestrator] job #${row.id} result_url -> R2 (${hasil.changes} baris)`)
+    },
+  })
   console.log(`[nexabot-orchestrator] timing finalisasi job #${row.id}: unduh=${msUnduh}ms bersih=${msBersih}ms simpan=${Date.now() - tMulaiFinalisasi - msUnduh - msBersih}ms total=${Date.now() - tMulaiFinalisasi}ms`)
   const base = (process.env.APP_URL || 'http://localhost:6000').replace(/\/+$/, '')
   return stored.cdnUrl || `${base}${DISK_FILE_BASE}/${stored.key}`
@@ -584,10 +597,15 @@ export function startNexabotOrchestrator(): () => void {
   const drainTimer = setInterval(() => {
     // Auto-rotate: begitu satu pool selesai, job tertua di antrean langsung
     // dikirim ke pool yang baru kosong tanpa menunggu tick berikutnya.
+    // Poll 1 detik (dari 2): job candi #2393 total 63,5 dtk =
+    // antre 0,9 + upstream 46,2 + finalisasi 16,5; deteksi terminal
+    // yang lebih rapat memangkas rata-rata ~0,5 dtk lag poll tanpa
+    // membebani upstream (maks 6 lane = 6 poll/dtk, pollInFlight
+    // tetap satu rantai sehingga tidak pernah tumpang tindih).
     void drainTick()
       .then((finished) => (finished > 0 ? dispatchTick() : 0))
       .catch((e) => console.error('[nexabot-orchestrator] drain:', e))
-  }, 2_000)
+  }, 1_000)
 
   const healthTimer = setInterval(() => {
     if (!orchestratorEnabled()) return

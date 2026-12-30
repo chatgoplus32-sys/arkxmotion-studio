@@ -115,6 +115,12 @@ export interface FramePlan {
    *  reverse-alpha, area patch diblur lembut bermasker-alpha untuk
    *  menghilangkan sisa outline tepi akibat resampling. */
   blurResidual?: boolean
+  /** Radius box-blur residual (default 5, jalur skala-turun lama). */
+  blurResidualRadius?: number
+  /** Campuran blur residual 0..1 (default 0,95 jalur lama). Jalur
+   *  rapi Omni memakai radius 3 campuran 0,7: outline diamond tipis
+   *  hilang di mata tanpa mengoles tekstur ROI (job candi #2393). */
+  blurResidualMix?: number
   /** Skala gain adaptif per frame (upaya varian bila upaya pertama
    *  menyisakan sparkle positif / overshoot negatif). */
   gainAdaptifSkala?: number
@@ -137,6 +143,8 @@ const BATAS_PROSES_MS = 10 * 60 * 1000
  * detik), jadi total finalisasi justru lebih lambat. PSNR superfast
  * CRF 19 terhadap file ultrafast CRF 18 = 42,3 dB (beda tak terlihat).
  * Semua encode juga +faststart supaya tahap simpan tidak remux ulang.
+ * Threads x264 4 (benchmark file mentah job #2393 di server 15 vCPU:
+ * encode 5,7 dtk threads 2 -> 3,6 dtk threads 4, ukuran file sama).
  * Bisa ditimpa env bila perlu.
  */
 const PRESET_ENCODE = ['ultrafast', 'superfast', 'veryfast', 'faster', 'fast', 'medium']
@@ -229,7 +237,8 @@ export function applyReverseAlphaToFrame(
     // hanya pada piksel yang penopeng alpha-nya (didilasi 2px) berarti.
     const frameHeight = Math.floor(frame.length / 4 / frameWidth)
     const src = frame.slice()
-    const R = 5
+    const R = plan.blurResidualRadius ?? 5
+    const mix = plan.blurResidualMix ?? 0.95
     const punyaAlpha = (px: number, py: number) => {
       for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) {
         const qx = px + dx, qy = py + dy
@@ -250,9 +259,9 @@ export function applyReverseAlphaToFrame(
         }
         if (!n) continue
         const di = (gy * frameWidth + gx) * 4
-        frame[di] = Math.round((r / n) * 0.95 + src[di] * 0.05)
-        frame[di + 1] = Math.round((g / n) * 0.95 + src[di + 1] * 0.05)
-        frame[di + 2] = Math.round((b / n) * 0.95 + src[di + 2] * 0.05)
+        frame[di] = Math.round((r / n) * mix + src[di] * (1 - mix))
+        frame[di + 1] = Math.round((g / n) * mix + src[di + 1] * (1 - mix))
+        frame[di + 2] = Math.round((b / n) * mix + src[di + 2] * (1 - mix))
       }
     }
   }
@@ -713,7 +722,25 @@ export function estimasiGainAdaptifFrameWatermark(
       const a = alphaMap[py * w + px]
       if (a < 0.08) continue
       const frac = kanan > kiri ? (px - kiri) / (kanan - kiri) : 0.5
-      const bg = bgKiri * (1 - frac) + bgKanan * frac
+      // Prediksi latar dua arah (horizontal + vertikal), sama seperti
+      // metrik residu outline. Prediksi horizontal saja meleset pada
+      // tekstur batu/rumput drone (job candi #2393: gain berayun
+      // 0,44-0,86 antar-frame, outline diamond tipis terlihat mata
+      // walau sisa 4 ring 8 lolos verifikasi). Rata-rata H+V
+      // menurunkan residu inti p90 5,9 -> 2,0 pada 336 frame mentah
+      // job itu, tanpa melonggarkan ambang apa pun.
+      let atas = -1
+      let bawah = -1
+      for (let q = 0; q < h; q++) {
+        if (Math.abs(alphaMap[q * w + px]) > 0.02) { if (atas < 0) atas = q; bawah = q }
+      }
+      const bgH = bgKiri * (1 - frac) + bgKanan * frac
+      let bg = bgH
+      if (atas >= 0 && y + atas - 3 >= 0 && y + bawah + 3 < frameHeight) {
+        const fracV = bawah > atas ? (py - atas) / (bawah - atas) : 0.5
+        const bgV = lum(x + px, y + atas - 3) * (1 - fracV) + lum(x + px, y + bawah + 3) * fracV
+        bg = (bgH + bgV) / 2
+      }
       const d = a * (255 - bg)
       if (d < 5) continue
       num += d * (lum(x + px, gy) - bg)
@@ -754,7 +781,17 @@ export function planGeometriOmniWatermark(
   const alphaMap = size === katalog.width
     ? katalog.alphaMap
     : resampleAlphaBilinear(katalog.alphaMap, katalog.width, katalog.height, size, size)
-  return { x, y, width: size, height: size, alphaMap, alphaGain: 0.6 }
+  // Blur residual lembut bermasker-alpha (radius 3, campuran 0,7):
+  // reverse-alpha menyisakan outline diamond sangat tipis yang lolos
+  // skor sisa/ring tapi terlihat mata di tekstur rumput/batu (job
+  // candi #2393, kain putih Dracin batch 40). Terukur 336 frame
+  // mentah #2393: residu tepi p90 4,5 -> 2,3, maks 10,2 -> 5,3,
+  // sisa tidak memburuk. Bukan blur pojok seam: hanya piksel
+  // bermasker alpha sparkle yang dicampur.
+  return {
+    x, y, width: size, height: size, alphaMap, alphaGain: 0.6,
+    blurResidual: true, blurResidualRadius: 3, blurResidualMix: 0.7,
+  }
 }
 
 /**
@@ -1149,7 +1186,7 @@ async function prosesExact(
     ...(info.width % 2 || info.height % 2
       ? ['-vf', 'pad=ceil(iw/2)*2:ceil(ih/2)*2']
       : []),
-    '-c:v', 'libx264', '-threads', '2', '-preset', PRESET_ENCODE, '-crf', CRF_ENCODE, '-pix_fmt', 'yuv420p', '-movflags', '+faststart',
+    '-c:v', 'libx264', '-threads', '4', '-preset', PRESET_ENCODE, '-crf', CRF_ENCODE, '-pix_fmt', 'yuv420p', '-movflags', '+faststart',
     ...(info.hasAudio
       ? normalisasiAudio
         ? ['-af', FILTER_NORMALISASI_AUDIO_AFFILIATE, '-c:a', 'aac', '-b:a', '160k']
@@ -1281,7 +1318,7 @@ async function prosesExactStrip(
   ]
   if (info.hasAudio) encodeArgs.push('-map', '0:a?')
   encodeArgs.push(
-    '-c:v', 'libx264', '-threads', '2', '-preset', PRESET_ENCODE, '-crf', CRF_ENCODE, '-pix_fmt', 'yuv420p', '-movflags', '+faststart',
+    '-c:v', 'libx264', '-threads', '4', '-preset', PRESET_ENCODE, '-crf', CRF_ENCODE, '-pix_fmt', 'yuv420p', '-movflags', '+faststart',
     ...(info.hasAudio
       ? normalisasiAudio
         ? ['-af', FILTER_NORMALISASI_AUDIO_AFFILIATE, '-c:a', 'aac', '-b:a', '160k']
@@ -1365,7 +1402,12 @@ function planSkala(plan: FramePlan, x: number, y: number, size: number): FramePl
     alphaMap = resampleAlphaBilinear(plan.alphaMap, plan.width, plan.height, size, size)
     alphaSkalaCache.set(kunci, alphaMap)
   }
-  return { x, y, width: size, height: size, alphaMap, alphaGain: plan.alphaGain, blurResidual: plan.blurResidual }
+  return {
+    x, y, width: size, height: size, alphaMap, alphaGain: plan.alphaGain,
+    blurResidual: plan.blurResidual,
+    blurResidualRadius: plan.blurResidualRadius,
+    blurResidualMix: plan.blurResidualMix,
+  }
 }
 
 /**
@@ -1711,7 +1753,7 @@ async function prosesBlurRegion(
     '-filter_complex', filter,
     '-map', '[v]',
     ...(info.hasAudio ? ['-map', '0:a?'] : []),
-    '-c:v', 'libx264', '-threads', '2', '-preset', PRESET_ENCODE, '-crf', CRF_ENCODE, '-pix_fmt', 'yuv420p', '-movflags', '+faststart',
+    '-c:v', 'libx264', '-threads', '4', '-preset', PRESET_ENCODE, '-crf', CRF_ENCODE, '-pix_fmt', 'yuv420p', '-movflags', '+faststart',
     ...(info.hasAudio
       ? normalisasiAudio
         ? ['-af', FILTER_NORMALISASI_AUDIO_AFFILIATE, '-c:a', 'aac', '-b:a', '160k']
@@ -1758,7 +1800,15 @@ async function bersihkanGeminiKhususBergerak(
       const mw = Math.round(medianDari(tetangga.map((o) => o.plan.width)))
       const mg = medianDari(tetangga.map((o) => o.plan.alphaGain))
       const planHalus = planSkala(s.plan, mx, my, Math.max(8, mw))
-      return { detik: s.detik, plan: { ...planHalus, alphaGain: mg } }
+      return {
+        detik: s.detik,
+        plan: {
+          ...planHalus, alphaGain: mg,
+          blurResidual: true,
+          blurResidualRadius: planHalus.blurResidualRadius ?? 3,
+          blurResidualMix: planHalus.blurResidualMix ?? 0.7,
+        },
+      }
     })
   }
   // Verifikasi berbasis skor template pada frame hasil (bukan sekadar
@@ -2365,7 +2415,16 @@ async function cleanVideoWatermarkInternal(
       const gainMedian = gainSampelSama.length
         ? gainSampelSama[Math.floor(gainSampelSama.length / 2)]
         : ranked[0].plan.alphaGain
-      const planAwalTerdeteksi = { ...ranked[0].plan, alphaGain: gainMedian }
+      // Blur residual lembut yang sama seperti jalur cepat Omni:
+      // outline tipis sesudah reverse-alpha dihapus bermasker-alpha
+      // (radius 3 campuran 0,7) supaya rapi di mata, bukan hanya
+      // lolos skor. Kandidat refine mewarisinya lewat planSkala.
+      const planAwalTerdeteksi = {
+        ...ranked[0].plan, alphaGain: gainMedian,
+        blurResidual: true,
+        blurResidualRadius: ranked[0].plan.blurResidualRadius ?? 3,
+        blurResidualMix: ranked[0].plan.blurResidualMix ?? 0.7,
+      }
       // Katalog hanya ikut verifikasi bila geometrinya dekat plan
       // terdeteksi atau skor mentahnya lintas sampel memang seperti
       // watermark. Job #2385: sparkle nyata 48@(576,1136), katalog

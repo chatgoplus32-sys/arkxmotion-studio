@@ -204,6 +204,12 @@ export async function getR2Client(): Promise<any> {
       region: 'auto',
       endpoint: `https://${R2_ACCOUNT_ID}.r2.cloudflarestorage.com`,
       credentials: { accessKeyId: R2_ACCESS_KEY_ID, secretAccessKey: R2_SECRET_ACCESS_KEY },
+      // R2 tidak butuh checksum CRC32 default SDK; menghitungnya untuk
+      // tiap part belasan MB membuang CPU/waktu di jalur simpan
+      // (terukur upload 10,7MB 7,4 dtk single-default vs 3,2 dtk
+      // tanpa checksum, server #200 30 Des 2026).
+      requestChecksumCalculation: 'WHEN_REQUIRED',
+      responseChecksumValidation: 'WHEN_REQUIRED',
     })
     return {
       client, PutObjectCommand, GetObjectCommand,
@@ -216,29 +222,28 @@ export async function getR2Client(): Promise<any> {
   }
 }
 
-/**
- * Simpan media ke R2 bila dikonfigurasi, kalau tidak (atau R2 menolak) ke disk
- * VPS. Kredensial R2 yang nanti diisi di .env otomatis memakai jalur R2 lagi.
- */
-export async function storeMedia(
-  buffer: Buffer,
-  opts: { ext: string; mimeType: string; prefix?: string; timeoutMs?: number; key?: string },
-): Promise<StoredMedia> {
-  const prefix = opts.prefix || 'videos'
-  // Kunci eksplisit hanya dari pemanggil server tepercaya; tetap divalidasi
-  // bentuknya supaya tidak bisa keluar folder / menimpa prefix privat.
-  const key = opts.key && /^[A-Za-z0-9][A-Za-z0-9/_.-]{0,200}$/.test(opts.key) && !opts.key.includes('..')
-    ? opts.key
-    : makeStorageKey(prefix, opts.ext)
+/** Tulis ke disk VPS (jalur r2-file). Lempar bila disk nyaris penuh. */
+function simpanKeDisk(buffer: Buffer, key: string): StoredMedia {
+  const target = path.join(UPLOAD_DIR, key)
+  const sisa = freeDiskBytes()
+  if (sisa !== null && sisa < MIN_FREE_BYTES) {
+    throw new Error(
+      `Penyimpanan VPS penuh (sisa ${Math.round(sisa / 1048576)}MB). ` +
+      'Hasil tidak bisa disimpan — retention uploads akan membebaskan ruang, atau isi kredensial R2.',
+    )
+  }
+  fs.mkdirSync(path.dirname(target), { recursive: true })
+  fs.writeFileSync(target, buffer)
+  return { key, storage: 'disk', cdnUrl: null }
+}
 
-  const r2 = await getR2Client()
-  if (r2) {
-    // Timeout keras: PutObject yang menggantung tanpa batas pernah
-    // membuat tahap simpan terlihat macet menit-menitan; lewat batas
-    // ini jatuh ke disk VPS (catch di bawah), hasil tidak hilang.
-    const abortSignal = AbortSignal.timeout(opts.timeoutMs ?? 120_000)
-    let uploadId: string | undefined
-    try {
+/** Upload satu buffer ke R2 (multipart paralel untuk file besar). */
+async function uploadKeR2(
+  r2: any, buffer: Buffer, key: string, mimeType: string, timeoutMs: number,
+): Promise<void> {
+  const abortSignal = AbortSignal.timeout(timeoutMs)
+  let uploadId: string | undefined
+  try {
       // File besar via multipart paralel: terukur di server #200
       // 20MB single 10,4 detik vs 4 part paralel 3,7 detik (30 Des
       // 2026). Upload single scene 1080p belasan MB melewati timeout
@@ -246,7 +251,7 @@ export async function storeMedia(
       const UKURAN_PART = 5 * 1024 * 1024
       if (buffer.length >= 8 * 1024 * 1024 && r2.CreateMultipartUploadCommand) {
         const buat = await r2.client.send(new r2.CreateMultipartUploadCommand({
-          Bucket: R2_BUCKET_NAME, Key: key, ContentType: opts.mimeType,
+          Bucket: R2_BUCKET_NAME, Key: key, ContentType: mimeType,
         }), { abortSignal })
         uploadId = buat.UploadId
         const jumlahPart = Math.ceil(buffer.length / UKURAN_PART)
@@ -275,29 +280,64 @@ export async function storeMedia(
           Bucket: R2_BUCKET_NAME,
           Key: key,
           Body: buffer,
-          ContentType: opts.mimeType,
+          ContentType: mimeType,
         }), { abortSignal })
       }
+  } catch (err: any) {
+    if (uploadId && r2.AbortMultipartUploadCommand) {
+      await r2.client.send(new r2.AbortMultipartUploadCommand({
+        Bucket: R2_BUCKET_NAME, Key: key, UploadId: uploadId,
+      })).catch(() => {})
+    }
+    throw err
+  }
+}
+
+/**
+ * Simpan media ke R2 bila dikonfigurasi, kalau tidak (atau R2 menolak) ke disk
+ * VPS. Kredensial R2 yang nanti diisi di .env otomatis memakai jalur R2 lagi.
+ *
+ * latarBelakangR2: tulis disk DULU dan kembalikan URL disk seketika,
+ * upload R2 jalan di latar (kunci sama); onR2Selesai dipanggil dengan
+ * URL R2 supaya pemanggil mengganti URL tersimpan. Upload R2 hasil
+ * generate terukur 2,9-8,4 detik untuk 10,7MB dan kadang melewati
+ * timeout 15 detik lalu jatuh ke disk juga (job #2396: simpan 15,7
+ * detik terbuang) — pengguna tidak perlu menunggu upload itu untuk
+ * bisa mengunduh hasil yang sudah bersih. Gagal latar = file disk
+ * tetap ada (retention disk berlaku, sama seperti fallback lama).
+ */
+export async function storeMedia(
+  buffer: Buffer,
+  opts: {
+    ext: string; mimeType: string; prefix?: string; timeoutMs?: number; key?: string
+    latarBelakangR2?: boolean
+    onR2Selesai?: (cdnUrl: string, key: string) => void
+  },
+): Promise<StoredMedia> {
+  const prefix = opts.prefix || 'videos'
+  const key = opts.key && /^[A-Za-z0-9][A-Za-z0-9/_.-]{0,200}$/.test(opts.key) && !opts.key.includes('..')
+    ? opts.key
+    : makeStorageKey(prefix, opts.ext)
+  const r2 = await getR2Client()
+  if (r2 && opts.latarBelakangR2) {
+    const disk = simpanKeDisk(buffer, key)
+    void uploadKeR2(r2, buffer, key, opts.mimeType, Math.max(opts.timeoutMs ?? 0, 180_000))
+      .then(() => {
+        console.log(`[media-storage] R2 latar selesai ${key}`)
+        try { opts.onR2Selesai?.(r2ObjectUrl(key), key) } catch (e: any) {
+          console.error('[media-storage] onR2Selesai gagal:', e?.message || e)
+        }
+      })
+      .catch((err: any) => console.error('[media-storage] R2 latar error:', err?.message || err))
+    return disk
+  }
+  if (r2) {
+    try {
+      await uploadKeR2(r2, buffer, key, opts.mimeType, opts.timeoutMs ?? 120_000)
       return { key, storage: 'r2', cdnUrl: r2ObjectUrl(key) }
     } catch (err: any) {
       console.error('[media-storage] R2 error:', err?.message || err)
-      if (uploadId && r2.AbortMultipartUploadCommand) {
-        await r2.client.send(new r2.AbortMultipartUploadCommand({
-          Bucket: R2_BUCKET_NAME, Key: key, UploadId: uploadId,
-        })).catch(() => {})
-      }
     }
   }
-
-  const target = path.join(UPLOAD_DIR, key)
-  const sisa = freeDiskBytes()
-  if (sisa !== null && sisa < MIN_FREE_BYTES) {
-    throw new Error(
-      `Penyimpanan VPS penuh (sisa ${Math.round(sisa / 1048576)}MB). ` +
-      'Hasil tidak bisa disimpan — retention uploads akan membebaskan ruang, atau isi kredensial R2.',
-    )
-  }
-  fs.mkdirSync(path.dirname(target), { recursive: true })
-  fs.writeFileSync(target, buffer)
-  return { key, storage: 'disk', cdnUrl: null }
+  return simpanKeDisk(buffer, key)
 }

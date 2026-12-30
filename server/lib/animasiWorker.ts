@@ -927,8 +927,17 @@ async function buatVoiceover(userId: number, text: string, voice: string, delive
   return wav
 }
 
-async function simpanVideo(buf: Buffer, prefix: string): Promise<string> {
-  const stored = await storeMedia(buf, { ext: 'mp4', mimeType: 'video/mp4', prefix, timeoutMs: SIMPAN_SCENE_TIMEOUT_MS })
+async function simpanVideo(
+  buf: Buffer, prefix: string,
+  onR2Selesai?: (cdnUrl: string, key: string) => void,
+): Promise<string> {
+  // Disk-dulu + R2 latar (sama seperti generate biasa): scene/merge
+  // tidak menunggu upload R2; merge membaca final_url disk langsung.
+  // onR2Selesai mengganti URL tersimpan ke R2 begitu upload selesai.
+  const stored = await storeMedia(buf, {
+    ext: 'mp4', mimeType: 'video/mp4', prefix,
+    timeoutMs: SIMPAN_SCENE_TIMEOUT_MS, latarBelakangR2: true, onR2Selesai,
+  })
   return stored.cdnUrl || `${APP_URL}${DISK_FILE_BASE}/${stored.key}`
 }
 
@@ -1420,7 +1429,10 @@ async function prosesScene(
     // tanpa potong baru), video berwatermark tidak pernah disimpan.
     const msBersihScene = Date.now() - tMulaiBersihScene
     const tMulaiSimpanScene = Date.now()
-    const finalUrl = await denganBatasFinalisasi(simpanVideo(akhirBuf, 'animasi-batch'), 'simpan hasil')
+    const finalUrl = await denganBatasFinalisasi(simpanVideo(akhirBuf, 'animasi-batch', (cdnUrl, key) => {
+      db.prepare("UPDATE animasi_batch_scene SET final_url = ? WHERE id = ? AND final_url LIKE '%' || ?")
+        .run(cdnUrl, scene.id, key)
+    }), 'simpan hasil')
     console.log(`[animasi-worker] timing finalisasi scene ${scene.idx + 1} batch ${batch.id} mode=${input.mode}: bersihFinishing=${msBersihScene}ms simpan=${Date.now() - tMulaiSimpanScene}ms total=${Date.now() - tMulaiFinalisasiScene}ms`)
     // Watermark sudah gerbang keras di atas; peringatan tersisa hanya
     // dialog yang benar-benar anomali sesudah retry.
@@ -1600,7 +1612,10 @@ async function prosesBatch(batch: BatchRow): Promise<void> {
       const gabung = input.mode === 'dracin'
         ? await gabungVideoDracin(buffers, input.aspectRatio)
         : buffers.length > 1 ? await gabungVideo(buffers) : buffers[0]
-      mergedUrl = await cobaUlang(3, () => simpanVideo(gabung, 'animasi-batch-merged'), (n) => 1_000 * 2 ** n)
+      mergedUrl = await cobaUlang(3, () => simpanVideo(gabung, 'animasi-batch-merged', (cdnUrl, key) => {
+        db.prepare("UPDATE animasi_batch SET merged_url = ? WHERE id = ? AND merged_url LIKE '%' || ?")
+          .run(cdnUrl, batch.id, key)
+      }), (n) => 1_000 * 2 ** n)
     } catch (e: any) {
       const hasil = cobaFinalisasiBatch(batch.id, {
         status: 'failed',
@@ -1721,7 +1736,10 @@ export async function gabungBatchSelesai(batchId: number): Promise<string> {
   const gabung = input.mode === 'dracin'
     ? await gabungVideoDracin(buffers, input.aspectRatio)
     : await gabungVideo(buffers)
-  const mergedUrl = await simpanVideo(gabung, 'animasi-batch-merged')
+  const mergedUrl = await simpanVideo(gabung, 'animasi-batch-merged', (cdnUrl, key) => {
+    db.prepare("UPDATE animasi_batch SET merged_url = ? WHERE id = ? AND merged_url LIKE '%' || ?")
+      .run(cdnUrl, batchId, key)
+  })
   // Retry yang masuk selama merge mengantrekan scene lagi: merged_url
   // hasil gabungan sebagian ini basi dan tidak boleh menimpa batch yang
   // sedang jalan lagi. Worker menggabung ulang sesudah scene itu jadi.
