@@ -50,45 +50,81 @@ async function uploadFileToKieDirect(file: File, apiKey: string, folder: string)
 }
 
 /**
+ * Status transien upload proxy yang aman diulang: upload idempoten (tiap
+ * percobaan membuat kunci storage baru di server), jadi mengulang tidak
+ * menggandakan job/tagihan — beda dengan submit generate yang TIDAK
+ * pernah di-retry di sini. 408 = body upload diputus timeout nginx,
+ * 520-524 = Cloudflare gagal menjangkau origin (insiden upload video
+ * Motion Control 30 Des 2026: 408 di log nginx tampil sebagai 520).
+ */
+const UPLOAD_TRANSIENT_STATUSES = new Set([408, 502, 503, 504, 520, 521, 522, 524])
+const UPLOAD_MAX_ATTEMPTS = 3
+
+/**
  * Upload file ke host Kie AI — URL hasil upload yang diterima API generate mereka.
  *
  * Jalur utama lewat proxy server (`/api/public/emixkie`, action `upload`):
  * banyak jaringan browser tidak menjangkau `kieai.redpandaai.co` langsung,
  * sehingga fetch browser melempar "Failed to fetch" dan memicu rotasi semua
- * key tanpa hasil. Kalau proxy sendiri tidak terjangkau (502/jaringan),
- * jalur langsung dari browser dipakai sebagai cadangan.
+ * key tanpa hasil. Kegagalan transien proxy (408/52x/502-504/jaringan)
+ * diulang sampai 3× dengan backoff; kalau tetap gagal, jalur langsung
+ * dari browser dipakai sebagai cadangan untuk kunci member.
  */
-export async function uploadFileToKie(file: File, apiKey: string, folder: string, chargeId?: number | null): Promise<string> {
+export async function uploadFileToKie(
+  file: File,
+  apiKey: string,
+  folder: string,
+  chargeId?: number | null,
+  retryDelayMs = 1000,
+): Promise<string> {
   let directFallback = false
   let proxyError = ''
-  try {
-    const res = await fetch(PROXY, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(isServerKey(apiKey) ? relayAuthHeaders(apiKey, chargeId) : {}),
-      },
-      body: JSON.stringify({
-        action: 'upload',
-        provider: 'kie',
-        apiKey,
-        folder,
-        fileName: file.name || 'file.bin',
-        mimeType: file.type || 'application/octet-stream',
-        dataBase64: await fileToBase64(file),
-      }),
-    })
-    const json: any = await res.json().catch(() => null)
-    const url = String(json?.data?.downloadUrl || '')
-    if (res.ok && json?.ok && url) return url
-    // 502 = server sendiri gagal menjangkau penyedia → coba jalur langsung.
-    // Selain itu (400 validasi / penolakan penyedia) langsung lempar supaya
-    // rotasi key tetap menangani kasus auth.
-    if (res.status === 502) directFallback = true
-    else proxyError = String(json?.error || `Gagal upload file ke Kie AI (HTTP ${res.status})`)
-  } catch {
-    // Proxy tidak terjangkau sama sekali → coba jalur langsung.
-    directFallback = true
+  const body = JSON.stringify({
+    action: 'upload',
+    provider: 'kie',
+    apiKey,
+    folder,
+    fileName: file.name || 'file.bin',
+    mimeType: file.type || 'application/octet-stream',
+    dataBase64: await fileToBase64(file),
+  })
+  for (let attempt = 1; attempt <= UPLOAD_MAX_ATTEMPTS; attempt += 1) {
+    try {
+      const res = await fetch(PROXY, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(isServerKey(apiKey) ? relayAuthHeaders(apiKey, chargeId) : {}),
+        },
+        body,
+      })
+      const json: any = await res.json().catch(() => null)
+      const url = String(json?.data?.downloadUrl || '')
+      if (res.ok && json?.ok && url) return url
+      if (UPLOAD_TRANSIENT_STATUSES.has(res.status)) {
+        // Gangguan sesaat (timeout body / edge / origin): ulangi upload-nya.
+        proxyError = String(json?.error || `Gagal upload file ke Kie AI (HTTP ${res.status})`)
+        if (attempt < UPLOAD_MAX_ATTEMPTS) {
+          await new Promise((resolve) => setTimeout(resolve, retryDelayMs * attempt))
+          continue
+        }
+        directFallback = true
+      } else {
+        // 400 validasi / penolakan penyedia: langsung lempar supaya
+        // rotasi key tetap menangani kasus auth, tanpa retry.
+        proxyError = String(json?.error || `Gagal upload file ke Kie AI (HTTP ${res.status})`)
+      }
+    } catch {
+      // Proxy tidak terjangkau sama sekali (jaringan): ulangi dulu,
+      // sesudah habis baru coba jalur langsung.
+      proxyError = ''
+      if (attempt < UPLOAD_MAX_ATTEMPTS) {
+        await new Promise((resolve) => setTimeout(resolve, retryDelayMs * attempt))
+        continue
+      }
+      directFallback = true
+    }
+    break
   }
 
   // Jalur kunci server tidak punya kunci nyata di browser — upload langsung

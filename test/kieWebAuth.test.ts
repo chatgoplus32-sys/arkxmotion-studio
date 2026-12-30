@@ -422,6 +422,34 @@ test('upload tanpa key tapi ada web: fallback storage server, URL berkunci UUID,
   } finally { m.restore() }
 })
 
+test('upload video MP4 tanpa key tapi ada web: fallback storage server .mp4, redpanda tidak dipanggil', async () => {
+  // Regresi insiden 30 Des 2026: referensi video Motion Control harus
+  // sama seperti gambar — disimpan di storage server, bukan redpanda.
+  kiePoolAddBulk(WEB_TOKEN, 'web', 'web')
+  const mp4 = Buffer.concat([
+    Buffer.from([0x00, 0x00, 0x00, 0x18]),
+    Buffer.from('ftypisom', 'ascii'),
+    Buffer.alloc(256, 3),
+  ])
+  const m = mockKieFetch(() => jsonResponse({ code: 500, msg: 'tidak boleh dipanggil' }))
+  try {
+    const res = await relay({
+      action: 'upload',
+      fileName: 'ref.mp4',
+      mimeType: 'video/mp4',
+      folder: 'chatgoplus32/motion/videos',
+      dataBase64: mp4.toString('base64'),
+    })
+    assert.equal(res.data.ok, true)
+    const url = String(res.data.data.downloadUrl)
+    assert.match(url, /\/api\/public\/r2-file\/kie-uploads\/[0-9a-f-]{36}\.mp4$/)
+    assert.equal(m.calls.length, 0, 'token web tidak dipakai upload redpanda untuk video')
+    const key = url.split('/api/public/r2-file/')[1]
+    const tersimpan = fs.readFileSync(path.join(UPLOAD_DIR, key))
+    assert.ok(tersimpan.equals(mp4), 'isi MP4 tersimpan utuh di storage server')
+  } finally { m.restore() }
+})
+
 test('upload dengan kandidat key: tetap redpanda Bearer (perilaku lama)', async () => {
   kiePoolAddBulk(WEB_TOKEN, 'web', 'web')
   kiePoolAddBulk(KEY_TOKEN, 'key')
