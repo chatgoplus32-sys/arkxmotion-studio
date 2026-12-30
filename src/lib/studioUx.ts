@@ -8,10 +8,10 @@
  * generate. Urutan ini tidak boleh kebalik (upload dulu baru pilih
  * model).
  *
- * Katalog halaman berisi 83 entri (model × mode) dari 33 model video
+ * Katalog halaman berisi 96 entri (model × mode) dari 37 model video
  * biasa — model gambar/musik, Motion Control, dan Upscale tinggal di
  * halamannya masing-masing (lihat `universeAiImageToVideoCatalogEntries`
- * di shared/universeaiSpec.ts). Di sini 33 model itu ditata per
+ * di shared/universeaiSpec.ts). Di sini 37 model itu ditata per
  * keluarga supaya pemula tidak tenggelam; mode dipilih di langkah 4
  * dan tetap mengkodekan value katalog yang sama persis
  * (`ua:<apiModel>:<mode>`).
@@ -19,8 +19,9 @@
  * Aturan lampiran/mode/durasi/rasio/harga TIDAK dikarang di sini:
  * semuanya diturunkan dari spec shared yang juga dipakai payload
  * submit (`buildUniverseAiPayload`) + billing wallet per combo
- * model|mode|durasi|resolusi. Tidak ada override harga admin untuk
- * provider ini, jadi harga tampil = harga tagih. Model HappyWAN
+ * model|mode|durasi|resolusi. Harga tampil dibaca dari harga efektif
+ * server (sinkron API + pin admin) lewat effectivePricing, jadi harga
+ * tampil = harga tagih. Model HappyWAN
  * bertarif per detik: totalnya dihitung dari combo harga yang sama,
  * bukan angka karangan. Value katalog, apiModel, tarif, dan billing
  * tidak berubah.
@@ -28,12 +29,14 @@
 import {
   UNIVERSEAI_MODELS,
   parseUniverseAiModelValue,
+  universeAiComboKey,
   universeAiImageToVideoCatalogEntries,
   universeAiModeDurations,
   type UniverseAiModeSpec,
   type UniverseAiModelSpec,
   type UniverseAiPrice,
 } from '../../shared/universeaiSpec.js'
+import { isUniverseAiComboDisabledClient, universeAiEffectivePrice } from './effectivePricing.js'
 
 export type StudioGroupId = 'seedance' | 'happywan' | 'wan' | 'kling-minimax' | 'lainnya'
 
@@ -127,7 +130,7 @@ function durasiLabelDari(durations: string[]): string {
 
 function metaDariSpec(spec: UniverseAiModelSpec, modes: UniverseAiModeSpec[]): StudioModelMeta {
   const combos = spec.prices.filter((p) => modes.some((m) => m.value === p.mode))
-  const prices = combos.map((c) => c.price)
+  const prices = combos.map((c) => universeAiEffectivePrice(universeAiComboKey(spec.id, c.mode, c.duration, c.resolution), c.price))
   // Durasi mode edit = detik tertagih (2× sumber), bukan durasi hasil —
   // jangan ikutkan ke pembeda kartu.
   const durations = modes
@@ -160,12 +163,13 @@ function metaDariSpec(spec: UniverseAiModelSpec, modes: UniverseAiModeSpec[]): S
 }
 
 /**
- * 33 model video ARKX Studio di halaman ini, urutan kelompok keluarga
+ * 37 model video ARKX Studio di halaman ini, urutan kelompok keluarga
  * lalu harga mulai termurah. Diturunkan dari entri katalog halaman
- * (83 model×mode) supaya tidak ada model yang hilang/bertambah diam-diam.
+ * (96 model×mode) supaya tidak ada model yang hilang/bertambah diam-diam.
  */
 export function studioCatalog(): StudioModelMeta[] {
-  const entries = universeAiImageToVideoCatalogEntries()
+  const entries = universeAiImageToVideoCatalogEntries().filter((e) =>
+    e.combos.some((c) => !isUniverseAiComboDisabledClient(universeAiComboKey(e.apiModel, c.mode, c.duration, c.resolution))))
   const byModel = new Map<string, UniverseAiModeSpec[]>()
   for (const e of entries) {
     const spec = UNIVERSEAI_MODELS[e.apiModel]
@@ -361,7 +365,10 @@ export function studioLolosFilter(meta: StudioModelMeta, filter: StudioFilterId)
 
 /** Combo harga satu mode (sumber: spec.prices yang ditagih wallet). */
 export function studioCombos(meta: StudioModelMeta, mode: string): UniverseAiPrice[] {
-  return meta.spec.prices.filter((p) => p.mode === mode)
+  return meta.spec.prices
+    .filter((p) => p.mode === mode)
+    .filter((p) => !isUniverseAiComboDisabledClient(universeAiComboKey(meta.apiModel, p.mode, p.duration, p.resolution)))
+    .map((p) => ({ ...p, price: universeAiEffectivePrice(universeAiComboKey(meta.apiModel, p.mode, p.duration, p.resolution), p.price) }))
 }
 
 export function studioResolutions(meta: StudioModelMeta, mode: string): string[] {
@@ -392,7 +399,7 @@ export function studioPerSecondRate(
 ): StudioPerSecond | null {
   const combos = spec.prices
     .filter((p) => p.mode === mode && p.resolution === resolution && /^\d+$/.test(p.duration))
-    .map((p) => ({ d: Number(p.duration), price: p.price }))
+    .map((p) => ({ d: Number(p.duration), price: universeAiEffectivePrice(universeAiComboKey(spec.id, p.mode, p.duration, p.resolution), p.price) }))
     .sort((a, b) => a.d - b.d)
   if (combos.length < 3) return null
   const per = (combos[1].price - combos[0].price) / (combos[1].d - combos[0].d)

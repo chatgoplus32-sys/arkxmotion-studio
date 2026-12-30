@@ -44,6 +44,7 @@ import {
   SML_DEFAULT_CHARGE,
 } from '../../shared/pricing.js'
 import { UNIVERSEAI_MODEL_PRICES, UNIVERSEAI_DEFAULT_CHARGE } from '../../shared/universeaiSpec.js'
+import { readUniverseAiPriceSnapshot } from './universeaiPriceSync.js'
 
 export type ProviderId = 'seavi' | 'posbot' | 'runninghub' | 'createpulse' | 'muse' | 'clipper' | 'kie' | 'dirghi' | 'universeai' | 'sml'
 
@@ -146,6 +147,8 @@ export interface ProviderPricingEffective {
   /** Katalog yang diketahui server: harga efektif (default kode dioverride). */
   catalog: Record<string, number>
   limits: { min: number; max: number }
+  /** Combo yang dinonaktifkan sinkron harga (universeai saja). */
+  disabled?: string[]
 }
 
 /**
@@ -164,6 +167,12 @@ export function providerUnitCharge(provider: ProviderId, model?: string | null):
   if (id && cfg.models && Object.prototype.hasOwnProperty.call(cfg.models, id)) {
     const override = cfg.models[id]
     if (override != null) return bounded(override, provider, spec.models[id] ?? spec.default)
+  }
+  // ARKX Studio: snapshot sinkron harga API menang atas spec kode (pin
+  // manual admin di atas tetap menang atas snapshot).
+  if (provider === 'universeai' && id) {
+    const synced = readUniverseAiPriceSnapshot()?.prices[id]
+    if (synced != null) return bounded(synced, provider, spec.models[id] ?? spec.default)
   }
   // Model yang punya harga khusus di katalog kode tetap pakai harga itu;
   // `default` admin hanya untuk model yang tidak tercantum.
@@ -189,8 +198,10 @@ export function getProviderPricing(provider: ProviderId): ProviderPricingEffecti
     }
   }
 
+  const snapshot = provider === 'universeai' ? readUniverseAiPriceSnapshot() : null
   const catalog: Record<string, number> = {}
-  for (const [m, base] of Object.entries(spec.models)) {
+  for (const [m, specBase] of Object.entries(spec.models)) {
+    const base = snapshot?.prices[m] != null ? bounded(snapshot.prices[m], provider, specBase) : specBase
     if (cfg.models && Object.prototype.hasOwnProperty.call(cfg.models, m)) {
       const override = cfg.models[m]
       catalog[m] = override != null ? bounded(override, provider, base) : base
@@ -213,6 +224,7 @@ export function getProviderPricing(provider: ProviderId): ProviderPricingEffecti
     models: overrideModels,
     catalog,
     limits: { min, max },
+    ...(provider === 'universeai' ? { disabled: snapshot?.disabled || [] } : {}),
   }
 }
 

@@ -5,6 +5,8 @@
 //
 // Dipakai halaman /topup/universeai dan alur generate Image to Video.
 import { rememberPendingCharge } from './pendingCharges'
+import { universeAiEffectivePrice } from './effectivePricing'
+import { UNIVERSEAI_MODEL_PRICES } from '../../shared/universeaiSpec'
 const API = '/api/universeai-wallet'
 
 /** Nominal cepat yang ditampilkan sebagai tombol preset di halaman top up. */
@@ -72,12 +74,19 @@ export async function chargeUniverseAiWallet(
   model?: string,
   quantity = 1,
   batchId?: string,
+  expectedUnitPrice?: number,
 ): Promise<UniverseAiCharge> {
   const batch = batchId || `universeai-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+  // Harga yang sedang tampil ke member: server menolak (409 PRICE_CHANGED)
+  // bila sinkronisasi API mengubah harga di antara tampil dan klik.
+  const expected = expectedUnitPrice
+    ?? (model && UNIVERSEAI_MODEL_PRICES[model] != null
+      ? universeAiEffectivePrice(model, UNIVERSEAI_MODEL_PRICES[model])
+      : undefined)
   const res = await fetch(`${API}/deduct`, {
     method: 'POST',
     headers: authHeaders(token),
-    body: JSON.stringify({ model: model || '', quantity, batch_id: batch }),
+    body: JSON.stringify({ model: model || '', quantity, batch_id: batch, expected_unit_price: expected }),
   })
   const data = await res.json().catch(() => ({}))
   if (!res.ok) throw new Error(data.error || 'Gagal memotong saldo ARKX Studio')

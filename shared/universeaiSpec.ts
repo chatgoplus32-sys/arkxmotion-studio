@@ -56,6 +56,14 @@
 // Model API yang belum ada di katalog ini (Seedance 2.6 Official,
 // Nonax Motion V2/V3, LipSync V2) tidak ditambahkan di patch ini.
 
+// Sinkron harga otomatis (30 Des 2026): harga combo di file ini adalah
+// harga awal/fallback. Bila UNIVERSEAI_PRICE_SYNC_MODE=apply, snapshot
+// GET /models (server/lib/universeaiPriceSync.ts) menimpa angka per combo
+// dan model yang absen/maintenance 3 poll berurutan dinonaktifkan.
+// Model baru 30 Des dari docs API: seedance26_official,
+// seedance26_oflash, wan_30_s2, muse_2, nonax_motion_30s (V2 20S),
+// nonax_motion_v3_hd_plus, nonax_motion_30s_v1, lipsync_v2.
+
 export interface UniverseAiModeSpec {
   /** Nilai `mode` upstream. */
   value: string
@@ -464,6 +472,62 @@ export const UNIVERSEAI_MODELS: Record<string, UniverseAiModelSpec> = {
     modes: [{ value: 'upscale', label: 'Upscale Video', minImages: 0, maxImages: 0, promptRequired: false, durations: ['30', '60'], video: 'required', aspectUsed: false }],
     prices: hargaPer(['upscale'], [['30', '1080p', 2700], ['30', '1080p60', 6300], ['30', '2k', 3600], ['30', '2k60', 13500], ['60', '1080p', 5400], ['60', '1080p60', 12600], ['60', '2k', 7200]]),
   },
+  seedance26_official: {
+    id: 'seedance26_official', name: 'Seedance 2.6 Official', stable: false, promptMax: 15000,
+    durations: ['15', '30'], resolutions: ['720p'], aspects: ['9:16', '16:9', '1:1', '4:3', '3:4', '21:9'],
+    defaults: { duration: '15', resolution: '720p', aspect: '9:16' }, sendDuration: true,
+    modes: [{ value: 'image-to-video', label: 'Foto ke Video', minImages: 1, maxImages: 10, promptRequired: true, durations: ['15', '30'] }, { value: 'video-to-video', label: 'Video ke Video', minImages: 0, maxImages: 10, promptRequired: true, durations: ['15', '30'], video: 'required' }, { value: 'first-end-frame', label: 'Frame Awal & Akhir', minImages: 1, maxImages: 2, promptRequired: true, durations: ['15', '30'] }, { value: 'text-to-video', label: 'Teks ke Video', minImages: 0, maxImages: 0, promptRequired: true, durations: ['15', '30'] }],
+    prices: [...hargaPer(['image-to-video', 'first-end-frame', 'text-to-video'], [['15', '720p', 18450], ['30', '720p', 36000]]), ...hargaPer(['video-to-video'], [['15', '720p', 32850], ['30', '720p', 67050]])],
+  },
+  seedance26_oflash: {
+    id: 'seedance26_oflash', name: 'Seedance 2.6 Flash Official', stable: false, promptMax: 15000,
+    durations: ['15', '30'], resolutions: ['720p'], aspects: ['9:16', '16:9', '1:1', '4:3', '3:4', '21:9'],
+    defaults: { duration: '15', resolution: '720p', aspect: '9:16' }, sendDuration: true,
+    modes: [{ value: 'image-to-video', label: 'Foto ke Video', minImages: 1, maxImages: 10, promptRequired: true, durations: ['15', '30'] }, { value: 'video-to-video', label: 'Video ke Video', minImages: 0, maxImages: 10, promptRequired: true, durations: ['15', '30'], video: 'required' }, { value: 'first-end-frame', label: 'Frame Awal & Akhir', minImages: 1, maxImages: 2, promptRequired: true, durations: ['15', '30'] }, { value: 'text-to-video', label: 'Teks ke Video', minImages: 0, maxImages: 0, promptRequired: true, durations: ['15', '30'] }],
+    prices: [...hargaPer(['image-to-video', 'first-end-frame', 'text-to-video'], [['15', '720p', 9450], ['30', '720p', 17550]]), ...hargaPer(['video-to-video'], [['15', '720p', 17550], ['30', '720p', 32850]])],
+  },
+  wan_30_s2: {
+    id: 'wan_30_s2', name: 'Wan 3.0 Video Edit 15s', stable: true, promptMax: 10000,
+    durations: ['15 detik'], resolutions: ['480p', '720p'], aspects: ['9:16', '16:9'],
+    defaults: { duration: '15 detik', resolution: '480p', aspect: '9:16' }, sendDuration: false,
+    modes: [{ value: 'video-to-video', label: 'Video ke Video', minImages: 0, maxImages: 10, promptRequired: true, durations: ['15 detik'], video: 'required' }],
+    prices: hargaPer(['video-to-video'], [['15 detik', '480p', 10800], ['15 detik', '720p', 13500]]),
+  },
+  muse_2: {
+    id: 'muse_2', name: 'Muse 2', stable: false, promptMax: 32000,
+    durations: ['30'], resolutions: ['720p'], aspects: ['9:16', '16:9', '1:1'],
+    defaults: { duration: '30', resolution: '720p', aspect: '9:16' }, sendDuration: false,
+    modes: [{ value: 'text-to-video', label: 'Teks ke Video', minImages: 0, maxImages: 0, promptRequired: true, durations: ['30'], audio: 'optional' }, { value: 'image-to-video', label: 'Reference to Video', minImages: 1, maxImages: 10, promptRequired: true, durations: ['30'], audio: 'optional' }, { value: 'first-end-frame', label: 'Frame Awal & Akhir', minImages: 1, maxImages: 2, promptRequired: true, durations: ['30'], audio: 'optional' }, { value: 'video-to-video', label: 'Video Referensi', minImages: 0, maxImages: 0, promptRequired: true, durations: ['30'], video: 'required', audio: 'optional' }],
+    prices: hargaPer(['text-to-video', 'image-to-video', 'first-end-frame', 'video-to-video'], [['30', '720p', 1800]]),
+  },
+  nonax_motion_30s: {
+    id: 'nonax_motion_30s', name: 'Nonax Motion V2 20S', stable: true, promptMax: 2500,
+    durations: ['Ikut video (maks 20 detik)'], resolutions: ['1080p'], aspects: [],
+    defaults: { duration: 'Ikut video (maks 20 detik)', resolution: '1080p', aspect: '' }, sendDuration: false,
+    modes: [{ value: 'image-to-video', label: 'Motion Control', minImages: 1, maxImages: 1, promptRequired: false, durations: ['Ikut video (maks 20 detik)'], video: 'required', aspectUsed: false }],
+    prices: hargaPer(['image-to-video'], [['Ikut video (maks 20 detik)', '1080p', 5400]]),
+  },
+  nonax_motion_v3_hd_plus: {
+    id: 'nonax_motion_v3_hd_plus', name: 'Nonax Motion V3 HD+', stable: false, promptMax: 2500,
+    durations: ['Ikut video (maks 30 detik)'], resolutions: ['1080p'], aspects: [],
+    defaults: { duration: 'Ikut video (maks 30 detik)', resolution: '1080p', aspect: '' }, sendDuration: false,
+    modes: [{ value: 'image-to-video', label: 'Motion Control', minImages: 1, maxImages: 1, promptRequired: false, durations: ['Ikut video (maks 30 detik)'], video: 'required', aspectUsed: false }],
+    prices: hargaPer(['image-to-video'], [['Ikut video (maks 30 detik)', '1080p', 5400]]),
+  },
+  nonax_motion_30s_v1: {
+    id: 'nonax_motion_30s_v1', name: 'Nonax Motion 30s', stable: false, promptMax: 2500,
+    durations: ['Ikut video (maks 30 detik)'], resolutions: ['1080p'], aspects: [],
+    defaults: { duration: 'Ikut video (maks 30 detik)', resolution: '1080p', aspect: '' }, sendDuration: false,
+    modes: [{ value: 'image-to-video', label: 'Motion Control', minImages: 1, maxImages: 1, promptRequired: false, durations: ['Ikut video (maks 30 detik)'], video: 'required', aspectUsed: false }],
+    prices: hargaPer(['image-to-video'], [['Ikut video (maks 30 detik)', '1080p', 5400]]),
+  },
+  lipsync_v2: {
+    id: 'lipsync_v2', name: 'LipSync V2 1080p (30s)', stable: false, promptMax: 2500,
+    durations: ['Ikut audio (maks 30 detik)'], resolutions: ['1080p'], aspects: ['9:16', '16:9'],
+    defaults: { duration: 'Ikut audio (maks 30 detik)', resolution: '1080p', aspect: '9:16' }, sendDuration: false,
+    modes: [{ value: 'lipsync', label: 'LipSync', minImages: 1, maxImages: 1, promptRequired: false, durations: ['Ikut audio (maks 30 detik)'], audio: 'required' }],
+    prices: hargaPer(['lipsync'], [['Ikut audio (maks 30 detik)', '1080p', 5400]]),
+  },
   hq_nano_banana_3: {
     id: 'hq_nano_banana_3', name: 'Nano Banana 3', kind: 'image', stable: true, promptMax: 20000,
     durations: [], resolutions: ['1K', '2K', '4K'], aspects: ['auto', '21:9', '16:9', '3:2', '4:3', '5:4', '1:1', '4:5', '3:4', '2:3', '9:16', '4:1', '1:4', '8:1', '1:8'],
@@ -651,7 +715,7 @@ export function universeAiImageToVideoCatalogEntries(): UniverseAiCatalogEntry[]
   return universeAiCatalogEntriesByKind('video').filter((e) => {
     const mode = UNIVERSEAI_MODELS[e.apiModel]?.modes.find((m) => m.value === e.mode)
     // Motion Control tinggal di menu Motion Control; Upscale di menu Upscale Video.
-    return mode?.label !== 'Motion Control' && e.mode !== 'upscale'
+    return mode?.label !== 'Motion Control' && mode?.label !== 'LipSync' && e.mode !== 'upscale'
   })
 }
 

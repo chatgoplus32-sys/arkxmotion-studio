@@ -11,11 +11,13 @@
 import { useEffect, useState } from 'react'
 import { kieModelKey } from '../../shared/pricing'
 
-export type EffProvider = 'seavi' | 'posbot' | 'runninghub' | 'createpulse' | 'dirghi' | 'kie'
+export type EffProvider = 'seavi' | 'posbot' | 'runninghub' | 'createpulse' | 'dirghi' | 'kie' | 'universeai'
 
 export interface ProviderEffective {
   models: Record<string, number>
   defaultCharge: number
+  /** Combo yang dinonaktifkan sinkron harga (universeai saja). */
+  disabled?: string[]
 }
 
 interface Cache {
@@ -33,6 +35,7 @@ const EMPTY: Record<EffProvider, ProviderEffective> = {
   createpulse: { models: {}, defaultCharge: 1500 },
   dirghi: { models: {}, defaultCharge: 1500 },
   kie: { models: {}, defaultCharge: 1500 },
+  universeai: { models: {}, defaultCharge: 1000, disabled: [] },
 }
 
 const ambilNomor = (v: unknown, fallback: number): number => {
@@ -47,7 +50,8 @@ function parseProvider(raw: any, fallback: ProviderEffective): ProviderEffective
     if (Number.isFinite(n) && n >= 0) models[k] = n
   }
   const defaultCharge = ambilNomor(raw?.default_price ?? raw?.default_charge, fallback.defaultCharge)
-  return { models, defaultCharge }
+  const disabled = Array.isArray(raw?.disabled) ? raw.disabled.map(String) : fallback.disabled
+  return { models, defaultCharge, disabled }
 }
 
 /** Ambil harga efektif semua provider; aman dipanggil paralel (inflight tunggal). */
@@ -67,6 +71,7 @@ export function refreshEffectivePricing(): Promise<Record<EffProvider, ProviderE
         createpulse: parseProvider(providers.createpulse, EMPTY.createpulse),
         dirghi: parseProvider(providers.dirghi, EMPTY.dirghi),
         kie: parseProvider(providers.kie, EMPTY.kie),
+        universeai: parseProvider(providers.universeai, EMPTY.universeai),
       }
       cache = { at: Date.now(), data }
       return data
@@ -97,6 +102,26 @@ export function overrideFor(provider: EffProvider, model?: string | null): numbe
   })()
   if (id && Object.prototype.hasOwnProperty.call(c.models, id)) return c.models[id]
   return c.defaultCharge
+}
+
+/**
+ * Harga efektif ARKX Studio per comboKey (`model|mode|durasi|resolusi`).
+ * Exact-match saja: combo tak dikenal mengembalikan fallback spec dari
+ * pemanggil, TIDAK PERNAH defaultCharge — harga tampil tidak boleh
+ * mengarang angka yang berbeda dari potongan server.
+ */
+export function universeAiEffectivePrice(comboKey: string, fallback: number): number {
+  const models = cache.data?.universeai?.models
+  if (models && Object.prototype.hasOwnProperty.call(models, comboKey)) return models[comboKey]
+  return fallback
+}
+
+export function isUniverseAiComboDisabledClient(comboKey: string): boolean {
+  return (cache.data?.universeai?.disabled || []).includes(comboKey)
+}
+
+export function universeAiDisabledComboSet(): Set<string> {
+  return new Set(cache.data?.universeai?.disabled || [])
 }
 
 /**

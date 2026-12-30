@@ -1,0 +1,1932 @@
+{
+ "data": [
+  {
+   "id": "nonax_video_v2",
+   "name": "Nonax Video v2",
+   "kind": "video",
+   "stable": false,
+   "modes": [
+    {
+     "value": "text-to-video"
+    },
+    {
+     "value": "image-to-video"
+    }
+   ],
+   "prices": [
+    {
+     "mode": "text-to-video",
+     "duration": "15",
+     "resolution": "720p",
+     "price_rupiah": 2700
+    },
+    {
+     "mode": "text-to-video",
+     "duration": "30",
+     "resolution": "720p",
+     "price_rupiah": 4050
+    },
+    {
+     "mode": "image-to-video",
+     "duration": "15",
+     "resolution": "720p",
+     "price_rupiah": 2700
+    },
+    {
+     "mode": "image-to-video",
+     "duration": "30",
+     "resolution": "720p",
+     "price_rupiah": 4050
+    }
+   ]
+  },
+  {
+   "id": "seedance26_video",
+   "name": "Seedance 2.6",
+   "kind": "video",
+   "stable": false,
+   "modes": [
+    {
+     "value": "image-to-video"
+    },
+    {
+     "value": "first-end-frame"
+    },
+    {
+     "value": "text-to-video"
+    }
+   ],
+   "prices": [
+    {
+     "mode": "image-to-video",
+     "duration": "15",
+     "resolution": "720p",
+     "price_rupiah": 33750
+    },
+    {
+     "mode": "image-to-video",
+     "duration": "15",
+     "resolution": "1080p",
+     "price_rupiah": 96300
+    },
+    {
+     "mode": "image-to-video",
+     "duration": "15",
+     "resolution": "4k",
+     "price_rupiah": 148500
+    },
+    {
+     "mode": "image-to-video",
+     "duration": "30",
+     "resolution": "720p",
+     "price_rupiah": 67500
+    },
+    {
+     "mode": "image-to-video",
+     "duration": "30",
+     "resolution": "1080p",
+     "price_rupiah": 191250
+    },
+    {
+     "mode": "image-to-video",
+     "duration": "30",
+     "resolution": "4k",
+     "price_rupiah": 297000
+    },
+    {
+     "mode": "first-end-frame",
+     "duration": "15",
+     "resolution": "720p",
+     "price_rupiah": 33750
+    },
+    {
+     "mode": "first-end-frame",
+     "duration": "15",
+     "resolution": "1080p",
+     "price_rupiah": 96300
+    },
+    {
+     "mode": "first-end-frame",
+     "duration": "15",
+     "resolution": "4k",
+     "price_rupiah": 148500
+    },
+    {
+     "mode": "first-end-frame",
+     "duration": "30",
+     "resolution": "720p",
+     "price_rupiah": 67500
+    },
+    {
+     "mode": "first-end-frame",
+     "duration": "30",
+     "resolution": "1080p",
+     "price_rupiah": 191250
+    },
+    {
+     "mode": "first-end-frame",
+     "duration": "30",
+     "resolution": "4k",
+     "price_rupiah": 297000
+    },
+    {
+     "mode": "text-to-video",
+     "duration": "15",
+     "resolution": "720p",
+     "price_rupiah": 33750
+    },
+    {
+     "mode": "text-to-video",
+     "duration": "15",
+     "resolution": "1080p",
+     "price_rupiah": 96300
+    },
+    {
+     "mode": "text-to-video",
+     "duration": "15",
+     "resolution": "4k",
+     "price_rupiah": 148500
+    },
+    {
+     "mode": "text-to-video",
+     "duration": "30",
+     "resolution": "720p",
+     "price_rupiah": 67500
+    },
+    {
+     "mode": "text-to-video",
+     "duration": "30",
+     "resolution": "1080p",
+     "price_rupiah": 191250
+    },
+    {
+     "mode": "text-to-video",
+     "duration": "30",
+     "resolution": "4k",
+     "price_rupiah": 297000
+    }
+   ]
+  },
+  {
+   "id": "seedance26_flash",
+   "name": "Seedance 2.6 Flash",
+   "kind": "video",
+   "stable": true,
+   "modes": [
+    {
+     "value": "image-to-video"
+    },
+    {
+     "value": "first-end-frame"
+    },
+    {
+     "value": "text-to-video"
+    }
+   ],
+   "prices": [
+    {
+     "mode": "image-to-video",
+     "duration": "15",
+     "resolution": "720p",
+     "price_rupiah": 11250
+    },
+    {
+     "mode": "image-to-video",
+     "duration": "15",
+     "resolution": "1080p",
+     "price_rupiah": 27000
+    },
+    {
+     "mode": "image-to-video",
+     "duration": "30",
+     "resolution": "720p",
+     "price_rupiah": 21150
+    },
+    {
+     "mode": "image-to-video",
+     "duration": "30",
+     "resolution": "1080p",
+     "price_rupiah": 53550
+    },
+    {
+     "mode": "first-end-frame",
+     "duration": "15",
+     "resolution": "720p",
+     "price_rupiah": 11250
+    },
+    {
+     "mode": "first-end-frame",
+     "duration": "15",
+     "resolution": "1080p",
+     "price_rupiah": 27000
+    },
+    {
+     "mode": "first-end-frame",
+     "duration": "30",
+     "resolution": "720p",
+     "price_rupiah": 21150
+    },
+    {
+     "mode": "first-end-frame",
+     "duration": "30",
+     "resolution": "1080p",
+     "price_rupiah": 53550
+    },
+    {
+     "mode": "text-to-video",
+     "duration": "15",
+     "resolution": "720p",
+     "price_rupiah": 11250
+    },
+    {
+     "mode": "text-to-video",
+     "duration": "15",
+     "resolution": "1080p",
+     "price_rupiah": 27000
+    },
+    {
+     "mode": "text-to-video",
+     "duration": "30",
+     "resolution": "720p",
+     "price_rupiah": 21150
+    },
+    {
+     "mode": "text-to-video",
+     "duration": "30",
+     "resolution": "1080p",
+     "price_rupiah": 53550
+    }
+   ]
+  },
+  {
+   "id": "seedance26_official",
+   "name": "Seedance 2.6 Official",
+   "kind": "video",
+   "stable": false,
+   "modes": [
+    {
+     "value": "image-to-video"
+    },
+    {
+     "value": "video-to-video"
+    },
+    {
+     "value": "first-end-frame"
+    },
+    {
+     "value": "text-to-video"
+    }
+   ],
+   "prices": [
+    {
+     "mode": "image-to-video",
+     "duration": "15",
+     "resolution": "720p",
+     "price_rupiah": 18450
+    },
+    {
+     "mode": "image-to-video",
+     "duration": "30",
+     "resolution": "720p",
+     "price_rupiah": 36000
+    },
+    {
+     "mode": "video-to-video",
+     "duration": "15",
+     "resolution": "720p",
+     "price_rupiah": 32850
+    },
+    {
+     "mode": "video-to-video",
+     "duration": "30",
+     "resolution": "720p",
+     "price_rupiah": 67050
+    },
+    {
+     "mode": "first-end-frame",
+     "duration": "15",
+     "resolution": "720p",
+     "price_rupiah": 18450
+    },
+    {
+     "mode": "first-end-frame",
+     "duration": "30",
+     "resolution": "720p",
+     "price_rupiah": 36000
+    },
+    {
+     "mode": "text-to-video",
+     "duration": "15",
+     "resolution": "720p",
+     "price_rupiah": 18450
+    },
+    {
+     "mode": "text-to-video",
+     "duration": "30",
+     "resolution": "720p",
+     "price_rupiah": 36000
+    }
+   ]
+  },
+  {
+   "id": "seedance26_oflash",
+   "name": "Seedance 2.6 Flash Official",
+   "kind": "video",
+   "stable": false,
+   "modes": [
+    {
+     "value": "image-to-video"
+    },
+    {
+     "value": "video-to-video"
+    },
+    {
+     "value": "first-end-frame"
+    },
+    {
+     "value": "text-to-video"
+    }
+   ],
+   "prices": [
+    {
+     "mode": "image-to-video",
+     "duration": "15",
+     "resolution": "720p",
+     "price_rupiah": 9450
+    },
+    {
+     "mode": "image-to-video",
+     "duration": "30",
+     "resolution": "720p",
+     "price_rupiah": 17550
+    },
+    {
+     "mode": "video-to-video",
+     "duration": "15",
+     "resolution": "720p",
+     "price_rupiah": 17550
+    },
+    {
+     "mode": "video-to-video",
+     "duration": "30",
+     "resolution": "720p",
+     "price_rupiah": 32850
+    },
+    {
+     "mode": "first-end-frame",
+     "duration": "15",
+     "resolution": "720p",
+     "price_rupiah": 9450
+    },
+    {
+     "mode": "first-end-frame",
+     "duration": "30",
+     "resolution": "720p",
+     "price_rupiah": 17550
+    },
+    {
+     "mode": "text-to-video",
+     "duration": "15",
+     "resolution": "720p",
+     "price_rupiah": 9450
+    },
+    {
+     "mode": "text-to-video",
+     "duration": "30",
+     "resolution": "720p",
+     "price_rupiah": 17550
+    }
+   ]
+  },
+  {
+   "id": "pixverse_v7",
+   "name": "PixVerse V7",
+   "kind": "video",
+   "stable": false,
+   "modes": [
+    {
+     "value": "text-to-video"
+    },
+    {
+     "value": "subject"
+    },
+    {
+     "value": "image-to-video"
+    },
+    {
+     "value": "video-to-video"
+    }
+   ],
+   "prices": [
+    {
+     "mode": "text-to-video",
+     "duration": "15",
+     "resolution": "720p",
+     "price_rupiah": 10170
+    },
+    {
+     "mode": "text-to-video",
+     "duration": "30",
+     "resolution": "720p",
+     "price_rupiah": 14040
+    },
+    {
+     "mode": "text-to-video",
+     "duration": "60",
+     "resolution": "720p",
+     "price_rupiah": 21780
+    },
+    {
+     "mode": "subject",
+     "duration": "15",
+     "resolution": "720p",
+     "price_rupiah": 10170
+    },
+    {
+     "mode": "subject",
+     "duration": "30",
+     "resolution": "720p",
+     "price_rupiah": 14040
+    },
+    {
+     "mode": "subject",
+     "duration": "60",
+     "resolution": "720p",
+     "price_rupiah": 21780
+    },
+    {
+     "mode": "image-to-video",
+     "duration": "15",
+     "resolution": "720p",
+     "price_rupiah": 10170
+    },
+    {
+     "mode": "image-to-video",
+     "duration": "30",
+     "resolution": "720p",
+     "price_rupiah": 14040
+    },
+    {
+     "mode": "image-to-video",
+     "duration": "60",
+     "resolution": "720p",
+     "price_rupiah": 21780
+    },
+    {
+     "mode": "video-to-video",
+     "duration": "15",
+     "resolution": "720p",
+     "price_rupiah": 12150
+    },
+    {
+     "mode": "video-to-video",
+     "duration": "30",
+     "resolution": "720p",
+     "price_rupiah": 17910
+    }
+   ]
+  },
+  {
+   "id": "k45_video",
+   "name": "Kling 4.5",
+   "kind": "video",
+   "stable": false,
+   "modes": [
+    {
+     "value": "text-to-video"
+    },
+    {
+     "value": "first-end-frame"
+    }
+   ],
+   "prices": [
+    {
+     "mode": "text-to-video",
+     "duration": "15",
+     "resolution": "480p",
+     "price_rupiah": 13140
+    },
+    {
+     "mode": "text-to-video",
+     "duration": "30",
+     "resolution": "480p",
+     "price_rupiah": 20880
+    },
+    {
+     "mode": "text-to-video",
+     "duration": "45",
+     "resolution": "480p",
+     "price_rupiah": 28530
+    },
+    {
+     "mode": "first-end-frame",
+     "duration": "15",
+     "resolution": "480p",
+     "price_rupiah": 13140
+    },
+    {
+     "mode": "first-end-frame",
+     "duration": "30",
+     "resolution": "480p",
+     "price_rupiah": 20880
+    },
+    {
+     "mode": "first-end-frame",
+     "duration": "45",
+     "resolution": "480p",
+     "price_rupiah": 28530
+    }
+   ]
+  },
+  {
+   "id": "seedance_pro_video",
+   "name": "Seedance 2.5 Pro",
+   "kind": "video",
+   "stable": true,
+   "modes": [
+    {
+     "value": "image-to-video"
+    },
+    {
+     "value": "video-to-video"
+    },
+    {
+     "value": "first-end-frame"
+    },
+    {
+     "value": "text-to-video"
+    }
+   ],
+   "prices": [
+    {
+     "mode": "image-to-video",
+     "duration": "15",
+     "resolution": "480p",
+     "price_rupiah": 16200
+    },
+    {
+     "mode": "image-to-video",
+     "duration": "15",
+     "resolution": "720p",
+     "price_rupiah": 21600
+    },
+    {
+     "mode": "image-to-video",
+     "duration": "30",
+     "resolution": "480p",
+     "price_rupiah": 19980
+    },
+    {
+     "mode": "image-to-video",
+     "duration": "30",
+     "resolution": "720p",
+     "price_rupiah": 40770
+    },
+    {
+     "mode": "first-end-frame",
+     "duration": "15",
+     "resolution": "480p",
+     "price_rupiah": 16200
+    },
+    {
+     "mode": "first-end-frame",
+     "duration": "15",
+     "resolution": "720p",
+     "price_rupiah": 21600
+    },
+    {
+     "mode": "first-end-frame",
+     "duration": "30",
+     "resolution": "480p",
+     "price_rupiah": 19980
+    },
+    {
+     "mode": "first-end-frame",
+     "duration": "30",
+     "resolution": "720p",
+     "price_rupiah": 40770
+    },
+    {
+     "mode": "text-to-video",
+     "duration": "15",
+     "resolution": "480p",
+     "price_rupiah": 16200
+    },
+    {
+     "mode": "text-to-video",
+     "duration": "15",
+     "resolution": "720p",
+     "price_rupiah": 21600
+    },
+    {
+     "mode": "text-to-video",
+     "duration": "30",
+     "resolution": "480p",
+     "price_rupiah": 19980
+    },
+    {
+     "mode": "text-to-video",
+     "duration": "30",
+     "resolution": "720p",
+     "price_rupiah": 40770
+    }
+   ]
+  },
+  {
+   "id": "seedance_video",
+   "name": "Seedance 2.5 Video",
+   "kind": "video",
+   "stable": true,
+   "modes": [
+    {
+     "value": "image-to-video"
+    },
+    {
+     "value": "video-to-video"
+    },
+    {
+     "value": "first-end-frame"
+    },
+    {
+     "value": "text-to-video"
+    }
+   ],
+   "prices": [
+    {
+     "mode": "image-to-video",
+     "duration": "15",
+     "resolution": "480p",
+     "price_rupiah": 11700
+    },
+    {
+     "mode": "image-to-video",
+     "duration": "30",
+     "resolution": "480p",
+     "price_rupiah": 19800
+    },
+    {
+     "mode": "first-end-frame",
+     "duration": "15",
+     "resolution": "480p",
+     "price_rupiah": 11700
+    },
+    {
+     "mode": "first-end-frame",
+     "duration": "30",
+     "resolution": "480p",
+     "price_rupiah": 19800
+    },
+    {
+     "mode": "text-to-video",
+     "duration": "15",
+     "resolution": "480p",
+     "price_rupiah": 11700
+    },
+    {
+     "mode": "text-to-video",
+     "duration": "30",
+     "resolution": "480p",
+     "price_rupiah": 19800
+    }
+   ]
+  },
+  {
+   "id": "seedance_official",
+   "name": "Seedance 2.5 Official",
+   "kind": "video",
+   "stable": true,
+   "modes": [
+    {
+     "value": "image-to-video"
+    },
+    {
+     "value": "video-to-video"
+    },
+    {
+     "value": "text-to-video"
+    }
+   ],
+   "prices": [
+    {
+     "mode": "image-to-video",
+     "duration": "15",
+     "resolution": "480p",
+     "price_rupiah": 9450
+    },
+    {
+     "mode": "image-to-video",
+     "duration": "15",
+     "resolution": "720p",
+     "price_rupiah": 10350
+    },
+    {
+     "mode": "image-to-video",
+     "duration": "30",
+     "resolution": "480p",
+     "price_rupiah": 17550
+    },
+    {
+     "mode": "image-to-video",
+     "duration": "30",
+     "resolution": "720p",
+     "price_rupiah": 18450
+    },
+    {
+     "mode": "video-to-video",
+     "duration": "15",
+     "resolution": "480p",
+     "price_rupiah": 13500
+    },
+    {
+     "mode": "video-to-video",
+     "duration": "15",
+     "resolution": "720p",
+     "price_rupiah": 14850
+    },
+    {
+     "mode": "video-to-video",
+     "duration": "30",
+     "resolution": "480p",
+     "price_rupiah": 25650
+    },
+    {
+     "mode": "video-to-video",
+     "duration": "30",
+     "resolution": "720p",
+     "price_rupiah": 27000
+    },
+    {
+     "mode": "text-to-video",
+     "duration": "15",
+     "resolution": "480p",
+     "price_rupiah": 9450
+    },
+    {
+     "mode": "text-to-video",
+     "duration": "15",
+     "resolution": "720p",
+     "price_rupiah": 10350
+    },
+    {
+     "mode": "text-to-video",
+     "duration": "30",
+     "resolution": "480p",
+     "price_rupiah": 17550
+    },
+    {
+     "mode": "text-to-video",
+     "duration": "30",
+     "resolution": "720p",
+     "price_rupiah": 18450
+    }
+   ]
+  },
+  {
+   "id": "seedance_cadangan_30s",
+   "name": "Seedance 2.5 Official 30s",
+   "kind": "video",
+   "stable": false,
+   "modes": [
+    {
+     "value": "image-to-video"
+    },
+    {
+     "value": "text-to-video"
+    }
+   ],
+   "prices": [
+    {
+     "mode": "image-to-video",
+     "duration": "30",
+     "resolution": "480p",
+     "price_rupiah": 17550
+    },
+    {
+     "mode": "image-to-video",
+     "duration": "30",
+     "resolution": "720p",
+     "price_rupiah": 18450
+    },
+    {
+     "mode": "text-to-video",
+     "duration": "30",
+     "resolution": "480p",
+     "price_rupiah": 17550
+    },
+    {
+     "mode": "text-to-video",
+     "duration": "30",
+     "resolution": "720p",
+     "price_rupiah": 18450
+    }
+   ]
+  },
+  {
+   "id": "seedance_flash_plus",
+   "name": "Seedance 2.5 Flash Plus",
+   "kind": "video",
+   "stable": false,
+   "modes": [],
+   "prices": [
+    {
+     "mode": null,
+     "duration": "15",
+     "resolution": "480p",
+     "price_rupiah": 10800
+    },
+    {
+     "mode": null,
+     "duration": "15",
+     "resolution": "720p",
+     "price_rupiah": 20250
+    },
+    {
+     "mode": null,
+     "duration": "30",
+     "resolution": "480p",
+     "price_rupiah": 19800
+    },
+    {
+     "mode": null,
+     "duration": "30",
+     "resolution": "720p",
+     "price_rupiah": 39600
+    }
+   ]
+  },
+  {
+   "id": "nonax_motion_30s",
+   "name": "Nonax Motion V2 20S",
+   "kind": "video",
+   "stable": true,
+   "modes": [],
+   "prices": [
+    {
+     "mode": null,
+     "duration": "Ikut video (maks 20 detik)",
+     "resolution": "1080p",
+     "price_rupiah": 5400
+    }
+   ]
+  },
+  {
+   "id": "happywan",
+   "name": "HappyWAN 4.0",
+   "kind": "video",
+   "stable": false,
+   "modes": [
+    {
+     "value": "text-to-video"
+    },
+    {
+     "value": "image-to-video"
+    },
+    {
+     "value": "first-end-frame"
+    },
+    {
+     "value": "video-to-video"
+    }
+   ],
+   "prices": [],
+   "per_second": [
+    {
+     "resolution": "480p",
+     "first_seconds": 2,
+     "first_price_rupiah": 6930,
+     "per_second_rupiah": 720
+    },
+    {
+     "resolution": "720p",
+     "first_seconds": 2,
+     "first_price_rupiah": 8550,
+     "per_second_rupiah": 1440
+    },
+    {
+     "resolution": "1080p",
+     "first_seconds": 2,
+     "first_price_rupiah": 11250,
+     "per_second_rupiah": 2880
+    }
+   ]
+  },
+  {
+   "id": "wan4_promo",
+   "name": "HappyWAN 4.0 Video Promo",
+   "kind": "video",
+   "stable": false,
+   "modes": [
+    {
+     "value": "text-to-video"
+    },
+    {
+     "value": "image-to-video"
+    },
+    {
+     "value": "video-to-video"
+    }
+   ],
+   "prices": [
+    {
+     "mode": "text-to-video",
+     "duration": "15",
+     "resolution": "std",
+     "price_rupiah": 6930
+    },
+    {
+     "mode": "text-to-video",
+     "duration": "15",
+     "resolution": "prime",
+     "price_rupiah": 6930
+    },
+    {
+     "mode": "text-to-video",
+     "duration": "41",
+     "resolution": "prime",
+     "price_rupiah": 12690
+    },
+    {
+     "mode": "image-to-video",
+     "duration": "15",
+     "resolution": "std",
+     "price_rupiah": 6930
+    },
+    {
+     "mode": "image-to-video",
+     "duration": "15",
+     "resolution": "prime",
+     "price_rupiah": 6930
+    },
+    {
+     "mode": "image-to-video",
+     "duration": "41",
+     "resolution": "prime",
+     "price_rupiah": 12690
+    },
+    {
+     "mode": "video-to-video",
+     "duration": "15",
+     "resolution": "std",
+     "price_rupiah": 9180
+    },
+    {
+     "mode": "video-to-video",
+     "duration": "15",
+     "resolution": "prime",
+     "price_rupiah": 9180
+    },
+    {
+     "mode": "video-to-video",
+     "duration": "41",
+     "resolution": "std",
+     "price_rupiah": 18720
+    },
+    {
+     "mode": "video-to-video",
+     "duration": "41",
+     "resolution": "prime",
+     "price_rupiah": 18720
+    }
+   ]
+  },
+  {
+   "id": "wan4v_std",
+   "name": "HappyWAN 4.0 Video",
+   "kind": "video",
+   "stable": true,
+   "modes": [
+    {
+     "value": "text-to-video"
+    },
+    {
+     "value": "image-to-video"
+    },
+    {
+     "value": "first-end-frame"
+    }
+   ],
+   "prices": [],
+   "per_second": [
+    {
+     "resolution": "480p",
+     "first_seconds": 2,
+     "first_price_rupiah": 6930,
+     "per_second_rupiah": 720
+    }
+   ]
+  },
+  {
+   "id": "wan4v_prime",
+   "name": "HappyWAN 4.0 Video Prime",
+   "kind": "video",
+   "stable": false,
+   "modes": [
+    {
+     "value": "text-to-video"
+    },
+    {
+     "value": "image-to-video"
+    },
+    {
+     "value": "first-end-frame"
+    }
+   ],
+   "prices": [],
+   "per_second": [
+    {
+     "resolution": "480p",
+     "first_seconds": 2,
+     "first_price_rupiah": 8100,
+     "per_second_rupiah": 1350
+    }
+   ]
+  },
+  {
+   "id": "seedance_pro_30s",
+   "name": "Seedance 2.5 Flash",
+   "kind": "video",
+   "stable": false,
+   "modes": [
+    {
+     "value": "image-to-video"
+    },
+    {
+     "value": "video-to-video"
+    },
+    {
+     "value": "text-to-video"
+    }
+   ],
+   "prices": [
+    {
+     "mode": "image-to-video",
+     "duration": "15",
+     "resolution": "480p",
+     "price_rupiah": 6750
+    },
+    {
+     "mode": "image-to-video",
+     "duration": "15",
+     "resolution": "720p",
+     "price_rupiah": 7650
+    },
+    {
+     "mode": "image-to-video",
+     "duration": "30",
+     "resolution": "480p",
+     "price_rupiah": 12150
+    },
+    {
+     "mode": "image-to-video",
+     "duration": "30",
+     "resolution": "720p",
+     "price_rupiah": 13050
+    },
+    {
+     "mode": "video-to-video",
+     "duration": "15",
+     "resolution": "480p",
+     "price_rupiah": 10350
+    },
+    {
+     "mode": "video-to-video",
+     "duration": "15",
+     "resolution": "720p",
+     "price_rupiah": 11070
+    },
+    {
+     "mode": "video-to-video",
+     "duration": "30",
+     "resolution": "480p",
+     "price_rupiah": 17910
+    },
+    {
+     "mode": "video-to-video",
+     "duration": "30",
+     "resolution": "720p",
+     "price_rupiah": 18900
+    },
+    {
+     "mode": "text-to-video",
+     "duration": "15",
+     "resolution": "480p",
+     "price_rupiah": 6750
+    },
+    {
+     "mode": "text-to-video",
+     "duration": "15",
+     "resolution": "720p",
+     "price_rupiah": 7650
+    },
+    {
+     "mode": "text-to-video",
+     "duration": "30",
+     "resolution": "480p",
+     "price_rupiah": 12150
+    },
+    {
+     "mode": "text-to-video",
+     "duration": "30",
+     "resolution": "720p",
+     "price_rupiah": 13050
+    }
+   ]
+  },
+  {
+   "id": "wan30_prime_spicy",
+   "name": "WAN 3.0 Prime Spicy",
+   "kind": "video",
+   "stable": true,
+   "modes": [],
+   "prices": [
+    {
+     "mode": null,
+     "duration": "20",
+     "resolution": "480p",
+     "price_rupiah": 19350
+    },
+    {
+     "mode": null,
+     "duration": "20",
+     "resolution": "720p",
+     "price_rupiah": 20250
+    }
+   ]
+  },
+  {
+   "id": "wan30_premium_spicy",
+   "name": "WAN 3.0 Premium Spicy",
+   "kind": "video",
+   "stable": false,
+   "modes": [],
+   "prices": [
+    {
+     "mode": null,
+     "duration": "15",
+     "resolution": "480p",
+     "price_rupiah": 15300
+    },
+    {
+     "mode": null,
+     "duration": "30",
+     "resolution": "480p",
+     "price_rupiah": 28800
+    }
+   ]
+  },
+  {
+   "id": "kling_mc_26_std",
+   "name": "Kling 2.6 MC Std",
+   "kind": "video",
+   "stable": false,
+   "modes": [],
+   "prices": [
+    {
+     "mode": null,
+     "duration": "Ikut video (maks 30 detik)",
+     "resolution": "720p",
+     "price_rupiah": 3600
+    }
+   ]
+  },
+  {
+   "id": "kling_mc_26_pro",
+   "name": "Kling 2.6 MC Pro",
+   "kind": "video",
+   "stable": false,
+   "modes": [],
+   "prices": [
+    {
+     "mode": null,
+     "duration": "Ikut video (maks 30 detik)",
+     "resolution": "1080p",
+     "price_rupiah": 5400
+    }
+   ]
+  },
+  {
+   "id": "kling_mc_30_std",
+   "name": "Kling MC 3.0 Std",
+   "kind": "video",
+   "stable": false,
+   "modes": [],
+   "prices": [
+    {
+     "mode": null,
+     "duration": "Ikut video (maks 30 detik)",
+     "resolution": "720p",
+     "price_rupiah": 5400
+    }
+   ]
+  },
+  {
+   "id": "nonax_motion_v3_hd_plus",
+   "name": "Nonax Motion V3 HD+",
+   "kind": "video",
+   "stable": false,
+   "modes": [],
+   "prices": [
+    {
+     "mode": null,
+     "duration": "Ikut video (maks 30 detik)",
+     "resolution": "1080p",
+     "price_rupiah": 5400
+    }
+   ]
+  },
+  {
+   "id": "nonax_motion_30s_v1",
+   "name": "Nonax Motion 30s",
+   "kind": "video",
+   "stable": false,
+   "modes": [],
+   "prices": [
+    {
+     "mode": null,
+     "duration": "Ikut video (maks 30 detik)",
+     "resolution": "1080p",
+     "price_rupiah": 5400
+    }
+   ]
+  },
+  {
+   "id": "motion_control_15s",
+   "name": "Motion Control 15s",
+   "kind": "video",
+   "stable": true,
+   "modes": [],
+   "prices": [
+    {
+     "mode": null,
+     "duration": "15 detik",
+     "resolution": "720p",
+     "price_rupiah": 1800
+    }
+   ]
+  },
+  {
+   "id": "mmx_h3_spicy",
+   "name": "Minimax H3 Video",
+   "kind": "video",
+   "stable": false,
+   "modes": [
+    {
+     "value": "image-to-video"
+    },
+    {
+     "value": "text-to-video"
+    },
+    {
+     "value": "subject"
+    },
+    {
+     "value": "first-end-frame"
+    }
+   ],
+   "prices": [
+    {
+     "mode": "image-to-video",
+     "duration": "15",
+     "resolution": "720p",
+     "price_rupiah": 4950
+    },
+    {
+     "mode": "image-to-video",
+     "duration": "15",
+     "resolution": "1080p",
+     "price_rupiah": 5850
+    },
+    {
+     "mode": "text-to-video",
+     "duration": "15",
+     "resolution": "720p",
+     "price_rupiah": 4950
+    },
+    {
+     "mode": "text-to-video",
+     "duration": "15",
+     "resolution": "1080p",
+     "price_rupiah": 5850
+    },
+    {
+     "mode": "subject",
+     "duration": "15",
+     "resolution": "720p",
+     "price_rupiah": 4950
+    },
+    {
+     "mode": "subject",
+     "duration": "15",
+     "resolution": "1080p",
+     "price_rupiah": 5850
+    },
+    {
+     "mode": "first-end-frame",
+     "duration": "15",
+     "resolution": "720p",
+     "price_rupiah": 4950
+    },
+    {
+     "mode": "first-end-frame",
+     "duration": "15",
+     "resolution": "1080p",
+     "price_rupiah": 5850
+    }
+   ]
+  },
+  {
+   "id": "minimaxh3_spicy",
+   "name": "Minimax H3 Spicy",
+   "kind": "video",
+   "stable": true,
+   "modes": [],
+   "prices": [
+    {
+     "mode": null,
+     "duration": "15",
+     "resolution": "pro_05m",
+     "price_rupiah": 2700
+    },
+    {
+     "mode": null,
+     "duration": "15",
+     "resolution": "pro_075m",
+     "price_rupiah": 4500
+    },
+    {
+     "mode": null,
+     "duration": "15",
+     "resolution": "max_05m",
+     "price_rupiah": 4500
+    },
+    {
+     "mode": null,
+     "duration": "15",
+     "resolution": "max_075m",
+     "price_rupiah": 8100
+    }
+   ]
+  },
+  {
+   "id": "wan_30_s2",
+   "name": "Wan 3.0 Video Edit 15s",
+   "kind": "video",
+   "stable": true,
+   "modes": [],
+   "prices": [
+    {
+     "mode": null,
+     "duration": "15 detik",
+     "resolution": "480p",
+     "price_rupiah": 10800
+    },
+    {
+     "mode": null,
+     "duration": "15 detik",
+     "resolution": "720p",
+     "price_rupiah": 13500
+    }
+   ]
+  },
+  {
+   "id": "omni_flash_i2v",
+   "name": "OmniFlash 1.2",
+   "kind": "video",
+   "stable": true,
+   "modes": [
+    {
+     "value": "i2v"
+    },
+    {
+     "value": "sfv"
+    },
+    {
+     "value": "t2v"
+    },
+    {
+     "value": "extend"
+    }
+   ],
+   "prices": [
+    {
+     "mode": "i2v",
+     "duration": "15 detik",
+     "resolution": "720p",
+     "price_rupiah": 540
+    },
+    {
+     "mode": "i2v",
+     "duration": "15 detik",
+     "resolution": "1080p",
+     "price_rupiah": 540
+    },
+    {
+     "mode": "sfv",
+     "duration": "15 detik",
+     "resolution": "720p",
+     "price_rupiah": 540
+    },
+    {
+     "mode": "sfv",
+     "duration": "15 detik",
+     "resolution": "1080p",
+     "price_rupiah": 540
+    },
+    {
+     "mode": "t2v",
+     "duration": "15 detik",
+     "resolution": "720p",
+     "price_rupiah": 540
+    },
+    {
+     "mode": "t2v",
+     "duration": "15 detik",
+     "resolution": "1080p",
+     "price_rupiah": 540
+    },
+    {
+     "mode": "extend",
+     "duration": "15 detik",
+     "resolution": "720p",
+     "price_rupiah": 540
+    },
+    {
+     "mode": "extend",
+     "duration": "15 detik",
+     "resolution": "1080p",
+     "price_rupiah": 540
+    }
+   ]
+  },
+  {
+   "id": "omni_flash_r2v",
+   "name": "Omni Flash Referens",
+   "kind": "video",
+   "stable": false,
+   "modes": [],
+   "prices": [
+    {
+     "mode": null,
+     "duration": "10 detik",
+     "resolution": "720p",
+     "price_rupiah": 630
+    }
+   ]
+  },
+  {
+   "id": "muse_ai",
+   "name": "MuseAI Video 10s",
+   "kind": "video",
+   "stable": true,
+   "modes": [],
+   "prices": [
+    {
+     "mode": null,
+     "duration": "10 detik",
+     "resolution": "720p",
+     "price_rupiah": 180
+    }
+   ]
+  },
+  {
+   "id": "muse_2",
+   "name": "Muse 2",
+   "kind": "video",
+   "stable": false,
+   "modes": [
+    {
+     "value": "text-to-video"
+    },
+    {
+     "value": "image-to-video"
+    },
+    {
+     "value": "first-end-frame"
+    },
+    {
+     "value": "video-to-video"
+    }
+   ],
+   "prices": [
+    {
+     "mode": "text-to-video",
+     "duration": "30",
+     "resolution": "720p",
+     "price_rupiah": 1800
+    },
+    {
+     "mode": "image-to-video",
+     "duration": "30",
+     "resolution": "720p",
+     "price_rupiah": 1800
+    },
+    {
+     "mode": "first-end-frame",
+     "duration": "30",
+     "resolution": "720p",
+     "price_rupiah": 1800
+    },
+    {
+     "mode": "video-to-video",
+     "duration": "30",
+     "resolution": "720p",
+     "price_rupiah": 1800
+    }
+   ]
+  },
+  {
+   "id": "video_upscale",
+   "name": "Upscale Video",
+   "kind": "video",
+   "stable": false,
+   "modes": [],
+   "prices": [
+    {
+     "mode": null,
+     "duration": "Ikut video",
+     "resolution": "1080p",
+     "price_rupiah": 1800
+    },
+    {
+     "mode": null,
+     "duration": "Ikut video",
+     "resolution": "4K",
+     "price_rupiah": 3600
+    }
+   ]
+  },
+  {
+   "id": "upscale_bytedance",
+   "name": "Upscale Bytedance",
+   "kind": "video",
+   "stable": false,
+   "modes": [],
+   "prices": [
+    {
+     "mode": null,
+     "duration": "30",
+     "resolution": "1080p",
+     "price_rupiah": 2250
+    },
+    {
+     "mode": null,
+     "duration": "30",
+     "resolution": "1080p60",
+     "price_rupiah": 4500
+    },
+    {
+     "mode": null,
+     "duration": "30",
+     "resolution": "2k",
+     "price_rupiah": 4950
+    },
+    {
+     "mode": null,
+     "duration": "30",
+     "resolution": "2k60",
+     "price_rupiah": 9900
+    },
+    {
+     "mode": null,
+     "duration": "60",
+     "resolution": "1080p",
+     "price_rupiah": 4500
+    },
+    {
+     "mode": null,
+     "duration": "60",
+     "resolution": "1080p60",
+     "price_rupiah": 9000
+    },
+    {
+     "mode": null,
+     "duration": "60",
+     "resolution": "2k",
+     "price_rupiah": 9900
+    },
+    {
+     "mode": null,
+     "duration": "60",
+     "resolution": "2k60",
+     "price_rupiah": 19800
+    }
+   ]
+  },
+  {
+   "id": "upscale_proteus",
+   "name": "Upscale Proteus",
+   "kind": "video",
+   "stable": false,
+   "modes": [],
+   "prices": [
+    {
+     "mode": null,
+     "duration": "30",
+     "resolution": "1080p",
+     "price_rupiah": 3150
+    },
+    {
+     "mode": null,
+     "duration": "30",
+     "resolution": "1080p60",
+     "price_rupiah": 6300
+    },
+    {
+     "mode": null,
+     "duration": "30",
+     "resolution": "2k",
+     "price_rupiah": 6750
+    },
+    {
+     "mode": null,
+     "duration": "30",
+     "resolution": "2k60",
+     "price_rupiah": 13500
+    },
+    {
+     "mode": null,
+     "duration": "60",
+     "resolution": "1080p",
+     "price_rupiah": 6300
+    },
+    {
+     "mode": null,
+     "duration": "60",
+     "resolution": "1080p60",
+     "price_rupiah": 12600
+    },
+    {
+     "mode": null,
+     "duration": "60",
+     "resolution": "2k",
+     "price_rupiah": 13500
+    }
+   ]
+  },
+  {
+   "id": "hq_nano_banana_3",
+   "name": "Nano Banana 3",
+   "kind": "image",
+   "stable": true,
+   "modes": [],
+   "prices": [
+    {
+     "mode": null,
+     "duration": "-",
+     "resolution": "1K",
+     "price_rupiah": 585
+    },
+    {
+     "mode": null,
+     "duration": "-",
+     "resolution": "2K",
+     "price_rupiah": 765
+    },
+    {
+     "mode": null,
+     "duration": "-",
+     "resolution": "4K",
+     "price_rupiah": 990
+    }
+   ]
+  },
+  {
+   "id": "hq_gpt_image_26",
+   "name": "GPT Image 2.6",
+   "kind": "image",
+   "stable": true,
+   "modes": [
+    {
+     "value": "image"
+    },
+    {
+     "value": "transparent"
+    },
+    {
+     "value": "opaque"
+    }
+   ],
+   "prices": [
+    {
+     "mode": "image",
+     "duration": "-",
+     "resolution": "1K",
+     "price_rupiah": 720
+    },
+    {
+     "mode": "transparent",
+     "duration": "-",
+     "resolution": "1K",
+     "price_rupiah": 720
+    },
+    {
+     "mode": "opaque",
+     "duration": "-",
+     "resolution": "1K",
+     "price_rupiah": 720
+    }
+   ]
+  },
+  {
+   "id": "hq_kling_image_4",
+   "name": "Kling Image 4.0",
+   "kind": "image",
+   "stable": false,
+   "modes": [],
+   "prices": [
+    {
+     "mode": null,
+     "duration": "-",
+     "resolution": "2K",
+     "price_rupiah": 900
+    }
+   ]
+  },
+  {
+   "id": "hq_seedream_5_pro",
+   "name": "Seedream 5.0 Pro",
+   "kind": "image",
+   "stable": true,
+   "modes": [],
+   "prices": [
+    {
+     "mode": null,
+     "duration": "-",
+     "resolution": "-",
+     "price_rupiah": 585
+    }
+   ]
+  },
+  {
+   "id": "lipsync_v2",
+   "name": "LipSync V2 1080p (30s)",
+   "kind": "video",
+   "stable": false,
+   "modes": [],
+   "prices": [
+    {
+     "mode": null,
+     "duration": "Ikut audio (maks 30 detik)",
+     "resolution": "1080p",
+     "price_rupiah": 5400
+    }
+   ]
+  },
+  {
+   "id": "nonax_cover",
+   "name": "Nonax Cover",
+   "kind": "audio",
+   "stable": false,
+   "modes": [],
+   "prices": [
+    {
+     "mode": null,
+     "duration": "-",
+     "resolution": "-",
+     "price_rupiah": 1800
+    }
+   ]
+  },
+  {
+   "id": "suno_v6",
+   "name": "Suno v6 Studio",
+   "kind": "audio",
+   "stable": true,
+   "modes": [],
+   "prices": [
+    {
+     "mode": null,
+     "duration": "-",
+     "resolution": "-",
+     "price_rupiah": 900
+    }
+   ]
+  },
+  {
+   "id": "suno_v6_mini",
+   "name": "Suno v6 Mini",
+   "kind": "audio",
+   "stable": false,
+   "modes": [],
+   "prices": [
+    {
+     "mode": null,
+     "duration": "-",
+     "resolution": "-",
+     "price_rupiah": 900
+    }
+   ]
+  },
+  {
+   "id": "suno_v6_wild",
+   "name": "Suno v6 Wild",
+   "kind": "audio",
+   "stable": true,
+   "modes": [],
+   "prices": [
+    {
+     "mode": null,
+     "duration": "-",
+     "resolution": "-",
+     "price_rupiah": 900
+    }
+   ]
+  },
+  {
+   "id": "suno_cover_v6",
+   "name": "Suno Cover v6",
+   "kind": "audio",
+   "stable": false,
+   "modes": [],
+   "prices": [
+    {
+     "mode": null,
+     "duration": "-",
+     "resolution": "-",
+     "price_rupiah": 900
+    }
+   ]
+  },
+  {
+   "id": "hq_seedream_55_flash",
+   "name": "Seedream 5.5 Flash",
+   "kind": "image",
+   "stable": true,
+   "modes": [],
+   "prices": [
+    {
+     "mode": null,
+     "duration": "-",
+     "resolution": "1K",
+     "price_rupiah": 900
+    },
+    {
+     "mode": null,
+     "duration": "-",
+     "resolution": "1.5K",
+     "price_rupiah": 1260
+    },
+    {
+     "mode": null,
+     "duration": "-",
+     "resolution": "2K",
+     "price_rupiah": 1800
+    }
+   ]
+  },
+  {
+   "id": "hq_seedream_55_spicy",
+   "name": "Seedream 5.5 Spicy",
+   "kind": "image",
+   "stable": true,
+   "modes": [],
+   "prices": [
+    {
+     "mode": null,
+     "duration": "-",
+     "resolution": "1.5K",
+     "price_rupiah": 1800
+    },
+    {
+     "mode": null,
+     "duration": "-",
+     "resolution": "2K",
+     "price_rupiah": 2700
+    }
+   ]
+  },
+  {
+   "id": "hq_qwen_image_3",
+   "name": "Qween Image 3.0 Spicy",
+   "kind": "image",
+   "stable": true,
+   "modes": [],
+   "prices": [
+    {
+     "mode": null,
+     "duration": "-",
+     "resolution": "2K",
+     "price_rupiah": 1350
+    }
+   ]
+  },
+  {
+   "id": "hq_muse_image",
+   "name": "MuseAI Image",
+   "kind": "image",
+   "stable": false,
+   "modes": [],
+   "prices": [
+    {
+     "mode": null,
+     "duration": "-",
+     "resolution": "-",
+     "price_rupiah": 180
+    }
+   ]
+  }
+ ],
+ "count": 50,
+ "cached_at": "2026-12-30T07:15:00.000Z",
+ "_fixture": "Snapshot probe docs.md publik api.universeai.id/v1/docs.md 30 Des 2026 ~14.15 WIB; GET /models butuh API key (401 tanpa key) sehingga bentuk disusun dari docs resmi yang dibuat otomatis dari daftar model aktif."
+}

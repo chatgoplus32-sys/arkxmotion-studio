@@ -25,6 +25,12 @@ import {
   PROVIDER_IDS,
   type ProviderId,
 } from '../lib/providerPricing.js'
+import {
+  approveHeldUniverseAiPrice,
+  getUniverseAiPriceSyncStatus,
+  rejectHeldUniverseAiPrice,
+  runUniverseAiPriceSync,
+} from '../lib/universeaiPriceSync.js'
 import { ensureClipperTables } from '../lib/clipperDb.js'
 import { buildAdminFunnel, parseFunnelDays } from '../lib/adminFunnel.js'
 import {
@@ -2682,6 +2688,41 @@ router.post('/provider-pricing/reset', authenticateToken, requireAdmin, (req: Au
     console.error('Reset provider pricing error:', error)
     res.status(500).json({ error: 'Internal server error' })
   }
+})
+
+// ─── Sinkronisasi harga ARKX Studio (UniverseAI) ────────────────────────────
+// Status snapshot/antrean harga yang ditahan pengaman + approve/reject.
+// Mode sinkron diatur env UNIVERSEAI_PRICE_SYNC_MODE (off|observe|apply).
+
+router.get('/universeai-price-sync', authenticateToken, requireAdmin, (_req: AuthRequest, res: Response) => {
+  try {
+    res.json({ ok: true, ...getUniverseAiPriceSyncStatus() })
+  } catch (error) {
+    console.error('Get universeai price sync error:', error)
+    res.status(500).json({ error: 'Internal server error' })
+  }
+})
+
+router.post('/universeai-price-sync/run', authenticateToken, requireAdmin, async (_req: AuthRequest, res: Response) => {
+  try {
+    const result = await runUniverseAiPriceSync()
+    res.json({ ok: result.ok, result, ...getUniverseAiPriceSyncStatus() })
+  } catch (error) {
+    console.error('Run universeai price sync error:', error)
+    res.status(500).json({ error: 'Internal server error' })
+  }
+})
+
+router.post('/universeai-price-sync/approve', authenticateToken, requireAdmin, (req: AuthRequest, res: Response) => {
+  const combo = String((req.body || {}).combo || '')
+  if (!approveHeldUniverseAiPrice(combo)) return res.status(404).json({ error: 'Combo tidak ada di antrean' })
+  res.json({ ok: true, ...getUniverseAiPriceSyncStatus() })
+})
+
+router.post('/universeai-price-sync/reject', authenticateToken, requireAdmin, (req: AuthRequest, res: Response) => {
+  const combo = String((req.body || {}).combo || '')
+  if (!rejectHeldUniverseAiPrice(combo)) return res.status(404).json({ error: 'Combo tidak ada di antrean' })
+  res.json({ ok: true, ...getUniverseAiPriceSyncStatus() })
 })
 
 export default router
