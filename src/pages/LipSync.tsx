@@ -16,6 +16,12 @@ import {
   deteksiDurasiMedia, type MullerModel,
 } from '@/lib/muller'
 import { Sparkles, Loader2, Download, Video, Music, AlertTriangle, RefreshCw } from 'lucide-react'
+import {
+  buildUniverseAiPayload, formatUniverseAiRupiah, getUniverseAiParsed, pollUniverseAiStatus,
+  submitUniverseAiGeneration, universeAiComboPrice, UniverseAiJobFailed, UniverseAiSubmitError,
+} from '@/lib/universeai'
+import { chargeUniverseAiWallet, fetchUniverseAiWallet, refundUniverseAiWallet } from '@/lib/universeaiWallet'
+import { useProviderPricing } from '@/lib/effectivePricing'
 
 interface TaskState {
   id: string
@@ -29,6 +35,11 @@ interface TaskState {
 
 export default function LipSyncPage() {
   const token = useAuthStore((s) => s.token)
+  useProviderPricing() // harga efektif LipSync V2 mengikuti sinkron API
+  const [providerTab, setProviderTab] = useState<'muller' | 'universeai'>('muller')
+  const [uaSaldo, setUaSaldo] = useState<number | null>(null)
+  const uaParsed = getUniverseAiParsed('ua:lipsync_v2:lipsync')
+  const uaPrice = universeAiComboPrice('lipsync_v2', 'lipsync', 'Ikut audio (maks 30 detik)', '1080p') ?? 5400
   const [catalog, setCatalog] = useState<MullerModel[]>([])
   const [catalogLoading, setCatalogLoading] = useState(false)
   const [catalogError, setCatalogError] = useState<string | null>(null)
@@ -71,6 +82,7 @@ export default function LipSyncPage() {
   useEffect(() => {
     if (!token) return
     void mullerWallet(token).then((w) => setSaldo(Number(w.balance) || 0)).catch(() => setSaldo(null))
+    void fetchUniverseAiWallet(token).then((w) => setUaSaldo(w?.balance ?? null)).catch(() => setUaSaldo(null))
   }, [token])
 
   // Ganti model: mode/aspek ikut default katalog, media dikosongkan.
@@ -104,6 +116,53 @@ export default function LipSyncPage() {
     // Durasi terbaca otomatis dari file — tarif per detik tidak perlu diketik.
     const d = await deteksiDurasiMedia(file)
     if (d != null && Number.isFinite(d)) setAudioDetik(String(Math.floor(d)))
+  }
+
+  const mulaiUniverseAi = async () => {
+    if (!token || busy || !uaParsed) return
+    if (!foto) { setError('Upload foto wajah dulu.'); return }
+    if (!audio) { setError('Upload audio (suara/nyanyian) dulu.'); return }
+    if (detik > 30) { setError('Audio maksimal 30 detik untuk LipSync V2.'); return }
+    setBusy(true)
+    setError(null)
+    setTask(null)
+    let batchId: string | null = null
+    try {
+      const upFoto = await uploadBlobToCdn(foto.file, foto.file.name)
+      if (!upFoto?.ok || !upFoto.url) throw new Error(upFoto?.error || 'Upload foto gagal')
+      const upAudio = await uploadBlobToCdn(audio.file, audio.file.name)
+      if (!upAudio?.ok || !upAudio.url) throw new Error(upAudio?.error || 'Upload audio gagal')
+      const built = buildUniverseAiPayload(uaParsed, {
+        prompt: prompt.trim() || undefined,
+        imageUrls: [upFoto.url],
+        audioUrl: upAudio.url,
+        aspectRatio: aspect || undefined,
+      })
+      const charge = await chargeUniverseAiWallet(token, built.comboKey, 1, undefined, built.price)
+      batchId = charge.batchId
+      setUaSaldo(charge.balance)
+      setDipotong(charge.deducted)
+      const submitted = await submitUniverseAiGeneration(built.payload, charge.usageId ?? null)
+      setTask({ id: submitted.taskId, status: 'processing', cost: charge.deducted })
+      const { url } = await pollUniverseAiStatus(submitted.taskId, {
+        onStatus: (text) => setTask((t) => (t ? { ...t, progress: text } : t)),
+      })
+      setTask({ id: submitted.taskId, status: 'success', url, cost: charge.deducted })
+      addResult({
+        id: `lipsync-universeai-${submitted.taskId}`, url, prompt: prompt.trim() || '(lip sync)',
+        date: new Date().toISOString(), page: 'lip-sync', provider: 'universeai', model: 'LipSync V2 (ARKX Studio)',
+      }, { notify: false })
+      persistResultToR2(`lipsync-universeai-${submitted.taskId}`, url)
+    } catch (e: any) {
+      if (batchId && (e instanceof UniverseAiJobFailed || (e instanceof UniverseAiSubmitError && e.beforeTask))) {
+        const refunded = await refundUniverseAiWallet(token, { batch_id: batchId })
+        if (refunded != null) setUaSaldo(refunded)
+      }
+      setTask((t) => (t ? { ...t, status: 'failed', error: e?.message || 'Gagal' } : { id: '-', status: 'failed', error: e?.message || 'Gagal' }))
+      setError(e?.message || 'Gagal membuat lip sync')
+    } finally {
+      setBusy(false)
+    }
   }
 
   const mulai = async () => {
@@ -179,12 +238,80 @@ export default function LipSyncPage() {
 
   return (
     <PageContent>
-      <PageHeader eyebrow="ARKX PROVIDER" title="Lip Sync" highlight="ARKX Muller"
-        desc="Upload foto wajah dan audio — gerak bibir disinkronkan ke suara oleh model lip-sync ARKX Muller. Saldo dipotong per detik audio sebesar harga live Muller." />
+      <PageHeader eyebrow="ARKX PROVIDER" title="Lip Sync" highlight={providerTab === 'universeai' ? 'ARKX Studio' : 'ARKX Muller'}
+        desc="Upload foto wajah dan audio — gerak bibir disinkronkan ke suara. Pilih provider: ARKX Muller (per detik audio) atau ARKX Studio LipSync V2 (flat per generate, maks 30 detik)." />
 
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-12">
         <div className="space-y-4 xl:col-span-5">
           <Section title="Foto & audio" icon={<Sparkles className="h-4 w-4" />}>
+            <div className="mb-3 grid grid-cols-2 gap-2">
+              {([['muller', 'ARKX Muller'], ['universeai', 'ARKX Studio']] as const).map(([id, label]) => (
+                <button key={id} type="button" disabled={busy} onClick={() => { setProviderTab(id); setError(null) }}
+                  className={`rounded-xl border px-3 py-2 text-sm font-semibold transition ${providerTab === id ? 'border-primary bg-primary/10 text-primary' : 'border-border text-muted-foreground hover:border-primary/50'}`}>
+                  {label}
+                </button>
+              ))}
+            </div>
+            {providerTab === 'universeai' ? (
+              <>
+                <div className="mb-3 flex items-center justify-between rounded-xl border border-border bg-surface/50 p-3 text-sm">
+                  <span className="text-muted-foreground">Saldo ARKX Studio <Link to="/topup/universeai" className="ml-1 font-semibold text-primary hover:underline">Top Up</Link></span>
+                  <span className="text-right">
+                    <span className="block font-black tabular-nums">{uaSaldo == null ? '—' : formatUniverseAiRupiah(uaSaldo)}</span>
+                    <span className="block text-[10px] font-medium text-muted-foreground">LipSync V2 1080p · {formatUniverseAiRupiah(uaPrice)}/generate · maks 30 dtk</span>
+                  </span>
+                </div>
+                <Label htmlFor="lipsync-ua-aspect">Aspek Rasio</Label>
+                <Select id="lipsync-ua-aspect" className="mt-1.5" value={aspect || '9:16'} onChange={(e) => setAspect(e.target.value)} options={[{ value: '9:16', label: '9:16' }, { value: '16:9', label: '16:9' }]} disabled={busy} />
+                <div className="mt-4">
+                  <Label className="flex items-center gap-1.5"><Video className="h-3.5 w-3.5" /> Foto wajah (wajib)</Label>
+                  {foto ? (
+                    <div className="relative mt-1.5 max-w-[240px] overflow-hidden rounded-xl border border-border">
+                      <img src={foto.url} alt="Foto wajah" className="w-full" />
+                      <div className="flex items-center gap-2 p-2 text-[11px] text-muted-foreground">
+                        <span className="flex-1 truncate">{foto.file.name}</span>
+                        <button type="button" onClick={() => setFoto(null)} className="font-semibold text-destructive hover:underline" disabled={busy}>Hapus</button>
+                      </div>
+                    </div>
+                  ) : (
+                    <label className="mt-1.5 grid cursor-pointer place-items-center rounded-xl border border-dashed border-border/80 bg-card/30 px-4 py-6 text-center transition hover:border-primary/60">
+                      <div><div className="text-2xl">🖼️</div><div className="mt-1 text-sm">Tap untuk upload foto wajah</div></div>
+                      <input type="file" accept="image/*" hidden onChange={(e) => { void pilihFoto(e.target.files?.[0]); e.target.value = '' }} />
+                    </label>
+                  )}
+                </div>
+                <div className="mt-4">
+                  <Label className="flex items-center gap-1.5"><Music className="h-3.5 w-3.5" /> Audio (wajib) — maks 30 detik</Label>
+                  {audio ? (
+                    <div className="mt-1.5 rounded-xl border border-border bg-card/40 px-3 py-2.5">
+                      <div className="flex items-center gap-2 text-[11px] text-muted-foreground">
+                        <span className="flex-1 truncate">{audio.file.name}</span>
+                        <button type="button" onClick={() => { setAudio(null); setAudioDetik('') }} className="font-semibold text-destructive hover:underline" disabled={busy}>Hapus</button>
+                      </div>
+                      <audio src={audio.url} controls className="mt-1.5 w-full" />
+                    </div>
+                  ) : (
+                    <label className="mt-1.5 grid cursor-pointer place-items-center rounded-xl border border-dashed border-border/80 bg-card/30 px-4 py-6 text-center transition hover:border-primary/60">
+                      <div><div className="text-2xl">🎵</div><div className="mt-1 text-sm">Tap untuk upload audio</div></div>
+                      <input type="file" accept="audio/*" hidden onChange={(e) => { void pilihAudio(e.target.files?.[0]); e.target.value = '' }} />
+                    </label>
+                  )}
+                </div>
+                <div className="mt-3">
+                  <Label htmlFor="lipsync-ua-prompt">Prompt (opsional)</Label>
+                  <Textarea id="lipsync-ua-prompt" className="mt-1.5" rows={2} value={prompt} onChange={(e) => setPrompt(e.target.value)} placeholder="Catatan tambahan untuk model (bila perlu)" disabled={busy} />
+                </div>
+                {error && (
+                  <div className="mt-3 flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+                    <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" /> <span>{error}</span>
+                  </div>
+                )}
+                <Button className="mt-4 w-full" onClick={() => void mulaiUniverseAi()} disabled={busy} loading={busy}>
+                  {busy ? 'Memproses di ARKX Studio…' : `Generate Lip Sync · ${formatUniverseAiRupiah(uaPrice)}`}
+                </Button>
+              </>
+            ) : (
+            <>
             <div className="mb-3 flex items-center justify-between rounded-xl border border-border bg-surface/50 p-3 text-sm">
               <span className="text-muted-foreground">Saldo Muller (Kredit) <Link to="/topup/muller" className="ml-1 font-semibold text-primary hover:underline">Top Up</Link></span>
               <span className="text-right">
@@ -305,6 +432,8 @@ export default function LipSyncPage() {
                   {busy ? 'Memproses di ARKX Muller…' : 'Generate Lip Sync'}
                 </Button>
               </>
+            )}
+            </>
             )}
           </Section>
         </div>

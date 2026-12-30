@@ -1087,6 +1087,21 @@ db.exec(`
   )
 `)
 
+// Riwayat sinkronisasi harga ARKX Studio (server/lib/universeaiPriceSync.ts):
+// setiap perubahan harga combo yang diterapkan/ditahan/diamati tercatat di
+// sini. Snapshot aktifnya sendiri hidup di app_settings.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS universeai_price_history (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    combo TEXT NOT NULL,
+    old_price INTEGER,
+    new_price INTEGER,
+    action TEXT NOT NULL,
+    reason TEXT NOT NULL DEFAULT '',
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+  )
+`)
+
 // ─── Tiket pembayaran relay ARKX SV labs ─────────────────────────────────────────
 // Relay menyuntikkan kunci server, jadi ia harus bisa membuktikan bahwa job
 // ini sudah dibayar lewat /deduct. `max_jobs`/`used_jobs` membatasi jumlah job

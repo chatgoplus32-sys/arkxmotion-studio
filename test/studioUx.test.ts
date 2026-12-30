@@ -2,7 +2,7 @@
 // Ritme Citra: pilih model AI → cara pakai/mode → ukuran/durasi/resolusi
 // → lampirkan → prompt → periksa & buat. Provider lain (Nxbot, SV labs,
 // PSbot, Drghi, Muller), jalur ARKXVids Premium, backend/billing/tarif
-// tidak diganggu. Yang dikunci: 33 model (83 entri model×mode katalog
+// tidak diganggu. Yang dikunci: 37 model (96 entri model×mode katalog
 // halaman) berkelompok keluarga + filter kemampuan, harga kartu/combo =
 // tarif spec yang ditagih wallet (termasuk per-detik HappyWAN dan edit
 // 2× durasi sumber), aturan lampiran/mode cermin buildUniverseAiPayload,
@@ -42,10 +42,10 @@ import {
 const PAGE = readFileSync(new URL('../src/pages/ImageToVideo.tsx', import.meta.url), 'utf8')
 const metaOf = (apiModel: string, mode: string) => studioMetaOfValue(studioValueFor(apiModel, mode))!
 
-test('katalog Studio: 33 model, 83 entri model×mode sama persis katalog halaman', () => {
+test('katalog Studio: 37 model, 96 entri model×mode sama persis katalog halaman', () => {
   const catalog = studioCatalog()
-  assert.equal(catalog.length, 33)
-  assert.equal(PROVIDER_MODELS.universeai.length, 83)
+  assert.equal(catalog.length, 37)
+  assert.equal(PROVIDER_MODELS.universeai.length, 96)
   // Setiap entri katalog halaman terwakili tepat satu model+mode di panel,
   // dan sebaliknya — tidak ada model hilang/bertambah diam-diam.
   const dariPanel = catalog.flatMap((m) => m.modes.map((md) => studioValueFor(m.apiModel, md.value))).sort()
@@ -54,7 +54,7 @@ test('katalog Studio: 33 model, 83 entri model×mode sama persis katalog halaman
   // (Kling 4.5 masuk sini), Lainnya 6 (PixVerse V7 keluarga baru).
   assert.deepEqual(
     STUDIO_GROUPS.map((g) => studioModelsInGroup(g.id).length),
-    [9, 7, 7, 4, 6],
+    [11, 7, 8, 4, 7],
   )
   // Nama tampil tidak ada yang sama persis.
   const labels = catalog.map((m) => m.label)
@@ -346,7 +346,7 @@ test('segel sumber: ritme Studio berurutan, grid lama + provider lain + Premium 
   assert.match(PAGE, /\{isStudioUx && stMeta && stLimits && stCombo && \(/)
   assert.match(PAGE, /\{!isOmniNxbot && !isSvLabs && !isPsbot && !isDrghiUx && !isStudioUx && !isMullerUx && !isSd25Premium && \(/)
   // Kartu layanan + panel saldo jujur, top up rute yang ada.
-  assert.ok(PAGE.includes('33 model AI · <b className="text-foreground">mulai Rp180</b>/video'))
+  assert.ok(PAGE.includes('37 model AI · <b className="text-foreground">mulai Rp180</b>/video'))
   assert.ok(PAGE.includes('href="/topup/universeai"'))
   assert.ok(PAGE.includes('Top Up Saldo ARKX Studio →'))
   // Validasi panel dipakai validateGenerate sebelum charge; builder tetap gerbang.

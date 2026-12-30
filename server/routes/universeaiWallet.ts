@@ -8,6 +8,7 @@ import {
 } from '../../shared/pricing.js'
 import { parseUniverseAiComboKey } from '../../shared/universeaiSpec.js'
 import { providerUnitCharge } from '../lib/providerPricing.js'
+import { isUniverseAiComboDisabled } from '../lib/universeaiPriceSync.js'
 import { keyEligibility } from '../lib/providerMasterKey.js'
 import { logPaymentVerify, nextUniqueCode } from '../lib/qrisPayment.js'
 import { canClientRefund } from '../lib/refundGuard.js'
@@ -96,8 +97,23 @@ router.post('/deduct', authenticateToken, (req: AuthRequest, res: Response) => {
     if (!parseUniverseAiComboKey(model)) {
       return res.status(400).json({ error: 'Combo model ARKX Studio tidak tersedia' })
     }
+    if (isUniverseAiComboDisabled(model)) {
+      return res.status(409).json({ error: 'Model ARKX Studio ini sedang maintenance di provider', code: 'MODEL_DISABLED' })
+    }
     const units = Math.max(1, Math.min(50, Math.floor(Number(req.body?.quantity) || 1)))
-    const cost = providerUnitCharge('universeai', model) * units
+    const unitPrice = providerUnitCharge('universeai', model)
+    // Harga bisa berubah oleh sinkronisasi API di antara tampil dan klik:
+    // klien yang mengirim harga yang dilihatnya dilindungi dari potongan
+    // diam-diam dengan angka lain.
+    const expected = req.body?.expected_unit_price
+    if (expected != null && Number(expected) !== unitPrice) {
+      return res.status(409).json({
+        error: 'Harga model berubah, periksa harga terbaru lalu coba lagi',
+        code: 'PRICE_CHANGED',
+        unit_price: unitPrice,
+      })
+    }
+    const cost = unitPrice * units
     ensureBalance(walletUserId)
     const deducted = db.prepare(
       'UPDATE universeai_balance SET balance = balance - ?, updated_at = CURRENT_TIMESTAMP WHERE user_id = ? AND balance >= ?',

@@ -127,6 +127,7 @@ export function buildPublicPricing() {
         presets: [...UNIVERSEAI_TOPUP_PRESETS],
         price_range: rentang([universeai.default ?? 1, ...Object.values(universeai.catalog)]),
         models: { ...universeai.catalog },
+        disabled: universeai.disabled || [],
       },
       kie: {
         name: 'Kie AI',

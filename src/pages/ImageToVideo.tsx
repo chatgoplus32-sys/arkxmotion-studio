@@ -69,7 +69,7 @@ import {
 } from '@/lib/mullerUx'
 import { useCreatepulsePricing, cpModelPrice } from '@/lib/createpulsePricing'
 import { isServerKey } from '@/lib/providerServerKey'
-import { useProviderPricing, overrideFor } from '@/lib/effectivePricing'
+import { useProviderPricing, overrideFor, isUniverseAiComboDisabledClient, universeAiEffectivePrice } from '@/lib/effectivePricing'
 import { formatRp } from '@/lib/payment'
 import { useRunninghubPricing, rhModelPrice } from '@/lib/runninghubPricing'
 import { runNexabotJobWithSessionFallback } from './image-to-video/nexabotSessionFallback'
@@ -127,7 +127,7 @@ const I2V_PROVIDER_HINTS: Partial<Record<ProviderId, { tagline: string; recommen
   seavi: { tagline: 'Banyak model populer (Kling, Seedance, Wan) — bayar pakai token, 1–2 token per video.' },
   posbot: { tagline: 'Banyak pilihan model (Grok, Seedance, Wan, Kling, Omni Flash) — bayar saldo Rupiah per video, harga jelas di tiap model.' },
   dirghi: { tagline: 'MiniMax H3 5 cara pakai, LipSync, dan R2V Kling/Wan — bayar saldo Rupiah per video, harga jelas di tiap model.' },
-  universeai: { tagline: '33 model (Seedance, HappyWAN, Wan, Kling, PixVerse, OmniFlash) — bayar saldo Rupiah, harga persis tampil sebelum generate.' },
+  universeai: { tagline: '37 model (Seedance, HappyWAN, Wan, Kling, PixVerse, OmniFlash) — bayar saldo Rupiah, harga persis tampil sebelum generate.' },
   muller: { tagline: 'Katalog model video live dari Muller — bayar saldo Rupiah, harga terlihat di tiap model sebelum generate.' },
 }
 
@@ -668,6 +668,14 @@ export default function ImageToVideoPage() {
         .sort((a, b) => a.familyLabel.localeCompare(b.familyLabel) || a.label.localeCompare(b.label))
     }
     const base = PROVIDER_MODELS[provider] || []
+    if (provider === 'universeai') {
+      // Harga mulai efektif sinkron API; model maintenance disembunyikan.
+      return base.flatMap((m) => {
+        const meta = studioCatalog().find((x) => x.apiModel === m.apiModel)
+        if (!meta) return []
+        return [{ ...m, cr: meta.minPrice }]
+      })
+    }
     if (provider !== 'posbot' && provider !== 'seavi' && provider !== 'dirghi') return base
     return base.map((m) => {
       const id = m.apiModel || m.value.split(':')[1] || m.value
@@ -862,8 +870,33 @@ export default function ImageToVideoPage() {
       const dariSpec = seaviDurationOptions(seaviSpec)
       if (dariSpec.length > 0) opts = dariSpec
     }
+    if (provider === 'universeai') {
+      // Label opsi durasi/resolusi mengikuti harga efektif sinkron API.
+      const parsed = studioMetaOfValue(model)
+      if (parsed) {
+        opts = opts.flatMap((q) => {
+          if (q.value.startsWith('edit|')) {
+            const res = q.resolution || ''
+            const combos = parsed.meta.spec.prices.filter((c) => c.mode === parsed.mode.value && c.resolution === res
+              && !isUniverseAiComboDisabledClient(`${parsed.meta.apiModel}|${c.mode}|${c.duration}|${c.resolution}`))
+            if (!combos.length) return []
+            const minPrice = Math.min(...combos.map((c) => universeAiEffectivePrice(`${parsed.meta.apiModel}|${c.mode}|${c.duration}|${c.resolution}`, c.price)))
+            return [{ ...q, cr: minPrice, label: `Sesuai video sumber (2×) · ${res} · mulai Rp${minPrice.toLocaleString('id-ID')}` }]
+          }
+          const [duration, resolution] = q.value.split('|')
+          const comboKey = `${parsed.meta.apiModel}|${parsed.mode.value}|${duration}|${resolution}`
+          if (isUniverseAiComboDisabledClient(comboKey)) return []
+          const base = parsed.meta.spec.prices.find((c) => c.mode === parsed.mode.value && c.duration === duration && c.resolution === resolution)
+          if (!base) return [q]
+          const price = universeAiEffectivePrice(comboKey, base.price)
+          return [{ ...q, cr: price, label: `${duration} · ${resolution} · Rp ${price.toLocaleString('id-ID')}` }]
+        })
+      }
+    }
     return opts
-  }, [provider, model, ratio, hasImgFile, seaviSpec])
+    // priceTick: label harga dihitung ulang begitu harga efektif masuk
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [provider, model, ratio, hasImgFile, seaviSpec, priceTick])
   const currentQuality = qualityOptions.find((q) => q.value === quality) || qualityOptions[0]
   // ── ARKX SV labs (jalur Biasa) ─────────────────────────────────────
   // Ritme: pilih model AI → kebutuhan model → ukuran/durasi →
@@ -5674,7 +5707,7 @@ export default function ImageToVideoPage() {
                     ) : pid === 'dirghi' ? (
                       <>6 model AI · <b className="text-foreground">Rp1.000–3.000</b>/video</>
                     ) : pid === 'universeai' ? (
-                      <>33 model AI · <b className="text-foreground">mulai Rp180</b>/video</>
+                      <>37 model AI · <b className="text-foreground">mulai Rp180</b>/video</>
                     ) : pid === 'muller' ? (
                       mullerCatalog.length > 0 ? (
                         <>{mullerCatalog.length} model AI katalog live{muKatalogMinPrice > 0 ? <> · <b className="text-foreground">mulai {formatRp(muKatalogMinPrice)}</b>/video</> : <> · <b className="text-foreground">saldo Rupiah</b>/video</>}</>
@@ -5928,7 +5961,7 @@ export default function ImageToVideoPage() {
               )}
             </div>
             <div className="grid grid-cols-2 gap-2 text-[11px] text-muted-foreground">
-              <div>33 model AI · <b className="text-foreground">mulai Rp180 per generate</b> (harga persis tiap model/durasi/resolusi tertera di langkah 3–5, totalnya di langkah 8)</div>
+              <div>37 model AI · <b className="text-foreground">mulai Rp180 per generate</b> (harga persis tiap model/durasi/resolusi tertera di langkah 3–5, totalnya di langkah 8)</div>
               {user?.role !== 'admin' && <div>Generate gagal: <b className="text-success">saldo kembali otomatis</b></div>}
             </div>
             {user?.role !== 'admin' && authToken && stSaldoKurang && (
@@ -8039,7 +8072,7 @@ export default function ImageToVideoPage() {
         <div id="studio-ux" className="space-y-4">
           <Section
             title="3 · Pilih Model AI"
-            sub="Ketuk satu kartu model. 33 model dikelompokkan per keluarga; harga di kartu adalah harga mulai model itu — harga persisnya mengikuti cara pakai, durasi, dan resolusi yang kamu pilih, dan totalnya selalu tampil sebelum generate."
+            sub="Ketuk satu kartu model. 37 model dikelompokkan per keluarga; harga di kartu adalah harga mulai model itu — harga persisnya mengikuti cara pakai, durasi, dan resolusi yang kamu pilih, dan totalnya selalu tampil sebelum generate."
           >
             <div className="mb-3">
               <Label>Cari model</Label>
@@ -8131,7 +8164,7 @@ export default function ImageToVideoPage() {
               return !q.split(/\s+/).every((w) => hay.includes(w))
             })) && (
               <p className="rounded-xl border border-dashed border-border/60 bg-card/20 px-4 py-5 text-center text-sm text-muted-foreground">
-                Tidak ada model yang cocok. Hapus kata pencarian / ganti saringannya untuk melihat semua 33 model.
+                Tidak ada model yang cocok. Hapus kata pencarian / ganti saringannya untuk melihat semua 37 model.
               </p>
             )}
           </Section>

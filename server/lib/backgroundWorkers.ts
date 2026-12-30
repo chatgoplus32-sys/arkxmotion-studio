@@ -35,6 +35,7 @@ import { startStuckChargeSweeper } from './stuckChargeSweeper.js'
 import { startMaamScheduler } from './maamScheduler.js'
 import { refreshStaleKieTokens, kiePoolRetireLowCredit } from './kiePool.js'
 import { alertError } from './alerts.js'
+import { startUniverseAiPriceSyncWorker } from './universeaiPriceSync.js'
 import {
   UPLOAD_DIR,
   UPLOAD_RETENTION_DAYS,
@@ -81,6 +82,10 @@ export function startBackgroundWorkers(): void {
     jalankanRetention()
     setInterval(jalankanRetention, 6 * 60 * 60 * 1000).unref()
   }
+
+  // Sinkronisasi harga ARKX Studio dari API UniverseAI (15 menit).
+  // No-op selama UNIVERSEAI_PRICE_SYNC_MODE=off (default).
+  startUniverseAiPriceSyncWorker()
 
   // Token pool Kie yang kehabisan kredit diprobe berkala (maks 2 tiap 10
   // menit): begitu operator top up, token otomatis aktif lagi tanpa

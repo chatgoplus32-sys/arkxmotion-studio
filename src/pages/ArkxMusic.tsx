@@ -17,12 +17,13 @@ import { logGenerationStart, logGenerationComplete, logGenerationFailed } from '
 import { addResult, startGenerationTask, removeActiveTask } from '@/lib/backgroundTasks'
 import { usePageActive } from '@/hooks/usePageActive'
 import MullerMusicSection from '@/pages/arkx-music/MullerMusicSection'
+import { useProviderPricing } from '@/lib/effectivePricing'
 
 // Menu musik per provider dalam satu halaman: tab ARKX Studio (UniverseAI:
 // Suno v6 Studio/Mini/Wild dan Nonax Cover) dan tab ARKX Muller (Lyria,
 // harga per lagu dari katalog live Muller). Wallet tiap tab terpisah dan
 // dilabeli jelas supaya member tidak salah saldo.
-const UA_MODELS = universeAiCatalogEntriesByKind('audio')
+const UA_MODELS_AWAL = universeAiCatalogEntriesByKind('audio')
 
 interface HistoryItem {
   time: string
@@ -42,7 +43,9 @@ export default function ArkxMusicPage() {
   const { token: authToken, user } = useAuthStore()
   const [providerTab, setProviderTab] = useState<'studio' | 'muller'>('studio')
 
-  const [uaModel, setUaModel] = useState(UA_MODELS[0]?.value ?? '')
+  useProviderPricing() // harga efektif sinkron API; katalog dihitung ulang tiap render
+  const UA_MODELS = universeAiCatalogEntriesByKind('audio')
+  const [uaModel, setUaModel] = useState(UA_MODELS_AWAL[0]?.value ?? '')
   const [prompt, setPrompt] = useState('')
   const [lyrics, setLyrics] = useState('')
   const [instrumental, setInstrumental] = useState(false)

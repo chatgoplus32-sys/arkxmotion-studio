@@ -22,7 +22,7 @@ import { patchMp4DurationTo3s } from '@/lib/motionMvhd'
 import { getSeaviSpec, generateWithSeavi, buildSeaviPayload } from '@/lib/seavi'
 import { fetchSeaviWallet, chargeSeaviWallet, refundSeaviWallet } from '@/lib/seaviWallet'
 import { getPosbotSpec, generateWithPosbot, buildPosbotPayload, formatPosbotRupiah } from '@/lib/posbot'
-import { useProviderPricing, overrideFor } from '@/lib/effectivePricing'
+import { useProviderPricing, overrideFor, isUniverseAiComboDisabledClient, universeAiEffectivePrice } from '@/lib/effectivePricing'
 import { submitWeavyMotion, pollWeavyMotion, isWeavyTokenError } from '@/lib/weavy'
 import { WEAVY_MOTION_MODELS, WEAVY_MOTION_PROMPT, weavyUpstreamModel } from '@/lib/weavyModels'
 import { AA2_MOTION_MODELS, aa2MotionCredits, aa2MotionPrompt } from '@/lib/aa2Motion'
@@ -36,7 +36,7 @@ import {
 } from '@/lib/universeai'
 import { fetchUniverseAiWallet, chargeUniverseAiWallet, refundUniverseAiWallet } from '@/lib/universeaiWallet'
 import { normalizeMullerModels, mullerKategori, mullerTersedia, mullerModeMeta, mullerModeOptions, mullerHargaMulai, mullerTaskId, mullerModels, mullerCreateTask, pollMullerTask, mullerDeduct, mullerRefund, mullerWallet, deteksiDurasiMedia, type MullerModel } from '@/lib/muller'
-import { UNIVERSEAI_MODELS, universeAiMotionCatalogEntries } from '../../shared/universeaiSpec'
+import { UNIVERSEAI_MODELS, universeAiComboKey, universeAiMotionCatalogEntries } from '../../shared/universeaiSpec'
 import { isServerKey } from '@/lib/providerServerKey'
 import { useLocalStorage } from '@/lib/useLocalStorage'
 import { precheckProviderBalance } from '@/lib/balancePrecheck'
@@ -277,6 +277,20 @@ function withEffectivePrices<M extends { key: string; cr: number }>(
   models: M[],
   kieModels?: Record<string, number>,
 ): M[] {
+  if (providerId === 'universeai') {
+    // Harga efektif sinkron API per combo; model yang semua combo-nya
+    // disabled (maintenance upstream) disembunyikan.
+    return models.flatMap((m) => {
+      const parsed = /^ua:([^:]+):(.+)$/.exec(m.key)
+      const spec = parsed ? UNIVERSEAI_MODELS[parsed[1]] : undefined
+      if (!parsed || !spec) return [m]
+      const combos = spec.prices.filter((c) => c.mode === parsed[2]
+        && !isUniverseAiComboDisabledClient(universeAiComboKey(spec.id, c.mode, c.duration, c.resolution)))
+      if (!combos.length) return []
+      const cr = Math.min(...combos.map((c) => universeAiEffectivePrice(universeAiComboKey(spec.id, c.mode, c.duration, c.resolution), c.price)))
+      return [{ ...m, cr }]
+    })
+  }
   if (providerId !== 'seavi' && providerId !== 'posbot' && providerId !== 'dirghi' && providerId !== 'kie') return models
   return models.map((m) => {
     const slug = m.key.split(':')[1] || ''

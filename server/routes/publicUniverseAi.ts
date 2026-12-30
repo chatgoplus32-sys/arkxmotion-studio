@@ -16,6 +16,7 @@ import {
   universeAiModeDurations,
 } from '../../shared/universeaiSpec.js'
 import { pickUniverseAiTaskIds } from '../../shared/universeaiTaskId.js'
+import { isUniverseAiComboDisabled } from '../lib/universeaiPriceSync.js'
 
 const router = Router()
 const UNIVERSEAI_UPSTREAM = (process.env.UNIVERSEAI_BASE || 'https://api.universeai.id/v1').replace(/\/+$/, '')
@@ -191,6 +192,9 @@ export function validateUniverseAiPayload(
       : combos.find((c) => c.duration === duration)?.resolution || spec.defaults.resolution)
   if (getUniverseAiPrice(apiModel, modeValue, duration, resolution) == null) {
     return { ok: false, error: `Kombinasi ${spec.name} ${modeSpec.label} ${duration} · ${resolution} tidak tersedia` }
+  }
+  if (isUniverseAiComboDisabled(universeAiComboKey(apiModel, modeValue, duration, resolution))) {
+    return { ok: false, error: `${spec.name} sedang maintenance di provider ARKX Studio` }
   }
 
   const aspectAutoOnly = (spec.aspects.length === 1 && spec.aspects[0] === 'auto') || modeSpec.aspectUsed === false

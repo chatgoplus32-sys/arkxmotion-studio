@@ -2624,6 +2624,8 @@ export default function AdminSystemSettings() {
   const [ppData, setPpData] = useState<Record<PpProviderId, PpEffective> | null>(null)
   const [ppForms, setPpForms] = useState<Record<PpProviderId, PpFormState>>(ppFormAwal)
   const [ppSaving, setPpSaving] = useState<PpProviderId[]>([])
+  const [uaSync, setUaSync] = useState<any>(null)
+  const [uaSyncBusy, setUaSyncBusy] = useState(false)
   const [ppResetting, setPpResetting] = useState<PpProviderId[]>([])
   const [ppLoadError, setPpLoadError] = useState<string | null>(null)
   // Antrean submit ARKX Nxbot (khusus admin): batas submit bersamaan per akun
@@ -2790,6 +2792,36 @@ export default function AdminSystemSettings() {
   }, [token])
 
   useEffect(() => { fetchProviderPricing() }, [fetchProviderPricing])
+
+  const fetchUaSync = useCallback(async () => {
+    if (!token) return
+    try {
+      const res = await fetch('/api/admin/universeai-price-sync', { headers: { Authorization: `Bearer ${token}` } })
+      if (res.ok) setUaSync(await res.json())
+    } catch { /* panel status saja */ }
+  }, [token])
+  useEffect(() => { fetchUaSync() }, [fetchUaSync])
+
+  const uaSyncAction = async (path: string, body?: Record<string, unknown>) => {
+    if (!token || uaSyncBusy) return
+    setUaSyncBusy(true)
+    try {
+      const res = await fetch(`/api/admin/universeai-price-sync/${path}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify(body || {}),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(data.error || 'Gagal')
+      setUaSync(data)
+      fetchProviderPricing()
+      addToast('Sinkron harga ARKX Studio diperbarui', 'success')
+    } catch (e: any) {
+      addToast(String(e?.message || e).slice(0, 160), 'error')
+    } finally {
+      setUaSyncBusy(false)
+    }
+  }
 
   const handleSavePp = async (provider: PpProviderId) => {
     if (ppSaving.includes(provider)) return
@@ -3486,6 +3518,50 @@ export default function AdminSystemSettings() {
               </button>
             </div>
           )}
+          {/* Sinkronisasi harga otomatis ARKX Studio dari API UniverseAI */}
+          <div className="mb-4 rounded-xl border border-border bg-card/40 p-4">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <div className="font-semibold text-sm">Sinkron Harga ARKX Studio</div>
+                <div className="text-[11px] text-muted-foreground">
+                  Mode: <b>{uaSync?.mode || 'off'}</b>
+                  {uaSync?.snapshot ? ` · snapshot ${uaSync.snapshot.combos} combo · ${uaSync.snapshot.fetched_at}` : ' · belum ada snapshot'}
+                  {uaSync?.state?.last_ok_at ? ` · fetch terakhir ${uaSync.state.last_ok_at}` : ''}
+                  {uaSync?.state?.last_diff ? ` · diff terakhir: ${uaSync.state.last_diff.changed} berubah, ${uaSync.state.last_diff.held} ditahan, cakupan ${(uaSync.state.last_diff.coverage * 100).toFixed(1)}%` : ''}
+                </div>
+                {uaSync?.state?.last_error && <div className="text-[11px] text-red-400">Error terakhir: {uaSync.state.last_error}</div>}
+                {uaSync?.state?.last_diff?.rejected && <div className="text-[11px] text-amber-400">{uaSync.state.last_diff.rejected}</div>}
+                {uaSync?.snapshot?.disabled_models?.length > 0 && (
+                  <div className="text-[11px] text-amber-400">Model nonaktif (maintenance/absen): {uaSync.snapshot.disabled_models.join(', ')}</div>
+                )}
+                {uaSync?.state?.last_diff?.unknown_models?.length > 0 && (
+                  <div className="text-[11px] text-muted-foreground">Model API belum dikenal katalog: {uaSync.state.last_diff.unknown_models.join(', ')}</div>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => uaSyncAction('run')}
+                disabled={uaSyncBusy}
+                className="shrink-0 rounded-lg border border-border px-2.5 py-1.5 text-[11px] font-medium transition hover:bg-accent disabled:opacity-50"
+              >
+                {uaSyncBusy ? 'Memproses…' : 'Sinkron sekarang'}
+              </button>
+            </div>
+            {(uaSync?.state?.held || []).length > 0 && (
+              <div className="mt-3 space-y-1.5">
+                <div className="text-[11px] font-medium">Antrean harga ditahan pengaman</div>
+                {uaSync.state.held.slice(0, 30).map((h: any) => (
+                  <div key={h.combo} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/60 px-2.5 py-1.5 text-[11px]">
+                    <span className="min-w-0 break-all">{h.combo} · Rp{h.old_price.toLocaleString('id-ID')} → Rp{h.new_price.toLocaleString('id-ID')} · {h.reason}</span>
+                    <span className="flex gap-1.5">
+                      <button type="button" disabled={uaSyncBusy} onClick={() => uaSyncAction('approve', { combo: h.combo })} className="rounded-md border border-emerald-500/40 px-2 py-1 text-emerald-400 hover:bg-emerald-500/10 disabled:opacity-50">Setujui</button>
+                      <button type="button" disabled={uaSyncBusy} onClick={() => uaSyncAction('reject', { combo: h.combo })} className="rounded-md border border-red-500/40 px-2 py-1 text-red-400 hover:bg-red-500/10 disabled:opacity-50">Tolak</button>
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
           <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
             {PP_PROVIDERS.map((meta) => {
               const eff = ppData?.[meta.id]

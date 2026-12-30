@@ -2,10 +2,13 @@
 // key; relay /api/public/universeai injects it after wallet charge ticket
 // checks (pola yang sama dengan ARKX Drghi di src/lib/dirghi.ts).
 import { relayAuthHeaders, SERVER_KEY } from './providerServerKey.js'
+import { isUniverseAiComboDisabledClient, universeAiEffectivePrice } from './effectivePricing.js'
 import { pickUniverseAiTaskIds } from '../../shared/universeaiTaskId.js'
 import {
   UNIVERSEAI_MODELS,
   getUniverseAiPrice,
+  universeAiCatalogEntriesByKind as specCatalogEntriesByKind,
+  type UniverseAiCatalogEntry,
   parseUniverseAiModelValue,
   universeAiComboKey,
   universeAiModeDurations,
@@ -132,10 +135,11 @@ export function buildUniverseAiPayload(parsed: UniverseAiParsed, input: Universe
   if (style) payload.style = style
   if (spec.sendDuration && combo.duration) payload.duration = combo.duration
 
+  const comboKey = universeAiComboKey(spec.id, mode.value, combo.duration, combo.resolution)
   return {
     payload,
-    comboKey: universeAiComboKey(spec.id, mode.value, combo.duration, combo.resolution),
-    price: combo.price,
+    comboKey,
+    price: universeAiEffectivePrice(comboKey, combo.price),
   }
 }
 
@@ -145,11 +149,27 @@ export function formatUniverseAiRupiah(value: number): string {
 
 /** Harga combo persis (untuk tampilan sebelum generate). */
 export function universeAiComboPrice(apiModel: string, mode: string, duration: string, resolution: string): number | null {
-  return getUniverseAiPrice(apiModel, mode, duration, resolution)
+  const base = getUniverseAiPrice(apiModel, mode, duration, resolution)
+  if (base == null) return null
+  return universeAiEffectivePrice(universeAiComboKey(apiModel, mode, duration, resolution), base)
 }
 
 export { UNIVERSEAI_MODELS }
-export { universeAiCatalogEntriesByKind } from '../../shared/universeaiSpec.js'
+
+/**
+ * Entri katalog dengan harga efektif sinkron API + combo disabled dibuang.
+ * Entri yang semua combo-nya disabled tidak tampil sama sekali.
+ */
+export function universeAiCatalogEntriesByKind(kind: 'video' | 'image' | 'audio'): UniverseAiCatalogEntry[] {
+  return specCatalogEntriesByKind(kind)
+    .map((e) => {
+      const combos = e.combos
+        .filter((c) => !isUniverseAiComboDisabledClient(universeAiComboKey(e.apiModel, c.mode, c.duration, c.resolution)))
+        .map((c) => ({ ...c, price: universeAiEffectivePrice(universeAiComboKey(e.apiModel, c.mode, c.duration, c.resolution), c.price) }))
+      return { ...e, combos, minPrice: combos.length ? Math.min(...combos.map((c) => c.price)) : e.minPrice }
+    })
+    .filter((e) => e.combos.length > 0)
+}
 
 export interface UniverseAiBalance {
   ok: boolean

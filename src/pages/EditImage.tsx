@@ -19,7 +19,7 @@ import { KIE_IMAGE_MODELS, KIE_IMAGE_ASPECTS, KIE_IMAGE_QUALITIES, KIE_IMAGE_FOR
 import { formatRp } from '@/lib/payment'
 import {
   buildUniverseAiPayload, getUniverseAiParsed, submitUniverseAiGeneration, pollUniverseAiStatus,
-  UniverseAiJobFailed, UniverseAiSubmitError, formatUniverseAiRupiah, universeAiCatalogEntriesByKind,
+  UniverseAiJobFailed, UniverseAiSubmitError, formatUniverseAiRupiah, universeAiCatalogEntriesByKind, universeAiComboPrice,
 } from '@/lib/universeai'
 import { fetchUniverseAiWallet, chargeUniverseAiWallet, refundUniverseAiWallet, type UniverseAiWallet } from '@/lib/universeaiWallet'
 import { normalizeMullerModels, mullerKategori, mullerTersedia, mullerModeMeta, mullerModelMeta, mullerHargaMulai, mullerVariantPrice, mullerEstimate, mullerTaskId, mullerModels, mullerCreateTask, pollMullerTask, mullerDeduct, mullerRefund, mullerWallet, type MullerModel } from '@/lib/muller'
@@ -278,7 +278,9 @@ export default function EditImagePage() {
 
   const editModels: ImageModelOption[] = provider === 'muller'
     ? mullerCatalog.map((m) => ({ value: m.id, label: m.name || m.id, cr: mullerHargaMulai(m), apiModel: m.id, estimate: mullerEstimate(m) } as any))
-    : ALL_MODELS[provider]
+    : provider === 'universeai'
+      ? universeAiCatalogEntriesByKind('image').map((e) => ({ value: e.value, label: `${e.name} (ARKX Studio)`, cr: e.minPrice, apiModel: e.apiModel }))
+      : ALL_MODELS[provider]
   const currentModel = editModels.find((m) => m.value === model) || editModels[0]
   // Semua model ARKX Nxbot kecuali jalur lama `nb:img` memakai endpoint premium
   // `/api/v1/image` (sinkron, dokumentasi publik). Keluarga model menentukan
@@ -305,7 +307,7 @@ export default function EditImagePage() {
   const uaParsed = isUniverseAi && currentModel ? getUniverseAiParsed(currentModel.value) : null
   const uaCombos = uaParsed?.spec.prices.filter((c) => c.mode === uaParsed.mode.value) ?? []
   const uaCombo = uaCombos.find((c) => c.resolution === (uaResolution || uaParsed?.spec.defaults.resolution)) ?? uaCombos[0]
-  const uaPriceNow = uaCombo?.price ?? currentModel?.cr ?? 0
+  const uaPriceNow = (uaParsed && uaCombo ? universeAiComboPrice(uaParsed.apiModel, uaParsed.modeValue, uaCombo.duration, uaCombo.resolution) : null) ?? currentModel?.cr ?? 0
   // Parameter Seedream 5.0 image-to-image (docs.kie.ai): rasio, kualitas
   // (basic = 2K, high = Ultra), format output.
   const [kieAspect, setKieAspect] = useState<string>('1:1')
