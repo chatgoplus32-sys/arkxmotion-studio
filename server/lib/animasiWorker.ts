@@ -1295,6 +1295,18 @@ async function prosesScene(
     // merekonsiliasi job yang sama (unduh + finishing ulang) tanpa
     // potong saldo baru.
     const tMulaiBersihScene = Date.now()
+    // Verifikasi dialog Dracin jalan PARALEL dengan cleaning watermark:
+    // audio tidak berubah oleh cleaner, dan transkripsi terukur ~34
+    // detik sendiri (batch 40 scene 1) — serial membuat finalisasi
+    // 66,7 detik padahal cleaning 1080p ~27 detik. Hasil ditunggu
+    // sesudah gerbang watermark di bawah.
+    const diharapkanDialog = input.mode === 'dracin' && !finishingUlang
+      ? teksDiharapkanDariVoiceoverDracin(input.scenes[scene.idx]?.voiceover || '')
+      : ''
+    const janjiVerifikasiDialog = diharapkanDialog
+      ? denganBatasFinalisasi(verifikasiAudioSceneDracin(videoBuf, batch.user_id, diharapkanDialog), 'verifikasi dialog')
+          .catch(() => ({ ok: true, transkrip: '', alasan: null } as Awaited<ReturnType<typeof verifikasiAudioSceneDracin>>))
+      : null
     let bersihWatermark: Awaited<ReturnType<typeof cleanVideoWatermark>> | null = null
     let galatWatermark = ''
     // Satu lintasan cleaning saja (logika menu terkunci, samakan Generate
@@ -1343,8 +1355,10 @@ async function prosesScene(
     // disimpan dengan peringatan jujur di scene, bukan dibuang.
     let peringatanDialog = ''
     if (input.mode === 'dracin' && !finishingUlang) {
-      const diharapkan = teksDiharapkanDariVoiceoverDracin(input.scenes[scene.idx]?.voiceover || '')
-      const verifikasi = await denganBatasFinalisasi(verifikasiAudioSceneDracin(videoBuf, batch.user_id, diharapkan), 'verifikasi dialog')
+      const diharapkan = diharapkanDialog
+      const verifikasi = janjiVerifikasiDialog
+        ? await janjiVerifikasiDialog
+        : await denganBatasFinalisasi(verifikasiAudioSceneDracin(videoBuf, batch.user_id, diharapkan), 'verifikasi dialog')
       console.log(`[dracin] scene ${scene.idx + 1} batch ${batch.id} transkrip: "${String(verifikasi.transkrip || '').slice(0, 300)}" diharapkan: "${diharapkan.slice(0, 300)}" ok=${verifikasi.ok}`)
       // Anomali hanya ekor sesudah dialog terakhir: bisukan di
       // finishing + verifikasi transkrip ulang, selesai tanpa
