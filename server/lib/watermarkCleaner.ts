@@ -659,16 +659,22 @@ export function daftarKandidatRefineWatermark(
     return crop
   })
   const daftar: KandidatRefineWatermark[] = []
-  for (const delta of [-8, -4, 0, 4, 8]) {
+  // Gain detektor antar-sampel bisa menyebar jauh (job #2385 konten
+  // terang: 0,40-0,60 untuk sparkle yang sama) dan plan awal bisa
+  // membawa gain sampel terendah; faktor hanya +-15% tidak pernah
+  // mencapai gain yang bersih (0,55-0,60). Rentang faktor diperlebar
+  // dan ukuran +12 ikut dicoba; biaya simulasi yang memilih, ambang
+  // verifikasi sesudah encode tidak berubah.
+  for (const delta of [-8, -4, 0, 4, 8, 12]) {
     const size = plan.width + delta
     if (size < 24 || size > 192) continue
     const x = Math.round(cx - size / 2)
     const y = Math.round(cy - size / 2)
     if (x < 0 || y < 0 || x + size > frameWidth || y + size > frameHeight) continue
-    for (const faktorGain of [0.85, 1, 1.15]) {
+    for (const faktorGain of [0.8, 0.9, 1, 1.15, 1.3, 1.45]) {
       const kandidat = {
         ...planSkala(plan, x, y, size),
-        alphaGain: Math.min(1.5, Math.max(0.3, plan.alphaGain * faktorGain)),
+        alphaGain: Math.min(1.5, Math.max(0.25, plan.alphaGain * faktorGain)),
       }
       let biaya = -Infinity
       for (const crop of crops) {
@@ -677,12 +683,67 @@ export function daftarKandidatRefineWatermark(
         applyReverseAlphaToFrame(salinan, rw, planCrop)
         repairContourPadaFrame(salinan, rw, planCrop)
         const sisa = skorTemplatePlanWatermark(salinan, rw, planCrop)
+        // Sisa juga dinilai pada geometri terdeteksi awal, persis
+        // verifikasi sesudah encode: kandidat lebih besar bisa terlihat
+        // bersih pada geometrinya sendiri tapi menyisakan outline
+        // diamond gelap di geometri asli (job #2385: kandidat 56
+        // sisa geometri sendiri -6..8, sisa geometri awal 9,7-15,4
+        // dan outline gelap terlihat mata).
+        const sisaAwal = skorTemplatePlanWatermark(
+          salinan, rw, { ...plan, x: plan.x - rx, y: plan.y - ry },
+        )
         const ring = skorOutlineRingPlanWatermark(salinan, rw, rh, planCrop)
+        // Outline gelap: pita tepi alpha jauh lebih gelap dari luar
+        // kotak. Ring saja melewatkannya bila inti ikut gelap.
+        let jTepi = 0, nTepi = 0, jLuar = 0, nLuar = 0
+        for (let py = 0; py < size; py++) {
+          for (let px = 0; px < size; px++) {
+            const a = kandidat.alphaMap[py * size + px]
+            if (!(a > 0.03 && a <= 0.3)) continue
+            const idx = ((planCrop.y + py) * rw + planCrop.x + px) * 4
+            jTepi += (salinan[idx] + salinan[idx + 1] + salinan[idx + 2]) / 3
+            nTepi++
+          }
+        }
+        for (let py = Math.max(0, planCrop.y - 16); py < Math.min(rh, planCrop.y + size + 16); py++) {
+          for (let px = Math.max(0, planCrop.x - 16); px < Math.min(rw, planCrop.x + size + 16); px++) {
+            if (px >= planCrop.x && px < planCrop.x + size && py >= planCrop.y && py < planCrop.y + size) continue
+            const idx = (py * rw + px) * 4
+            jLuar += (salinan[idx] + salinan[idx + 1] + salinan[idx + 2]) / 3
+            nLuar++
+          }
+        }
+        const tepiGelap = nTepi && nLuar ? -(jTepi / nTepi - jLuar / nLuar) * 1.5 : -Infinity
+        // Outline pada geometri AWAL juga dinilai: kandidat lebih
+        // besar (60 dari sparkle 48, job #2385) pita tepinya berada
+        // di luar outline asli sehingga tepiGelap kandidat terlihat
+        // aman, padahal outline diamond gelap di posisi asli terlihat
+        // mata. Pita tepi plan awal menangkapnya.
+        let jTepiAwal = 0, nTepiAwal = 0
+        for (let py = 0; py < plan.height; py++) {
+          for (let px = 0; px < plan.width; px++) {
+            const a = plan.alphaMap[py * plan.width + px]
+            if (!(a > 0.03 && a <= 0.3)) continue
+            const idx = ((plan.y - ry + py) * rw + plan.x - rx + px) * 4
+            jTepiAwal += (salinan[idx] + salinan[idx + 1] + salinan[idx + 2]) / 3
+            nTepiAwal++
+          }
+        }
+        const tepiGelapAwal = nTepiAwal && nLuar
+          ? -(jTepiAwal / nTepiAwal - jLuar / nLuar) * 1.5
+          : -Infinity
         // Sisa positif = sparkle masih ada; sisa negatif besar =
         // diamond hitam overshoot. Keduanya kegagalan, ring outline
-        // kegagalan ketiga. Biaya = yang terburuk di semua sampel.
-        biaya = Math.max(biaya, sisa, -sisa * 0.7, ring)
+        // dan tepi gelap kegagalan berikutnya. Biaya = yang terburuk
+        // di semua sampel, ditambah penalti deviasi ukuran dari
+        // deteksi: ukuran terdeteksi adalah geometri katalog nyata,
+        // kandidat jauh lebih besar hanya boleh menang bila buktinya
+        // jauh lebih baik (kasus 72->76 ring 46 vs 1 tetap menang).
+        biaya = Math.max(
+          biaya, sisa, sisaAwal, -sisaAwal * 0.7, ring, tepiGelap, tepiGelapAwal,
+        )
       }
+      biaya += Math.abs(size - plan.width) * 0.8
       if (Number.isFinite(biaya)) daftar.push({ plan: kandidat, biaya })
     }
   }
@@ -1981,7 +2042,35 @@ async function cleanVideoWatermarkInternal(
       // (76/80) dari buffer asli, hanya bila budget child cukup
       // (encode strip ~12 detik; finalisasi tetap <=60 detik, gerbang
       // verifikasi utuh, tidak dilonggarkan).
-      const planAwalTerdeteksi = ranked[0].plan
+      // Gain plan awal = median gain sampel geometri yang sama, bukan
+      // gain sampel pertama: detektor job #2385 memberi 0,40-0,60
+      // antar-sampel dan ranked[0] membawa 0,44, sehingga kandidat
+      // refine tidak pernah mencapai gain bersih 0,55-0,60.
+      const gainSampelSama = kandidatMentah
+        .filter((k) => Math.abs(k.plan.x - ranked[0].plan.x) <= 6 &&
+          Math.abs(k.plan.y - ranked[0].plan.y) <= 6 &&
+          Math.abs(k.plan.width - ranked[0].plan.width) <= 6)
+        .map((k) => k.plan.alphaGain)
+        .sort((a, b) => a - b)
+      const gainMedian = gainSampelSama.length
+        ? gainSampelSama[Math.floor(gainSampelSama.length / 2)]
+        : ranked[0].plan.alphaGain
+      const planAwalTerdeteksi = { ...ranked[0].plan, alphaGain: gainMedian }
+      // Katalog hanya ikut verifikasi bila geometrinya dekat plan
+      // terdeteksi atau skor mentahnya lintas sampel memang seperti
+      // watermark. Job #2385: sparkle nyata 48@(576,1136), katalog
+      // 48@(640,1200) skor mentah lintas -1 (bukan watermark) tapi
+      // satu frame latar terang memberi skor 20,1 sesudah exact —
+      // geometri palsu itu menggagalkan hasil yang bersih di
+      // geometri nyata dan menjatuhkannya ke blur. Ambang skor
+      // tidak dilonggarkan; geometri tanpa bukti watermark mentah
+      // tidak dinilai.
+      const katalogRelevan = !!katalogPlan && (
+        (Math.abs(katalogPlan.x - planAwalTerdeteksi.x) <= 16 &&
+          Math.abs(katalogPlan.y - planAwalTerdeteksi.y) <= 16 &&
+          Math.abs(katalogPlan.width - planAwalTerdeteksi.width) <= 16) ||
+        skorLintasDari(katalogPlan) >= AMBANG_SKOR_TEMPLATE_WATERMARK
+      )
       const kandidatRefine = daftarKandidatRefineWatermark(
         planAwalTerdeteksi,
         frameSampel.map((f) => f.rgba),
@@ -1989,17 +2078,28 @@ async function cleanVideoWatermarkInternal(
         info.height,
       )
       const upaya: typeof ranked = []
-      for (const k of kandidatRefine) {
-        if (upaya.some((u) => u.plan.width === k.plan.width && Math.abs(u.plan.alphaGain - k.plan.alphaGain) < 0.01)) continue
+      const tambahUpaya = (k: (typeof kandidatRefine)[number]) => {
         upaya.push({
           plan: k.plan,
           sumber: `${ranked[0].sumber} refine ${planAwalTerdeteksi.width}->${k.plan.width} biaya ${Number.isFinite(k.biaya) ? k.biaya.toFixed(0) : '?'}`,
           skorSendiri: ranked[0].skorSendiri,
           skorLintas: skorLintasDari(k.plan),
         })
+      }
+      // Upaya harus beda UKURAN dulu: tiga encode ukuran sama beda
+      // gain (job #2385: 56,56,56) membuang budget tanpa mencoba
+      // geometri lain. Isi sisa slot dengan gain lain bila perlu.
+      for (const k of kandidatRefine) {
+        if (upaya.some((u) => u.plan.width === k.plan.width)) continue
+        tambahUpaya(k)
         if (upaya.length >= 3) break
       }
-      console.warn(`[wm-refine] plan terdeteksi ${planAwalTerdeteksi.width}@(${planAwalTerdeteksi.x},${planAwalTerdeteksi.y}) kandidat ${kandidatRefine.slice(0, 4).map((k) => `${k.plan.width}/g${k.plan.alphaGain.toFixed(2)}/b${Number.isFinite(k.biaya) ? k.biaya.toFixed(0) : '?'}`).join(' ')} upaya ${upaya.map((u) => u.plan.width).join(',')}`)
+      for (const k of kandidatRefine) {
+        if (upaya.length >= 3) break
+        if (upaya.some((u) => u.plan.width === k.plan.width && Math.abs(u.plan.alphaGain - k.plan.alphaGain) < 0.01)) continue
+        tambahUpaya(k)
+      }
+      console.warn(`[wm-refine] plan terdeteksi ${planAwalTerdeteksi.width}@(${planAwalTerdeteksi.x},${planAwalTerdeteksi.y}) gainMedian=${gainMedian.toFixed(2)} katalogRelevan=${katalogRelevan} kandidat ${kandidatRefine.slice(0, 4).map((k) => `${k.plan.width}/g${k.plan.alphaGain.toFixed(2)}/b${Number.isFinite(k.biaya) ? k.biaya.toFixed(0) : '?'}`).join(' ')} upaya ${upaya.map((u) => `${u.plan.width}/g${u.plan.alphaGain.toFixed(2)}`).join(',')}`)
       let bufferTerbaik: Buffer | null = null
       let reasonTerbaik = ''
       for (let i = 0; i < upaya.length; i++) {
@@ -2035,7 +2135,7 @@ async function cleanVideoWatermarkInternal(
             skorSisa = Math.max(skorSisa, skorTemplatePlanWatermark(rgbaHasil, info.width, candPlan))
           }
           ringTerburuk = Math.max(ringTerburuk, skorOutlineRingPlanWatermark(rgbaHasil, info.width, info.height, planK))
-          if (katalogPlan) {
+          if (katalogPlan && katalogRelevan) {
             skorSisa = Math.max(skorSisa, skorTemplatePlanWatermark(rgbaHasil, info.width, katalogPlan))
           }
           // Residu kontur hanya material bila repair benar-benar mengubah
@@ -2065,6 +2165,7 @@ async function cleanVideoWatermarkInternal(
         const bersihTerbukti = upayaIni.skorLintas >= AMBANG_SKOR_TEMPLATE_WATERMARK &&
           skorSisa < AMBANG_SKOR_TEMPLATE_WATERMARK && skorSisa > -25 && !residuKontur &&
           ringTerburuk < ambangRing
+        console.warn(`[wm-verifikasi] upaya ${i + 1} ${planK.width}@(${planK.x},${planK.y}) g=${planK.alphaGain.toFixed(2)} sisa=${Number.isFinite(skorSisa) ? skorSisa.toFixed(1) : '?'} ring=${Number.isFinite(ringTerburuk) ? ringTerburuk.toFixed(1) : '?'} residuKontur=${residuKontur} bersih=${bersihTerbukti}`)
         if (bersihTerbukti) {
           return { buffer, applied: true, via: 'gemini-exact', reason, terverifikasi: true }
         }
@@ -2087,7 +2188,7 @@ async function cleanVideoWatermarkInternal(
       if (engineBuffer && sisaBudgetChild() > 3_000) {
         const bukti = await verifikasiFrameHasilEngine(
           fileEngine, info, titikSampel,
-          [...upaya.map((u) => u.plan), ...(katalogPlan ? [katalogPlan] : [])],
+          [...upaya.map((u) => u.plan), ...(katalogPlan && katalogRelevan ? [katalogPlan] : [])],
           false,
         )
         if (bukti.ok) {
@@ -2119,7 +2220,7 @@ async function cleanVideoWatermarkInternal(
         await prosesBlurRegion(inFile, outBlur, info, !!opts?.normalisasiAudio, true)
         const bufferBlur = await fs.promises.readFile(outBlur)
         if (!bufferBlur.length) throw new Error('Hasil blur landscape kosong')
-        const reason = 'exact tidak terverifikasi sesudah engine resmi, pojok ditutup blur lebar seperti menu Watermark Remover'
+        const reason = `exact tidak terverifikasi sesudah engine resmi, pojok ditutup blur lebar seperti menu Watermark Remover; upaya terbaik: ${reasonTerbaik}`
         return {
           buffer: bufferBlur, applied: true, via: 'seam-area', reason,
           terverifikasi: false, peringatan: peringatanWatermarkBelumBersih(reason),
