@@ -15,6 +15,7 @@ import {
   estimasiBiayaAnimation,
   gayaAnimation,
   jumlahSceneAnimation,
+  labelGayaTampil,
   subtitleAnimation,
   terapkanGayaAnimation,
   validasiPromptAnimation,
@@ -29,6 +30,17 @@ test('5 gaya NexaBot persis, default Voxel 3D, preset unik', () => {
   assert.equal(gayaAnimation(undefined).id, 'voxel-3d')
   assert.equal(gayaAnimation('ngawur').id, 'voxel-3d')
   assert.equal(new Set(GAYA_ANIMATION.map((g) => g.preset)).size, 5)
+})
+
+test('label panel hasil: Animation Generator gaya terpilih, mode lama gaya global', () => {
+  const global = 'Microscopic 3D Pixar-style'
+  for (const gaya of GAYA_ANIMATION) {
+    assert.equal(labelGayaTampil('animasi', gaya.id, global), gaya.label)
+  }
+  assert.equal(labelGayaTampil('animasi', 'ngawur', global), 'Voxel 3D')
+  assert.equal(labelGayaTampil('topik', 'voxel-3d', global), global)
+  assert.equal(labelGayaTampil('narasi', 'voxel-3d', global), global)
+  assert.equal(labelGayaTampil(null, 'voxel-3d', global), global)
 })
 
 test('preset gaya ditempel deterministik dan idempoten', () => {

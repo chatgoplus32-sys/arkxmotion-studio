@@ -77,6 +77,19 @@ export function gayaAnimation(id: unknown): GayaAnimation {
   return GAYA_ANIMATION.find((g) => g.id === id) || GAYA_ANIMATION[0]
 }
 
+/**
+ * Label gaya di panel hasil scene. Mode Animation Generator menampilkan
+ * gaya terpilih saat scene dibuat (snapshot id), bukan gaya global mode
+ * lama Dari Topik/Narasi Bebas; mode lama tetap gaya globalnya.
+ */
+export function labelGayaTampil(
+  sumberScene: 'topik' | 'narasi' | 'animasi' | null,
+  gayaIdSnapshot: unknown,
+  gayaGlobal: string,
+): string {
+  return sumberScene === 'animasi' ? gayaAnimation(gayaIdSnapshot).label : gayaGlobal
+}
+
 /** Durasi total yang ditawarkan NexaBot; default 30 detik. */
 export const DURASI_ANIMATION = [30, 45, 60] as const
 export type DurasiAnimation = (typeof DURASI_ANIMATION)[number]
