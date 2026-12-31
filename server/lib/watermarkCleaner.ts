@@ -297,6 +297,140 @@ export function repairContourPadaFrame(
   return true
 }
 
+/**
+ * Inpaint outline siluet per frame: reverse-alpha menyisakan outline
+ * diamond tipis TERANG di latar gelap/tekstur (Dracin batch 44 scene 2
+ * t=7 kain gelap: tepi hasil 22-27 vs latar 10-14, skor sisa 3 ring 5
+ * tetap lolos karena residu bertanda saling meniadakan). Alpha map
+ * katalog lebih tajam/kecil dari sparkle ter-encode, jadi piksel dekat
+ * siluet (alpha tinggi sekalipun) kurang terkoreksi; menaikkan gain
+ * global justru membuat diamond hitam, blur residual lebih kuat
+ * mengoles tekstur (candi rumput). Di sini hanya piksel dalam support
+ * (+ring luar 2px) yang dekat siluet (<=ukuran/12 px dari luar
+ * support) DAN luminansinya menyimpang dari prediksi latar eksterior
+ * H+V (residu >3 terang / <-7 gelap) yang dicampur ke prediksi latar
+ * per kanal (0,92/0,75). Terukur frame mentah batch 44 scene 2:
+ * residu tepi 3,23 -> -0,03, outline hilang di crop; frame terang
+ * batch 44 scene 3 dan candi rumput tidak muncul artefak grid/patch.
+ * Mask siluet di-cache per alphaMap supaya biaya per frame kecil.
+ */
+interface MaskSiluet {
+  /** Koordinat relatif plan (px,py) piksel kandidat, py/px bisa -2..w+1. */
+  piksel: Int16Array
+  kiriBaris: Int16Array
+  kananBaris: Int16Array
+  atasKolom: Int16Array
+  bawahKolom: Int16Array
+}
+const maskSiluetCache = new WeakMap<Float32Array, MaskSiluet | null>()
+
+function buatMaskSiluet(plan: FramePlan): MaskSiluet | null {
+  const cached = maskSiluetCache.get(plan.alphaMap)
+  if (cached !== undefined) return cached
+  const { width: w, height: h, alphaMap } = plan
+  let hasil: MaskSiluet | null = null
+  if (w === h && alphaMap.length === w * h) {
+    const jarak = Math.max(3, Math.round(w / 12))
+    const kiriBaris = new Int16Array(h).fill(-1)
+    const kananBaris = new Int16Array(h).fill(-1)
+    const atasKolom = new Int16Array(w).fill(-1)
+    const bawahKolom = new Int16Array(w).fill(-1)
+    for (let py = 0; py < h; py++) {
+      for (let px = 0; px < w; px++) {
+        if (Math.abs(alphaMap[py * w + px]) > 0.02) {
+          if (kiriBaris[py] < 0) kiriBaris[py] = px
+          kananBaris[py] = px
+          if (atasKolom[px] < 0) atasKolom[px] = py
+          bawahKolom[px] = py
+        }
+      }
+    }
+    const daftar: number[] = []
+    for (let py = -2; py < h + 2; py++) {
+      for (let px = -2; px < w + 2; px++) {
+        const a = px >= 0 && px < w && py >= 0 && py < h ? alphaMap[py * w + px] : 0
+        if (a >= 0.52) continue
+        let dalam = a > 0.02
+        if (!dalam) {
+          for (let dy = -2; dy <= 2 && !dalam; dy++) {
+            for (let dx = -2; dx <= 2; dx++) {
+              const qx = px + dx, qy = py + dy
+              if (qx >= 0 && qx < w && qy >= 0 && qy < h && alphaMap[qy * w + qx] > 0.02) { dalam = true; break }
+            }
+          }
+        }
+        if (!dalam) continue
+        let dekatSiluet = false
+        for (let dy = -jarak; dy <= jarak && !dekatSiluet; dy++) {
+          for (let dx = -jarak; dx <= jarak; dx++) {
+            const qx = px + dx, qy = py + dy
+            const qa = qx >= 0 && qx < w && qy >= 0 && qy < h ? alphaMap[qy * w + qx] : 0
+            if (qa <= 0.02) { dekatSiluet = true; break }
+          }
+        }
+        if (dekatSiluet) daftar.push(px, py)
+      }
+    }
+    hasil = { piksel: Int16Array.from(daftar), kiriBaris, kananBaris, atasKolom, bawahKolom }
+  }
+  maskSiluetCache.set(plan.alphaMap, hasil)
+  return hasil
+}
+
+export function inpaintOutlineSiluetPadaFrame(
+  frame: Uint8Array,
+  frameWidth: number,
+  plan: FramePlan,
+): number {
+  const { x, y, width: w, height: h } = plan
+  const mask = buatMaskSiluet(plan)
+  if (!mask) return 0
+  const frameHeight = Math.floor(frame.length / 4 / frameWidth)
+  // Salin wilayah ROI + margin sampel eksterior saja, bukan frame penuh.
+  const mx0 = Math.max(0, x - 12), my0 = Math.max(0, y - 12)
+  const mx1 = Math.min(frameWidth, x + w + 12), my1 = Math.min(frameHeight, y + h + 12)
+  if (mx1 <= mx0 || my1 <= my0) return 0
+  const mw = mx1 - mx0
+  const src = new Uint8Array(mw * (my1 - my0) * 4)
+  for (let gy = my0; gy < my1; gy++) {
+    src.set(frame.subarray((gy * frameWidth + mx0) * 4, (gy * frameWidth + mx1) * 4), (gy - my0) * mw * 4)
+  }
+  const px = (gx: number, gy: number, c: number): number => {
+    const cx = Math.max(mx0, Math.min(mx1 - 1, gx))
+    const cy = Math.max(my0, Math.min(my1 - 1, gy))
+    return src[((cy - my0) * mw + (cx - mx0)) * 4 + c]
+  }
+  let diubah = 0
+  for (let i = 0; i < mask.piksel.length; i += 2) {
+    const pxx = mask.piksel[i], py = mask.piksel[i + 1]
+    const gx = x + pxx, gy = y + py
+    if (gx < 0 || gy < 0 || gx >= frameWidth || gy >= frameHeight) continue
+    const ry = Math.max(0, Math.min(h - 1, py))
+    const rx = Math.max(0, Math.min(w - 1, pxx))
+    const kiri = mask.kiriBaris[ry], kanan = mask.kananBaris[ry]
+    const atas = mask.atasKolom[rx], bawah = mask.bawahKolom[rx]
+    if (kiri < 0 || atas < 0) continue
+    const fh = kanan > kiri ? Math.max(0, Math.min(1, (pxx - kiri) / (kanan - kiri))) : 0.5
+    const fv = bawah > atas ? Math.max(0, Math.min(1, (py - atas) / (bawah - atas))) : 0.5
+    let residu = 0
+    const bg = [0, 0, 0]
+    for (let c = 0; c < 3; c++) {
+      bg[c] = ((px(x + kiri - 4, gy, c) * (1 - fh) + px(x + kanan + 4, gy, c) * fh)
+        + (px(gx, y + atas - 4, c) * (1 - fv) + px(gx, y + bawah + 4, c) * fv)) / 2
+      residu += px(gx, gy, c) - bg[c]
+    }
+    residu /= 3
+    const mix = residu > 3 ? 0.92 : residu < -7 ? 0.75 : 0
+    if (!mix) continue
+    const di = (gy * frameWidth + gx) * 4
+    for (let c = 0; c < 3; c++) {
+      frame[di + c] = Math.round(px(gx, gy, c) * (1 - mix) + bg[c] * mix)
+    }
+    diubah++
+  }
+  return diubah
+}
+
 let enginePromise: Promise<WatermarkEngine> | null = null
 function getEngine(): Promise<WatermarkEngine> {
   if (!enginePromise) {
@@ -880,6 +1014,7 @@ export function daftarKandidatRefineWatermark(
         const gainAdaptif = estimasiGainAdaptifFrameWatermark(salinan, rw, planCrop)
         if (gainAdaptif !== null) planCrop.alphaGain = gainAdaptif
         applyReverseAlphaToFrame(salinan, rw, planCrop)
+        inpaintOutlineSiluetPadaFrame(salinan, rw, planCrop)
         repairContourPadaFrame(salinan, rw, planCrop)
         const sisa = skorTemplatePlanWatermark(salinan, rw, planCrop)
         // Sisa juga dinilai pada geometri terdeteksi awal, persis
@@ -1264,6 +1399,7 @@ async function prosesExact(
             }
           }
           applyReverseAlphaToFrame(frame, info.width, planPakai)
+          if (contourRepair) inpaintOutlineSiluetPadaFrame(frame, info.width, planPakai)
           if (contourRepair) repairContourPadaFrame(frame, info.width, planPakai)
         }
         frameIndex++
@@ -1372,6 +1508,7 @@ async function prosesExactStrip(
         }
         const planPakai = gainBerjalan === null ? planStrip : { ...planStrip, alphaGain: gainBerjalan }
         applyReverseAlphaToFrame(frame, rw, planPakai)
+        inpaintOutlineSiluetPadaFrame(frame, rw, planPakai)
         repairContourPadaFrame(frame, rw, planPakai)
         if (!encode.stdin.write(frame)) {
           await new Promise<void>((r) => encode.stdin.once('drain', () => r()))
