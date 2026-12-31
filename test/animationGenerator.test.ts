@@ -8,6 +8,7 @@ import {
   GAYA_ANIMATION,
   GAYA_ANIMATION_DEFAULT,
   MAKS_PROMPT_ANIMATION,
+  RASIO_ANIMATION,
   SUBTITLE_ANIMATION,
   SUBTITLE_ANIMATION_DEFAULT,
   bahasaAnimation,
@@ -15,7 +16,11 @@ import {
   estimasiBiayaAnimation,
   gayaAnimation,
   jumlahSceneAnimation,
+  keadaanBatchAnimation,
+  labelTahapAnimation,
   labelGayaTampil,
+  rasioAnimation,
+  terapkanRasioAnimation,
   subtitleAnimation,
   terapkanGayaAnimation,
   validasiPromptAnimation,
@@ -24,7 +29,7 @@ import {
 test('5 gaya NexaBot persis, default Voxel 3D, preset unik', () => {
   assert.deepEqual(
     GAYA_ANIMATION.map((g) => g.label),
-    ['Voxel 3D', 'Flat Vector', 'Paper Cutout', 'Low Poly', 'Retro Game'],
+    ['Voxel 3D', 'Flat 2D', 'Cartoon', 'Cinematic', 'Isometric'],
   )
   assert.equal(GAYA_ANIMATION_DEFAULT, 'voxel-3d')
   assert.equal(gayaAnimation(undefined).id, 'voxel-3d')
@@ -44,11 +49,11 @@ test('label panel hasil: Animation Generator gaya terpilih, mode lama gaya globa
 })
 
 test('preset gaya ditempel deterministik dan idempoten', () => {
-  const sekali = terapkanGayaAnimation('A cat crosses a bridge.', 'paper-cutout')
-  assert.ok(sekali.startsWith(gayaAnimation('paper-cutout').preset))
+  const sekali = terapkanGayaAnimation('A cat crosses a bridge.', 'cartoon')
+  assert.ok(sekali.startsWith(gayaAnimation('cartoon').preset))
   assert.ok(sekali.endsWith('A cat crosses a bridge.'))
-  assert.equal(terapkanGayaAnimation(sekali, 'paper-cutout'), sekali)
-  assert.equal(terapkanGayaAnimation('', 'low-poly'), gayaAnimation('low-poly').preset)
+  assert.equal(terapkanGayaAnimation(sekali, 'cartoon'), sekali)
+  assert.equal(terapkanGayaAnimation('', 'isometric'), gayaAnimation('isometric').preset)
 })
 
 test('durasi 30/45/60 default 30, scene = durasi/15', () => {
@@ -62,10 +67,10 @@ test('durasi 30/45/60 default 30, scene = durasi/15', () => {
   assert.equal(jumlahSceneAnimation(undefined), 2)
 })
 
-test('11 bahasa voice-over NexaBot, default Indonesian', () => {
+test('20 bahasa voice-over NexaBot, default Indonesian', () => {
   assert.deepEqual(
     BAHASA_ANIMATION.map((b) => b.label),
-    ['Indonesian', 'English', 'Malay', 'Spanish', 'Portuguese', 'French', 'German', 'Hindi', 'Arabic', 'Japanese', 'Korean'],
+    ['Indonesian', 'English', 'Malay', 'Spanish', 'Portuguese', 'French', 'German', 'Italian', 'Japanese', 'Korean', 'Chinese', 'Hindi', 'Arabic', 'Russian', 'Dutch', 'Polish', 'Turkish', 'Vietnamese', 'Thai', 'Filipino'],
   )
   assert.equal(BAHASA_ANIMATION_DEFAULT, 'indonesian')
   assert.equal(bahasaAnimation('japanese').namaNarasi, 'Japanese')
@@ -107,4 +112,38 @@ test('estimasi biaya = scene × harga per scene yang ada', () => {
   assert.deepEqual(estimasiBiayaAnimation(45, 150), { scene: 3, total: 450 })
   assert.deepEqual(estimasiBiayaAnimation(60, 150), { scene: 4, total: 600 })
   assert.deepEqual(estimasiBiayaAnimation(60, 0), { scene: 4, total: 0 })
+})
+
+test('keadaan batch: semua scene done tanpa merged_url = antre-gabung, bukan gagal', () => {
+  const done2 = [{ status: 'done' }, { status: 'done' }]
+  // Regresi tes live 31 Des: 2/2 scene berhasil tetapi banner gagal dan
+  // tidak ada gabungan — keadaan ini harus mengantrekan merge.
+  assert.equal(keadaanBatchAnimation({ status: 'done', merge_status: '', merged_url: '', scenes: done2 }).keadaan, 'antre-gabung')
+  assert.equal(keadaanBatchAnimation({ status: 'failed', merge_status: '', merged_url: '', scenes: done2 }).keadaan, 'antre-gabung')
+  assert.equal(keadaanBatchAnimation({ status: 'done', merge_status: 'done', merged_url: 'https://cdn/g.mp4', scenes: done2 }).keadaan, 'sukses')
+  assert.equal(keadaanBatchAnimation({ status: 'done', merge_status: 'queued', merged_url: '', scenes: done2 }).keadaan, 'menggabung')
+  assert.equal(keadaanBatchAnimation({ status: 'running', merge_status: '', merged_url: '', scenes: [{ status: 'done' }, { status: 'generating' }] }).keadaan, 'berjalan')
+  assert.equal(keadaanBatchAnimation({ status: 'failed', merge_status: '', merged_url: '', scenes: [{ status: 'done' }, { status: 'error' }] }).keadaan, 'gagal')
+  assert.equal(keadaanBatchAnimation({ status: 'done', merge_status: 'failed', merged_url: '', scenes: done2 }).keadaan, 'gagal')
+  assert.equal(keadaanBatchAnimation({ status: 'stopped', merge_status: '', merged_url: '', scenes: [{ status: 'done' }, { status: 'stopped' }] }).keadaan, 'dihentikan')
+  const hitung = keadaanBatchAnimation({ status: 'failed', scenes: [{ status: 'done' }, { status: 'error' }] })
+  assert.deepEqual([hitung.selesai, hitung.total, hitung.gagal], [1, 2, 1])
+})
+
+test('rasio: hanya 16:9/9:16, instruksi komposisi idempoten', () => {
+  assert.deepEqual(RASIO_ANIMATION.map((r) => r.id), ['16:9', '9:16'])
+  assert.equal(rasioAnimation('9:16').desc, 'Portrait')
+  assert.equal(rasioAnimation('1:1').id, '16:9', 'rasio tak didukung jatuh ke default')
+  const sekali = terapkanRasioAnimation('A cat runs.', '9:16')
+  assert.ok(sekali.includes('9:16 portrait'))
+  assert.equal(terapkanRasioAnimation(sekali, '9:16'), sekali, 'tidak dobel')
+  assert.ok(terapkanRasioAnimation('A cat runs.', '16:9').includes('16:9 landscape'))
+})
+
+test('label tahap proses mirip NexaBot, tanpa istilah scene/batch', () => {
+  assert.equal(labelTahapAnimation('storyboard'), 'Writing the storyboard…')
+  assert.ok(labelTahapAnimation('generating', 2, 4).startsWith('Generating voice, music & animation 2/4'))
+  assert.ok(labelTahapAnimation('finishing').startsWith('Adding voice, subtitles & finishing render'))
+  for (const l of [labelTahapAnimation('storyboard'), labelTahapAnimation('generating', 1, 2), labelTahapAnimation('finishing')])
+    assert.ok(!/scene|batch/i.test(l), l)
 })

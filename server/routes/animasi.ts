@@ -51,12 +51,16 @@ function publik(row: any) {
   // berwatermark tidak pernah jadi fallback unduh, gabungan lama dari
   // scene belum bersih disembunyikan.
   const adaBelumBersih = scenes.some((x) => x.status === 'done' && x.final_url && x.watermark_bersih !== 1 && !String(x.error || '').startsWith('Peringatan: watermark'))
-  const sceneBersih = scenes.filter((x) => x.status === 'done' && x.final_url && x.watermark_bersih === 1)
+  // Layak gabung = bersih exact ATAU seam-blur berlabel Peringatan,
+  // sama seperti sceneLayakGabung worker dan paparan unduh per scene.
+  // Menghitung bersih-exact saja menyembunyikan gabungan yang sah
+  // (batch done, merged_url ada, tetapi tidak pernah tampil).
+  const sceneLayak = scenes.filter((x) => x.status === 'done' && x.final_url && (x.watermark_bersih === 1 || String(x.error || '').startsWith('Peringatan: watermark')))
   return {
     id: row.id,
     status: row.status,
     error: row.error || '',
-    merged_url: row.merged_url && !adaBelumBersih && (sceneBersih.length >= 2 || scenes.some((x) => x.finishing_ulang === 1)) ? row.merged_url : '',
+    merged_url: row.merged_url && !adaBelumBersih && (sceneLayak.length >= 2 || scenes.some((x) => x.finishing_ulang === 1)) ? row.merged_url : '',
     // Gabungan lama dari scene klaim-bersih pra-skor-template ditandai
     // perlu verifikasi (tidak disembunyikan): sesudah finishing ulang
     // semua scene, worker menggabung ulang otomatis dari file bersih.
