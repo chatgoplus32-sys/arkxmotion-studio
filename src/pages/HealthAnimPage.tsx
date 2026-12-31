@@ -53,11 +53,11 @@ const ProgressBar = ({ progress, loading }: { progress: number; loading: boolean
   if (!loading && progress === 0) return null;
   return (
     <div className="w-full mt-4 flex flex-col gap-2 anim-fade-in">
-      <div className="flex justify-between text-xs text-slate-500 font-bold">
+      <div className="flex justify-between text-xs text-muted-foreground font-bold">
         <span>{progress === 100 ? 'Selesai!' : 'Memproses...'}</span>
         <span>{progress}%</span>
       </div>
-      <div className="w-full bg-slate-100 rounded-full h-2 overflow-hidden shadow-inner">
+      <div className="w-full bg-muted rounded-full h-2 overflow-hidden shadow-inner">
         <div className="bg-indigo-600 h-2 rounded-full transition-all duration-300 ease-out" style={{ width: `${progress}%` }} />
       </div>
     </div>
@@ -1545,35 +1545,35 @@ ATURAN MUTLAK:
 
   return (
     <>
-    <div className="arkx-health min-h-screen bg-slate-50 text-slate-900 font-sans">
-      <div className="arkx-header border-b border-slate-200 backdrop-blur-md">
+    <div className="arkx-health min-h-screen bg-background text-foreground font-sans">
+      <div className="arkx-header border-b border-border backdrop-blur-md">
         <div className="mx-auto max-w-5xl px-4 sm:px-6">
           <div className="flex min-h-[64px] flex-wrap items-center gap-2 py-2.5 sm:gap-3">
-            <Link to="/dashboard" className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 transition-all hover:border-slate-300 hover:bg-slate-50" title="Kembali ke menu Dashboard">
-              <ArrowLeft className="h-4 w-4 text-indigo-500" /> <span className="hidden sm:inline">Dashboard</span>
+            <Link to="/dashboard" className="inline-flex items-center gap-2 rounded-xl border border-border bg-card px-3 py-2 text-xs font-bold text-muted-foreground transition-all hover:border-border hover:bg-accent" title="Kembali ke menu Dashboard">
+              <ArrowLeft className="h-4 w-4 text-primary/80" /> <span className="hidden sm:inline">Dashboard</span>
             </Link>
 
             <div className="ml-1 flex items-center gap-2.5">
               <div aria-hidden="true" className="brand-globe" />
               <div className="leading-tight">
-                <h1 className="text-sm font-extrabold tracking-tight text-slate-900">ARKX Animasi</h1>
-                <div className="hidden text-[11px] font-medium text-slate-500 sm:block">Riset ide · animasi · prompt video</div>
+                <h1 className="text-sm font-extrabold tracking-tight text-foreground">ARKX Animasi</h1>
+                <div className="hidden text-[11px] font-medium text-muted-foreground sm:block">Riset ide · animasi · prompt video</div>
               </div>
             </div>
 
-            <span className="hidden items-center gap-1.5 rounded-full border border-indigo-100 bg-indigo-50 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-indigo-700 lg:inline-flex">
+            <span className="hidden items-center gap-1.5 rounded-full border border-primary/20 bg-primary/10 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-primary lg:inline-flex">
               <Sparkles className="h-3 w-3" /> Omni Flash 15 detik
             </span>
 
             <div className="ml-auto flex items-center gap-2">
-              <button type="button" onClick={() => { loadAiStatus(); setAiSettingsOpen(true); }} className={`inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-xl border px-3 py-2 text-xs font-bold transition-all ${aiServer.configured ? 'border-emerald-300 bg-emerald-50 text-emerald-600' : 'border-amber-200 bg-amber-50 text-amber-700'}`} title={aiServer.configured ? 'Kunci Gemini server aktif — fitur generasi siap' : 'Kunci Gemini server belum diisi admin'}>
+              <button type="button" onClick={() => { loadAiStatus(); setAiSettingsOpen(true); }} className={`inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-xl border px-3 py-2 text-xs font-bold transition-all ${aiServer.configured ? 'border-emerald-300 bg-emerald-500/10 text-emerald-600' : 'border-amber-200 bg-amber-500/10 text-amber-500'}`} title={aiServer.configured ? 'Kunci Gemini server aktif — fitur generasi siap' : 'Kunci Gemini server belum diisi admin'}>
                 <KeyRound className="h-4 w-4" />
                 <span className="sm:hidden">API Key</span>
                 <span className="hidden sm:inline">Kunci Server</span>
                 <span className="hidden text-[10px] uppercase tracking-wider sm:inline">{aiServer.configured === null ? '…' : (aiServer.configured ? 'siap' : 'belum')}</span>
               </button>
-              <button onClick={handleGlobalReset} className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-700 transition-all hover:border-slate-300 hover:bg-slate-50" title="Mulai Ulang">
-                <Sparkles className="h-4 w-4 text-indigo-500" /> <span className="hidden sm:inline">Mulai Ulang</span>
+              <button onClick={handleGlobalReset} className="inline-flex items-center gap-2 rounded-xl border border-border bg-card px-3 py-2 text-xs font-bold text-muted-foreground transition-all hover:border-border hover:bg-accent" title="Mulai Ulang">
+                <Sparkles className="h-4 w-4 text-primary/80" /> <span className="hidden sm:inline">Mulai Ulang</span>
               </button>
             </div>
           </div>
@@ -1586,9 +1586,9 @@ ATURAN MUTLAK:
                   key={step.id}
                   onClick={() => setActiveTab(step.id)}
                   aria-current={aktif ? 'page' : undefined}
-                  className={`inline-flex shrink-0 items-center gap-2 rounded-xl border px-3 py-2 text-xs font-bold transition-all ${aktif ? 'border-indigo-400 bg-indigo-50 text-indigo-700 shadow-sm' : 'border-transparent text-slate-500 hover:border-slate-200 hover:bg-slate-50 hover:text-slate-800'}`}
+                  className={`inline-flex shrink-0 items-center gap-2 rounded-xl border px-3 py-2 text-xs font-bold transition-all ${aktif ? 'border-primary bg-primary/10 text-primary shadow-sm' : 'border-transparent text-muted-foreground hover:border-border hover:bg-accent hover:text-foreground'}`}
                 >
-                  <step.icon className={`h-4 w-4 ${aktif ? 'text-indigo-600' : 'text-slate-400'}`} />{step.name}
+                  <step.icon className={`h-4 w-4 ${aktif ? 'text-primary' : 'text-muted-foreground/70'}`} />{step.name}
                 </button>
               );
             })}
@@ -1606,19 +1606,19 @@ ATURAN MUTLAK:
 
             {activeTab === 'ideas' && (
               <div className="space-y-6" data-feature="ideas">
-                <div className="workspace-panel bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 shadow-sm">
-                  <h2 className="text-2xl font-bold text-slate-900 mb-2">Riset Ide Konten</h2>
-                  <p className="text-sm font-medium text-slate-500 mb-8">Masukkan topik kesehatan, AI akan membuatkan ide konten viral dengan narasi yang telah disesuaikan persona.</p>
+                <div className="workspace-panel bg-card border border-border rounded-2xl p-6 sm:p-8 shadow-sm">
+                  <h2 className="text-2xl font-bold text-foreground mb-2">Riset Ide Konten</h2>
+                  <p className="text-sm font-medium text-muted-foreground mb-8">Masukkan topik kesehatan, AI akan membuatkan ide konten viral dengan narasi yang telah disesuaikan persona.</p>
                   
                   <div className="space-y-4">
                     <div className="grid sm:grid-cols-2 gap-4 mb-4">
                       <div>
-                         <label className="block text-xs font-bold text-slate-500 mb-2 uppercase tracking-wider">Topik Spesifik</label>
-                         <input aria-label="Topik Spesifik" type="text" value={ideaTopic} onChange={(e) => setIdeaTopic(e.target.value)} placeholder="Contoh: Manfaat air kelapa..." className="w-full bg-white border border-slate-200 rounded-xl px-4 py-3.5 text-slate-900 font-medium placeholder:text-slate-400 focus:outline-none focus:ring-4 focus:ring-indigo-100 focus:border-indigo-400 transition-all" onKeyDown={e => e.key === 'Enter' && generateIdeas(false)} />
+                         <label className="block text-xs font-bold text-muted-foreground mb-2 uppercase tracking-wider">Topik Spesifik</label>
+                         <input aria-label="Topik Spesifik" type="text" value={ideaTopic} onChange={(e) => setIdeaTopic(e.target.value)} placeholder="Contoh: Manfaat air kelapa..." className="w-full bg-card border border-border rounded-xl px-4 py-3.5 text-foreground font-medium placeholder:text-muted-foreground/70 focus:outline-none focus:ring-4 focus:ring-primary/20 focus:border-primary transition-all" onKeyDown={e => e.key === 'Enter' && generateIdeas(false)} />
                       </div>
                       <div>
-                         <label className="block text-xs font-bold text-slate-500 mb-2 uppercase tracking-wider">Kategori</label>
-                         <select aria-label="Kategori" value={ideaCategory} onChange={(e) => setIdeaCategory(e.target.value)} className="w-full bg-white border border-slate-200 rounded-xl px-4 py-3.5 text-slate-900 font-medium focus:outline-none focus:ring-4 focus:ring-indigo-100 focus:border-indigo-400 transition-all appearance-none cursor-pointer">
+                         <label className="block text-xs font-bold text-muted-foreground mb-2 uppercase tracking-wider">Kategori</label>
+                         <select aria-label="Kategori" value={ideaCategory} onChange={(e) => setIdeaCategory(e.target.value)} className="w-full bg-card border border-border rounded-xl px-4 py-3.5 text-foreground font-medium focus:outline-none focus:ring-4 focus:ring-primary/20 focus:border-primary transition-all appearance-none cursor-pointer">
                            <option value="Anatomi Tubuh">Anatomi Tubuh</option>
                            <option value="Tips & Gaya Hidup">Tips & Gaya Hidup</option>
                            <option value="Herbal & Tanaman">Herbal & Tanaman</option>
@@ -1641,7 +1641,7 @@ ATURAN MUTLAK:
                       </div>
                     </div>
                     
-                    <button onClick={() => generateIdeas(false)} disabled={loadingIdeas || !ideaTopic} className="w-full py-4 bg-indigo-600 hover:bg-indigo-700 disabled:bg-slate-200 disabled:text-slate-400 text-white font-bold rounded-xl flex items-center justify-center gap-2 transition-all shadow-md shadow-indigo-600/20 active:scale-95">
+                    <button onClick={() => generateIdeas(false)} disabled={loadingIdeas || !ideaTopic} className="w-full py-4 bg-indigo-600 hover:bg-indigo-700 disabled:bg-muted disabled:text-muted-foreground/70 text-white font-bold rounded-xl flex items-center justify-center gap-2 transition-all shadow-md shadow-indigo-600/20 active:scale-95">
                       {loadingIdeas ? <Loader2 className="w-5 h-5 animate-spin" /> : <Sparkles className="w-5 h-5" />} Generate Ide Konten SEO
                     </button>
                     <ProgressBar progress={progress} loading={loadingIdeas} />
@@ -1651,11 +1651,11 @@ ATURAN MUTLAK:
                 {ideas.length > 0 && (
                   <div className="space-y-4">
                     <div className="flex items-center justify-between px-2">
-                      <h3 className="text-sm font-bold text-slate-500 uppercase tracking-wider">Hasil Riset Ide</h3>
+                      <h3 className="text-sm font-bold text-muted-foreground uppercase tracking-wider">Hasil Riset Ide</h3>
                       <button 
                         onClick={() => generateIdeas(true)}
                         disabled={loadingIdeas}
-                        className="flex items-center gap-2 text-xs font-bold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 px-4 py-2 rounded-lg border border-indigo-200 transition-all disabled:opacity-50"
+                        className="flex items-center gap-2 text-xs font-bold text-primary bg-primary/10 hover:bg-primary/20 px-4 py-2 rounded-lg border border-primary/30 transition-all disabled:opacity-50"
                       >
                         {loadingIdeas ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />}
                         Generate Ide Lainnya
@@ -1663,36 +1663,36 @@ ATURAN MUTLAK:
                     </div>
                     <div className="grid gap-5">
                       {ideas.map((idea, idx) => (
-                        <div key={idx} className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm relative group anim-fade-in-up">
+                        <div key={idx} className="bg-card border border-border rounded-2xl p-6 shadow-sm relative group anim-fade-in-up">
                           <button 
                             onClick={() => {
                               const updated = [...ideas];
                               updated.splice(idx, 1);
                               setIdeas(updated);
                             }}
-                            className="absolute top-4 right-4 p-2 text-slate-400 hover:text-rose-500 hover:bg-rose-50 rounded-lg opacity-0 group-hover:opacity-100 transition-all"
+                            className="absolute top-4 right-4 p-2 text-muted-foreground/70 hover:text-rose-500 hover:bg-rose-50 rounded-lg opacity-0 group-hover:opacity-100 transition-all"
                             title="Hapus Ide"
                           >
                             <Trash2 className="w-4 h-4" />
                           </button>
                           
                           <div className="pr-10">
-                            <h4 className="text-xl font-bold text-slate-900 mb-4 leading-tight">{idea.title}</h4>
+                            <h4 className="text-xl font-bold text-foreground mb-4 leading-tight">{idea.title}</h4>
                             
                             <div className="space-y-4 mb-6">
-                              <div className="bg-indigo-50/50 border border-indigo-100 rounded-xl p-4">
-                                <span className="text-[10px] font-bold text-indigo-600 uppercase tracking-widest block mb-1.5 flex items-center gap-1.5"><Zap className="w-3 h-3" /> Hook Pembuka</span>
-                                <p className="text-sm text-slate-800 font-bold italic">"{idea.hook}"</p>
+                              <div className="bg-primary/10/50 border border-primary/20 rounded-xl p-4">
+                                <span className="text-[10px] font-bold text-primary uppercase tracking-widest block mb-1.5 flex items-center gap-1.5"><Zap className="w-3 h-3" /> Hook Pembuka</span>
+                                <p className="text-sm text-foreground font-bold italic">"{idea.hook}"</p>
                               </div>
                               
                               <div className="grid sm:grid-cols-2 gap-4">
                                 <div>
-                                  <span className="text-[10px] font-bold text-slate-500 uppercase tracking-widest block mb-1.5">Deskripsi Visual Kasar</span>
-                                  <p className="text-sm text-slate-600 leading-relaxed font-medium">{idea.visual_idea}</p>
+                                  <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest block mb-1.5">Deskripsi Visual Kasar</span>
+                                  <p className="text-sm text-muted-foreground leading-relaxed font-medium">{idea.visual_idea}</p>
                                 </div>
                                 <div>
                                   <span className="text-[10px] font-bold text-emerald-600 uppercase tracking-widest block mb-1.5">Alasan Potensi Viral</span>
-                                  <p className="text-sm text-slate-600 leading-relaxed font-medium">{idea.viral_reason}</p>
+                                  <p className="text-sm text-muted-foreground leading-relaxed font-medium">{idea.viral_reason}</p>
                                 </div>
                               </div>
                             </div>
@@ -1717,16 +1717,16 @@ ATURAN MUTLAK:
 
             {activeTab === 'omni_flash' && (
               <div className="space-y-6" data-feature="omni-flash-15s">
-                <div className="workspace-panel bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 shadow-sm">
+                <div className="workspace-panel bg-card border border-border rounded-2xl p-6 sm:p-8 shadow-sm">
                   <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4 mb-6">
                     <div>
-                      <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-amber-50 text-amber-700 border border-amber-100 text-xs font-bold mb-4"><Zap className="w-4 h-4" /> GOOGLE OMNI FLASH</div>
-                      <h2 className="text-2xl font-bold text-slate-900 mb-2">{omniMode === 'narasi' ? 'Satu narasi. 3–6 scene. Skrip step by step.' : 'Satu ide. 3–6 scene. Narasi + prompt siap copy.'}</h2>
-                      <p className="text-sm font-medium text-slate-500 leading-relaxed">{omniMode === 'narasi' ? 'Tempel narasi apa pun — proses, cerita, tutorial, edukasi. AI mendeteksi temanya otomatis, memecahnya jadi Hook → langkah-langkah → penutup, lalu buatkan narasi dan prompt video tiap scene.' : 'Pilih jumlah scene, lalu dapatkan narasi dan prompt video tiap scene. Copy hasilnya, buka ARKX Studio, dan generate videonya di sana memakai ARKX Nxbot.'}</p>
+                      <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-amber-500/10 text-amber-500 border border-amber-500/30 text-xs font-bold mb-4"><Zap className="w-4 h-4" /> GOOGLE OMNI FLASH</div>
+                      <h2 className="text-2xl font-bold text-foreground mb-2">{omniMode === 'narasi' ? 'Satu narasi. 3–6 scene. Skrip step by step.' : 'Satu ide. 3–6 scene. Narasi + prompt siap copy.'}</h2>
+                      <p className="text-sm font-medium text-muted-foreground leading-relaxed">{omniMode === 'narasi' ? 'Tempel narasi apa pun — proses, cerita, tutorial, edukasi. AI mendeteksi temanya otomatis, memecahnya jadi Hook → langkah-langkah → penutup, lalu buatkan narasi dan prompt video tiap scene.' : 'Pilih jumlah scene, lalu dapatkan narasi dan prompt video tiap scene. Copy hasilnya, buka ARKX Studio, dan generate videonya di sana memakai ARKX Nxbot.'}</p>
                     </div>
-                    <div className="shrink-0 rounded-xl bg-indigo-50 border border-indigo-100 px-5 py-3 text-center">
-                      <div className="text-3xl font-extrabold text-indigo-700">{15}<span className="text-sm ml-1">detik</span></div>
-                      <div className="text-xs font-semibold text-indigo-500 mt-1">{`per scene · ${omniSceneCount} scene`}</div>
+                    <div className="shrink-0 rounded-xl bg-primary/10 border border-primary/20 px-5 py-3 text-center">
+                      <div className="text-3xl font-extrabold text-primary">{15}<span className="text-sm ml-1">detik</span></div>
+                      <div className="text-xs font-semibold text-primary/80 mt-1">{`per scene · ${omniSceneCount} scene`}</div>
                     </div>
                   </div>
 
@@ -1737,10 +1737,10 @@ ATURAN MUTLAK:
                       aria-checked={omniMode === 'topik'}
                       onClick={() => setOmniMode('topik')}
                       disabled={loadingScenes || loadingOmni || loadingOmniBatch || mergingBatch}
-                      className={`rounded-xl border px-3 py-3 text-center transition-all disabled:opacity-60 ${omniMode === 'topik' ? 'border-indigo-400 bg-indigo-50 text-indigo-700 ring-2 ring-indigo-100' : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-indigo-300'}`}
+                      className={`rounded-xl border px-3 py-3 text-center transition-all disabled:opacity-60 ${omniMode === 'topik' ? 'border-primary bg-primary/10 text-primary ring-2 ring-primary/20' : 'border-border bg-background text-muted-foreground hover:border-primary/50'}`}
                     >
                       <span className="block text-sm font-extrabold leading-none">Dari Topik</span>
-                      <span className={`mt-1 block text-[11px] font-bold ${omniMode === 'topik' ? 'text-indigo-500' : 'text-slate-400'}`}>Tema kesehatan · pilih kategori</span>
+                      <span className={`mt-1 block text-[11px] font-bold ${omniMode === 'topik' ? 'text-primary/80' : 'text-muted-foreground/70'}`}>Tema kesehatan · pilih kategori</span>
                     </button>
                     <button
                       type="button"
@@ -1748,24 +1748,24 @@ ATURAN MUTLAK:
                       aria-checked={omniMode === 'narasi'}
                       onClick={() => setOmniMode('narasi')}
                       disabled={loadingScenes || loadingOmni || loadingOmniBatch || mergingBatch}
-                      className={`rounded-xl border px-3 py-3 text-center transition-all disabled:opacity-60 ${omniMode === 'narasi' ? 'border-indigo-400 bg-indigo-50 text-indigo-700 ring-2 ring-indigo-100' : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-indigo-300'}`}
+                      className={`rounded-xl border px-3 py-3 text-center transition-all disabled:opacity-60 ${omniMode === 'narasi' ? 'border-primary bg-primary/10 text-primary ring-2 ring-primary/20' : 'border-border bg-background text-muted-foreground hover:border-primary/50'}`}
                     >
                       <span className="block text-sm font-extrabold leading-none">Narasi Bebas</span>
-                      <span className={`mt-1 block text-[11px] font-bold ${omniMode === 'narasi' ? 'text-indigo-500' : 'text-slate-400'}`}>Tema apa pun · tempel narasi</span>
+                      <span className={`mt-1 block text-[11px] font-bold ${omniMode === 'narasi' ? 'text-primary/80' : 'text-muted-foreground/70'}`}>Tema apa pun · tempel narasi</span>
                     </button>
                   </div>
 
-                  <div className="bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 mb-6 flex flex-wrap gap-x-5 gap-y-2 text-xs text-slate-600">
-                    <span><strong className="text-slate-800">Model:</strong> <code>ARKX Nxbot · Omni Flash 1.2</code></span>
-                    <span><strong className="text-slate-800">API:</strong> Relay ARKX Nxbot (t2v)</span>
-                    <span><strong className="text-slate-800">Output:</strong> MP4 · 720p · audio native</span>
+                  <div className="bg-background border border-border rounded-xl px-4 py-3 mb-6 flex flex-wrap gap-x-5 gap-y-2 text-xs text-muted-foreground">
+                    <span><strong className="text-foreground">Model:</strong> <code>ARKX Nxbot · Omni Flash 1.2</code></span>
+                    <span><strong className="text-foreground">API:</strong> Relay ARKX Nxbot (t2v)</span>
+                    <span><strong className="text-foreground">Output:</strong> MP4 · 720p · audio native</span>
                   </div>
 
                   <>
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-5 mb-6">
                     <div>
-                      <label htmlFor="omni-style" className="block text-xs font-bold text-slate-500 mb-2 uppercase tracking-wider">Gaya Animasi</label>
-                      <select id="omni-style" value={globalPromptStyle} onChange={e => setGlobalPromptStyle(e.target.value)} disabled={loadingOmni || loadingOmniBatch || mergingBatch} className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-3.5 text-slate-900 font-bold focus:outline-none focus:ring-4 focus:ring-indigo-100 focus:border-indigo-400 cursor-pointer">
+                      <label htmlFor="omni-style" className="block text-xs font-bold text-muted-foreground mb-2 uppercase tracking-wider">Gaya Animasi</label>
+                      <select id="omni-style" value={globalPromptStyle} onChange={e => setGlobalPromptStyle(e.target.value)} disabled={loadingOmni || loadingOmniBatch || mergingBatch} className="w-full bg-background border border-border rounded-xl px-4 py-3.5 text-foreground font-bold focus:outline-none focus:ring-4 focus:ring-primary/20 focus:border-primary cursor-pointer">
                         <option value="Microscopic 3D Pixar-style">Microscopic 3D Pixar-style</option>
                         <option value="TikSehat">TikSehat</option>
                         <option value="Sehat30Hari">Sehat30Hari</option>
@@ -1787,11 +1787,11 @@ ATURAN MUTLAK:
                          <option value="Stop-Motion Clay">Stop-Motion Clay · gerak boneka tanah liat</option>
                          <option value="Remotion Motion Graphics">Remotion Motion Graphics · motion design sinematik</option>
                       </select>
-                      <p className="text-[11px] text-slate-400 mt-1.5 leading-relaxed">Gaya ini diteruskan ke prompt video tiap scene — pilih yang paling cocok dengan ceritamu.</p>
+                      <p className="text-[11px] text-muted-foreground/70 mt-1.5 leading-relaxed">Gaya ini diteruskan ke prompt video tiap scene — pilih yang paling cocok dengan ceritamu.</p>
                     </div>
                     <div>
-                      <label htmlFor="omni-aspect" className="block text-xs font-bold text-slate-500 mb-2 uppercase tracking-wider">Format Video</label>
-                      <select id="omni-aspect" value={omniAspectRatio} onChange={e => setOmniAspectRatio(e.target.value as '9:16' | '16:9')} disabled={loadingOmni || loadingOmniBatch || mergingBatch} className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-3.5 text-slate-900 font-bold focus:outline-none focus:ring-4 focus:ring-indigo-100 focus:border-indigo-400 cursor-pointer">
+                      <label htmlFor="omni-aspect" className="block text-xs font-bold text-muted-foreground mb-2 uppercase tracking-wider">Format Video</label>
+                      <select id="omni-aspect" value={omniAspectRatio} onChange={e => setOmniAspectRatio(e.target.value as '9:16' | '16:9')} disabled={loadingOmni || loadingOmniBatch || mergingBatch} className="w-full bg-background border border-border rounded-xl px-4 py-3.5 text-foreground font-bold focus:outline-none focus:ring-4 focus:ring-primary/20 focus:border-primary cursor-pointer">
                         <option value="9:16">Vertikal 9:16 · Reels / Shorts</option>
                         <option value="16:9">Landscape 16:9 · YouTube</option>
                       </select>
@@ -1799,8 +1799,8 @@ ATURAN MUTLAK:
                   </div>
 
                   <div className="mb-6">
-                    <label htmlFor="omni-hook" className="block text-xs font-bold text-slate-500 mb-2 uppercase tracking-wider">Hook Technique</label>
-                    <select id="omni-hook" value={omniHookTechnique} onChange={e => setOmniHookTechnique(e.target.value)} disabled={loadingOmni || loadingOmniBatch || mergingBatch} className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-3.5 text-slate-900 font-bold focus:outline-none focus:ring-4 focus:ring-indigo-100 focus:border-indigo-400 cursor-pointer">
+                    <label htmlFor="omni-hook" className="block text-xs font-bold text-muted-foreground mb-2 uppercase tracking-wider">Hook Technique</label>
+                    <select id="omni-hook" value={omniHookTechnique} onChange={e => setOmniHookTechnique(e.target.value)} disabled={loadingOmni || loadingOmniBatch || mergingBatch} className="w-full bg-background border border-border rounded-xl px-4 py-3.5 text-foreground font-bold focus:outline-none focus:ring-4 focus:ring-primary/20 focus:border-primary cursor-pointer">
                       <option value="Curiosity Gap">Curiosity Gap</option>
                       <option value="Shock">Shock</option>
                       <option value="Fear">Fear</option>
@@ -1811,84 +1811,84 @@ ATURAN MUTLAK:
 
                   {omniMode === 'narasi' ? (
                     <div className="mb-5">
-                      <label htmlFor="omni-narasi" className="block text-xs font-bold text-slate-500 mb-2 uppercase tracking-wider">Tempel Narasi / Cerita / Proses</label>
-                      <textarea id="omni-narasi" value={omniNarasi} onChange={e => setOmniNarasi(e.target.value)} disabled={loadingOmni || loadingOmniBatch || mergingBatch} maxLength={MAKS_NARASI_BEBAS} placeholder="Contoh: Air kotor dari sungai disaring berlapis-lapis — pertama lewat pasir, lalu arang aktif, terakhir disinari UV — sampai akhirnya jernih dan aman diminum…" className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-3.5 text-slate-900 font-medium placeholder:text-slate-400 focus:outline-none focus:ring-4 focus:ring-indigo-100 focus:border-indigo-400 resize-y min-h-[140px]" />
+                      <label htmlFor="omni-narasi" className="block text-xs font-bold text-muted-foreground mb-2 uppercase tracking-wider">Tempel Narasi / Cerita / Proses</label>
+                      <textarea id="omni-narasi" value={omniNarasi} onChange={e => setOmniNarasi(e.target.value)} disabled={loadingOmni || loadingOmniBatch || mergingBatch} maxLength={MAKS_NARASI_BEBAS} placeholder="Contoh: Air kotor dari sungai disaring berlapis-lapis — pertama lewat pasir, lalu arang aktif, terakhir disinari UV — sampai akhirnya jernih dan aman diminum…" className="w-full bg-background border border-border rounded-xl px-4 py-3.5 text-foreground font-medium placeholder:text-muted-foreground/70 focus:outline-none focus:ring-4 focus:ring-primary/20 focus:border-primary resize-y min-h-[140px]" />
                       <div className="flex items-start justify-between gap-3 mt-1.5">
-                        <p className="text-[11px] text-slate-400 leading-relaxed">AI mendeteksi temanya otomatis dan memecahnya jadi Hook → langkah-langkah → penutup. Tema apa pun bisa — proses, tutorial, cerita, edukasi, bukan cuma kesehatan.</p>
-                        <span className="shrink-0 text-[11px] font-bold text-slate-400">{omniNarasi.length}/{MAKS_NARASI_BEBAS} karakter</span>
+                        <p className="text-[11px] text-muted-foreground/70 leading-relaxed">AI mendeteksi temanya otomatis dan memecahnya jadi Hook → langkah-langkah → penutup. Tema apa pun bisa — proses, tutorial, cerita, edukasi, bukan cuma kesehatan.</p>
+                        <span className="shrink-0 text-[11px] font-bold text-muted-foreground/70">{omniNarasi.length}/{MAKS_NARASI_BEBAS} karakter</span>
                       </div>
                       <div className="mt-4">
-                        <label htmlFor="omni-narasi-voice" className="block text-xs font-bold text-slate-500 mb-2 uppercase tracking-wider">Suara Narator Tetap</label>
+                        <label htmlFor="omni-narasi-voice" className="block text-xs font-bold text-muted-foreground mb-2 uppercase tracking-wider">Suara Narator Tetap</label>
                         <select
                           id="omni-narasi-voice"
                           value={omniNarasiVoice}
                           onChange={e => pilihOmniNarasiVoice(e.target.value as NarasiVoiceId)}
                           disabled={loadingOmni || loadingOmniBatch || mergingBatch}
-                          className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-3.5 text-slate-900 font-bold focus:outline-none focus:ring-4 focus:ring-indigo-100 focus:border-indigo-400 cursor-pointer"
+                          className="w-full bg-background border border-border rounded-xl px-4 py-3.5 text-foreground font-bold focus:outline-none focus:ring-4 focus:ring-primary/20 focus:border-primary cursor-pointer"
                         >
                           {NARASI_VOICE_OPTIONS.map(option => (
                             <option key={option.id} value={option.id}>{option.label} · natural</option>
                           ))}
                         </select>
-                        <p className="text-[11px] text-slate-400 mt-1.5 leading-relaxed">Satu suara natural ini dipakai untuk semua scene. Audio bawaan tiap video diganti agar tipe suaranya tidak berubah-ubah.</p>
+                        <p className="text-[11px] text-muted-foreground/70 mt-1.5 leading-relaxed">Satu suara natural ini dipakai untuk semua scene. Audio bawaan tiap video diganti agar tipe suaranya tidak berubah-ubah.</p>
                         <div className="mt-3 flex flex-wrap items-center gap-3">
-                          <button type="button" onClick={dengarPreviewVoice} disabled={loadingPreviewVoice || loadingOmni || loadingOmniBatch || mergingBatch} className="inline-flex items-center gap-2 rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-2.5 text-sm font-bold text-indigo-700 hover:bg-indigo-100 disabled:opacity-50">
+                          <button type="button" onClick={dengarPreviewVoice} disabled={loadingPreviewVoice || loadingOmni || loadingOmniBatch || mergingBatch} className="inline-flex items-center gap-2 rounded-xl border border-primary/30 bg-primary/10 px-4 py-2.5 text-sm font-bold text-primary hover:bg-primary/20 disabled:opacity-50">
                             {loadingPreviewVoice ? <Loader2 className="w-4 h-4 animate-spin" /> : <PlayCircle className="w-4 h-4" />}
                             {loadingPreviewVoice ? 'Membuat contoh suara…' : `Dengar contoh suara ${omniNarasiVoice}`}
                           </button>
                           {previewVoiceUrl ? <audio key={previewVoiceUrl} src={previewVoiceUrl} controls autoPlay className="h-10 max-w-full" /> : null}
                         </div>
-                        <label className="mt-4 flex items-start gap-3 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 cursor-pointer">
+                        <label className="mt-4 flex items-start gap-3 rounded-xl border border-border bg-background px-4 py-3 cursor-pointer">
                           <input type="checkbox" checked={omniSubtitle} onChange={e => pilihOmniSubtitle(e.target.checked)} disabled={loadingOmni || loadingOmniBatch || mergingBatch} className="mt-0.5 h-5 w-5 shrink-0 accent-indigo-600" />
                           <span>
-                            <span className="block text-sm font-bold text-slate-800">Subtitle otomatis</span>
-                            <span className="block text-[11px] text-slate-500 leading-relaxed mt-0.5">Teks voice-over tiap scene dibakar ke video dan tampil bergantian mengikuti narasi. Matikan bila ingin video bersih tanpa teks.</span>
+                            <span className="block text-sm font-bold text-foreground">Subtitle otomatis</span>
+                            <span className="block text-[11px] text-muted-foreground leading-relaxed mt-0.5">Teks voice-over tiap scene dibakar ke video dan tampil bergantian mengikuti narasi. Matikan bila ingin video bersih tanpa teks.</span>
                           </span>
                         </label>
                         <div className="mt-4">
-                          <span className="block text-xs font-bold text-slate-500 mb-2 uppercase tracking-wider">Foto Karakter Konsisten (opsional)</span>
+                          <span className="block text-xs font-bold text-muted-foreground mb-2 uppercase tracking-wider">Foto Karakter Konsisten (opsional)</span>
                           {omniKarakterFoto ? (
-                            <div className="flex items-center gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3">
+                            <div className="flex items-center gap-3 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3">
                               <img src={omniKarakterPreview} alt="Foto karakter referensi" className="h-14 w-14 shrink-0 rounded-lg object-cover" />
                               <div className="min-w-0 flex-1">
-                                <p className="truncate text-sm font-bold text-slate-800">{omniKarakterFoto.name}</p>
-                                <p className="text-[11px] text-slate-500 leading-relaxed">Karakter ini dipakai sama di semua scene (wajah, rambut, pakaian).</p>
+                                <p className="truncate text-sm font-bold text-foreground">{omniKarakterFoto.name}</p>
+                                <p className="text-[11px] text-muted-foreground leading-relaxed">Karakter ini dipakai sama di semua scene (wajah, rambut, pakaian).</p>
                               </div>
-                              <button type="button" onClick={() => pilihOmniKarakterFoto(null)} disabled={loadingOmni || loadingOmniBatch || mergingBatch} className="shrink-0 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50 disabled:opacity-50">Hapus</button>
+                              <button type="button" onClick={() => pilihOmniKarakterFoto(null)} disabled={loadingOmni || loadingOmniBatch || mergingBatch} className="shrink-0 rounded-lg border border-border bg-card px-3 py-2 text-xs font-bold text-muted-foreground hover:bg-accent disabled:opacity-50">Hapus</button>
                             </div>
                           ) : (
-                            <label className="flex cursor-pointer items-center gap-3 rounded-xl border border-dashed border-slate-300 bg-slate-50 px-4 py-3 hover:border-indigo-300">
-                              <Upload className="h-5 w-5 shrink-0 text-slate-400" />
+                            <label className="flex cursor-pointer items-center gap-3 rounded-xl border border-dashed border-border bg-background px-4 py-3 hover:border-primary/50">
+                              <Upload className="h-5 w-5 shrink-0 text-muted-foreground/70" />
                               <span>
-                                <span className="block text-sm font-bold text-slate-800">Upload foto karakter</span>
-                                <span className="block text-[11px] text-slate-500 leading-relaxed">Satu foto wajah/karakter jelas. Semua scene memakai karakter yang sama. Tanpa foto, karakter dibuat bebas oleh AI.</span>
+                                <span className="block text-sm font-bold text-foreground">Upload foto karakter</span>
+                                <span className="block text-[11px] text-muted-foreground leading-relaxed">Satu foto wajah/karakter jelas. Semua scene memakai karakter yang sama. Tanpa foto, karakter dibuat bebas oleh AI.</span>
                               </span>
                               <input type="file" accept="image/*" className="hidden" disabled={loadingOmni || loadingOmniBatch || mergingBatch} onChange={e => pilihOmniKarakterFoto(e.target.files?.[0] || null)} />
                             </label>
                           )}
                         </div>
                         <div className="mt-4">
-                          <span className="block text-xs font-bold text-slate-500 mb-2 uppercase tracking-wider">Musik Latar (opsional)</span>
+                          <span className="block text-xs font-bold text-muted-foreground mb-2 uppercase tracking-wider">Musik Latar (opsional)</span>
                           {omniMusik ? (
-                            <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3">
+                            <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3">
                               <div className="flex items-center gap-3">
                                 <div className="min-w-0 flex-1">
-                                  <p className="truncate text-sm font-bold text-slate-800">{omniMusik.name}</p>
-                                  <p className="text-[11px] text-slate-500 leading-relaxed">Dicampur pelan di bawah narator tiap scene, fade in/out otomatis.</p>
+                                  <p className="truncate text-sm font-bold text-foreground">{omniMusik.name}</p>
+                                  <p className="text-[11px] text-muted-foreground leading-relaxed">Dicampur pelan di bawah narator tiap scene, fade in/out otomatis.</p>
                                 </div>
-                                <button type="button" onClick={() => pilihOmniMusik(null)} disabled={loadingOmni || loadingOmniBatch || mergingBatch} className="shrink-0 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50 disabled:opacity-50">Hapus</button>
+                                <button type="button" onClick={() => pilihOmniMusik(null)} disabled={loadingOmni || loadingOmniBatch || mergingBatch} className="shrink-0 rounded-lg border border-border bg-card px-3 py-2 text-xs font-bold text-muted-foreground hover:bg-accent disabled:opacity-50">Hapus</button>
                               </div>
-                              <label className="mt-3 flex items-center gap-3 text-xs font-bold text-slate-600">
+                              <label className="mt-3 flex items-center gap-3 text-xs font-bold text-muted-foreground">
                                 Volume musik {omniMusikVolume}%
                                 <input type="range" min={5} max={40} step={1} value={omniMusikVolume} onChange={e => setOmniMusikVolume(Number(e.target.value))} disabled={loadingOmni || loadingOmniBatch || mergingBatch} className="flex-1 accent-indigo-600" />
                               </label>
                             </div>
                           ) : (
-                            <label className="flex cursor-pointer items-center gap-3 rounded-xl border border-dashed border-slate-300 bg-slate-50 px-4 py-3 hover:border-indigo-300">
-                              <Upload className="h-5 w-5 shrink-0 text-slate-400" />
+                            <label className="flex cursor-pointer items-center gap-3 rounded-xl border border-dashed border-border bg-background px-4 py-3 hover:border-primary/50">
+                              <Upload className="h-5 w-5 shrink-0 text-muted-foreground/70" />
                               <span>
-                                <span className="block text-sm font-bold text-slate-800">Upload musik latar</span>
-                                <span className="block text-[11px] text-slate-500 leading-relaxed">File audio milikmu (mp3/wav, maks 20MB). Musik di-loop dan dicampur pelan di bawah suara narator.</span>
+                                <span className="block text-sm font-bold text-foreground">Upload musik latar</span>
+                                <span className="block text-[11px] text-muted-foreground leading-relaxed">File audio milikmu (mp3/wav, maks 20MB). Musik di-loop dan dicampur pelan di bawah suara narator.</span>
                               </span>
                               <input type="file" accept="audio/*" className="hidden" disabled={loadingOmni || loadingOmniBatch || mergingBatch} onChange={e => pilihOmniMusik(e.target.files?.[0] || null)} />
                             </label>
@@ -1898,13 +1898,13 @@ ATURAN MUTLAK:
                     </div>
                   ) : (
                     <div className="mb-5">
-                      <label htmlFor="omni-idea" className="block text-xs font-bold text-slate-500 mb-2 uppercase tracking-wider">Topik / Ide Utama</label>
-                      <textarea id="omni-idea" value={omniIdea} onChange={e => setOmniIdea(e.target.value)} disabled={loadingOmni || loadingOmniBatch || mergingBatch} maxLength={3000} placeholder="Contoh: Sel darah merah lucu menjelaskan kenapa tubuh butuh cukup air, dengan visual mikroskopis di dalam pembuluh darah…" className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-3.5 text-slate-900 font-medium placeholder:text-slate-400 focus:outline-none focus:ring-4 focus:ring-indigo-100 focus:border-indigo-400 resize-y min-h-[100px]" />
+                      <label htmlFor="omni-idea" className="block text-xs font-bold text-muted-foreground mb-2 uppercase tracking-wider">Topik / Ide Utama</label>
+                      <textarea id="omni-idea" value={omniIdea} onChange={e => setOmniIdea(e.target.value)} disabled={loadingOmni || loadingOmniBatch || mergingBatch} maxLength={3000} placeholder="Contoh: Sel darah merah lucu menjelaskan kenapa tubuh butuh cukup air, dengan visual mikroskopis di dalam pembuluh darah…" className="w-full bg-background border border-border rounded-xl px-4 py-3.5 text-foreground font-medium placeholder:text-muted-foreground/70 focus:outline-none focus:ring-4 focus:ring-primary/20 focus:border-primary resize-y min-h-[100px]" />
                     </div>
                   )}
 
                   <div className="mb-6">
-                    <span className="block text-xs font-bold text-slate-500 mb-2 uppercase tracking-wider">Jumlah Scene (narasi + prompt)</span>
+                    <span className="block text-xs font-bold text-muted-foreground mb-2 uppercase tracking-wider">Jumlah Scene (narasi + prompt)</span>
                     <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-label="Jumlah scene video">
                       {[3, 4, 6].map(jumlah => {
                         const dipilih = omniSceneCount === jumlah;
@@ -1916,47 +1916,47 @@ ATURAN MUTLAK:
                             aria-checked={dipilih}
                             onClick={() => setOmniSceneCount(jumlah)}
                             disabled={loadingOmni || loadingOmniBatch || mergingBatch}
-                            className={`rounded-xl border px-3 py-3 text-center transition-all disabled:opacity-60 ${dipilih ? 'border-indigo-400 bg-indigo-50 text-indigo-700 ring-2 ring-indigo-100' : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-indigo-300'}`}
+                            className={`rounded-xl border px-3 py-3 text-center transition-all disabled:opacity-60 ${dipilih ? 'border-primary bg-primary/10 text-primary ring-2 ring-primary/20' : 'border-border bg-background text-muted-foreground hover:border-primary/50'}`}
                           >
                             <span className="block text-lg font-extrabold leading-none">{jumlah} Scene</span>
-                            <span className={`mt-1 block text-[11px] font-bold ${dipilih ? 'text-indigo-500' : 'text-slate-400'}`}>{jumlah * 15} detik total</span>
+                            <span className={`mt-1 block text-[11px] font-bold ${dipilih ? 'text-primary/80' : 'text-muted-foreground/70'}`}>{jumlah * 15} detik total</span>
                           </button>
                         );
                       })}
                     </div>
-                    <p className="text-xs text-slate-500 mt-2 leading-relaxed">Pilihan ini menentukan jumlah narasi dan prompt — dan juga jumlah video bila kamu menekan tombol buat video setelah narasi jadi: {omniSceneCount} scene = {omniSceneCount} narasi + {omniSceneCount} prompt, masing-masing untuk klip 15 detik yang digabung otomatis jadi {omniSceneCount * 15} detik.</p>
+                    <p className="text-xs text-muted-foreground mt-2 leading-relaxed">Pilihan ini menentukan jumlah narasi dan prompt — dan juga jumlah video bila kamu menekan tombol buat video setelah narasi jadi: {omniSceneCount} scene = {omniSceneCount} narasi + {omniSceneCount} prompt, masing-masing untuk klip 15 detik yang digabung otomatis jadi {omniSceneCount * 15} detik.</p>
                   </div>
 
                   <div className="grid grid-cols-3 gap-2 mb-6" aria-label="Alur tiap scene 15 detik">
-                    <div className="rounded-xl border border-rose-100 bg-rose-50 p-3"><p className="text-xs font-bold text-rose-600">0–4 detik</p><p className="text-sm font-bold text-slate-800 mt-1">Hook</p></div>
-                    <div className="rounded-xl border border-indigo-100 bg-indigo-50 p-3"><p className="text-xs font-bold text-indigo-600">4–11 detik</p><p className="text-sm font-bold text-slate-800 mt-1">{omniMode === 'narasi' ? 'Langkah-langkah' : 'Penjelasan'}</p></div>
-                    <div className="rounded-xl border border-emerald-100 bg-emerald-50 p-3"><p className="text-xs font-bold text-emerald-700">11–15 detik</p><p className="text-sm font-bold text-slate-800 mt-1">{omniMode === 'narasi' ? 'Penutup' : 'CTA'}</p></div>
+                    <div className="rounded-xl border border-rose-100 bg-rose-50 p-3"><p className="text-xs font-bold text-rose-600">0–4 detik</p><p className="text-sm font-bold text-foreground mt-1">Hook</p></div>
+                    <div className="rounded-xl border border-primary/20 bg-primary/10 p-3"><p className="text-xs font-bold text-primary">4–11 detik</p><p className="text-sm font-bold text-foreground mt-1">{omniMode === 'narasi' ? 'Langkah-langkah' : 'Penjelasan'}</p></div>
+                    <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3"><p className="text-xs font-bold text-emerald-500">11–15 detik</p><p className="text-sm font-bold text-foreground mt-1">{omniMode === 'narasi' ? 'Penutup' : 'CTA'}</p></div>
                   </div>
 
                   </>
 
-                  <button onClick={omniMode === 'narasi' ? generateOmniScenesFromNarasi : generateOmniScenes} disabled={loadingScenes || loadingOmni || (omniMode === 'narasi' ? !omniNarasi.trim() : !omniIdea.trim())} className="w-full py-4 bg-indigo-600 hover:bg-indigo-700 disabled:bg-slate-200 disabled:text-slate-400 text-white font-bold rounded-xl flex items-center justify-center gap-2 transition-all shadow-md shadow-indigo-600/20 active:scale-95">
+                  <button onClick={omniMode === 'narasi' ? generateOmniScenesFromNarasi : generateOmniScenes} disabled={loadingScenes || loadingOmni || (omniMode === 'narasi' ? !omniNarasi.trim() : !omniIdea.trim())} className="w-full py-4 bg-indigo-600 hover:bg-indigo-700 disabled:bg-muted disabled:text-muted-foreground/70 text-white font-bold rounded-xl flex items-center justify-center gap-2 transition-all shadow-md shadow-indigo-600/20 active:scale-95">
                     {loadingScenes ? <Loader2 className="w-5 h-5 animate-spin" /> : <List className="w-5 h-5" />}
                     {loadingScenes ? `Menyusun ${omniSceneCount} scene…` : `Buat Narasi & Prompt ${omniSceneCount} Scene`}
                   </button>
                   <div className="mt-3 flex items-center justify-between gap-3">
-                    <label htmlFor="omni-batch-model" className="text-[10px] font-bold text-slate-500 uppercase tracking-wider">Model Batch</label>
-                    <select id="omni-batch-model" value={omniBatchModel} onChange={e => setOmniBatchModel(e.target.value as 'omni_flash' | 'omni_lama')} disabled={loadingOmni || loadingOmniBatch || mergingBatch} className="bg-slate-50 border border-slate-200 rounded-lg px-2 py-1.5 text-xs font-bold text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-100">
+                    <label htmlFor="omni-batch-model" className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">Model Batch</label>
+                    <select id="omni-batch-model" value={omniBatchModel} onChange={e => setOmniBatchModel(e.target.value as 'omni_flash' | 'omni_lama')} disabled={loadingOmni || loadingOmniBatch || mergingBatch} className="bg-background border border-border rounded-lg px-2 py-1.5 text-xs font-bold text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/20">
                       <option value="omni_flash">Omni Flash 1.2 (15 dtk)</option>
                       <option value="omni_lama">Omni Lama 10s</option>
                     </select>
                   </div>
-                  <button onClick={omniScenes.length > 0 ? generateOmniBatch : generateOmniFlash} disabled={loadingScenes || loadingOmni || loadingOmniBatch || mergingBatch || (omniScenes.length > 0 ? false : omniMode === 'narasi' ? true : !omniIdea.trim())} className="w-full mt-3 py-3 border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 disabled:opacity-50 text-indigo-700 font-bold rounded-xl flex items-center justify-center gap-2 transition-all">
+                  <button onClick={omniScenes.length > 0 ? generateOmniBatch : generateOmniFlash} disabled={loadingScenes || loadingOmni || loadingOmniBatch || mergingBatch || (omniScenes.length > 0 ? false : omniMode === 'narasi' ? true : !omniIdea.trim())} className="w-full mt-3 py-3 border border-primary/30 bg-primary/10 hover:bg-primary/20 disabled:opacity-50 text-primary font-bold rounded-xl flex items-center justify-center gap-2 transition-all">
                     {loadingOmniBatch || loadingOmni ? <Loader2 className="w-5 h-5 animate-spin" /> : <Video className="w-5 h-5" />}
                     {loadingOmniBatch ? 'Membuat video per scene…' : loadingOmni ? 'Membuat video di Google…' : omniScenes.length > 0 ? `Buat Video ${omniScenes.length} Scene · ${omniScenes.length * 15} Detik — Gabung Otomatis` : omniMode === 'narasi' ? 'Buat Narasi & Prompt dulu untuk membuat video' : 'Buat Video Omni Flash · 15 Detik'}
                   </button>
                   {omniMode === 'topik' && omniScenes.length > 0 && (
-                    <button onClick={generateOmniFlash} disabled={loadingScenes || loadingOmni || loadingOmniBatch || mergingBatch || !omniIdea.trim()} className="w-full mt-2 py-2 text-[11px] text-slate-500 hover:text-indigo-600 disabled:opacity-50 font-bold rounded-xl transition-colors">
+                    <button onClick={generateOmniFlash} disabled={loadingScenes || loadingOmni || loadingOmniBatch || mergingBatch || !omniIdea.trim()} className="w-full mt-2 py-2 text-[11px] text-muted-foreground hover:text-primary disabled:opacity-50 font-bold rounded-xl transition-colors">
                       Atau buat 1 video dari ide saja (15 detik · Rp 150)
                     </button>
                   )}
                   {aiCallInfo && (
-                    <div role="status" aria-live="polite" className={`mt-3 rounded-xl border px-3 py-2 text-xs leading-relaxed ${aiCallInfo.status === 'ok' ? 'border-emerald-100 bg-emerald-50 text-emerald-900' : 'border-rose-200 bg-rose-50 text-rose-900'}`}>
+                    <div role="status" aria-live="polite" className={`mt-3 rounded-xl border px-3 py-2 text-xs leading-relaxed ${aiCallInfo.status === 'ok' ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-900' : 'border-rose-200 bg-rose-50 text-rose-900'}`}>
                       {aiCallInfo.status === 'ok' ? (
                         <>Model Gemini: <strong>{aiCallInfo.model}</strong> · selesai dalam <strong>{(aiCallInfo.ms / 1000).toFixed(1)} detik</strong>{aiCallInfo.dicoba.length > 1 ? <> · cadangan dipakai: {aiCallInfo.dicoba.join(' → ')}</> : null}</>
                       ) : (
@@ -1964,38 +1964,38 @@ ATURAN MUTLAK:
                       )}
                     </div>
                   )}
-                  {loadingOmni && <div role="status" aria-live="polite" className="mt-4 bg-indigo-50 border border-indigo-100 rounded-xl p-4 text-sm text-indigo-800"><p className="font-bold flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" />{omniStatus}</p><p className="text-xs mt-2 leading-relaxed">Biarkan tab terbuka. Generasi bisa memerlukan beberapa menit; 15 detik adalah durasi hasil video. Tidak ada retry generasi otomatis.</p></div>}
-                  {(loadingOmniBatch || mergingBatch) && <div role="status" aria-live="polite" className="mt-4 bg-indigo-50 border border-indigo-100 rounded-xl p-4 text-sm text-indigo-800"><p className="font-bold flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" />{omniBatchStatus || 'Memproses…'}</p><p className="text-xs mt-2 leading-relaxed">Batch berjalan di server — tab boleh ditutup, progres tersimpan dan bisa disambung lagi setelah reload. Tiap scene dipotong sendiri; yang gagal otomatis direfund.</p>{animasiBatchIdRef.current && <button type="button" onClick={() => void hentikanBatchServer()} className="mt-2 inline-flex min-h-[32px] items-center gap-1.5 rounded-lg border border-rose-300 bg-white px-3 text-xs font-bold text-rose-700 hover:bg-rose-50">Berhenti</button>}</div>}
-                  <div className="mt-4 text-xs text-slate-500 leading-relaxed space-y-2">
-                    <p>Video dibuat lewat <strong>relay ARKX Nxbot</strong> dengan kunci server; biayanya dipotong dari saldo ARKX Nxbot Anda per video (gratis bila paket Unlimited / admin). Jika narasi scene sudah dibuat, tombol utama otomatis membuat 1 video per scene berurutan lalu menggabungkannya jadi satu video (N × 15 detik) via ffmpeg — gagal di satu scene tidak menggagalkan scene lain; saldo scene gagal dikembalikan otomatis. API key Gemini tidak perlu diisi — narasi &amp; prompt scene disusun lewat <button onClick={() => { loadAiStatus(); setAiSettingsOpen(true); }} className="text-indigo-600 font-bold hover:text-indigo-800">relay server</button> dengan kunci milik admin (kuota harian per member).</p>
-                    <p>Setiap pembuatan video meminta konfirmasi dan memotong saldo satu kali; bila gagal, saldo dikembalikan otomatis. Hasil disimpan permanen di server. <a href="https://nexabot.id/api-docs" target="_blank" rel="noopener noreferrer" className="text-indigo-600 font-bold hover:text-indigo-800">Dokumentasi ARKX Nxbot ↗</a></p>
+                  {loadingOmni && <div role="status" aria-live="polite" className="mt-4 bg-primary/10 border border-primary/20 rounded-xl p-4 text-sm text-indigo-800"><p className="font-bold flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" />{omniStatus}</p><p className="text-xs mt-2 leading-relaxed">Biarkan tab terbuka. Generasi bisa memerlukan beberapa menit; 15 detik adalah durasi hasil video. Tidak ada retry generasi otomatis.</p></div>}
+                  {(loadingOmniBatch || mergingBatch) && <div role="status" aria-live="polite" className="mt-4 bg-primary/10 border border-primary/20 rounded-xl p-4 text-sm text-indigo-800"><p className="font-bold flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" />{omniBatchStatus || 'Memproses…'}</p><p className="text-xs mt-2 leading-relaxed">Batch berjalan di server — tab boleh ditutup, progres tersimpan dan bisa disambung lagi setelah reload. Tiap scene dipotong sendiri; yang gagal otomatis direfund.</p>{animasiBatchIdRef.current && <button type="button" onClick={() => void hentikanBatchServer()} className="mt-2 inline-flex min-h-[32px] items-center gap-1.5 rounded-lg border border-rose-300 bg-card px-3 text-xs font-bold text-rose-700 hover:bg-rose-50">Berhenti</button>}</div>}
+                  <div className="mt-4 text-xs text-muted-foreground leading-relaxed space-y-2">
+                    <p>Video dibuat lewat <strong>relay ARKX Nxbot</strong> dengan kunci server; biayanya dipotong dari saldo ARKX Nxbot Anda per video (gratis bila paket Unlimited / admin). Jika narasi scene sudah dibuat, tombol utama otomatis membuat 1 video per scene berurutan lalu menggabungkannya jadi satu video (N × 15 detik) via ffmpeg — gagal di satu scene tidak menggagalkan scene lain; saldo scene gagal dikembalikan otomatis. API key Gemini tidak perlu diisi — narasi &amp; prompt scene disusun lewat <button onClick={() => { loadAiStatus(); setAiSettingsOpen(true); }} className="text-primary font-bold hover:text-indigo-800">relay server</button> dengan kunci milik admin (kuota harian per member).</p>
+                    <p>Setiap pembuatan video meminta konfirmasi dan memotong saldo satu kali; bila gagal, saldo dikembalikan otomatis. Hasil disimpan permanen di server. <a href="https://nexabot.id/api-docs" target="_blank" rel="noopener noreferrer" className="text-primary font-bold hover:text-indigo-800">Dokumentasi ARKX Nxbot ↗</a></p>
                   </div>
                 </div>
 
-                {loadingScenes && <div role="status" aria-live="polite" className="bg-indigo-50 border border-indigo-100 rounded-xl p-4 text-sm text-indigo-800"><p className="font-bold flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" />`Menyusun narasi dan prompt ${omniSceneCount} scene…` <span className="font-semibold text-indigo-600">{omniStatus}</span></p><p className="text-xs mt-2 leading-relaxed">'Hanya narasi dan prompt yang dibuat di sini; setelah jadi, tekan tombol video di atas — setiap scene dibuat jadi 1 video (15 detik, ARKX Nxbot) lalu digabung otomatis jadi satu video (N × 15 detik) via ffmpeg.'</p></div>}
+                {loadingScenes && <div role="status" aria-live="polite" className="bg-primary/10 border border-primary/20 rounded-xl p-4 text-sm text-indigo-800"><p className="font-bold flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" />`Menyusun narasi dan prompt ${omniSceneCount} scene…` <span className="font-semibold text-primary">{omniStatus}</span></p><p className="text-xs mt-2 leading-relaxed">'Hanya narasi dan prompt yang dibuat di sini; setelah jadi, tekan tombol video di atas — setiap scene dibuat jadi 1 video (15 detik, ARKX Nxbot) lalu digabung otomatis jadi satu video (N × 15 detik) via ffmpeg.'</p></div>}
 
-                {omniScenes.length > 0 && <section className="bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 shadow-sm anim-fade-in-up" aria-label="Narasi dan prompt per scene">
+                {omniScenes.length > 0 && <section className="bg-card border border-border rounded-2xl p-6 sm:p-8 shadow-sm anim-fade-in-up" aria-label="Narasi dan prompt per scene">
                   <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-5">
                     <div>
-                      <h3 className="text-lg font-bold text-slate-900 flex items-center gap-2"><Check className="w-5 h-5 text-emerald-600" /> {omniScenes.length} scene siap dicopy</h3>
-                      <p className="text-xs text-slate-500 mt-1">{omniScenesSource === 'narasi' ? 'Prompt video sengaja tanpa suara bawaan model; suara narator tetap ditambahkan otomatis saat video dibuat dari halaman ini.' : 'Copy narasi & prompt, lalu generate videonya di ARKX Studio dengan ARKX Nxbot.'}</p>
-                      <p className="text-xs text-slate-500 mt-1">Gaya animasi: <strong className="text-slate-800">{globalPromptStyle}</strong>{omniScenesSource === 'narasi' && omniTema ? <> · Tema terdeteksi: <strong className="text-slate-800">{omniTema}</strong></> : null}{omniScenesSource === 'narasi' ? <> · Suara narator tetap: <strong className="text-slate-800">{omniNarasiVoice} · natural</strong></> : null}</p>
+                      <h3 className="text-lg font-bold text-foreground flex items-center gap-2"><Check className="w-5 h-5 text-emerald-600" /> {omniScenes.length} scene siap dicopy</h3>
+                      <p className="text-xs text-muted-foreground mt-1">{omniScenesSource === 'narasi' ? 'Prompt video sengaja tanpa suara bawaan model; suara narator tetap ditambahkan otomatis saat video dibuat dari halaman ini.' : 'Copy narasi & prompt, lalu generate videonya di ARKX Studio dengan ARKX Nxbot.'}</p>
+                      <p className="text-xs text-muted-foreground mt-1">Gaya animasi: <strong className="text-foreground">{globalPromptStyle}</strong>{omniScenesSource === 'narasi' && omniTema ? <> · Tema terdeteksi: <strong className="text-foreground">{omniTema}</strong></> : null}{omniScenesSource === 'narasi' ? <> · Suara narator tetap: <strong className="text-foreground">{omniNarasiVoice} · natural</strong></> : null}</p>
                     </div>
                     <CopyButton
                       text={omniScenes.map(s2 => `Scene ${s2.scene} (${s2.role} · 15 detik)\nNarasi: ${s2.voiceover}\nVisual: ${s2.visual}\nVideo Prompt: ${s2.video_prompt}`).join('\n\n---\n\n')}
                       label="Copy Semua Scene"
-                      className="inline-flex items-center justify-center gap-2 bg-slate-100 hover:bg-slate-200 text-slate-700 px-4 py-2.5 rounded-xl text-xs font-bold transition-colors shadow-sm"
+                      className="inline-flex items-center justify-center gap-2 bg-muted hover:bg-accent text-muted-foreground px-4 py-2.5 rounded-xl text-xs font-bold transition-colors shadow-sm"
                     />
                   </div>
                   <div className="grid gap-4">
                     {omniScenes.map(scene => (
-                      <div key={scene.scene} className="rounded-2xl border border-slate-200 overflow-hidden">
-                        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 px-4 py-3 bg-slate-50 border-b border-slate-200">
+                      <div key={scene.scene} className="rounded-2xl border border-border overflow-hidden">
+                        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 px-4 py-3 bg-background border-b border-border">
                           <div className="flex items-center gap-2">
-                            <span className="text-sm font-bold text-slate-900">Scene {scene.scene}</span>
-                            <span className="text-[10px] font-bold uppercase tracking-wider text-indigo-600 bg-indigo-50 border border-indigo-100 rounded px-2 py-0.5">{scene.role}</span>
+                            <span className="text-sm font-bold text-foreground">Scene {scene.scene}</span>
+                            <span className="text-[10px] font-bold uppercase tracking-wider text-primary bg-primary/10 border border-primary/20 rounded px-2 py-0.5">{scene.role}</span>
                             
-                            <span className="text-xs text-slate-500">15 detik</span>
+                            <span className="text-xs text-muted-foreground">15 detik</span>
                           </div>
                           <CopyButton
                             text={`Scene ${scene.scene} (${scene.role} · 15 detik)\nNarasi: ${scene.voiceover}\nVisual: ${scene.visual}\nVideo Prompt: ${scene.video_prompt}`}
@@ -2005,47 +2005,47 @@ ATURAN MUTLAK:
                         </div>
                         <div className="p-4 grid gap-3">
                           <div>
-                            <span className="text-[10px] font-bold text-slate-500 uppercase tracking-widest block mb-1">Narasi / Voiceover</span>
-                            <p className="text-sm text-slate-800 leading-relaxed">{scene.voiceover}</p>
+                            <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest block mb-1">Narasi / Voiceover</span>
+                            <p className="text-sm text-foreground leading-relaxed">{scene.voiceover}</p>
                           </div>
                           <div>
-                            <span className="text-[10px] font-bold text-slate-500 uppercase tracking-widest block mb-1">Visual</span>
-                            <p className="text-xs text-slate-600 leading-relaxed">{scene.visual}</p>
+                            <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest block mb-1">Visual</span>
+                            <p className="text-xs text-muted-foreground leading-relaxed">{scene.visual}</p>
                           </div>
                           <div>
                             <span className="text-[10px] font-bold text-emerald-600 uppercase tracking-widest block mb-1">Prompt Video (EN)</span>
-                            <p className="text-xs text-emerald-700 font-mono bg-emerald-50 p-3 rounded-xl border border-emerald-100 leading-relaxed">{scene.video_prompt}</p>
+                            <p className="text-xs text-emerald-500 font-mono bg-emerald-500/10 p-3 rounded-xl border border-emerald-500/30 leading-relaxed">{scene.video_prompt}</p>
                           </div>
                         </div>
                       </div>
                     ))}
                   </div>
                 </section>}
-                {omniBatch.length > 0 && <section className="bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 shadow-sm anim-fade-in-up" aria-label="Video per scene dan hasil gabungan">
+                {omniBatch.length > 0 && <section className="bg-card border border-border rounded-2xl p-6 sm:p-8 shadow-sm anim-fade-in-up" aria-label="Video per scene dan hasil gabungan">
                   <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-4">
                     <div>
-                      <h3 className="text-lg font-bold text-slate-900 flex items-center gap-2"><Video className="w-5 h-5 text-indigo-600" /> Video {omniBatch.length} scene → 1 video</h3>
-                      <p className="text-xs text-slate-500 mt-1">{omniBatch.length} scene · {omniBatch.length * 15} detik bila digabung · 1 video = 1 potongan saldo ARKX Nxbot · gagal = otomatis kembali.{omniBatchVoice ? <> Suara narator tetap: <strong className="text-slate-800">{omniBatchVoice} · natural</strong> untuk semua scene.</> : null}</p>
+                      <h3 className="text-lg font-bold text-foreground flex items-center gap-2"><Video className="w-5 h-5 text-primary" /> Video {omniBatch.length} scene → 1 video</h3>
+                      <p className="text-xs text-muted-foreground mt-1">{omniBatch.length} scene · {omniBatch.length * 15} detik bila digabung · 1 video = 1 potongan saldo ARKX Nxbot · gagal = otomatis kembali.{omniBatchVoice ? <> Suara narator tetap: <strong className="text-foreground">{omniBatchVoice} · natural</strong> untuk semua scene.</> : null}</p>
                     </div>
                   </div>
                   <div className="grid gap-2 mb-4">
                     {omniBatch.map((b, i) => (
-                      <div key={i} className="flex flex-col sm:flex-row sm:items-center gap-2 rounded-xl border border-slate-200 px-4 py-2.5 bg-slate-50">
+                      <div key={i} className="flex flex-col sm:flex-row sm:items-center gap-2 rounded-xl border border-border px-4 py-2.5 bg-background">
                         <div className="flex items-center gap-2 min-w-[140px]">
                           {b.status === 'done' && <Check className="w-4 h-4 text-emerald-600 shrink-0" />}
-                          {b.status === 'running' && <Loader2 className="w-4 h-4 text-indigo-600 animate-spin shrink-0" />}
+                          {b.status === 'running' && <Loader2 className="w-4 h-4 text-primary animate-spin shrink-0" />}
                           {b.status === 'error' && <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />}
-                          {b.status === 'idle' && <span className="w-4 h-4 inline-block rounded-full border border-slate-300 shrink-0" />}
-                          <span className="text-sm font-bold text-slate-900">Scene {b.scene}</span>
-                          <span className="text-[10px] font-bold uppercase tracking-wider text-indigo-600 bg-indigo-50 border border-indigo-100 rounded px-2 py-0.5">{b.role}</span>
+                          {b.status === 'idle' && <span className="w-4 h-4 inline-block rounded-full border border-border shrink-0" />}
+                          <span className="text-sm font-bold text-foreground">Scene {b.scene}</span>
+                          <span className="text-[10px] font-bold uppercase tracking-wider text-primary bg-primary/10 border border-primary/20 rounded px-2 py-0.5">{b.role}</span>
                         </div>
                         <div className="flex-1 min-w-0">
                           {b.status === 'error'
                             ? <p className="text-xs text-rose-600 break-words">{b.error}</p>
-                            : <p className="text-xs text-slate-500 truncate">{b.status === 'done' ? (b.perluFinishingUlang ? 'Selesai · klaim bersih lama belum terverifikasi skor template' : `Job ${b.jobId || ''} · selesai · bersih terverifikasi`) : b.status === 'running' ? 'Sedang dibuat ARKX Nxbot…' : 'Menunggu giliran…'}</p>}
+                            : <p className="text-xs text-muted-foreground truncate">{b.status === 'done' ? (b.perluFinishingUlang ? 'Selesai · klaim bersih lama belum terverifikasi skor template' : `Job ${b.jobId || ''} · selesai · bersih terverifikasi`) : b.status === 'running' ? 'Sedang dibuat ARKX Nxbot…' : 'Menunggu giliran…'}</p>}
                         </div>
-                        {b.status === 'done' && b.url && <a href={b.url} download={`arkx-health-scene-${b.scene}.mp4`} className="text-xs font-bold text-indigo-600 hover:text-indigo-800 shrink-0">Unduh MP4</a>}
-                        {b.status === 'done' && <button type="button" onClick={() => void finishingUlangScenes([i])} disabled={loadingOmniBatch || mergingBatch} className="text-xs font-bold text-amber-700 hover:text-amber-900 disabled:opacity-50 shrink-0">Finishing ulang watermark</button>}
+                        {b.status === 'done' && b.url && <a href={b.url} download={`arkx-health-scene-${b.scene}.mp4`} className="text-xs font-bold text-primary hover:text-indigo-800 shrink-0">Unduh MP4</a>}
+                        {b.status === 'done' && <button type="button" onClick={() => void finishingUlangScenes([i])} disabled={loadingOmniBatch || mergingBatch} className="text-xs font-bold text-amber-500 hover:text-amber-900 disabled:opacity-50 shrink-0">Finishing ulang watermark</button>}
                       </div>
                     ))}
                   </div>
@@ -2058,66 +2058,66 @@ ATURAN MUTLAK:
                     <button
                       onClick={() => mergeBatchVideos(omniBatch.filter(b => b.status === 'done' && b.url).map(b => b.url as string))}
                       disabled={loadingOmniBatch || mergingBatch || omniBatch.filter(b => b.status === 'done' && b.url).length < 2}
-                      className="inline-flex items-center gap-2 px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 disabled:bg-slate-200 disabled:text-slate-400 text-white text-xs font-bold rounded-xl transition-colors shadow-sm"
+                      className="inline-flex items-center gap-2 px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 disabled:bg-muted disabled:text-muted-foreground/70 text-white text-xs font-bold rounded-xl transition-colors shadow-sm"
                     >
                       {mergingBatch ? <Loader2 className="w-4 h-4 animate-spin" /> : <Video className="w-4 h-4" />}
                       Gabungkan {omniBatch.filter(b => b.status === 'done' && b.url).length} Scene Jadi 1 Video ({omniBatch.filter(b => b.status === 'done' && b.url).length * 15} dtk)
                     </button>
                   </div>
                   {omniMerged && (
-                    <div className="mt-5 rounded-xl border border-emerald-200 bg-emerald-50 p-4">
+                    <div className="mt-5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-4">
                       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-3">
                         <p className="text-sm font-bold text-emerald-800"><Check className="w-4 h-4 inline mr-1" />Gabungan {omniMerged.scenes} scene siap — {omniMerged.scenes * 15} detik</p>
                         <a href={omniMerged.url} download={`arkx-health-anim-${omniMerged.scenes}-scene-${omniMerged.scenes * 15}detik.mp4`} className="inline-flex items-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold px-4 py-2.5 rounded-xl transition-colors"><Video className="w-4 h-4" /> Unduh MP4</a>
                       </div>
-                      <div className="rounded-xl overflow-hidden bg-slate-900 border border-emerald-100 flex justify-center"><video src={omniMerged.url} controls playsInline preload="metadata" aria-label="Video gabungan semua scene" className="w-full max-h-[480px]" /></div>
+                      <div className="rounded-xl overflow-hidden bg-slate-900 border border-emerald-500/30 flex justify-center"><video src={omniMerged.url} controls playsInline preload="metadata" aria-label="Video gabungan semua scene" className="w-full max-h-[480px]" /></div>
                       <p className="text-[11px] text-emerald-800/80 mt-2">Hasil gabungan disimpan di server — tetap bisa diunduh setelah tab ditutup.</p>
                     </div>
                   )}
-                  <div className="mt-5 rounded-xl border border-slate-200 bg-slate-50 p-4">
+                  <div className="mt-5 rounded-xl border border-border bg-background p-4">
                     <div className="flex flex-wrap items-center justify-between gap-3">
-                      <p className="text-sm font-bold text-slate-800">Caption + Hashtag siap posting</p>
-                      <button type="button" onClick={buatCaptionHashtag} disabled={loadingCaption} className="inline-flex items-center gap-2 rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-2.5 text-xs font-bold text-indigo-700 hover:bg-indigo-100 disabled:opacity-50">
+                      <p className="text-sm font-bold text-foreground">Caption + Hashtag siap posting</p>
+                      <button type="button" onClick={buatCaptionHashtag} disabled={loadingCaption} className="inline-flex items-center gap-2 rounded-xl border border-primary/30 bg-primary/10 px-4 py-2.5 text-xs font-bold text-primary hover:bg-primary/20 disabled:opacity-50">
                         {loadingCaption ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
                         {loadingCaption ? 'Membuat caption…' : omniCaption ? 'Buat ulang caption' : 'Buat caption + hashtag'}
                       </button>
                     </div>
                     {omniCaption ? (
-                      <div className="mt-3 rounded-xl border border-slate-200 bg-white p-4">
-                        {omniCaption.judul ? <p className="text-sm font-extrabold text-slate-900">{omniCaption.judul}</p> : null}
-                        {omniCaption.caption ? <p className="mt-1.5 text-sm text-slate-700 leading-relaxed whitespace-pre-wrap">{omniCaption.caption}</p> : null}
-                        {omniCaption.hashtags.length ? <p className="mt-2 text-sm font-medium text-indigo-600 leading-relaxed">{omniCaption.hashtags.join(' ')}</p> : null}
+                      <div className="mt-3 rounded-xl border border-border bg-card p-4">
+                        {omniCaption.judul ? <p className="text-sm font-extrabold text-foreground">{omniCaption.judul}</p> : null}
+                        {omniCaption.caption ? <p className="mt-1.5 text-sm text-muted-foreground leading-relaxed whitespace-pre-wrap">{omniCaption.caption}</p> : null}
+                        {omniCaption.hashtags.length ? <p className="mt-2 text-sm font-medium text-primary leading-relaxed">{omniCaption.hashtags.join(' ')}</p> : null}
                         <button type="button" onClick={salinCaption} className="mt-3 inline-flex items-center gap-2 rounded-lg bg-indigo-600 px-4 py-2 text-xs font-bold text-white hover:bg-indigo-700">
                           {captionTersalin ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
                           {captionTersalin ? 'Tersalin' : 'Salin caption'}
                         </button>
                       </div>
                     ) : (
-                      <p className="mt-2 text-[11px] text-slate-500 leading-relaxed">Judul, caption, dan hashtag dibuat AI dari narasi video ini, tinggal salin saat posting.</p>
+                      <p className="mt-2 text-[11px] text-muted-foreground leading-relaxed">Judul, caption, dan hashtag dibuat AI dari narasi video ini, tinggal salin saat posting.</p>
                     )}
                   </div>
                 </section>}
 
-                {omniVideo && <section className="bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 shadow-sm anim-fade-in-up" aria-label="Hasil video Omni Flash">
+                {omniVideo && <section className="bg-card border border-border rounded-2xl p-6 sm:p-8 shadow-sm anim-fade-in-up" aria-label="Hasil video Omni Flash">
                   <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-5">
-                    <div><h3 className="text-lg font-bold text-slate-900 flex items-center gap-2"><Check className="w-5 h-5 text-emerald-600" /> Video Omni Flash siap</h3><p className="text-xs text-slate-500 mt-1">15 detik · {omniVideo.aspectRatio} · MP4 · 720p</p></div>
+                    <div><h3 className="text-lg font-bold text-foreground flex items-center gap-2"><Check className="w-5 h-5 text-emerald-600" /> Video Omni Flash siap</h3><p className="text-xs text-muted-foreground mt-1">15 detik · {omniVideo.aspectRatio} · MP4 · 720p</p></div>
                     <a href={omniVideo.url} download="arkx-omni-flash-15-detik.mp4" className="inline-flex items-center justify-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-sm px-5 py-3 rounded-xl"><Video className="w-4 h-4" /> Unduh MP4</a>
                   </div>
-                  <div className="rounded-xl overflow-hidden bg-slate-900 border border-slate-200 flex justify-center"><video src={omniVideo.url} controls playsInline preload="metadata" aria-label="Video Omni Flash 15 detik" className="w-full max-h-[560px]" /></div>
-                  <p className="text-xs text-slate-500 mt-4 leading-relaxed">Unduh sebelum menutup tab atau membuat video baru. Hasil sementara berada di memori browser, bukan galeri publik.</p>
-                  {omniVideo.interactionId && <p className="text-xs text-slate-400 mt-2 break-all">Job ID ARKX Nxbot: {omniVideo.interactionId}</p>}
+                  <div className="rounded-xl overflow-hidden bg-slate-900 border border-border flex justify-center"><video src={omniVideo.url} controls playsInline preload="metadata" aria-label="Video Omni Flash 15 detik" className="w-full max-h-[560px]" /></div>
+                  <p className="text-xs text-muted-foreground mt-4 leading-relaxed">Unduh sebelum menutup tab atau membuat video baru. Hasil sementara berada di memori browser, bukan galeri publik.</p>
+                  {omniVideo.interactionId && <p className="text-xs text-muted-foreground/70 mt-2 break-all">Job ID ARKX Nxbot: {omniVideo.interactionId}</p>}
                 </section>}
 
                 {omniConfirmOpen && <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4" onClick={event => { if (event.target === event.currentTarget) setOmniConfirmOpen(false); }}>
-                  <section role="dialog" aria-modal="true" aria-labelledby="omni-confirm-title" aria-describedby="omni-confirm-note" className="w-full max-w-lg bg-white border border-slate-200 rounded-2xl shadow-2xl p-6 sm:p-8 anim-zoom-in max-h-[90vh] overflow-y-auto">
-                    <div className="flex items-start justify-between gap-4 mb-4"><h3 id="omni-confirm-title" className="text-xl font-bold text-slate-900">Konfirmasi generasi video</h3><button onClick={() => setOmniConfirmOpen(false)} aria-label="Tutup konfirmasi" className="p-1 rounded-lg text-slate-500 hover:bg-slate-100"><X className="w-5 h-5" /></button></div>
-                    <p id="omni-confirm-note" className="text-sm text-slate-600 leading-relaxed mb-5">{omniConfirmMode === 'batch'
+                  <section role="dialog" aria-modal="true" aria-labelledby="omni-confirm-title" aria-describedby="omni-confirm-note" className="w-full max-w-lg bg-card border border-border rounded-2xl shadow-2xl p-6 sm:p-8 anim-zoom-in max-h-[90vh] overflow-y-auto">
+                    <div className="flex items-start justify-between gap-4 mb-4"><h3 id="omni-confirm-title" className="text-xl font-bold text-foreground">Konfirmasi generasi video</h3><button onClick={() => setOmniConfirmOpen(false)} aria-label="Tutup konfirmasi" className="p-1 rounded-lg text-muted-foreground hover:bg-accent"><X className="w-5 h-5" /></button></div>
+                    <p id="omni-confirm-note" className="text-sm text-muted-foreground leading-relaxed mb-5">{omniConfirmMode === 'batch'
                       ? <>Anda akan membuat <strong>{omniScenes.length} video (1 video per scene, masing-masing 15 detik)</strong> lewat ARKX Nxbot, lalu menggabungkannya otomatis jadi <strong>satu video {omniScenes.length * 15} detik</strong> via ffmpeg. Biaya dipotong dari <strong>saldo ARKX Nxbot</strong> Anda <strong>per video</strong> (gratis bila paket Unlimited / admin) dan dikembalikan otomatis untuk scene yang gagal.{omniScenesSource === 'narasi' ? <> Voice-over memakai <strong>satu suara natural yang sama ({omniNarasiVoice})</strong> untuk semua scene dan memakai kuota AI harian per scene; tidak ada potongan saldo ARKX Nxbot tambahan untuk suara.</> : null}</>
                       : <>Anda akan membuat <strong>satu video 15 detik</strong> lewat ARKX Nxbot. Biaya dipotong dari <strong>saldo ARKX Nxbot</strong> Anda (gratis bila paket Unlimited aktif) dan dikembalikan otomatis bila gagal.</>}
                     </p>
-                    <dl className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-2 text-sm mb-5"><div className="flex justify-between gap-3"><dt className="text-slate-500">Model</dt><dd className="font-bold text-slate-800 text-xs">ARKX Nxbot · Omni Flash 1.2</dd></div><div className="flex justify-between gap-3"><dt className="text-slate-500">Output</dt><dd className="font-bold text-slate-800">{omniConfirmMode === 'batch' ? `${omniScenes.length} video · ${omniScenes.length * 15} detik (digabung jadi 1)` : '1 video · 15 detik'}</dd></div><div className="flex justify-between gap-3"><dt className="text-slate-500">Format</dt><dd className="font-bold text-slate-800">{omniAspectRatio} · 720p</dd></div>{omniConfirmMode === 'batch' && omniScenesSource === 'narasi' ? <div className="flex justify-between gap-3"><dt className="text-slate-500">Suara narator</dt><dd className="font-bold text-slate-800">{omniNarasiVoice} · natural · tetap</dd></div> : null}</dl>
-                    <p className="text-xs text-slate-500 leading-relaxed mb-6">Topik dikirim ke ARKX Nxbot memakai kunci server. Tidak ada permintaan sebelum Anda menekan tombol lanjut di bawah, dan submit tidak diulang otomatis setelah job terbentuk.</p>
-                    <div className="flex flex-col sm:flex-row gap-3"><button onClick={() => setOmniConfirmOpen(false)} className="px-4 py-3 border border-slate-200 rounded-xl text-slate-600 hover:bg-slate-50 font-bold">Batal</button><button onClick={() => omniConfirmMode === 'batch' ? confirmOmniBatch() : confirmOmniFlash()} className="flex-1 px-4 py-3 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl">{omniConfirmMode === 'batch' ? `Lanjutkan · Buat ${omniScenes.length} Scene` : 'Lanjutkan · Buat 15 Detik'}</button></div>
+                    <dl className="bg-background border border-border rounded-xl p-4 space-y-2 text-sm mb-5"><div className="flex justify-between gap-3"><dt className="text-muted-foreground">Model</dt><dd className="font-bold text-foreground text-xs">ARKX Nxbot · Omni Flash 1.2</dd></div><div className="flex justify-between gap-3"><dt className="text-muted-foreground">Output</dt><dd className="font-bold text-foreground">{omniConfirmMode === 'batch' ? `${omniScenes.length} video · ${omniScenes.length * 15} detik (digabung jadi 1)` : '1 video · 15 detik'}</dd></div><div className="flex justify-between gap-3"><dt className="text-muted-foreground">Format</dt><dd className="font-bold text-foreground">{omniAspectRatio} · 720p</dd></div>{omniConfirmMode === 'batch' && omniScenesSource === 'narasi' ? <div className="flex justify-between gap-3"><dt className="text-muted-foreground">Suara narator</dt><dd className="font-bold text-foreground">{omniNarasiVoice} · natural · tetap</dd></div> : null}</dl>
+                    <p className="text-xs text-muted-foreground leading-relaxed mb-6">Topik dikirim ke ARKX Nxbot memakai kunci server. Tidak ada permintaan sebelum Anda menekan tombol lanjut di bawah, dan submit tidak diulang otomatis setelah job terbentuk.</p>
+                    <div className="flex flex-col sm:flex-row gap-3"><button onClick={() => setOmniConfirmOpen(false)} className="px-4 py-3 border border-border rounded-xl text-muted-foreground hover:bg-accent font-bold">Batal</button><button onClick={() => omniConfirmMode === 'batch' ? confirmOmniBatch() : confirmOmniFlash()} className="flex-1 px-4 py-3 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl">{omniConfirmMode === 'batch' ? `Lanjutkan · Buat ${omniScenes.length} Scene` : 'Lanjutkan · Buat 15 Detik'}</button></div>
                   </section>
                 </div>}
               </div>
@@ -2125,12 +2125,12 @@ ATURAN MUTLAK:
 
             {activeTab === 'affiliate' && (
               <div className="space-y-6">
-                <div className="bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 shadow-sm">
-                  <h2 className="text-2xl font-bold text-slate-900 mb-2">Animasi Affiliate</h2>
-                  <p className="text-sm font-medium text-slate-500 mb-8">Upload foto produk dan deskripsi, AI akan membuatkan ide konten affiliate yang menarik dan aman dari overclaim.</p>
+                <div className="bg-card border border-border rounded-2xl p-6 sm:p-8 shadow-sm">
+                  <h2 className="text-2xl font-bold text-foreground mb-2">Animasi Affiliate</h2>
+                  <p className="text-sm font-medium text-muted-foreground mb-8">Upload foto produk dan deskripsi, AI akan membuatkan ide konten affiliate yang menarik dan aman dari overclaim.</p>
                   
                   <div className="space-y-6">
-                    <div className="relative border-2 border-dashed border-slate-300 rounded-2xl p-8 flex flex-col items-center justify-center transition-colors hover:border-indigo-400 bg-slate-50 hover:bg-indigo-50/50">
+                    <div className="relative border-2 border-dashed border-border rounded-2xl p-8 flex flex-col items-center justify-center transition-colors hover:border-primary bg-background hover:bg-primary/10/50">
                       <input 
                         type="file" 
                         accept="image/*" 
@@ -2139,7 +2139,7 @@ ATURAN MUTLAK:
                       />
                       <div className="flex flex-col items-center gap-3">
                         {affiliateProductPhoto ? (
-                          <div className="relative w-32 h-32 rounded-xl overflow-hidden border border-slate-200 shadow-md">
+                          <div className="relative w-32 h-32 rounded-xl overflow-hidden border border-border shadow-md">
                             <img 
                               src={affiliatePhotoPreview || ''} 
                               alt="Preview" 
@@ -2151,37 +2151,37 @@ ATURAN MUTLAK:
                             </div>
                           </div>
                         ) : (
-                          <div className="w-16 h-16 rounded-full bg-white border border-slate-200 shadow-sm flex items-center justify-center text-slate-400">
+                          <div className="w-16 h-16 rounded-full bg-card border border-border shadow-sm flex items-center justify-center text-muted-foreground/70">
                             <ImageIcon className="w-8 h-8" />
                           </div>
                         )}
                         <div className="text-center">
-                          <p className="text-sm font-bold text-slate-700">{affiliateProductPhoto ? affiliateProductPhoto.name : 'Klik atau drag foto produk ke sini'}</p>
-                          <p className="text-xs font-medium text-slate-500 mt-1">Format: JPG, PNG, WEBP (Maks 10MB)</p>
+                          <p className="text-sm font-bold text-muted-foreground">{affiliateProductPhoto ? affiliateProductPhoto.name : 'Klik atau drag foto produk ke sini'}</p>
+                          <p className="text-xs font-medium text-muted-foreground mt-1">Format: JPG, PNG, WEBP (Maks 10MB)</p>
                         </div>
                       </div>
                     </div>
 
                     <div className="grid sm:grid-cols-2 gap-4">
                       <div className="space-y-2">
-                        <label className="text-xs font-bold text-slate-500 ml-1 uppercase tracking-wider">Deskripsi Produk (Optional)</label>
+                        <label className="text-xs font-bold text-muted-foreground ml-1 uppercase tracking-wider">Deskripsi Produk (Optional)</label>
                         <textarea 
                           value={affiliateProductDesc}
                           onChange={(e) => setAffiliateProductDesc(e.target.value)}
                           placeholder="Contoh: Sepatu lari ringan dengan teknologi cushion terbaru..."
-                          className="w-full bg-white border border-slate-200 rounded-xl p-4 text-slate-900 font-medium placeholder:text-slate-400 focus:outline-none focus:ring-4 focus:ring-indigo-100 focus:border-indigo-400 min-h-[120px] resize-none transition-all"
+                          className="w-full bg-card border border-border rounded-xl p-4 text-foreground font-medium placeholder:text-muted-foreground/70 focus:outline-none focus:ring-4 focus:ring-primary/20 focus:border-primary min-h-[120px] resize-none transition-all"
                         />
                       </div>
-                      <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4 shadow-sm h-[70px] flex items-center">
+                      <div className="bg-emerald-500/10 border border-emerald-500/30 rounded-xl p-4 shadow-sm h-[70px] flex items-center">
                         <label className="flex items-center gap-3 cursor-pointer w-full">
                           <div className="relative shrink-0">
                             <input type="checkbox" className="sr-only" checked={affiliateNoOverclaim} onChange={(e) => setAffiliateNoOverclaim(e.target.checked)} />
-                            <div className={`block w-12 h-7 rounded-full transition-colors shadow-inner ${affiliateNoOverclaim ? 'bg-emerald-500' : 'bg-slate-300'}`}></div>
-                            <div className={`absolute left-1 top-1 bg-white w-5 h-5 rounded-full transition-transform shadow-sm ${affiliateNoOverclaim ? 'transform translate-x-5' : ''}`}></div>
+                            <div className={`block w-12 h-7 rounded-full transition-colors shadow-inner ${affiliateNoOverclaim ? 'bg-emerald-500/100' : 'bg-muted'}`}></div>
+                            <div className={`absolute left-1 top-1 bg-card w-5 h-5 rounded-full transition-transform shadow-sm ${affiliateNoOverclaim ? 'transform translate-x-5' : ''}`}></div>
                           </div>
                           <div className="overflow-hidden">
                             <span className="text-sm font-bold text-emerald-900 block truncate">Filter Anti Overclaim</span>
-                            <span className="text-xs font-medium text-emerald-700 truncate block">Wajib Aktif untuk TikTok</span>
+                            <span className="text-xs font-medium text-emerald-500 truncate block">Wajib Aktif untuk TikTok</span>
                           </div>
                         </label>
                       </div>
@@ -2191,7 +2191,7 @@ ATURAN MUTLAK:
                       <button 
                         onClick={() => generateAffiliateIdeas(false)} 
                         disabled={loadingAffiliateIdeas || (!affiliateProductDesc && !affiliateProductPhoto)} 
-                        className="flex-1 py-4 bg-slate-900 hover:bg-slate-800 disabled:bg-slate-200 disabled:text-slate-400 text-white font-bold rounded-xl flex items-center justify-center gap-2 transition-all shadow-md shadow-slate-900/20 active:scale-95"
+                        className="flex-1 py-4 bg-slate-900 hover:bg-slate-800 disabled:bg-muted disabled:text-muted-foreground/70 text-white font-bold rounded-xl flex items-center justify-center gap-2 transition-all shadow-md shadow-slate-900/20 active:scale-95"
                       >
                         {loadingAffiliateIdeas ? <Loader2 className="w-5 h-5 animate-spin" /> : <Sparkles className="w-5 h-5" />} 
                         {loadingAffiliateIdeas ? 'Menganalisa...' : 'Generate Ide Affiliate'}
@@ -2209,7 +2209,7 @@ ATURAN MUTLAK:
                             setLoadingAffiliateIdeas(false);
                             if (progressInterval.current) clearInterval(progressInterval.current);
                           }}
-                          className="px-5 py-4 bg-white border border-slate-200 hover:bg-rose-50 hover:text-rose-600 hover:border-rose-200 text-slate-500 rounded-xl transition-all shadow-sm"
+                          className="px-5 py-4 bg-card border border-border hover:bg-rose-50 hover:text-rose-600 hover:border-rose-200 text-muted-foreground rounded-xl transition-all shadow-sm"
                           title="Reset Semua"
                         >
                           <Trash2 className="w-5 h-5" />
@@ -2223,11 +2223,11 @@ ATURAN MUTLAK:
                 {affiliateIdeas.length > 0 && (
                   <div className="space-y-4">
                     <div className="flex items-center justify-between px-2">
-                      <h3 className="text-sm font-bold text-slate-500 uppercase tracking-wider">Ide Konten Affiliate</h3>
+                      <h3 className="text-sm font-bold text-muted-foreground uppercase tracking-wider">Ide Konten Affiliate</h3>
                       <button 
                         onClick={() => generateAffiliateIdeas(true)}
                         disabled={loadingAffiliateIdeas}
-                        className="flex items-center gap-2 text-xs font-bold text-indigo-700 bg-indigo-50 hover:bg-indigo-100 px-4 py-2 rounded-lg border border-indigo-200 transition-all disabled:opacity-50"
+                        className="flex items-center gap-2 text-xs font-bold text-primary bg-primary/10 hover:bg-primary/20 px-4 py-2 rounded-lg border border-primary/30 transition-all disabled:opacity-50"
                       >
                         {loadingAffiliateIdeas ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />}
                         Generate Ide Lainnya
@@ -2235,21 +2235,21 @@ ATURAN MUTLAK:
                     </div>
                     <div className="grid gap-5">
                       {affiliateIdeas.map((idea, idx) => (
-                        <div key={idx} className="bg-white border border-slate-200 rounded-2xl p-6 shadow-sm relative group anim-fade-in-up">
+                        <div key={idx} className="bg-card border border-border rounded-2xl p-6 shadow-sm relative group anim-fade-in-up">
                           <button 
                             onClick={() => {
                               const updated = [...affiliateIdeas];
                               updated.splice(idx, 1);
                               setAffiliateIdeas(updated);
                             }}
-                            className="absolute top-4 right-4 p-2 text-slate-400 hover:text-rose-500 hover:bg-rose-50 rounded-lg opacity-0 group-hover:opacity-100 transition-all"
+                            className="absolute top-4 right-4 p-2 text-muted-foreground/70 hover:text-rose-500 hover:bg-rose-50 rounded-lg opacity-0 group-hover:opacity-100 transition-all"
                             title="Hapus Ide"
                           >
                             <Trash2 className="w-4 h-4" />
                           </button>
                           <div className="pr-10 mb-5">
-                            <h4 className="text-lg font-bold text-slate-900 mb-2">{idea.title}</h4>
-                            <p className="text-slate-600 font-medium text-sm leading-relaxed">{idea.description}</p>
+                            <h4 className="text-lg font-bold text-foreground mb-2">{idea.title}</h4>
+                            <p className="text-muted-foreground font-medium text-sm leading-relaxed">{idea.description}</p>
                           </div>
                           <button 
                             onClick={() => generateAffiliateScript(idea)}
@@ -2265,9 +2265,9 @@ ATURAN MUTLAK:
                 )}
 
                 {affiliateScript.length > 0 && (
-                  <div className="bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 shadow-sm">
+                  <div className="bg-card border border-border rounded-2xl p-6 sm:p-8 shadow-sm">
                     <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between mb-6 gap-4">
-                      <h2 className="text-xl font-bold text-slate-900">Naskah Affiliate (Bisa Diedit)</h2>
+                      <h2 className="text-xl font-bold text-foreground">Naskah Affiliate (Bisa Diedit)</h2>
                       <button 
                         onClick={resetAffiliate}
                         className="text-xs font-bold text-rose-600 bg-rose-50 hover:bg-rose-100 px-4 py-2.5 rounded-xl transition-all shadow-sm border border-rose-200 flex items-center gap-2 active:scale-95"
@@ -2278,15 +2278,15 @@ ATURAN MUTLAK:
                     
                     <div className="space-y-6">
                       {affiliateScript.map((scene, index) => (
-                        <div key={index} className="bg-slate-50 border border-slate-200 rounded-2xl p-5 shadow-sm">
+                        <div key={index} className="bg-background border border-border rounded-2xl p-5 shadow-sm">
                           <div className="mb-4">
-                            <span className="text-xs font-bold text-indigo-700 bg-indigo-100 px-3 py-1 rounded-full border border-indigo-200 uppercase tracking-widest">
+                            <span className="text-xs font-bold text-primary bg-primary/20 px-3 py-1 rounded-full border border-primary/30 uppercase tracking-widest">
                               Scene {scene.scene}
                             </span>
                           </div>
                           <div className="grid md:grid-cols-2 gap-4">
                             <div className="space-y-2">
-                              <label className="text-xs font-bold text-slate-500 ml-1 uppercase tracking-wider">Visual</label>
+                              <label className="text-xs font-bold text-muted-foreground ml-1 uppercase tracking-wider">Visual</label>
                               <textarea 
                                 value={scene.visual}
                                 onChange={(e) => {
@@ -2294,11 +2294,11 @@ ATURAN MUTLAK:
                                   updated[index].visual = e.target.value;
                                   setAffiliateScript(updated);
                                 }}
-                                className="w-full bg-white border border-slate-200 rounded-xl p-4 text-sm font-medium text-slate-700 focus:outline-none focus:ring-4 focus:ring-indigo-100 focus:border-indigo-400 min-h-[100px] resize-none shadow-sm"
+                                className="w-full bg-card border border-border rounded-xl p-4 text-sm font-medium text-muted-foreground focus:outline-none focus:ring-4 focus:ring-primary/20 focus:border-primary min-h-[100px] resize-none shadow-sm"
                               />
                             </div>
                             <div className="space-y-2">
-                              <label className="text-xs font-bold text-slate-500 ml-1 uppercase tracking-wider">Voice Over</label>
+                              <label className="text-xs font-bold text-muted-foreground ml-1 uppercase tracking-wider">Voice Over</label>
                               <textarea 
                                 value={scene.voiceover}
                                 onChange={(e) => {
@@ -2306,7 +2306,7 @@ ATURAN MUTLAK:
                                   updated[index].voiceover = e.target.value;
                                   setAffiliateScript(updated);
                                 }}
-                                className="w-full bg-white border border-slate-200 rounded-xl p-4 text-sm font-medium text-slate-700 focus:outline-none focus:ring-4 focus:ring-indigo-100 focus:border-indigo-400 min-h-[100px] resize-none shadow-sm"
+                                className="w-full bg-card border border-border rounded-xl p-4 text-sm font-medium text-muted-foreground focus:outline-none focus:ring-4 focus:ring-primary/20 focus:border-primary min-h-[100px] resize-none shadow-sm"
                               />
                             </div>
                           </div>
@@ -2318,7 +2318,7 @@ ATURAN MUTLAK:
                       <button 
                         onClick={generateAffiliatePrompts}
                         disabled={loadingPrompts}
-                        className="flex-1 flex items-center justify-center gap-2 py-4 bg-slate-900 hover:bg-slate-800 disabled:bg-slate-200 disabled:text-slate-400 text-white font-bold rounded-xl transition-all shadow-md shadow-slate-900/20 active:scale-95"
+                        className="flex-1 flex items-center justify-center gap-2 py-4 bg-slate-900 hover:bg-slate-800 disabled:bg-muted disabled:text-muted-foreground/70 text-white font-bold rounded-xl transition-all shadow-md shadow-slate-900/20 active:scale-95"
                       >
                         {loadingPrompts ? <Loader2 className="w-5 h-5 animate-spin" /> : <ImageIcon className="w-5 h-5" />}
                         Generate Prompt
@@ -2326,7 +2326,7 @@ ATURAN MUTLAK:
                     </div>
                     {prompts.length > 0 && (
                       <div className="mt-3 flex items-stretch gap-2">
-                        <select value={omniSceneCount} onChange={e => setOmniSceneCount(Number(e.target.value))} disabled={loadingBridge} className="bg-white border border-slate-200 text-slate-700 text-xs font-bold rounded-lg px-2 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-100" title="Jumlah scene — masing-masing 15 detik (Omni Flash 1.2)">
+                        <select value={omniSceneCount} onChange={e => setOmniSceneCount(Number(e.target.value))} disabled={loadingBridge} className="bg-card border border-border text-muted-foreground text-xs font-bold rounded-lg px-2 py-2 focus:outline-none focus:ring-2 focus:ring-primary/20" title="Jumlah scene — masing-masing 15 detik (Omni Flash 1.2)">
                           {[3, 4, 6].map(n => <option key={n} value={n}>{n} scene × 15 dtk</option>)}
                         </select>
                         <button
@@ -2346,13 +2346,13 @@ ATURAN MUTLAK:
 
             {activeTab === 'analyze' && (
               <div className="space-y-6">
-                <div className="bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 shadow-sm">
-                  <h2 className="text-2xl font-bold text-slate-900 mb-2">Analisa Konten Video</h2>
-                  <p className="text-sm font-medium text-slate-500 mb-6">Upload video referensi, AI akan membedah setiap scene menjadi Prompt Video, Deskripsi Background, dan Voiceover yang bisa Anda edit atau jadikan ulang di Omni Flash.</p>
+                <div className="bg-card border border-border rounded-2xl p-6 sm:p-8 shadow-sm">
+                  <h2 className="text-2xl font-bold text-foreground mb-2">Analisa Konten Video</h2>
+                  <p className="text-sm font-medium text-muted-foreground mb-6">Upload video referensi, AI akan membedah setiap scene menjadi Prompt Video, Deskripsi Background, dan Voiceover yang bisa Anda edit atau jadikan ulang di Omni Flash.</p>
                   
-                  <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 mb-8">
+                  <div className="bg-amber-500/10 border border-amber-200 rounded-xl p-4 mb-8">
                     <h3 className="text-sm font-bold text-amber-800 mb-2 flex items-center gap-2"><Lightbulb className="w-4 h-4" /> Cara Penggunaan Fitur Ini:</h3>
-                    <ol className="list-decimal list-inside text-xs font-medium text-amber-700 space-y-1.5 ml-1">
+                    <ol className="list-decimal list-inside text-xs font-medium text-amber-500 space-y-1.5 ml-1">
                       <li>Upload video referensi yang ingin dianalisa (format MP4/WebM, maksimal 10MB).</li>
                       <li>Klik <strong>Mulai Analisa Video</strong> dan tunggu AI memproses setiap scene.</li>
                       <li>Setelah hasil keluar, Anda bisa <strong>Copy Scene Ini</strong> untuk disimpan.</li>
@@ -2361,7 +2361,7 @@ ATURAN MUTLAK:
                   </div>
                   
                   <div className="space-y-6">
-                    <div className="relative border-2 border-dashed border-slate-300 rounded-2xl p-8 flex flex-col items-center justify-center transition-colors hover:border-indigo-400 bg-slate-50 hover:bg-indigo-50/50">
+                    <div className="relative border-2 border-dashed border-border rounded-2xl p-8 flex flex-col items-center justify-center transition-colors hover:border-primary bg-background hover:bg-primary/10/50">
                       <input 
                         type="file" 
                         accept="video/*" 
@@ -2369,12 +2369,12 @@ ATURAN MUTLAK:
                         className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
                       />
                       <div className="flex flex-col items-center gap-3">
-                        <div className="w-16 h-16 rounded-full bg-white border border-slate-200 shadow-sm flex items-center justify-center text-slate-400">
+                        <div className="w-16 h-16 rounded-full bg-card border border-border shadow-sm flex items-center justify-center text-muted-foreground/70">
                           <Upload className="w-8 h-8" />
                         </div>
                         <div className="text-center">
-                          <p className="text-sm font-bold text-slate-700">{analysisVideo ? analysisVideo.name : 'Klik atau drag video ke sini'}</p>
-                          <p className="text-xs font-medium text-slate-500 mt-1">Format: MP4, WebM (Maksimal 10MB disarankan)</p>
+                          <p className="text-sm font-bold text-muted-foreground">{analysisVideo ? analysisVideo.name : 'Klik atau drag video ke sini'}</p>
+                          <p className="text-xs font-medium text-muted-foreground mt-1">Format: MP4, WebM (Maksimal 10MB disarankan)</p>
                         </div>
                       </div>
                     </div>
@@ -2382,7 +2382,7 @@ ATURAN MUTLAK:
                     <button 
                       onClick={generateAnalysis} 
                       disabled={loadingAnalysis || !analysisVideo} 
-                      className="w-full py-4 bg-slate-900 hover:bg-slate-800 disabled:bg-slate-200 disabled:text-slate-400 text-white font-bold rounded-xl flex items-center justify-center gap-2 transition-all shadow-md shadow-slate-900/20 active:scale-95"
+                      className="w-full py-4 bg-slate-900 hover:bg-slate-800 disabled:bg-muted disabled:text-muted-foreground/70 text-white font-bold rounded-xl flex items-center justify-center gap-2 transition-all shadow-md shadow-slate-900/20 active:scale-95"
                     >
                       {loadingAnalysis ? <Loader2 className="w-5 h-5 animate-spin" /> : <ScanSearch className="w-5 h-5" />} Mulai Analisa Video
                     </button>
@@ -2393,12 +2393,12 @@ ATURAN MUTLAK:
                 {analysisResult.length > 0 && (
                   <div className="space-y-4 anim-fade-in-up">
                     <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between px-2 gap-3">
-                      <h3 className="text-sm font-bold text-slate-500 uppercase tracking-wider">Hasil Analisa Scene</h3>
+                      <h3 className="text-sm font-bold text-muted-foreground uppercase tracking-wider">Hasil Analisa Scene</h3>
                       <div className="flex flex-wrap gap-2 items-center">
                         <select 
                           value={globalPromptStyle} 
                           onChange={(e) => setGlobalPromptStyle(e.target.value)} 
-                          className="bg-white border border-slate-200 rounded-lg px-3 py-2 text-xs font-bold text-slate-700 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 shadow-sm appearance-none"
+                          className="bg-card border border-border rounded-lg px-3 py-2 text-xs font-bold text-muted-foreground focus:outline-none focus:ring-2 focus:ring-indigo-500/20 shadow-sm appearance-none"
                           title="Pilih Visual Style"
                         >
                           <option value="Microscopic 3D Pixar-style">Microscopic 3D Pixar-style</option>
@@ -2423,7 +2423,7 @@ ATURAN MUTLAK:
                             setOmniIdea(scriptText); 
                             setActiveTab('omni_flash');
                           }}
-                          className="text-xs font-bold text-indigo-700 hover:text-indigo-800 bg-indigo-50 hover:bg-indigo-100 px-4 py-2 rounded-lg transition-colors shadow-sm border border-indigo-200"
+                          className="text-xs font-bold text-primary hover:text-indigo-800 bg-primary/10 hover:bg-primary/20 px-4 py-2 rounded-lg transition-colors shadow-sm border border-primary/30"
                         >
                           Gunakan di Omni Flash
                         </button>
@@ -2438,31 +2438,31 @@ ATURAN MUTLAK:
                     
                     <div className="grid gap-4">
                       {analysisResult.map((scene, idx) => (
-                        <div key={idx} className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-sm">
-                          <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between px-5 py-4 border-b border-slate-100 bg-slate-50 gap-3">
-                            <span className="font-bold text-sm text-slate-800 shrink-0">Scene {scene.scene_number}</span>
+                        <div key={idx} className="bg-card border border-border rounded-2xl overflow-hidden shadow-sm">
+                          <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between px-5 py-4 border-b border-slate-100 bg-background gap-3">
+                            <span className="font-bold text-sm text-foreground shrink-0">Scene {scene.scene_number}</span>
                             <CopyButton 
                               text={`Prompt: ${scene.video_prompt}\nBackground: ${scene.background_description}\nText: ${scene.text_content}`} 
                               label="Copy Scene Ini"
-                              className="w-full sm:w-auto flex items-center justify-center gap-1.5 bg-white hover:bg-slate-100 text-indigo-600 px-4 py-2 rounded-xl text-xs font-bold transition-all border border-slate-200 active:scale-95 shadow-sm"
+                              className="w-full sm:w-auto flex items-center justify-center gap-1.5 bg-card hover:bg-accent text-primary px-4 py-2 rounded-xl text-xs font-bold transition-all border border-border active:scale-95 shadow-sm"
                             />
                           </div>
                           <div className="p-5 space-y-4">
                             <div>
-                              <span className="text-[10px] font-bold text-slate-500 uppercase tracking-widest block mb-1">Video Prompt</span>
-                              <p className="text-sm text-indigo-700 font-mono bg-indigo-50 p-3 rounded-xl border border-indigo-100">{scene.video_prompt}</p>
+                              <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest block mb-1">Video Prompt</span>
+                              <p className="text-sm text-primary font-mono bg-primary/10 p-3 rounded-xl border border-primary/20">{scene.video_prompt}</p>
                             </div>
                             <div className="grid sm:grid-cols-2 gap-4">
                               <div>
-                                <span className="text-[10px] font-bold text-slate-500 uppercase tracking-widest block mb-1">Background</span>
-                                <div className="bg-slate-50 rounded-xl p-3 border border-slate-200">
-                                  <p className="text-xs font-medium text-slate-600 leading-relaxed">{scene.background_description}</p>
+                                <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest block mb-1">Background</span>
+                                <div className="bg-background rounded-xl p-3 border border-border">
+                                  <p className="text-xs font-medium text-muted-foreground leading-relaxed">{scene.background_description}</p>
                                 </div>
                               </div>
                               <div>
-                                <span className="text-[10px] font-bold text-slate-500 uppercase tracking-widest block mb-1">Text / Voiceover</span>
-                                <div className="bg-slate-50 rounded-xl p-3 border border-slate-200">
-                                  <p className="text-xs text-slate-800 font-medium italic">"{scene.text_content}"</p>
+                                <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest block mb-1">Text / Voiceover</span>
+                                <div className="bg-background rounded-xl p-3 border border-border">
+                                  <p className="text-xs text-foreground font-medium italic">"{scene.text_content}"</p>
                                 </div>
                               </div>
                             </div>
@@ -2476,13 +2476,13 @@ ATURAN MUTLAK:
             )}
 
             {activeTab === 'prompts' && (
-              <div className="bg-white border border-slate-200 rounded-2xl p-6 relative overflow-hidden shadow-sm">
+              <div className="bg-card border border-border rounded-2xl p-6 relative overflow-hidden shadow-sm">
                 <div className="absolute top-0 right-0 p-8 opacity-5 pointer-events-none">
                   <ImageIcon className="w-40 h-40 text-indigo-900" />
                 </div>
                 <div className="relative z-10">
                   <div className="flex items-center justify-between mb-2">
-                    <h2 className="text-xl font-bold text-slate-900">Video Prompt Viewer</h2>
+                    <h2 className="text-xl font-bold text-foreground">Video Prompt Viewer</h2>
                     {prompts.length > 0 && (
                        <button 
                          onClick={() => setPrompts([])}
@@ -2492,14 +2492,14 @@ ATURAN MUTLAK:
                        </button>
                     )}
                   </div>
-                  <p className="text-sm font-medium text-slate-500 mb-6">Tab ini digunakan untuk melihat dan menyalin prompt yang telah di-generate dari fitur lain.</p>
+                  <p className="text-sm font-medium text-muted-foreground mb-6">Tab ini digunakan untuk melihat dan menyalin prompt yang telah di-generate dari fitur lain.</p>
                   
                   {prompts.some(p => p.holding_product) && (
-                    <div className="bg-amber-50 border border-amber-200 p-4 rounded-xl mb-6 shadow-sm">
+                    <div className="bg-amber-500/10 border border-amber-200 p-4 rounded-xl mb-6 shadow-sm">
                       <h4 className="text-sm font-bold text-amber-800 flex items-center gap-2 mb-1">
                         <AlertCircle className="w-4 h-4" /> Instruksi Khusus AI Generator
                       </h4>
-                      <p className="text-xs font-medium text-amber-700 leading-relaxed ml-6">
+                      <p className="text-xs font-medium text-amber-500 leading-relaxed ml-6">
                         Terdapat tag <strong>[Pegang Produk]</strong> pada beberapa scene di bawah. Ini berarti saat Anda memasukkan "Image Prompt" ke AI Image Generator (seperti Midjourney atau fitur referensi gambar di AI lain), Anda <strong>DIWAJIBKAN untuk meng-upload / memasukkan Foto Produk</strong> asli Anda sebagai referensi (image-to-image prompt) agar AI bisa menyatukan produk ke tangan karakter 3D.
                       </p>
                     </div>
@@ -2508,7 +2508,7 @@ ATURAN MUTLAK:
                   {prompts.length > 0 ? (
                     <div className="space-y-6">
                       <div className="flex flex-wrap justify-end gap-2 px-2 mb-2">
-                        <select value={omniSceneCount} onChange={e => setOmniSceneCount(Number(e.target.value))} disabled={loadingBridge} className="bg-white border border-slate-200 text-slate-700 text-xs font-bold rounded-lg px-2 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-100" title="Jumlah scene — masing-masing 15 detik (Omni Flash 1.2)">
+                        <select value={omniSceneCount} onChange={e => setOmniSceneCount(Number(e.target.value))} disabled={loadingBridge} className="bg-card border border-border text-muted-foreground text-xs font-bold rounded-lg px-2 py-2 focus:outline-none focus:ring-2 focus:ring-primary/20" title="Jumlah scene — masing-masing 15 detik (Omni Flash 1.2)">
                           {[3, 4, 6].map(n => <option key={n} value={n}>{n} scene × 15 dtk</option>)}
                         </select>
                         <button
@@ -2524,18 +2524,18 @@ ATURAN MUTLAK:
                         <CopyButton 
                           text={prompts.map(p => `Scene ${p.scene} (${p.duration_seconds}s):\n${p.image_prompt ? `Image Prompt:\n${p.image_prompt}\n\n` : ''}${p.video_prompt ? `Video Prompt:\n${p.video_prompt}\n\n` : ''}Voiceover:\n${p.voiceover}`).join('\n\n---\n\n')} 
                           label="Copy Semua Scene"
-                          className="flex items-center gap-2 bg-slate-100 hover:bg-slate-200 text-slate-700 px-4 py-2 rounded-lg text-xs font-bold transition-colors shadow-sm"
+                          className="flex items-center gap-2 bg-muted hover:bg-accent text-muted-foreground px-4 py-2 rounded-lg text-xs font-bold transition-colors shadow-sm"
                         />
                       </div>
                       
                       <div className="grid gap-6">
                         {prompts.map((p, idx) => (
-                          <div key={idx} className="bg-white border border-slate-200 rounded-2xl overflow-hidden anim-fade-in-up shadow-sm">
-                            <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between px-5 py-4 border-b border-slate-100 bg-slate-50 gap-3">
+                          <div key={idx} className="bg-card border border-border rounded-2xl overflow-hidden anim-fade-in-up shadow-sm">
+                            <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between px-5 py-4 border-b border-slate-100 bg-background gap-3">
                               <div className="flex items-center gap-3">
-                                <span className="font-bold text-sm text-slate-800 shrink-0">Scene {p.scene} ({p.duration_seconds}s)</span>
+                                <span className="font-bold text-sm text-foreground shrink-0">Scene {p.scene} ({p.duration_seconds}s)</span>
                                 {p.holding_product && (
-                                  <span className="text-[10px] font-bold text-amber-700 bg-amber-100 px-2 py-0.5 rounded border border-amber-200 uppercase tracking-wider shrink-0 flex items-center gap-1">
+                                  <span className="text-[10px] font-bold text-amber-500 bg-amber-100 px-2 py-0.5 rounded border border-amber-200 uppercase tracking-wider shrink-0 flex items-center gap-1">
                                     <AlertCircle className="w-3 h-3"/> Pegang Produk
                                   </span>
                                 )}
@@ -2545,14 +2545,14 @@ ATURAN MUTLAK:
                                   <CopyButton 
                                     text={p.image_prompt} 
                                     label="Copy Image Prompt"
-                                    className="flex-1 sm:flex-none flex items-center justify-center gap-1.5 bg-white hover:bg-slate-100 text-indigo-600 px-3 py-1.5 rounded-lg text-xs font-bold transition-all border border-slate-200 shadow-sm"
+                                    className="flex-1 sm:flex-none flex items-center justify-center gap-1.5 bg-card hover:bg-accent text-primary px-3 py-1.5 rounded-lg text-xs font-bold transition-all border border-border shadow-sm"
                                   />
                                 )}
                                 {p.video_prompt && (
                                   <CopyButton 
                                     text={`${p.video_prompt}\n\nVoiceover:\n"${p.voiceover}"`} 
                                     label="Copy Video Prompt"
-                                    className="flex-1 sm:flex-none flex items-center justify-center gap-1.5 bg-white hover:bg-slate-100 text-emerald-600 px-3 py-1.5 rounded-lg text-xs font-bold transition-all border border-slate-200 shadow-sm"
+                                    className="flex-1 sm:flex-none flex items-center justify-center gap-1.5 bg-card hover:bg-accent text-emerald-600 px-3 py-1.5 rounded-lg text-xs font-bold transition-all border border-border shadow-sm"
                                   />
                                 )}
                               </div>
@@ -2562,9 +2562,9 @@ ATURAN MUTLAK:
                               <div className="grid md:grid-cols-2 gap-5">
                                 {/* Kolom Kiri: Image Prompt */}
                                 {p.image_prompt && (
-                                  <div className="flex flex-col h-full bg-slate-50 rounded-xl border border-slate-200 p-4">
-                                    <span className="text-[10px] font-bold text-slate-500 uppercase tracking-widest block mb-3 flex items-center gap-1.5">
-                                      <ImageIcon className="w-3.5 h-3.5 text-indigo-500" />
+                                  <div className="flex flex-col h-full bg-background rounded-xl border border-border p-4">
+                                    <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest block mb-3 flex items-center gap-1.5">
+                                      <ImageIcon className="w-3.5 h-3.5 text-primary/80" />
                                       Image Prompt
                                     </span>
                                     <p className="text-sm text-indigo-800 font-mono leading-relaxed flex-1">{p.image_prompt}</p>
@@ -2574,21 +2574,21 @@ ATURAN MUTLAK:
                                 {/* Kolom Kanan: Video Prompt & Voiceover */}
                                 <div className="flex flex-col h-full space-y-4">
                                   {p.video_prompt && (
-                                    <div className="bg-slate-50 rounded-xl border border-slate-200 p-4 flex-1">
-                                      <span className="text-[10px] font-bold text-slate-500 uppercase tracking-widest block mb-3 flex items-center gap-1.5">
+                                    <div className="bg-background rounded-xl border border-border p-4 flex-1">
+                                      <span className="text-[10px] font-bold text-muted-foreground uppercase tracking-widest block mb-3 flex items-center gap-1.5">
                                         <ImagePlay className="w-3.5 h-3.5 text-emerald-500" />
                                         Video Prompt (Gunakan Gambar Hasil Generate)
                                       </span>
-                                      <p className="text-sm text-slate-700 font-mono leading-relaxed">{p.video_prompt}</p>
+                                      <p className="text-sm text-muted-foreground font-mono leading-relaxed">{p.video_prompt}</p>
                                     </div>
                                   )}
                                   
                                   {/* Voiceover nempel di bawah Video Prompt */}
-                                  <div className="bg-white rounded-xl border border-slate-200 p-4 shadow-sm flex items-start gap-3">
-                                    <PlayCircle className="w-5 h-5 text-indigo-500 shrink-0 mt-0.5" />
+                                  <div className="bg-card rounded-xl border border-border p-4 shadow-sm flex items-start gap-3">
+                                    <PlayCircle className="w-5 h-5 text-primary/80 shrink-0 mt-0.5" />
                                     <div>
-                                      <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block mb-1">Voiceover</span>
-                                      <p className="text-sm text-slate-800 font-medium italic leading-relaxed">"{p.voiceover}"</p>
+                                      <span className="text-[10px] font-bold text-muted-foreground/70 uppercase tracking-widest block mb-1">Voiceover</span>
+                                      <p className="text-sm text-foreground font-medium italic leading-relaxed">"{p.voiceover}"</p>
                                     </div>
                                   </div>
                                 </div>
@@ -2599,10 +2599,10 @@ ATURAN MUTLAK:
                       </div>
                     </div>
                   ) : (
-                    <div className="text-center py-12 bg-slate-50 rounded-xl border border-slate-200 border-dashed">
-                      <ImageIcon className="w-12 h-12 text-slate-300 mx-auto mb-3" />
-                      <p className="text-sm font-bold text-slate-500">Belum ada prompt yang dihasilkan.</p>
-                      <p className="text-xs font-medium text-slate-400 mt-1">Gunakan fitur Animasi Affiliate atau Naskah Custom terlebih dahulu.</p>
+                    <div className="text-center py-12 bg-background rounded-xl border border-border border-dashed">
+                      <ImageIcon className="w-12 h-12 text-muted-foreground/50 mx-auto mb-3" />
+                      <p className="text-sm font-bold text-muted-foreground">Belum ada prompt yang dihasilkan.</p>
+                      <p className="text-xs font-medium text-muted-foreground/70 mt-1">Gunakan fitur Animasi Affiliate atau Naskah Custom terlebih dahulu.</p>
                     </div>
                   )}
                 </div>
@@ -2613,23 +2613,23 @@ ATURAN MUTLAK:
 
       {aiSettingsOpen && (
         <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4" onClick={event => { if (event.target === event.currentTarget) setAiSettingsOpen(false); }}>
-          <section role="dialog" aria-modal="true" aria-labelledby="ai-settings-title" className="w-full max-w-lg bg-white border border-slate-200 rounded-2xl shadow-2xl p-6 sm:p-8 anim-zoom-in max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between gap-3 mb-3"><h2 id="ai-settings-title" className="text-xl font-bold text-slate-900 flex items-center gap-2"><KeyRound className="w-5 h-5 text-indigo-600" /> Pengaturan AI</h2><button onClick={() => setAiSettingsOpen(false)} aria-label="Tutup pengaturan AI" className="p-2 rounded-lg hover:bg-slate-100 text-slate-500"><X className="w-5 h-5" /></button></div>
-            <p className="text-sm text-slate-500 leading-relaxed mb-6">Narasi &amp; prompt scene dibuat lewat relay <code>/api/public/studio-ai</code> dengan kunci Gemini milik server — member tidak perlu (dan tidak bisa) menyimpan key sendiri. Refresh / login ulang tidak akan meminta isi key lagi.</p>
+          <section role="dialog" aria-modal="true" aria-labelledby="ai-settings-title" className="w-full max-w-lg bg-card border border-border rounded-2xl shadow-2xl p-6 sm:p-8 anim-zoom-in max-h-[90vh] overflow-y-auto">
+            <div className="flex items-center justify-between gap-3 mb-3"><h2 id="ai-settings-title" className="text-xl font-bold text-foreground flex items-center gap-2"><KeyRound className="w-5 h-5 text-primary" /> Pengaturan AI</h2><button onClick={() => setAiSettingsOpen(false)} aria-label="Tutup pengaturan AI" className="p-2 rounded-lg hover:bg-accent text-muted-foreground"><X className="w-5 h-5" /></button></div>
+            <p className="text-sm text-muted-foreground leading-relaxed mb-6">Narasi &amp; prompt scene dibuat lewat relay <code>/api/public/studio-ai</code> dengan kunci Gemini milik server — member tidak perlu (dan tidak bisa) menyimpan key sendiri. Refresh / login ulang tidak akan meminta isi key lagi.</p>
             {aiServer.loading ? (
-              <div className="mb-4 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-xs text-slate-500 text-center">Memeriksa status kunci server…</div>
+              <div className="mb-4 rounded-xl border border-border bg-background px-4 py-3 text-xs text-muted-foreground text-center">Memeriksa status kunci server…</div>
             ) : aiServer.configured ? (
-              <div className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs text-emerald-800 leading-relaxed">✅ <b>Kunci Gemini server AKTIF</b>{aiDailyCap != null && <> — batas <b>{aiDailyCap} panggilan/hari</b> per member</>}{aiUsed != null && <> (hari ini kamu terpakai <b>{aiUsed}{aiDailyCap != null ? `/${aiDailyCap}` : ''}</b>)</>}. Fitur generasi siap dipakai.</div>
+              <div className="mb-4 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-xs text-emerald-800 leading-relaxed">✅ <b>Kunci Gemini server AKTIF</b>{aiDailyCap != null && <> — batas <b>{aiDailyCap} panggilan/hari</b> per member</>}{aiUsed != null && <> (hari ini kamu terpakai <b>{aiUsed}{aiDailyCap != null ? `/${aiDailyCap}` : ''}</b>)</>}. Fitur generasi siap dipakai.</div>
             ) : aiServer.configured === false ? (
-              <div className="mb-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-800 leading-relaxed">⚠️ <b>Kunci Gemini server BELUM diisi.</b> {pengaturanDikunci ? <>Minta admin menambahkan <code>"studio_gemini_key"</code> di <b>System Settings → AI Studio (Gemini)</b>.</> : <>Isi di <b>System Settings → AI Studio (Gemini)</b> supaya fitur generasi aktif untuk semua member Pro / Unlimited.</>}</div>
+              <div className="mb-4 rounded-xl border border-amber-200 bg-amber-500/10 px-4 py-3 text-xs text-amber-800 leading-relaxed">⚠️ <b>Kunci Gemini server BELUM diisi.</b> {pengaturanDikunci ? <>Minta admin menambahkan <code>"studio_gemini_key"</code> di <b>System Settings → AI Studio (Gemini)</b>.</> : <>Isi di <b>System Settings → AI Studio (Gemini)</b> supaya fitur generasi aktif untuk semua member Pro / Unlimited.</>}</div>
             ) : (
-              <div className="mb-4 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-xs text-slate-500 leading-relaxed">Tidak bisa menghubungi server untuk memeriksa status kunci. Coba muat ulang halaman.</div>
+              <div className="mb-4 rounded-xl border border-border bg-background px-4 py-3 text-xs text-muted-foreground leading-relaxed">Tidak bisa menghubungi server untuk memeriksa status kunci. Coba muat ulang halaman.</div>
             )}
-            {!pengaturanDikunci && <p className="-mt-2 mb-4 text-[11px] text-slate-400 leading-relaxed">Kunci Gemini dikelola di <b>Admin → System Settings → AI Studio (Gemini)</b> — bukan di halaman ini. Halaman ini hanya memilih model.</p>}
+            {!pengaturanDikunci && <p className="-mt-2 mb-4 text-[11px] text-muted-foreground/70 leading-relaxed">Kunci Gemini dikelola di <b>Admin → System Settings → AI Studio (Gemini)</b> — bukan di halaman ini. Halaman ini hanya memilih model.</p>}
             <form onSubmit={saveAiModel} className="space-y-4">
-              <div><label htmlFor="gemini-model" className="block text-sm font-bold text-slate-700 mb-2">Model Gemini</label><input id="gemini-model" type="text" value={aiModel} onChange={e => setAiModel(e.target.value)} disabled={pengaturanDikunci} placeholder="gemini-3.1-flash-lite" className="w-full border border-slate-200 rounded-xl px-4 py-3 text-slate-900 focus:outline-none focus:ring-4 focus:ring-indigo-100 focus:border-indigo-400 disabled:bg-slate-100 disabled:text-slate-500 disabled:cursor-not-allowed" />{pengaturanDikunci && <p className="text-xs text-amber-700 mt-2 flex items-center gap-1"><Lock className="w-3.5 h-3.5" /> Model dikunci oleh admin: member tidak bisa mengubahnya.</p>}</div>
-              <div className="rounded-xl bg-indigo-50 border border-indigo-100 p-4 text-xs text-indigo-800 leading-relaxed">Prompt dan file yang Anda proses dikirim lewat relay server ke Google Gemini (kunci milik server, kuota dihitung per member per hari). Video dibuat oleh ARKX Nxbot memakai saldo ARKX Nxbot Anda.</div>
-              <div className="flex flex-wrap gap-3 pt-2"><button type="submit" className="flex-1 px-4 py-3 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl">Simpan model</button><button type="button" onClick={() => setAiSettingsOpen(false)} className="px-4 py-3 border border-slate-200 rounded-xl text-slate-600 hover:bg-slate-50 font-semibold">Tutup</button></div>
+              <div><label htmlFor="gemini-model" className="block text-sm font-bold text-muted-foreground mb-2">Model Gemini</label><input id="gemini-model" type="text" value={aiModel} onChange={e => setAiModel(e.target.value)} disabled={pengaturanDikunci} placeholder="gemini-3.1-flash-lite" className="w-full border border-border rounded-xl px-4 py-3 text-foreground focus:outline-none focus:ring-4 focus:ring-primary/20 focus:border-primary disabled:bg-muted disabled:text-muted-foreground disabled:cursor-not-allowed" />{pengaturanDikunci && <p className="text-xs text-amber-500 mt-2 flex items-center gap-1"><Lock className="w-3.5 h-3.5" /> Model dikunci oleh admin: member tidak bisa mengubahnya.</p>}</div>
+              <div className="rounded-xl bg-primary/10 border border-primary/20 p-4 text-xs text-indigo-800 leading-relaxed">Prompt dan file yang Anda proses dikirim lewat relay server ke Google Gemini (kunci milik server, kuota dihitung per member per hari). Video dibuat oleh ARKX Nxbot memakai saldo ARKX Nxbot Anda.</div>
+              <div className="flex flex-wrap gap-3 pt-2"><button type="submit" className="flex-1 px-4 py-3 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl">Simpan model</button><button type="button" onClick={() => setAiSettingsOpen(false)} className="px-4 py-3 border border-border rounded-xl text-muted-foreground hover:bg-accent font-semibold">Tutup</button></div>
             </form>
           </section>
         </div>

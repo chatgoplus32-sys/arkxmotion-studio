@@ -432,78 +432,78 @@ export default function AnimationGeneratorPage() {
   const semuaSelesai = scenes.length >= 2 && scenes.every((s) => s.status === 'done')
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 font-sans">
+    <div className="min-h-screen bg-background text-foreground font-sans">
       <div className="mx-auto max-w-4xl px-4 py-6 sm:py-8 space-y-6">
-        <div className="bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 shadow-sm">
+        <div className="bg-card border border-border rounded-2xl p-6 sm:p-8 shadow-sm">
           <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4 mb-6">
             <div>
-              <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-amber-50 text-amber-700 border border-amber-100 text-xs font-bold mb-4"><Sparkles className="w-4 h-4" /> ANIMATION GENERATOR</div>
-              <h1 className="text-2xl font-bold text-slate-900 mb-2">Satu prompt jadi animasi.</h1>
-              <p className="text-sm font-medium text-slate-500 leading-relaxed">Ceritakan scene, karakter, dan aksinya. Pilih gaya, durasi, bahasa voice-over, dan subtitle — lalu tekan Generate, animasi dibuat dan digabung otomatis.</p>
+              <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-amber-500/10 text-amber-500 border border-amber-500/30 text-xs font-bold mb-4"><Sparkles className="w-4 h-4" /> ANIMATION GENERATOR</div>
+              <h1 className="text-2xl font-bold text-foreground mb-2">Satu prompt jadi animasi.</h1>
+              <p className="text-sm font-medium text-muted-foreground leading-relaxed">Ceritakan scene, karakter, dan aksinya. Pilih gaya, durasi, bahasa voice-over, dan subtitle — lalu tekan Generate, animasi dibuat dan digabung otomatis.</p>
             </div>
-            <div className="shrink-0 rounded-xl bg-indigo-50 border border-indigo-100 px-5 py-3 text-center">
-              <div className="text-3xl font-extrabold text-indigo-700">{durasi}<span className="text-sm ml-1">detik</span></div>
-              <div className="text-xs font-semibold text-indigo-500 mt-1">total · {rasio}</div>
+            <div className="shrink-0 rounded-xl bg-primary/10 border border-primary/20 px-5 py-3 text-center">
+              <div className="text-3xl font-extrabold text-primary">{durasi}<span className="text-sm ml-1">detik</span></div>
+              <div className="text-xs font-semibold text-primary/80 mt-1">total · {rasio}</div>
             </div>
           </div>
 
           {error && (
-            <div className="mb-5 flex items-start gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-semibold text-red-700">
+            <div className="mb-5 flex items-start gap-3 rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm font-semibold text-red-500">
               <AlertCircle className="mt-0.5 h-5 w-5 shrink-0" /><span>{error}</span>
             </div>
           )}
 
-          <label htmlFor="anim-prompt" className="block text-xs font-bold text-slate-500 mb-2 uppercase tracking-wider">Animation Prompt</label>
-          <textarea id="anim-prompt" value={prompt} onChange={(e) => setPrompt(e.target.value)} disabled={berjalan} maxLength={MAKS_PROMPT_ANIMATION} placeholder="Describe your animation — scene, characters, action, camera…" className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-3.5 text-slate-900 font-medium placeholder:text-slate-400 focus:outline-none focus:ring-4 focus:ring-indigo-100 focus:border-indigo-400 resize-y min-h-[110px]" />
+          <label htmlFor="anim-prompt" className="block text-xs font-bold text-muted-foreground mb-2 uppercase tracking-wider">Animation Prompt</label>
+          <textarea id="anim-prompt" value={prompt} onChange={(e) => setPrompt(e.target.value)} disabled={berjalan} maxLength={MAKS_PROMPT_ANIMATION} placeholder="Describe your animation — scene, characters, action, camera…" className="w-full bg-background border border-border rounded-xl px-4 py-3.5 text-foreground font-medium placeholder:text-muted-foreground/70 focus:outline-none focus:ring-4 focus:ring-primary/20 focus:border-primary resize-y min-h-[110px]" />
           <div className="flex items-center justify-between gap-3 mt-2">
-            <button type="button" onClick={() => void enhancePrompt()} disabled={berjalan || enhancing || !prompt.trim()} className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-2 text-xs font-extrabold text-indigo-700 hover:bg-indigo-100 disabled:opacity-50">
+            <button type="button" onClick={() => void enhancePrompt()} disabled={berjalan || enhancing || !prompt.trim()} className="inline-flex items-center gap-1.5 rounded-lg border border-primary/30 bg-primary/10 px-3 py-2 text-xs font-extrabold text-primary hover:bg-primary/20 disabled:opacity-50">
               {enhancing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Wand2 className="h-4 w-4" />} Enhance prompt
             </button>
-            <span className="text-[11px] font-bold text-slate-400">{prompt.length}/{MAKS_PROMPT_ANIMATION}</span>
+            <span className="text-[11px] font-bold text-muted-foreground/70">{prompt.length}/{MAKS_PROMPT_ANIMATION}</span>
             {gambar ? (
-              <span className="inline-flex min-w-0 items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-2 py-1.5">
+              <span className="inline-flex min-w-0 items-center gap-2 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2 py-1.5">
                 {gambarPreview && <img src={gambarPreview} alt="Gambar referensi karakter" className="h-8 w-8 shrink-0 rounded-md object-cover" />}
-                <span className="max-w-[120px] truncate text-xs font-bold text-slate-800">{gambar.name}</span>
-                <button type="button" onClick={() => pilihGambar(null)} disabled={berjalan} aria-label="Hapus gambar referensi" className="shrink-0 rounded-md border border-slate-200 bg-white p-1 text-slate-600 hover:bg-slate-50 disabled:opacity-50"><X className="h-3.5 w-3.5" /></button>
+                <span className="max-w-[120px] truncate text-xs font-bold text-foreground">{gambar.name}</span>
+                <button type="button" onClick={() => pilihGambar(null)} disabled={berjalan} aria-label="Hapus gambar referensi" className="shrink-0 rounded-md border border-border bg-card p-1 text-muted-foreground hover:bg-accent disabled:opacity-50"><X className="h-3.5 w-3.5" /></button>
               </span>
             ) : (
-              <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-extrabold text-slate-700 hover:border-indigo-300">
+              <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-border bg-card px-3 py-2 text-xs font-extrabold text-muted-foreground hover:border-primary/50">
                 <ImagePlus className="h-4 w-4" /> Add image
                 <input type="file" accept="image/*" className="hidden" disabled={berjalan} onChange={(e) => pilihGambar(e.target.files?.[0] || null)} />
               </label>
             )}
           </div>
-          <p className="text-[11px] text-slate-400 mt-1.5 leading-relaxed">Enhance prompt gratis, tanpa potong saldo. Add image opsional: gambar referensi karakter yang sama dipakai di seluruh animasi.</p>
+          <p className="text-[11px] text-muted-foreground/70 mt-1.5 leading-relaxed">Enhance prompt gratis, tanpa potong saldo. Add image opsional: gambar referensi karakter yang sama dipakai di seluruh animasi.</p>
 
-          <span className="block text-xs font-bold text-slate-500 mt-5 mb-2 uppercase tracking-wider">Style · voxel 3D by default</span>
+          <span className="block text-xs font-bold text-muted-foreground mt-5 mb-2 uppercase tracking-wider">Style · voxel 3D by default</span>
           <div className="grid grid-cols-2 sm:grid-cols-5 gap-2" role="radiogroup" aria-label="Gaya Animation Generator">
             {GAYA_ANIMATION.map((g) => (
-              <button key={g.id} type="button" role="radio" aria-checked={gaya === g.id} onClick={() => setGaya(g.id)} disabled={berjalan} className={`rounded-xl border px-3 py-3 text-center transition-all disabled:opacity-60 ${gaya === g.id ? 'border-indigo-400 bg-indigo-50 text-indigo-700 ring-2 ring-indigo-100' : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-indigo-300'}`}>
+              <button key={g.id} type="button" role="radio" aria-checked={gaya === g.id} onClick={() => setGaya(g.id)} disabled={berjalan} className={`rounded-xl border px-3 py-3 text-center transition-all disabled:opacity-60 ${gaya === g.id ? 'border-primary bg-primary/10 text-primary ring-2 ring-primary/20' : 'border-border bg-background text-muted-foreground hover:border-primary/50'}`}>
                 <span className="block text-sm font-extrabold leading-none">{g.label}</span>
-                <span className={`mt-1 block text-[11px] font-bold ${gaya === g.id ? 'text-indigo-500' : 'text-slate-400'}`}>{g.desc}</span>
+                <span className={`mt-1 block text-[11px] font-bold ${gaya === g.id ? 'text-primary/80' : 'text-muted-foreground/70'}`}>{g.desc}</span>
               </button>
             ))}
           </div>
 
-          <span className="block text-xs font-bold text-slate-500 mt-5 mb-2 uppercase tracking-wider">Duration</span>
+          <span className="block text-xs font-bold text-muted-foreground mt-5 mb-2 uppercase tracking-wider">Duration</span>
           <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-label="Durasi Animation Generator">
             {DURASI_ANIMATION.map((d) => (
-              <button key={d} type="button" role="radio" aria-checked={durasi === d} onClick={() => setDurasi(d)} disabled={berjalan} className={`rounded-xl border px-3 py-3 text-center transition-all disabled:opacity-60 ${durasi === d ? 'border-indigo-400 bg-indigo-50 text-indigo-700 ring-2 ring-indigo-100' : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-indigo-300'}`}>
+              <button key={d} type="button" role="radio" aria-checked={durasi === d} onClick={() => setDurasi(d)} disabled={berjalan} className={`rounded-xl border px-3 py-3 text-center transition-all disabled:opacity-60 ${durasi === d ? 'border-primary bg-primary/10 text-primary ring-2 ring-primary/20' : 'border-border bg-background text-muted-foreground hover:border-primary/50'}`}>
                 <span className="block text-lg font-extrabold leading-none">{d}s</span>
-                <span className={`mt-1 block text-[11px] font-bold ${durasi === d ? 'text-indigo-500' : 'text-slate-400'}`}>estimasi Rp{estimasiBiayaAnimation(d, NEXABOT_PRICE_FALLBACK).total.toLocaleString('id-ID')}</span>
+                <span className={`mt-1 block text-[11px] font-bold ${durasi === d ? 'text-primary/80' : 'text-muted-foreground/70'}`}>estimasi Rp{estimasiBiayaAnimation(d, NEXABOT_PRICE_FALLBACK).total.toLocaleString('id-ID')}</span>
               </button>
             ))}
           </div>
-          <p className="text-[11px] text-slate-400 mt-1.5 leading-relaxed">Bagian yang gagal direfund otomatis. Paket Unlimited/admin gratis.</p>
+          <p className="text-[11px] text-muted-foreground/70 mt-1.5 leading-relaxed">Bagian yang gagal direfund otomatis. Paket Unlimited/admin gratis.</p>
 
-          <span className="block text-xs font-bold text-slate-500 mt-5 mb-2 uppercase tracking-wider">Aspect Ratio</span>
+          <span className="block text-xs font-bold text-muted-foreground mt-5 mb-2 uppercase tracking-wider">Aspect Ratio</span>
           <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Rasio Animation Generator">
             {RASIO_ANIMATION.map((r) => (
-              <button key={r.id} type="button" role="radio" aria-checked={rasio === r.id} onClick={() => setRasio(r.id)} disabled={berjalan} className={`flex items-center justify-center gap-3 rounded-xl border px-3 py-3 transition-all disabled:opacity-60 ${rasio === r.id ? 'border-indigo-400 bg-indigo-50 text-indigo-700 ring-2 ring-indigo-100' : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-indigo-300'}`}>
-                <span aria-hidden className={`block rounded-[4px] border-2 ${rasio === r.id ? 'border-indigo-500 bg-indigo-100' : 'border-slate-400 bg-white'} ${r.id === '16:9' ? 'h-5 w-9' : 'h-9 w-5'}`} />
+              <button key={r.id} type="button" role="radio" aria-checked={rasio === r.id} onClick={() => setRasio(r.id)} disabled={berjalan} className={`flex items-center justify-center gap-3 rounded-xl border px-3 py-3 transition-all disabled:opacity-60 ${rasio === r.id ? 'border-primary bg-primary/10 text-primary ring-2 ring-primary/20' : 'border-border bg-background text-muted-foreground hover:border-primary/50'}`}>
+                <span aria-hidden className={`block rounded-[4px] border-2 ${rasio === r.id ? 'border-primary bg-primary/20' : 'border-muted-foreground bg-card'} ${r.id === '16:9' ? 'h-5 w-9' : 'h-9 w-5'}`} />
                 <span className="text-left">
                   <span className="block text-base font-extrabold leading-none">{r.label}</span>
-                  <span className={`mt-1 block text-[11px] font-bold ${rasio === r.id ? 'text-indigo-500' : 'text-slate-400'}`}>{r.desc}</span>
+                  <span className={`mt-1 block text-[11px] font-bold ${rasio === r.id ? 'text-primary/80' : 'text-muted-foreground/70'}`}>{r.desc}</span>
                 </span>
               </button>
             ))}
@@ -511,43 +511,43 @@ export default function AnimationGeneratorPage() {
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-5 mt-5">
             <div>
-              <label className="flex items-start gap-3 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 cursor-pointer">
+              <label className="flex items-start gap-3 rounded-xl border border-border bg-background px-4 py-3 cursor-pointer">
                 <input type="checkbox" checked={voiceOn} onChange={(e) => setVoiceOn(e.target.checked)} disabled={berjalan} className="mt-0.5 h-5 w-5 shrink-0 accent-indigo-600" />
                 <span>
-                  <span className="block text-sm font-bold text-slate-800">Voice-over</span>
-                  <span className="block text-[11px] text-slate-500 leading-relaxed mt-0.5">Natural TTS voice-over — the voice matches the chosen language.</span>
+                  <span className="block text-sm font-bold text-foreground">Voice-over</span>
+                  <span className="block text-[11px] text-muted-foreground leading-relaxed mt-0.5">Natural TTS voice-over — the voice matches the chosen language.</span>
                 </span>
               </label>
-              <label htmlFor="anim-bahasa" className="block text-xs font-bold text-slate-500 mt-4 mb-2 uppercase tracking-wider">Language</label>
-              <select id="anim-bahasa" value={bahasa} onChange={(e) => setBahasa(e.target.value)} disabled={!voiceOn || berjalan} className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-3.5 text-slate-900 font-bold focus:outline-none focus:ring-4 focus:ring-indigo-100 focus:border-indigo-400 cursor-pointer disabled:opacity-50">
+              <label htmlFor="anim-bahasa" className="block text-xs font-bold text-muted-foreground mt-4 mb-2 uppercase tracking-wider">Language</label>
+              <select id="anim-bahasa" value={bahasa} onChange={(e) => setBahasa(e.target.value)} disabled={!voiceOn || berjalan} className="w-full bg-background border border-border rounded-xl px-4 py-3.5 text-foreground font-bold focus:outline-none focus:ring-4 focus:ring-primary/20 focus:border-primary cursor-pointer disabled:opacity-50">
                 {BAHASA_ANIMATION.map((b) => <option key={b.id} value={b.id}>{b.label}</option>)}
               </select>
             </div>
             <div>
-              <span className="block text-xs font-bold text-slate-500 mb-2 uppercase tracking-wider">Subtitles · synced to the voice</span>
+              <span className="block text-xs font-bold text-muted-foreground mb-2 uppercase tracking-wider">Subtitles · synced to the voice</span>
               <div className="grid grid-cols-5 gap-2" role="radiogroup" aria-label="Gaya subtitle Animation Generator">
                 {SUBTITLE_ANIMATION.map((s) => (
-                  <button key={s.id} type="button" role="radio" aria-checked={subtitle === s.id} onClick={() => setSubtitle(s.id)} disabled={!voiceOn || berjalan} className={`rounded-xl border px-2 py-3 text-center transition-all disabled:opacity-50 ${subtitle === s.id ? 'border-indigo-400 bg-indigo-50 text-indigo-700 ring-2 ring-indigo-100' : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-indigo-300'}`}>
+                  <button key={s.id} type="button" role="radio" aria-checked={subtitle === s.id} onClick={() => setSubtitle(s.id)} disabled={!voiceOn || berjalan} className={`rounded-xl border px-2 py-3 text-center transition-all disabled:opacity-50 ${subtitle === s.id ? 'border-primary bg-primary/10 text-primary ring-2 ring-primary/20' : 'border-border bg-background text-muted-foreground hover:border-primary/50'}`}>
                     <span className="block text-xs font-extrabold leading-none">{s.label}</span>
                   </button>
                 ))}
               </div>
-              <label className="mt-4 flex items-start gap-3 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 cursor-pointer">
+              <label className="mt-4 flex items-start gap-3 rounded-xl border border-border bg-background px-4 py-3 cursor-pointer">
                 <input type="checkbox" checked={musikOn} onChange={(e) => setMusikOn(e.target.checked)} disabled={berjalan} className="mt-0.5 h-5 w-5 shrink-0 accent-indigo-600" />
                 <span>
-                  <span className="block text-sm font-bold text-slate-800">Background music</span>
-                  <span className="block text-[11px] text-slate-500 leading-relaxed mt-0.5">Dicampur pelan di bawah narator. Upload file musikmu; tanpa file, video memakai audio ambient bawaan model.</span>
+                  <span className="block text-sm font-bold text-foreground">Background music</span>
+                  <span className="block text-[11px] text-muted-foreground leading-relaxed mt-0.5">Dicampur pelan di bawah narator. Upload file musikmu; tanpa file, video memakai audio ambient bawaan model.</span>
                 </span>
               </label>
               {musikOn && (musik ? (
-                <div className="mt-3 flex items-center gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3">
-                  <p className="min-w-0 flex-1 truncate text-sm font-bold text-slate-800">{musik.name}</p>
-                  <button type="button" onClick={() => pilihMusik(null)} disabled={berjalan} className="shrink-0 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50 disabled:opacity-50">Hapus</button>
+                <div className="mt-3 flex items-center gap-3 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3">
+                  <p className="min-w-0 flex-1 truncate text-sm font-bold text-foreground">{musik.name}</p>
+                  <button type="button" onClick={() => pilihMusik(null)} disabled={berjalan} className="shrink-0 rounded-lg border border-border bg-card px-3 py-2 text-xs font-bold text-muted-foreground hover:bg-accent disabled:opacity-50">Hapus</button>
                 </div>
               ) : (
-                <label className="mt-3 flex cursor-pointer items-center gap-3 rounded-xl border border-dashed border-slate-300 bg-slate-50 px-4 py-3 hover:border-indigo-300">
-                  <Upload className="h-5 w-5 shrink-0 text-slate-400" />
-                  <span className="text-sm font-bold text-slate-800">Upload musik latar (opsional)</span>
+                <label className="mt-3 flex cursor-pointer items-center gap-3 rounded-xl border border-dashed border-border bg-background px-4 py-3 hover:border-primary/50">
+                  <Upload className="h-5 w-5 shrink-0 text-muted-foreground/70" />
+                  <span className="text-sm font-bold text-foreground">Upload musik latar (opsional)</span>
                   <input type="file" accept="audio/*" className="hidden" disabled={berjalan} onChange={(e) => pilihMusik(e.target.files?.[0] || null)} />
                 </label>
               ))}
@@ -558,38 +558,38 @@ export default function AnimationGeneratorPage() {
             {berjalan ? <Loader2 className="h-5 w-5 animate-spin" /> : <Sparkles className="h-5 w-5" />}
             {berjalan ? 'Generating…' : `Generate Animation · ${durasi}s · estimasi Rp${estimasi.total.toLocaleString('id-ID')}`}
           </button>
-          {status && <p className="mt-3 text-center text-sm font-semibold text-slate-500">{status}</p>}
+          {status && <p className="mt-3 text-center text-sm font-semibold text-muted-foreground">{status}</p>}
           {berjalan && (
-            <button type="button" onClick={() => void batalkan()} className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl border border-red-200 bg-red-50 px-5 py-3 text-sm font-extrabold text-red-700 hover:bg-red-100">
+            <button type="button" onClick={() => void batalkan()} className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl border border-red-500/30 bg-red-500/10 px-5 py-3 text-sm font-extrabold text-red-500 hover:bg-red-100">
               <X className="h-4 w-4" /> CANCEL
             </button>
           )}
         </div>
 
         {(berjalan || hasil || adaGagal || semuaSelesai) && (
-          <div className="bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 shadow-sm">
+          <div className="bg-card border border-border rounded-2xl p-6 sm:p-8 shadow-sm">
             <div className="flex items-center justify-between gap-3 mb-4">
-              <h2 className="text-lg font-extrabold text-slate-900">Hasil · {gayaAnimation(gayaHasil).label} · {rasioHasil}</h2>
-              <button type="button" onClick={hapusHasil} disabled={berjalan} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50 disabled:opacity-50">
+              <h2 className="text-lg font-extrabold text-foreground">Hasil · {gayaAnimation(gayaHasil).label} · {rasioHasil}</h2>
+              <button type="button" onClick={hapusHasil} disabled={berjalan} className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-card px-3 py-2 text-xs font-bold text-muted-foreground hover:bg-accent disabled:opacity-50">
                 <Trash2 className="h-4 w-4" /> DELETE ALL
               </button>
             </div>
             {berjalan && !hasil && (
               <div>
-                <div className="h-3 w-full overflow-hidden rounded-full bg-slate-100" role="progressbar" aria-valuenow={progres} aria-valuemin={0} aria-valuemax={100} aria-label="Progres generate animasi">
-                  <div className="h-full rounded-full bg-indigo-500 transition-all duration-700" style={{ width: `${Math.max(progres, 4)}%` }} />
+                <div className="h-3 w-full overflow-hidden rounded-full bg-muted" role="progressbar" aria-valuenow={progres} aria-valuemin={0} aria-valuemax={100} aria-label="Progres generate animasi">
+                  <div className="h-full rounded-full bg-primary/100 transition-all duration-700" style={{ width: `${Math.max(progres, 4)}%` }} />
                 </div>
-                <p className="mt-2 text-center text-sm font-bold text-slate-500">{menggabung ? 'Adding voice, subtitles & finishing render…' : `Generating voice, music & animation… ${progres}%`}</p>
+                <p className="mt-2 text-center text-sm font-bold text-muted-foreground">{menggabung ? 'Adding voice, subtitles & finishing render…' : `Generating voice, music & animation… ${progres}%`}</p>
               </div>
             )}
             {hasil && (
               <div>
-                {promptHasil && <p className="mb-3 line-clamp-2 text-sm font-semibold text-slate-600">{promptHasil}</p>}
+                {promptHasil && <p className="mb-3 line-clamp-2 text-sm font-semibold text-muted-foreground">{promptHasil}</p>}
                 <video src={hasil.url} controls playsInline className={`mx-auto w-full rounded-xl bg-black ${rasioHasil === '9:16' ? 'aspect-[9/16] max-w-sm' : 'aspect-video'}`} />
                 <div className="mt-3 flex flex-wrap items-center gap-2">
-                  <span className="inline-flex items-center gap-1.5 text-sm font-bold text-emerald-700"><PlayCircle className="h-5 w-5" /> Animasi siap — {hasil.durasi} detik · {rasioHasil}</span>
+                  <span className="inline-flex items-center gap-1.5 text-sm font-bold text-emerald-500"><PlayCircle className="h-5 w-5" /> Animasi siap — {hasil.durasi} detik · {rasioHasil}</span>
                   <a href={hasil.url} download={`animation-generator-${hasil.durasi}detik.mp4`} className="ml-auto inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-bold text-white hover:bg-emerald-700"><Download className="h-4 w-4" /> DOWNLOAD</a>
-                  <button type="button" onClick={hapusHasil} className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-bold text-slate-600 hover:bg-slate-50"><Trash2 className="h-4 w-4" /> Delete</button>
+                  <button type="button" onClick={hapusHasil} className="inline-flex items-center gap-2 rounded-xl border border-border bg-card px-4 py-2.5 text-xs font-bold text-muted-foreground hover:bg-accent"><Trash2 className="h-4 w-4" /> Delete</button>
                 </div>
               </div>
             )}
