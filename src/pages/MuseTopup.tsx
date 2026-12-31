@@ -5,6 +5,7 @@ import { useAuthStore } from '@/stores/authStore'
 import { useToastStore } from '@/stores/toastStore'
 import { formatRp, recreateVelianpayQris } from '@/lib/payment'
 import { VelianpayCheckoutButton, QrisPanel } from '@/components/QrisPayment'
+import { PromoCodeField } from '@/components/PromoCodeField'
 import { MUSE_MIN_TOPUP } from '@/lib/muse'
 import { Wallet, CheckCircle, XCircle, Clock } from 'lucide-react'
 
@@ -16,6 +17,7 @@ export default function MuseTopupPage() {
   const [balance, setBalance] = useState(0)
   const [topups, setTopups] = useState<Topup[]>([])
   const [amount, setAmount] = useState(20000)
+  const [promoCode, setPromoCode] = useState('')
   const [loading, setLoading] = useState(false)
   const [submitted, setSubmitted] = useState<Topup | null>(null)
   const [velianpay, setVelianpay] = useState<{ checkout_url?: string; payable_amount?: number; qris_image?: string } | null>(null)
@@ -46,7 +48,7 @@ export default function MuseTopupPage() {
     if (!amount || amount < MUSE_MIN_TOPUP) { addToast(`Minimal ${formatRp(MUSE_MIN_TOPUP)}`, 'error'); return }
     setLoading(true)
     try {
-      const res = await fetch('/api/muse/topup', { method: 'POST', headers, body: JSON.stringify({ amount }) })
+      const res = await fetch('/api/muse/topup', { method: 'POST', headers, body: JSON.stringify({ amount, promo_code: promoCode }) })
       const d = await res.json()
       if (!res.ok) throw new Error(d.error || 'Gagal')
       setSubmitted(d.topup); setVelianpay(d.velianpay); setStep('pay')
@@ -86,6 +88,7 @@ export default function MuseTopupPage() {
           </div>
           <input type="number" value={amount} onChange={(e) => setAmount(parseInt(e.target.value) || 0)}
             className="mb-4 h-10 w-full rounded-xl border border-input bg-background px-3 text-sm" />
+          <PromoCodeField provider="muse" amount={amount} code={promoCode} onCodeChange={setPromoCode} />
           <Button className="w-full" onClick={submit} disabled={loading}>{loading ? 'Memproses…' : `Top Up ${formatRp(amount)}`}</Button>
         </Section>
       )}

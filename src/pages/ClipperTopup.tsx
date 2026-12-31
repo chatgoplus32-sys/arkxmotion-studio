@@ -7,6 +7,7 @@ import { useToastStore } from '@/stores/toastStore'
 import { Wallet, Clock, CheckCircle, XCircle, ExternalLink, Infinity as InfinityIcon, Sparkles } from 'lucide-react'
 import { adminWhatsappLink, formatRp, recreateVelianpayQris } from '@/lib/payment'
 import { QrisPanel, VelianpayCheckoutButton } from '@/components/QrisPayment'
+import { PromoCodeField } from '@/components/PromoCodeField'
 import {
   fetchClipperWallet, fetchClipperTopups, submitClipperTopup, formatClipperWib,
   CLIPPER_PRESET_FALLBACKS, CLIPPER_MIN_TOPUP_FALLBACK, CLIPPER_MAX_TOPUP_FALLBACK, CLIPPER_UNLIMITED_FALLBACK,
@@ -31,6 +32,7 @@ export default function ClipperTopupPage() {
 
   const [selectedAmount, setSelectedAmount] = useState<number>(CLIPPER_PRESET_FALLBACKS[0])
   const [customAmount, setCustomAmount] = useState('')
+  const [promoCode, setPromoCode] = useState('')
   const [proofNote, setProofNote] = useState('')
   const [loading, setLoading] = useState(false)
   const [topups, setTopups] = useState<ClipperTopup[]>([])
@@ -90,7 +92,7 @@ export default function ClipperTopupPage() {
     }
     setLoading(true)
     try {
-      const { topup, velianpay: checkout } = await submitClipperTopup(token, { amount, proof_note: proofNote })
+      const { topup, velianpay: checkout } = await submitClipperTopup(token, { amount, proof_note: proofNote, promo_code: promoCode })
       goPay(topup, checkout, `Top up ${formatRp(amount)} diajukan`)
     } catch (err) {
       addToast(err instanceof Error ? err.message : 'Gagal mengajukan top up', 'error')
@@ -248,7 +250,8 @@ export default function ClipperTopupPage() {
               )}
             </div>
 
-            <Button onClick={handleTopupBalance} disabled={loading || !token} loading={loading} className="min-h-[44px] w-full">
+            <PromoCodeField provider="clipper" amount={amount} code={promoCode} onCodeChange={setPromoCode} />
+          <Button onClick={handleTopupBalance} disabled={loading || !token} loading={loading} className="min-h-[44px] w-full">
               {loading ? 'Memproses…' : `Top Up Saldo — ${formatRp(Number.isInteger(amount) ? amount : 0)}`}
             </Button>
             <p className="mt-2 text-center text-[11px] text-muted-foreground">Render gagal otomatis direfund ke saldo.</p>

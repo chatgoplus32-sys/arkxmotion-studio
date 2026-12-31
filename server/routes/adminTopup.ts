@@ -7,6 +7,7 @@ import { activateClipperUnlimited, ensureClipperTables } from '../lib/clipperDb.
 import { arkxApiTopupCredit } from '../lib/arkxApi.js'
 import { creditRecurringCommission, findAffiliatePurchaseByTopup, finalizeAffiliatePurchaseApprove, rejectAffiliatePurchaseByTopup, notifyAffiliatePurchaseDecision } from '../lib/affiliate.js'
 import { kreditPremiumTopup, premiumCreditExpiry } from '../lib/nexabotPremium.js'
+import { batalkanReservasiPromo, redemptionUntukRef, tandaiPromoTerpakai } from '../lib/promoTopup.js'
 
 ensureClipperTables()
 
@@ -185,10 +186,17 @@ router.patch('/approve', authenticateToken, requireAdmin, (req: AuthRequest, res
       // ARKX SV labs dikredit dalam token (`tokens`), wallet lain dalam Rupiah. Kalau
       // pembayaran dengan kode unik, user membayar amount_total (nominal + kode);
       // itulah yang dikredit supaya nominal yang masuk = saldo yang masuk.
+      // Promo kode diskon: bayar lebih murah, saldo masuk nominal PENUH,
+      // redemption ditandai used di transaksi approve yang sama.
+      const promoRedemption = redemptionUntukRef(w.topup, Number(id))
+      const promoAktif = promoRedemption?.status === 'pending' ? promoRedemption : null
+      if (promoAktif) tandaiPromoTerpakai(w.topup, Number(id))
       let credit =
         w.credit === 'tokens'
           ? Number((topup as any)[w.credit]) || 0
-          : Number((topup as any).amount_total) || Number((topup as any)[w.credit]) || 0
+          : promoAktif
+            ? Number(topup.amount) || promoAktif.amount
+            : Number((topup as any).amount_total) || Number((topup as any)[w.credit]) || 0
       let updated: { balance: number }
       if (w.topup === 'arkx_api_topup') {
         // Aturan sama dengan auto-approve: pertama approved -Rp50rb, berikutnya penuh.
@@ -241,7 +249,7 @@ router.patch('/approve', authenticateToken, requireAdmin, (req: AuthRequest, res
       } else if (w.topup !== 'arkx_api_topup') {
         creditRecurringCommission({
           txKey: `${w.topup}:${id}`, refTable: w.topup, refId: id, userId: topup.user_id,
-          grossAmount: Number(topup.amount) || 0,
+          grossAmount: promoAktif ? promoAktif.pay_base : Number(topup.amount) || 0,
           transactionType: `Top-up ${w.topup}`, source: 'admin_approve',
         })
       }
@@ -315,6 +323,8 @@ router.patch('/reject', authenticateToken, requireAdmin, (req: AuthRequest, res:
       if (!topup) return false
       const rejected = db.prepare(`UPDATE ${w.topup} SET status = 'rejected', admin_note = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND status = 'pending'`).run(admin_note || '', id)
       if (rejected.changes === 0) return false
+      // Reject = promo tidak terpakai; reservasi kuota dibebaskan.
+      batalkanReservasiPromo(w.topup, Number(id))
       if (w.topup === 'nexabot_topup') rejectAffiliatePurchaseByTopup(Number(id), admin_note || '')
       return true
     })()

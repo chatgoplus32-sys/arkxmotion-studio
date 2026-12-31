@@ -6,6 +6,7 @@ import { providerUnitCharge } from '../lib/providerPricing.js'
 import { logPaymentVerify, nextUniqueCode } from '../lib/qrisPayment.js'
 import { canClientRefund } from '../lib/refundGuard.js'
 import { createVelianpayPayment } from '../lib/velianpay.js'
+import { catatReservasiPromo, promoResponse, siapkanPromoTopup } from '../lib/promoTopup.js'
 import { walletUserIdFor } from '../lib/effectiveWallet.js'
 
 const router = Router()
@@ -35,20 +36,26 @@ router.post('/topup', authenticateToken, async (req: AuthRequest, res: Response)
     if (!amount || amount < MUSE_MIN_TOPUP) {
       return res.status(400).json({ error: `Minimal topup Rp ${MUSE_MIN_TOPUP.toLocaleString('id-ID')}` })
     }
-    const { unique_code, amount_total } = nextUniqueCode(amount)
-    const result = db.prepare(
+    const promo = siapkanPromoTopup(req.body?.promo_code, userId, 'muse', amount)
+    if ('error' in promo) return res.status(promo.status).json({ error: promo.error })
+    const { unique_code, amount_total } = nextUniqueCode(promo.payBase)
+    const refId = db.transaction(() => {
+      const result = db.prepare(
       'INSERT INTO muse_topup (user_id, amount, unique_code, amount_total, proof_note, status) VALUES (?, ?, ?, ?, ?, ?)'
     ).run(userId, amount, unique_code, amount_total, proof_note || '', 'pending')
-    const refId = Number(result.lastInsertRowid)
+    const id = Number(result.lastInsertRowid)
+      if (promo.hitung) catatReservasiPromo(promo.hitung, userId, id)
+      return id
+    })()
     const velianpay = await createVelianpayPayment({
       refTable: 'muse_topup',
       refId,
       userId,
-      baseAmount: amount,
+      baseAmount: promo.payBase,
       description: `Top up MuseAI — user #${userId}`,
     })
     const topup = db.prepare('SELECT * FROM muse_topup WHERE id = ?').get(refId)
-    res.status(201).json({ topup, velianpay, message: 'Topup diajukan — bayar QRIS PayGateMe, saldo otomatis masuk' })
+    res.status(201).json({ topup, velianpay, promo: promoResponse(promo.hitung), message: 'Topup diajukan — bayar QRIS PayGateMe, saldo otomatis masuk' })
   } catch (error) {
     console.error('Muse topup error:', error)
     res.status(500).json({ error: 'Internal server error' })

@@ -25,6 +25,7 @@ import { activateClipperUnlimited } from './clipperDb.js'
 import { approveMembershipPaymentRow, approveProPaymentRow, approveAddonPaymentRow } from './membershipActivation.js'
 import { arkxApiTopupCredit } from './arkxApi.js'
 import { approveLicensePaymentRow } from './license.js'
+import { redemptionUntukRef, tandaiPromoTerpakai } from './promoTopup.js'
 
 // ── Registry tabel top-up yang bisa diverifikasi ──────────────────────────
 interface QrisTable {
@@ -531,6 +532,17 @@ function approveCredit(t: QrisTable, row: PendingRow, paid: number, ref: Incomin
     ).run(paid, (ref.subject || ref.from || '').slice(0, 300), 'Terverifikasi otomatis via email notifikasi', row.id)
     if (info.changes === 0) return false
 
+    // Promo kode diskon: member membayar pay_base (lebih murah) tetapi
+    // saldo masuk nominal PENUH. Redemption ditandai used di transaksi
+    // yang sama — kuota hanya terpakai saat pembayaran sukses dan retry
+    // webhook tidak bisa mengkredit/menghanguskan dua kali.
+    const promoRedemption = redemptionUntukRef(t.table, row.id)
+    const promoAktif = promoRedemption?.status === 'pending' ? promoRedemption : null
+    if (promoAktif) {
+      tandaiPromoTerpakai(t.table, row.id)
+      if (t.creditColumn !== 'tokens') credit = Number(row.amount) || promoAktif.amount
+    }
+
     if (t.table === 'arkx_api_topup') {
       // Top up pertama approved: saldo = nominal dasar - Rp50rb; berikutnya penuh.
       const arkxCredit = arkxApiTopupCredit(row as any, paid)
@@ -581,7 +593,10 @@ function approveCredit(t: QrisTable, row: PendingRow, paid: number, ref: Incomin
         creditRecurringCommission({
           txKey: `${t.table}:${row.id}`,
           refTable: t.table, refId: row.id, userId: row.user_id,
-          grossAmount: Number(row.amount) || paid, transactionType: t.label, source: ref.source || 'qris',
+          // Komisi dari yang benar-benar dibayar: dengan promo itu pay_base,
+          // bukan nominal penuh yang menjadi saldo.
+          grossAmount: promoAktif ? promoAktif.pay_base : Number(row.amount) || paid,
+          transactionType: t.label, source: ref.source || 'qris',
         })
       }
     }

@@ -7,6 +7,7 @@ import { Wallet, Clock, CheckCircle, XCircle, ExternalLink } from 'lucide-react'
 import { adminWhatsappLink, formatRp, recreateVelianpayQris } from '@/lib/payment'
 import { useCreatepulsePricing, cpModelPrice } from '@/lib/createpulsePricing'
 import { QrisPanel, VelianpayCheckoutButton } from '@/components/QrisPayment'
+import { PromoCodeField } from '@/components/PromoCodeField'
 
 const NOMINALS = [10000, 15000, 20000, 25000, 50000, 100000]
 const WHATSAPP_LINK = adminWhatsappLink('Halo saya ingin top up saldo')
@@ -34,6 +35,7 @@ export default function CreatePulseTopupPage() {
   const [balance, setBalance] = useState(0)
   const [selectedAmount, setSelectedAmount] = useState<number>(10000)
   const [customAmount, setCustomAmount] = useState('')
+  const [promoCode, setPromoCode] = useState('')
   const [proofNote, setProofNote] = useState('')
   const [loading, setLoading] = useState(false)
   const [topups, setTopups] = useState<Topup[]>([])
@@ -91,7 +93,7 @@ export default function CreatePulseTopupPage() {
       const res = await fetch(`${API}/topup`, {
         method: 'POST',
         headers,
-        body: JSON.stringify({ amount, proof_note: proofNote }),
+        body: JSON.stringify({ amount, proof_note: proofNote , promo_code: promoCode }),
       })
       const data = await res.json()
       if (res.ok) {
@@ -196,6 +198,7 @@ export default function CreatePulseTopupPage() {
               className="flex h-10 w-full rounded-xl border border-input bg-background px-3 py-2 text-sm"
             />
           </div>
+          <PromoCodeField provider="createpulse" amount={customAmount ? parseInt(customAmount) || 0 : selectedAmount} code={promoCode} onCodeChange={setPromoCode} />
           <Button onClick={handleTopup} disabled={loading} className="w-full">
             {loading ? 'Memproses...' : `Top Up ${formatRp(customAmount ? parseInt(customAmount) || 0 : selectedAmount)}`}
           </Button>

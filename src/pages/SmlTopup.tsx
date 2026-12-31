@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { PageHeader, PageContent } from '@/components/layout'
 import { Section, Button, Badge, Input, Label } from '@/components/ui'
 import { VelianpayCheckoutButton, QrisPanel } from '@/components/QrisPayment'
+import { PromoCodeField } from '@/components/PromoCodeField'
 import { useAuthStore } from '@/stores/authStore'
 import { formatRp, recreateVelianpayQris } from '@/lib/payment'
 import { Wallet, Loader2, RefreshCw } from 'lucide-react'
@@ -17,6 +18,7 @@ export default function SmlTopupPage() {
   const [presets, setPresets] = useState<number[]>([10000, 25000, 50000, 100000])
   const [minTopup, setMinTopup] = useState(10000)
   const [amount, setAmount] = useState('')
+  const [promoCode, setPromoCode] = useState('')
   const [topups, setTopups] = useState<TopupRow[]>([])
   const [checkout, setCheckout] = useState<Checkout | null>(null)
   const [submitted, setSubmitted] = useState<{ id: number; amount_total?: number; amount: number } | null>(null)
@@ -73,7 +75,7 @@ export default function SmlTopupPage() {
       const res = await fetch(`${API}/topup`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ amount: n }),
+        body: JSON.stringify({ amount: n, promo_code: promoCode }),
       })
       const data = await res.json().catch(() => null)
       if (!res.ok) throw new Error(data?.error || `HTTP ${res.status}`)
@@ -104,7 +106,8 @@ export default function SmlTopupPage() {
                 </button>
               ))}
             </div>
-            <Button onClick={() => void ajukan()} disabled={busy} loading={busy} className="mt-3 min-h-[44px] w-full">Buat QRIS pembayaran</Button>
+            <PromoCodeField provider="sml" amount={Math.round(Number(amount)) || 0} code={promoCode} onCodeChange={setPromoCode} />
+          <Button onClick={() => void ajukan()} disabled={busy} loading={busy} className="mt-3 min-h-[44px] w-full">Buat QRIS pembayaran</Button>
             {error && <p role="alert" className="mt-2 text-xs text-destructive">{error}</p>}
           </Section>
 

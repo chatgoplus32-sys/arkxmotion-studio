@@ -14,6 +14,7 @@ import { keyEligibility, isAdminUser } from '../lib/providerMasterKey.js'
 import { logPaymentVerify, nextUniqueCode } from '../lib/qrisPayment.js'
 import { canClientRefund } from '../lib/refundGuard.js'
 import { createVelianpayPayment } from '../lib/velianpay.js'
+import { catatReservasiPromo, promoResponse, siapkanPromoTopup } from '../lib/promoTopup.js'
 import { walletUserIdFor } from '../lib/effectiveWallet.js'
 
 const router = Router()
@@ -64,20 +65,26 @@ router.post('/topup', authenticateToken, async (req: AuthRequest, res: Response)
       return res.status(400).json({ error: `Maksimal topup Rp ${SML_TOPUP_MAX.toLocaleString('id-ID')}` })
     }
     const walletUserId = walletUserIdFor(userId)
-    const { unique_code, amount_total } = nextUniqueCode(topupAmount)
-    const result = db.prepare(
+    const promo = siapkanPromoTopup(req.body?.promo_code, walletUserId, 'sml', topupAmount)
+    if ('error' in promo) return res.status(promo.status).json({ error: promo.error })
+    const { unique_code, amount_total } = nextUniqueCode(promo.payBase)
+    const refId = db.transaction(() => {
+      const result = db.prepare(
       'INSERT INTO sml_topup (user_id, amount, unique_code, amount_total, proof_note, status) VALUES (?, ?, ?, ?, ?, ?)',
     ).run(walletUserId, topupAmount, unique_code, amount_total, proof_note || '', 'pending')
-    const refId = Number(result.lastInsertRowid)
+    const id = Number(result.lastInsertRowid)
+      if (promo.hitung) catatReservasiPromo(promo.hitung, walletUserId, id)
+      return id
+    })()
     const velianpay = await createVelianpayPayment({
       refTable: 'sml_topup',
       refId,
       userId: walletUserId,
-      baseAmount: topupAmount,
+      baseAmount: promo.payBase,
       description: `Top up ARKX SML — user #${userId}`,
     })
     const topup = db.prepare('SELECT * FROM sml_topup WHERE id = ?').get(refId)
-    res.status(201).json({ topup, velianpay, message: 'Topup diajukan — bayar QRIS, saldo masuk otomatis saat lunas' })
+    res.status(201).json({ topup, velianpay, promo: promoResponse(promo.hitung), message: 'Topup diajukan — bayar QRIS, saldo masuk otomatis saat lunas' })
   } catch (error) {
     console.error('ARKX SML topup error:', error)
     res.status(500).json({ error: 'Internal server error' })

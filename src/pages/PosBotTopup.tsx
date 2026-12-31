@@ -7,6 +7,7 @@ import { Wallet, Clock, CheckCircle, XCircle, ExternalLink } from 'lucide-react'
 import { adminWhatsappLink, formatRp, recreateVelianpayQris } from '@/lib/payment'
 import { usePosbotPricing, posbotPriceRange, posbotImageRange } from '@/lib/posbotPricing'
 import { QrisPanel, VelianpayCheckoutButton } from '@/components/QrisPayment'
+import { PromoCodeField } from '@/components/PromoCodeField'
 import { fetchPosbotWallet, POSBOT_PRESET_FALLBACKS } from '@/lib/posbotWallet'
 
 const WHATSAPP_LINK = adminWhatsappLink('Halo saya ingin top up saldo ARKX PSbot')
@@ -38,6 +39,7 @@ export default function PosBotTopupPage() {
   const [serverKey, setServerKey] = useState<{ available: boolean; reason?: string } | null>(null)
   const [selectedAmount, setSelectedAmount] = useState<number>(POSBOT_PRESET_FALLBACKS[0])
   const [customAmount, setCustomAmount] = useState('')
+  const [promoCode, setPromoCode] = useState('')
   const [proofNote, setProofNote] = useState('')
   const [loading, setLoading] = useState(false)
   const [topups, setTopups] = useState<Topup[]>([])
@@ -107,7 +109,7 @@ export default function PosBotTopupPage() {
       const res = await fetch(`${API}/topup`, {
         method: 'POST',
         headers,
-        body: JSON.stringify({ amount, proof_note: note }),
+        body: JSON.stringify({ amount, proof_note: note , promo_code: promoCode }),
       })
       const data = await res.json()
       if (res.ok) {
@@ -228,6 +230,7 @@ export default function PosBotTopupPage() {
               className="flex h-10 w-full rounded-xl border border-input bg-background px-3 py-2 text-sm"
             />
           </div>
+          <PromoCodeField provider="posbot" amount={amount} code={promoCode} onCodeChange={setPromoCode} />
           <Button onClick={handleTopup} disabled={loading} className="w-full">
             {loading ? 'Memproses...' : `Top Up ${formatRp(Number.isInteger(amount) ? amount : 0)}`}
           </Button>

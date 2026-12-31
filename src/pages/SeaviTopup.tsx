@@ -6,6 +6,7 @@ import { useToastStore } from '@/stores/toastStore'
 import { Wallet, Clock, CheckCircle, XCircle, ExternalLink, Coins } from 'lucide-react'
 import { adminWhatsappLink, formatRp, recreateVelianpayQris } from '@/lib/payment'
 import { QrisPanel, VelianpayCheckoutButton } from '@/components/QrisPayment'
+import { PromoCodeField } from '@/components/PromoCodeField'
 import { fetchSeaviWallet, SEAVI_PACKAGE_FALLBACKS, type SeaviPackage } from '@/lib/seaviWallet'
 
 const WHATSAPP_LINK = adminWhatsappLink('Halo saya ingin top up token ARKX SV labs')
@@ -38,6 +39,7 @@ export default function SeaviTopupPage() {
   const [topups, setTopups] = useState<Topup[]>([])
   const [submitted, setSubmitted] = useState<Topup | null>(null)
   const [velianpay, setVelianpay] = useState<{ checkout_url?: string; payable_amount?: number; qris_image?: string } | null>(null)
+  const [promoCode, setPromoCode] = useState('')
   const [qrRetrying, setQrRetrying] = useState(false)
   const [step, setStep] = useState<'select' | 'pay' | 'confirm'>('select')
 
@@ -100,7 +102,7 @@ export default function SeaviTopupPage() {
       const res = await fetch(`${API}/topup`, {
         method: 'POST',
         headers,
-        body: JSON.stringify({ package_slug: selectedPackage.slug, proof_note: proofNote }),
+        body: JSON.stringify({ package_slug: selectedPackage.slug, proof_note: proofNote, promo_code: promoCode }),
       })
       const data = await res.json()
       if (res.ok) {
@@ -213,6 +215,7 @@ export default function SeaviTopupPage() {
               </button>
             ))}
           </div>
+          <PromoCodeField provider="seavi" amount={selectedPackage?.price || 0} code={promoCode} onCodeChange={setPromoCode} />
           <Button onClick={handleTopup} disabled={loading} className="w-full">
             {loading ? 'Memproses...' : selectedPackage ? `Top Up ${selectedPackage.label} — ${formatRp(selectedPackage.price)}` : 'Top Up'}
           </Button>
