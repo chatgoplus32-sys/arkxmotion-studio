@@ -2,8 +2,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { NAV_GROUPS, NAV_ITEMS, BOTTOM_NAV, DASHBOARD_SHORTCUTS, itemsInGroup, searchNav } from '../src/lib/navMenu'
 
-test('semua menu member lama tetap ada (39 item selama Affiliate Automation nonaktif, tanpa duplikat rute)', () => {
-  assert.equal(NAV_ITEMS.length, 39)
+test('semua menu member lama tetap ada (40 item selama Affiliate Automation nonaktif, tanpa duplikat rute)', () => {
+  assert.equal(NAV_ITEMS.length, 40)
   assert.ok(!NAV_ITEMS.some((i) => i.href === '/generate/affiliate-automation'), 'Affiliate Automation tersembunyi')
   assert.equal(new Set(NAV_ITEMS.map((i) => i.href)).size, NAV_ITEMS.length)
   for (const href of ['/dashboard','/hasil','/queue','/generate/image-to-video','/generate/image-studio','/saldo','/settings','/providers'])
@@ -14,7 +14,7 @@ test('grup menurut tujuan member, default hanya Utama & Buat Video terbuka', () 
   assert.deepEqual(NAV_GROUPS.map((g) => g.label),
     ['Utama','Buat Video','Buat Gambar & Edit','Suara & Musik','Saldo & Paket','Jualan & Alat Lain','Akun & Pengaturan Lanjutan'])
   assert.deepEqual(NAV_GROUPS.filter((g) => g.defaultOpen).map((g) => g.id), ['utama','video'])
-  assert.equal(itemsInGroup('video').length, 10)
+  assert.equal(itemsInGroup('video').length, 11)
   assert.equal(NAV_GROUPS.reduce((n, g) => n + itemsInGroup(g.id).length, 0), NAV_ITEMS.length)
 })
 
@@ -47,7 +47,7 @@ test('member Free hanya Image to Video + Edit Image, fitur lain Pro', async () =
   }
   const { readFileSync } = await import('node:fs')
   const app = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8')
-  for (const path of ['/generate/arkx-health', '/generate/dracin', '/generate/shorts', '/generate/motion', '/generate/image-studio', '/generate/auto-content']) {
+  for (const path of ['/generate/arkx-health', '/generate/animation-generator', '/generate/dracin', '/generate/shorts', '/generate/motion', '/generate/image-studio', '/generate/auto-content']) {
     assert.ok(app.includes(`path="${path}" element={<ProRoute>`), `${path} wajib ProRoute`)
   }
   // Affiliate Automation nonaktif sementara: rute lama halaman paused,

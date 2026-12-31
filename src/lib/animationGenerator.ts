@@ -1,5 +1,5 @@
 /**
- * Mode "Animation Generator" ARKX Animasi (provider ARKX Nxbot).
+ * Animation Generator — menu/halaman sendiri (provider ARKX Nxbot).
  *
  * Mencerminkan opsi halaman NexaBot Animation Generator yang dibaca
  * langsung dalam keadaan login (31 Des 2026, read-only): satu prompt
@@ -78,9 +78,8 @@ export function gayaAnimation(id: unknown): GayaAnimation {
 }
 
 /**
- * Label gaya di panel hasil scene. Mode Animation Generator menampilkan
- * gaya terpilih saat scene dibuat (snapshot id), bukan gaya global mode
- * lama Dari Topik/Narasi Bebas; mode lama tetap gaya globalnya.
+ * Label gaya tampil: Animation Generator menampilkan gaya terpilih
+ * (snapshot id); sumber lain memakai gaya global yang diberikan.
  */
 export function labelGayaTampil(
   sumberScene: 'topik' | 'narasi' | 'animasi' | null,
