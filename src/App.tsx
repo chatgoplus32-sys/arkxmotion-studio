@@ -116,6 +116,7 @@ const AdminSystemHealthPage = lazyWithRetry(() => import('@/pages/AdminSystemHea
 const ClipGeniusPage = lazyWithRetry(() => import('@/pages/ClipGenius'))
 const StudioRedirectPage = lazyWithRetry(() => import('@/pages/StudioRedirect'))
 const HealthAnimPage = lazyWithRetry(() => import('@/pages/HealthAnimPage'))
+const AnimationGeneratorPage = lazyWithRetry(() => import('@/pages/AnimationGeneratorPage'))
 const DracinPage = lazyWithRetry(() => import('@/pages/DracinPage'))
 const AffiliateAutomationPage = lazyWithRetry(() => import('@/pages/AffiliateAutomation'))
 const AffiliateV2Page = lazyWithRetry(() => import('@/pages/AffiliateV2'))
@@ -457,6 +458,7 @@ export default function App() {
                         <Route path="/generate/video-edit" element={<ProRoute><StudioRedirectPage /></ProRoute>} />
                          <Route path="/generate/dracin" element={<ProRoute><DracinPage /></ProRoute>} />
                          <Route path="/generate/arkx-health" element={<ProRoute><HealthAnimPage /></ProRoute>} />
+                         <Route path="/generate/animation-generator" element={<ProRoute><AnimationGeneratorPage /></ProRoute>} />
                         <Route path="/generate/affiliate-automation" element={AFFILIATE_AUTOMATION_ENABLED ? <ProRoute><AffiliateAutomationPage /></ProRoute> : <FeaturePausedPage title="Affiliate Automation sedang dinonaktifkan sementara" description="Fitur Affiliate Automation ditutup sementara untuk dikembangkan terpisah. Campaign, hasil video, riwayat, dan saldo kamu tetap tersimpan aman." />} />
                         {/* Affiliate Automation V2 di balik flag mati (Paket 8): menu/tautan tidak tampil,
                             rute langsung menampilkan halaman dinonaktifkan, API tetap 503 sebelum auth. */}

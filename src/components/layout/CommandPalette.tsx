@@ -61,6 +61,7 @@ const COMMANDS: CmdItem[] = [
     : []),
   { id: 'video-edit', label: 'ARKX AUTO Studio', keywords: ['auto','studio','edit','video'], route: '/generate/video-edit', icon: Clapperboard, group: 'Generate', proOnly: true },
   { id: 'arkx-health', label: 'ARKX Animasi', keywords: ['health','animasi','kesehatan','video'], route: '/generate/arkx-health', icon: HeartPulse, group: 'Generate', proOnly: true },
+  { id: 'animation-generator', label: 'Animation Generator', keywords: ['animation generator','animasi','voxel','flat vector','paper cutout','low poly','retro game'], route: '/generate/animation-generator', icon: Clapperboard, group: 'Generate', proOnly: true },
   { id: 'dracin', label: 'Drama Cina', keywords: ['dracin','drama cina','cina','drama'], route: '/generate/dracin', icon: Drama, group: 'Generate', proOnly: true },
   ...(AFFILIATE_AUTOMATION_ENABLED
     ? [{ id: 'affiliate-automation', label: 'ARKX Affiliate Automation', keywords: ['affiliate','produk','campaign','shopee','tokopedia','tiktok','video promosi'], route: '/generate/affiliate-automation', icon: Megaphone, group: 'Generate', proOnly: true }]
