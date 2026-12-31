@@ -13,7 +13,7 @@ import ProRoute from '@/components/auth/ProRoute'
 import { ToastContainer } from '@/components/ui/Toast'
 import { ErrorBoundary } from '@/components/ErrorBoundary'
 import { lazyWithRetry } from '@/lib/lazyWithRetry'
-import { AFFILIATE_AUTOMATION_ENABLED, AFFILIATE_V2_ENABLED, CLONE_VOICE_ENABLED } from '@/lib/featureFlags'
+import { AFFILIATE_AUTOMATION_ENABLED, AFFILIATE_V2_ENABLED, ANIMATION_GENERATOR_ENABLED, CLONE_VOICE_ENABLED } from '@/lib/featureFlags'
 import { initChunkErrorInterceptor } from '@/lib/chunkInterceptor'
 import { useProviderManager } from '@/stores/providerManager'
 import { useToastStore } from '@/stores/toastStore'
@@ -458,7 +458,7 @@ export default function App() {
                         <Route path="/generate/video-edit" element={<ProRoute><StudioRedirectPage /></ProRoute>} />
                          <Route path="/generate/dracin" element={<ProRoute><DracinPage /></ProRoute>} />
                          <Route path="/generate/arkx-health" element={<ProRoute><HealthAnimPage /></ProRoute>} />
-                         <Route path="/generate/animation-generator" element={<ProRoute><AnimationGeneratorPage /></ProRoute>} />
+                         <Route path="/generate/animation-generator" element={ANIMATION_GENERATOR_ENABLED ? <ProRoute><AnimationGeneratorPage /></ProRoute> : <FeaturePausedPage title="Animation Generator sedang dinonaktifkan sementara" description="Fitur Animation Generator ditutup sementara. Hasil yang sudah pernah kamu buat tetap tersimpan, dan fitur Animasi lain tetap berjalan seperti biasa." />} />
                         <Route path="/generate/affiliate-automation" element={AFFILIATE_AUTOMATION_ENABLED ? <ProRoute><AffiliateAutomationPage /></ProRoute> : <FeaturePausedPage title="Affiliate Automation sedang dinonaktifkan sementara" description="Fitur Affiliate Automation ditutup sementara untuk dikembangkan terpisah. Campaign, hasil video, riwayat, dan saldo kamu tetap tersimpan aman." />} />
                         {/* Affiliate Automation V2 di balik flag mati (Paket 8): menu/tautan tidak tampil,
                             rute langsung menampilkan halaman dinonaktifkan, API tetap 503 sebelum auth. */}

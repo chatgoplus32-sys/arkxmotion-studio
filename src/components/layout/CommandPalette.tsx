@@ -12,7 +12,7 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import { trackCmdUse, topFrequent } from '@/lib/cmdUsage'
-import { AFFILIATE_AUTOMATION_ENABLED, AFFILIATE_V2_ENABLED, CLONE_VOICE_ENABLED } from '@/lib/featureFlags'
+import { AFFILIATE_AUTOMATION_ENABLED, AFFILIATE_V2_ENABLED, ANIMATION_GENERATOR_ENABLED, CLONE_VOICE_ENABLED } from '@/lib/featureFlags'
 
 interface CmdItem {
   id: string
@@ -61,7 +61,10 @@ const COMMANDS: CmdItem[] = [
     : []),
   { id: 'video-edit', label: 'ARKX AUTO Studio', keywords: ['auto','studio','edit','video'], route: '/generate/video-edit', icon: Clapperboard, group: 'Generate', proOnly: true },
   { id: 'arkx-health', label: 'ARKX Animasi', keywords: ['health','animasi','kesehatan','video'], route: '/generate/arkx-health', icon: HeartPulse, group: 'Generate', proOnly: true },
-  { id: 'animation-generator', label: 'Animation Generator', keywords: ['animation generator','animasi','voxel','flat vector','paper cutout','low poly','retro game'], route: '/generate/animation-generator', icon: Clapperboard, group: 'Generate', proOnly: true },
+  // Animation Generator disembunyikan sementara (ANIMATION_GENERATOR_ENABLED).
+  ...(ANIMATION_GENERATOR_ENABLED
+    ? [{ id: 'animation-generator', label: 'Animation Generator', keywords: ['animation generator','animasi','voxel','flat vector','paper cutout','low poly','retro game'], route: '/generate/animation-generator', icon: Clapperboard, group: 'Generate', proOnly: true }]
+    : []),
   { id: 'dracin', label: 'Drama Cina', keywords: ['dracin','drama cina','cina','drama'], route: '/generate/dracin', icon: Drama, group: 'Generate', proOnly: true },
   ...(AFFILIATE_AUTOMATION_ENABLED
     ? [{ id: 'affiliate-automation', label: 'ARKX Affiliate Automation', keywords: ['affiliate','produk','campaign','shopee','tokopedia','tiktok','video promosi'], route: '/generate/affiliate-automation', icon: Megaphone, group: 'Generate', proOnly: true }]
