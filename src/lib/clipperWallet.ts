@@ -141,7 +141,7 @@ export interface ClipperTopupResult {
 /** Ajukan top up saldo (amount) atau beli/perpanjang Unlimited (kind + package_slug). */
 export async function submitClipperTopup(
   token: string,
-  body: { amount: number; proof_note?: string } | { kind: 'unlimited'; package_slug: string; proof_note?: string },
+  body: { amount: number; proof_note?: string; promo_code?: string } | { kind: 'unlimited'; package_slug: string; proof_note?: string },
 ): Promise<ClipperTopupResult> {
   const res = await fetch(`${API}/topup`, {
     method: 'POST',

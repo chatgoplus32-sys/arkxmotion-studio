@@ -71,6 +71,7 @@ import {
 import { logPaymentVerify, nextUniqueCode } from '../lib/qrisPayment.js'
 import { canClientRefund } from '../lib/refundGuard.js'
 import { createVelianpayPayment } from '../lib/velianpay.js'
+import { catatReservasiPromo, promoResponse, siapkanPromoTopup } from '../lib/promoTopup.js'
 import { clearNexabotLanes } from '../../shared/nexabotProxy.js'
 import { walletUserIdFor } from '../lib/effectiveWallet.js'
 
@@ -440,23 +441,29 @@ router.post('/topup', authenticateToken, async (req: AuthRequest, res: Response)
 
     // Kode unik 3 digit → nominal bayar tepat (amount_total) untuk pencocokan
     // otomatis email notifikasi. Lihat server/lib/qrisPayment.ts.
-    const { unique_code, amount_total } = nextUniqueCode(amount)
+    const promo = siapkanPromoTopup(req.body?.promo_code, userId, 'nexabot', amount)
+    if ('error' in promo) return res.status(promo.status).json({ error: promo.error })
+    const { unique_code, amount_total } = nextUniqueCode(promo.payBase)
 
-    const result = db.prepare(
+    const refId = db.transaction(() => {
+      const result = db.prepare(
       "INSERT INTO nexabot_topup (user_id, amount, kind, unique_code, amount_total, proof_note, status) VALUES (?, ?, 'balance', ?, ?, ?, 'pending')"
     ).run(userId, amount, unique_code, amount_total, proof_note || '')
-    const refId = Number(result.lastInsertRowid)
+    const id = Number(result.lastInsertRowid)
+      if (promo.hitung) catatReservasiPromo(promo.hitung, userId, id)
+      return id
+    })()
 
     const velianpay = await createVelianpayPayment({
       refTable: 'nexabot_topup',
       refId,
       userId,
-      baseAmount: amount,
+      baseAmount: promo.payBase,
       description: `Top up ARKX Nxbot — user #${userId}`,
     })
 
     const topup = db.prepare('SELECT * FROM nexabot_topup WHERE id = ?').get(refId)
-    res.status(201).json({ topup, velianpay, message: 'Topup diajukan — bayar QRIS PayGateMe, saldo masuk otomatis saat lunas' })
+    res.status(201).json({ topup, velianpay, promo: promoResponse(promo.hitung), message: 'Topup diajukan — bayar QRIS PayGateMe, saldo masuk otomatis saat lunas' })
   } catch (error) {
     console.error('ARKX Nxbot topup error:', error)
     res.status(500).json({ error: 'Internal server error' })

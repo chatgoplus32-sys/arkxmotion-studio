@@ -21,6 +21,7 @@ import museWalletRoutes from './routes/museWallet.js'
 import publicMuseRoutes from './routes/publicMuse.js'
 import adminTopupRoutes from './routes/adminTopup.js'
 import adminMigrasiSaldoRoutes from './routes/adminMigrasiSaldo.js'
+import promoTopupRoutes from './routes/promoTopup.js'
 import saldoPenyediaRoutes from './routes/saldoPenyedia.js'
 import { monitorMiddleware, getMetrics } from './lib/monitor.js'
 import { checkArkxRateLimit, resolveArkxClientIp } from './lib/arkxApi.js'
@@ -282,6 +283,7 @@ app.use('/api/admin', adminRoutes)
 app.use('/api/admin/tokens', adminTokenRoutes)
 app.use('/api/admin/topup', adminTopupRoutes)
 app.use('/api/admin/migrasi-saldo', adminMigrasiSaldoRoutes)
+app.use('/api/promo-topup', promoTopupRoutes)
 app.use('/api/payments', paymentsRoutes)
 // Companion Android (notifikasi bank/e-wallet → verifikasi otomatis QRIS).
 app.use('/api/payments/ingest', paymentIngestRoutes)

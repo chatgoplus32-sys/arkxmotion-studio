@@ -15,6 +15,7 @@ import {
 } from '@/pages/nexabot-topup/topupGuide'
 import { adminWhatsappLink, formatRp, recreateVelianpayQris } from '@/lib/payment'
 import { QrisPanel, VelianpayCheckoutButton } from '@/components/QrisPayment'
+import { PromoCodeField } from '@/components/PromoCodeField'
 import {
   fetchNexabotWallet,
   nexabotRemainingLabel,
@@ -58,6 +59,7 @@ export default function NexaBotTopupPage() {
   const [wallet, setWallet] = useState<NexabotWallet | null>(null)
   const [selectedAmount, setSelectedAmount] = useState<number>(10000)
   const [customAmount, setCustomAmount] = useState('')
+  const [promoCode, setPromoCode] = useState('')
   const [proofNote, setProofNote] = useState('')
   const [loading, setLoading] = useState(false)
   const [topups, setTopups] = useState<Topup[]>([])
@@ -197,7 +199,7 @@ export default function NexaBotTopupPage() {
             ? { slug: pkg.slug, proof_note: proofNote }
             : endpoint === 'premium-topup'
               ? { slug: premiumPack.slug, proof_note: proofNote }
-              : { amount, proof_note: proofNote },
+              : { amount, proof_note: proofNote, promo_code: promoCode },
         ),
       })
       const data = await res.json()
@@ -600,6 +602,7 @@ export default function NexaBotTopupPage() {
                   <p className="mt-1 text-xs text-destructive">Nominal masih di bawah minimal {formatRp(wallet?.min_topup ?? 10000)}.</p>
                 )}
               </div>
+              <PromoCodeField provider="nexabot" amount={amount} code={promoCode} onCodeChange={setPromoCode} />
               <Button
                 onClick={() => { setPaham(false); setStep('pay') }}
                 disabled={loading || amount < (wallet?.min_topup ?? 10000)}

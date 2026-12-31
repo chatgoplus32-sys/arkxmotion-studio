@@ -25,6 +25,7 @@ import { isAdminUser } from '../lib/providerMasterKey.js'
 import { keyEligibility } from '../lib/providerMasterKey.js'
 import { nextUniqueCode } from '../lib/qrisPayment.js'
 import { createVelianpayPayment } from '../lib/velianpay.js'
+import { catatReservasiPromo, normalisasiKodePromo, promoResponse, siapkanPromoTopup } from '../lib/promoTopup.js'
 import { walletUserIdFor } from '../lib/effectiveWallet.js'
 import { ensureClipperTables, ensureClipperBalance, clipperUnlimitedStatus } from '../lib/clipperDb.js'
 
@@ -96,19 +97,30 @@ router.post('/topup', authenticateToken, async (req: AuthRequest, res: Response)
       }
     }
 
-    // Kode unik 3 digit → bayar tepat `amount_total` untuk verifikasi email.
-    const { unique_code, amount_total } = nextUniqueCode(amount)
+    // Promo hanya untuk topup saldo; paket Unlimited tidak ikut promo.
+    if (kind === 'unlimited' && normalisasiKodePromo(req.body?.promo_code)) {
+      return res.status(400).json({ error: 'Kode promo hanya untuk topup saldo, bukan paket Unlimited' })
+    }
+    const promo = siapkanPromoTopup(kind === 'balance' ? req.body?.promo_code : '', userId, 'clipper', amount)
+    if ('error' in promo) return res.status(promo.status).json({ error: promo.error })
 
-    const result = db.prepare(
+    // Kode unik 3 digit → bayar tepat `amount_total` untuk verifikasi email.
+    const { unique_code, amount_total } = nextUniqueCode(promo.payBase)
+
+    const refId = db.transaction(() => {
+      const result = db.prepare(
       'INSERT INTO clipper_topup (user_id, amount, kind, days, package_slug, unique_code, amount_total, proof_note, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
     ).run(userId, amount, kind, days, packageSlug, unique_code, amount_total, proofNote, 'pending')
-    const refId = Number(result.lastInsertRowid)
+    const id = Number(result.lastInsertRowid)
+      if (promo.hitung) catatReservasiPromo(promo.hitung, userId, id)
+      return id
+    })()
 
     const velianpay = await createVelianpayPayment({
       refTable: 'clipper_topup',
       refId,
       userId,
-      baseAmount: amount,
+      baseAmount: promo.payBase,
       description:
         kind === 'unlimited'
           ? `Paket Unlimited Clipper ${days} hari — user #${userId}`
@@ -116,7 +128,7 @@ router.post('/topup', authenticateToken, async (req: AuthRequest, res: Response)
     })
 
     const topup = db.prepare('SELECT * FROM clipper_topup WHERE id = ?').get(refId)
-    res.status(201).json({ topup, velianpay, message: 'Topup diajukan — bayar QRIS PayGateMe, saldo masuk otomatis saat lunas' })
+    res.status(201).json({ topup, velianpay, promo: promoResponse(promo.hitung), message: 'Topup diajukan — bayar QRIS PayGateMe, saldo masuk otomatis saat lunas' })
   } catch (error) {
     console.error('Clipper topup error:', error)
     res.status(500).json({ error: 'Internal server error' })

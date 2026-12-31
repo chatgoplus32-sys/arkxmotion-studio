@@ -6,6 +6,7 @@ import { providerUnitCharge } from '../lib/providerPricing.js'
 import { logPaymentVerify, nextUniqueCode } from '../lib/qrisPayment.js'
 import { canClientRefund } from '../lib/refundGuard.js'
 import { createVelianpayPayment } from '../lib/velianpay.js'
+import { catatReservasiPromo, promoResponse, siapkanPromoTopup } from '../lib/promoTopup.js'
 import { walletUserIdFor } from '../lib/effectiveWallet.js'
 
 const router = Router()
@@ -41,23 +42,29 @@ router.post('/topup', authenticateToken, async (req: AuthRequest, res: Response)
 
     // Kode unik 3 digit → nominal bayar tepat (amount_total) untuk pencocokan
     // otomatis email notifikasi. Lihat server/lib/qrisPayment.ts.
-    const { unique_code, amount_total } = nextUniqueCode(amount)
+    const promo = siapkanPromoTopup(req.body?.promo_code, userId, 'createpulse', amount)
+    if ('error' in promo) return res.status(promo.status).json({ error: promo.error })
+    const { unique_code, amount_total } = nextUniqueCode(promo.payBase)
 
-    const result = db.prepare(
+    const refId = db.transaction(() => {
+      const result = db.prepare(
       'INSERT INTO createpulse_topup (user_id, amount, unique_code, amount_total, proof_note, status) VALUES (?, ?, ?, ?, ?, ?)'
     ).run(userId, amount, unique_code, amount_total, proof_note || '', 'pending')
-    const refId = Number(result.lastInsertRowid)
+    const id = Number(result.lastInsertRowid)
+      if (promo.hitung) catatReservasiPromo(promo.hitung, userId, id)
+      return id
+    })()
 
     const velianpay = await createVelianpayPayment({
       refTable: 'createpulse_topup',
       refId,
       userId,
-      baseAmount: amount,
+      baseAmount: promo.payBase,
       description: `Top up CreatePulse — user #${userId}`,
     })
 
     const topup = db.prepare('SELECT * FROM createpulse_topup WHERE id = ?').get(refId)
-    res.status(201).json({ topup, velianpay, message: 'Topup diajukan — bayar QRIS PayGateMe, saldo masuk otomatis saat lunas' })
+    res.status(201).json({ topup, velianpay, promo: promoResponse(promo.hitung), message: 'Topup diajukan — bayar QRIS PayGateMe, saldo masuk otomatis saat lunas' })
   } catch (error) {
     console.error('Topup error:', error)
     res.status(500).json({ error: 'Internal server error' })
