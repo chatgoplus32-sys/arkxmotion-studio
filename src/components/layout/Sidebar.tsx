@@ -69,6 +69,7 @@ import {
   Type,
   Rocket,
   Speech,
+  Rotate3d,
 } from 'lucide-react'
 
 interface NavItem {
@@ -87,6 +88,7 @@ const ICONS: Record<string, ReactNode> = {
   ListOrdered: <ListOrdered className="h-5 w-5" />, Activity: <Activity className="h-5 w-5" />,
   Image: <Image className="h-5 w-5" />, Video: <Video className="h-5 w-5" />,
   Clapperboard: <Clapperboard className="h-5 w-5" />, Drama: <Drama className="h-5 w-5" />,
+  Rotate3d: <Rotate3d className="h-5 w-5" />,
   Film: <Film className="h-5 w-5" />, HeartPulse: <HeartPulse className="h-5 w-5" />,
   Megaphone: <Megaphone className="h-5 w-5" />, Users: <Users className="h-5 w-5" />,
   LayoutGrid: <LayoutGrid className="h-5 w-5" />, Sparkles: <Sparkles className="h-5 w-5" />,
