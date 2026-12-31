@@ -55,6 +55,7 @@ export const NAV_ITEMS: NavMenuItem[] = [
   { label: 'Video Narasi Otomatis', desc: 'Video cerita dari tema, naskah dulu baru bayar', href: '/generate/faceless', icon: 'BookOpenText', group: 'video', pro: true, keywords: ['faceless', 'narasi', 'cerita', 'tanpa wajah', 'motivasi', 'fakta'] },
   { label: 'Animasi Tulisan', desc: 'Animasi tulisan & grafik dari tema', href: '/generate/motion-grafis', icon: 'Type', group: 'video', pro: true, keywords: ['motion grafis', 'tulisan bergerak', 'grafik', 'edukasi'] },
   { label: 'Video Otomatis dari Ide', desc: 'Satu ide jadi video otomatis (AUTO Studio)', href: '/generate/video-edit', icon: 'Rocket', group: 'video', pro: true, keywords: ['auto studio', 'otomatis', 'edit video'] },
+  { label: 'Product Showcase 360', desc: 'Foto produk jadi video iklan berputar 360', href: '/generate/product-showcase', icon: 'Rotate3d', group: 'video', pro: true, keywords: ['product showcase', 'showcase 360', 'video produk', 'iklan produk', 'affiliate', 'keranjang kuning', 'jualan', 'putar produk'] },
   { label: 'Animasi dari Gambar', desc: 'Animasi dari gambar yang kamu unggah', href: '/generate/arkx-health', icon: 'HeartPulse', group: 'video', pro: true, keywords: ['arkx animasi', 'kesehatan', 'health'] },
   // Animation Generator disembunyikan sementara (ANIMATION_GENERATOR_ENABLED).
   ...(ANIMATION_GENERATOR_ENABLED

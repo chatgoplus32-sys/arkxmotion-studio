@@ -65,6 +65,7 @@ const COMMANDS: CmdItem[] = [
   ...(ANIMATION_GENERATOR_ENABLED
     ? [{ id: 'animation-generator', label: 'Animation Generator', keywords: ['animation generator','animasi','voxel','flat vector','paper cutout','low poly','retro game'], route: '/generate/animation-generator', icon: Clapperboard, group: 'Generate', proOnly: true }]
     : []),
+  { id: 'product-showcase', label: 'Product Showcase 360', keywords: ['product showcase','showcase 360','video produk','iklan produk','affiliate','keranjang kuning'], route: '/generate/product-showcase', icon: Clapperboard, group: 'Generate', proOnly: true },
   { id: 'dracin', label: 'Drama Cina', keywords: ['dracin','drama cina','cina','drama'], route: '/generate/dracin', icon: Drama, group: 'Generate', proOnly: true },
   ...(AFFILIATE_AUTOMATION_ENABLED
     ? [{ id: 'affiliate-automation', label: 'ARKX Affiliate Automation', keywords: ['affiliate','produk','campaign','shopee','tokopedia','tiktok','video promosi'], route: '/generate/affiliate-automation', icon: Megaphone, group: 'Generate', proOnly: true }]

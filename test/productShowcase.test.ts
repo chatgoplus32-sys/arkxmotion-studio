@@ -1,0 +1,113 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import {
+  angkaHarga,
+  estimasiBiayaShowcase,
+  formatHargaRingkas,
+  hargaDibaca,
+  jumlahSceneShowcase,
+  naskahShowcase,
+  persenDiskon,
+  susunSceneShowcase,
+  teksPromoShowcase,
+  validasiFormShowcase,
+} from '../src/lib/productShowcase.ts'
+import { NAV_ITEMS, searchNav } from '../src/lib/navMenu.ts'
+
+const baca = (rel: string) => readFileSync(new URL(`../${rel}`, import.meta.url), 'utf8')
+const PAGE = baca('src/pages/ProductShowcasePage.tsx')
+const APP = baca('src/App.tsx')
+const PALETTE = baca('src/components/layout/CommandPalette.tsx')
+const META = baca('src/lib/routeMeta.ts')
+
+const FORM = {
+  nama: 'Sepatu Running Ringan',
+  hargaCoret: '299rb',
+  hargaPromo: '149rb',
+  keunggulan: ['Ringan & anti slip', 'Bahan premium', '', 'keempat dibuang'],
+  cta: 'Klik keranjang kuningnya sekarang!',
+}
+
+test('harga bebas terbaca dan terformat ringkas + dibaca suara', () => {
+  assert.equal(angkaHarga('299rb'), 299000)
+  assert.equal(angkaHarga('Rp149.000'), 149000)
+  assert.equal(angkaHarga('1,5jt'), 1500000)
+  assert.equal(angkaHarga(''), 0)
+  assert.equal(formatHargaRingkas(149000), 'Rp149rb')
+  assert.equal(hargaDibaca(149000), 'seratus empat puluh sembilan ribu')
+  assert.equal(hargaDibaca(299000), 'dua ratus sembilan puluh sembilan ribu')
+})
+
+test('validasi: foto + nama wajib, promo harus lebih murah, keunggulan maks 3', () => {
+  assert.equal(validasiFormShowcase(FORM, false).ok, false)
+  assert.equal(validasiFormShowcase({ ...FORM, nama: ' ' }, true).ok, false)
+  assert.equal(validasiFormShowcase({ ...FORM, hargaPromo: '399rb' }, true).ok, false)
+  const ok = validasiFormShowcase(FORM, true)
+  assert.ok(ok.ok)
+  if (ok.ok) assert.deepEqual(ok.form.keunggulan, ['Ringan & anti slip', 'Bahan premium'])
+})
+
+test('naskah natural + teks promo bertahap dari form', () => {
+  const ok = validasiFormShowcase(FORM, true)
+  assert.ok(ok.ok)
+  if (!ok.ok) return
+  assert.equal(persenDiskon(ok.form), 50)
+  const naskah15 = naskahShowcase(ok.form, 15)
+  assert.equal(naskah15.length, 1)
+  assert.match(naskah15[0], /diskon lima puluh persen/)
+  assert.match(naskah15[0], /seratus empat puluh sembilan ribu/)
+  assert.match(naskah15[0], /keranjang kuning/)
+  assert.equal(naskahShowcase(ok.form, 30).length, 2)
+  assert.deepEqual(teksPromoShowcase(ok.form), [
+    'Ringan & anti slip', 'Bahan premium', 'Rp299rb jadi Rp149rb', 'Diskon 50% Hari Ini', 'Klik keranjang kuningnya sekarang!',
+  ])
+})
+
+test('scene deterministik: orbit 360, zoom detail, hero, produk konsisten, tanpa teks model', () => {
+  const ok = validasiFormShowcase(FORM, true)
+  assert.ok(ok.ok)
+  if (!ok.ok) return
+  const s15 = susunSceneShowcase(ok.form, { gaya: 'premium-iklan', rasio: '9:16', durasi: 15, voiceOn: true })
+  assert.equal(s15.length, 1)
+  assert.match(s15[0].video_prompt, /360-degree orbit/)
+  assert.match(s15[0].video_prompt, /macro zoom/)
+  assert.match(s15[0].video_prompt, /hero shot/)
+  assert.match(s15[0].video_prompt, /exact product from the reference photo/)
+  assert.match(s15[0].video_prompt, /no text/)
+  assert.match(s15[0].video_prompt, /9:16 portrait/)
+  const s30 = susunSceneShowcase(ok.form, { gaya: 'studio-bersih', rasio: '16:9', durasi: 30, voiceOn: false })
+  assert.equal(s30.length, 2)
+  assert.equal(s30[0].voiceover, '')
+  assert.match(s30[1].video_prompt, /Macro close-up/)
+})
+
+test('harga ikut pola scene: 15s Rp150, 30s Rp300 pada Rp150/scene', () => {
+  assert.equal(jumlahSceneShowcase(15), 1)
+  assert.equal(jumlahSceneShowcase(30), 2)
+  assert.deepEqual(estimasiBiayaShowcase(15, 150), { scene: 1, total: 150 })
+  assert.deepEqual(estimasiBiayaShowcase(30, 150), { scene: 2, total: 300 })
+})
+
+test('menu baru sendiri grup Buat Video, bisa dicari, route Pro, palette, routeMeta', () => {
+  const item = NAV_ITEMS.find((i) => i.href === '/generate/product-showcase')
+  assert.ok(item && item.label === 'Product Showcase 360' && item.group === 'video' && item.pro)
+  assert.ok(searchNav('showcase 360').some((i) => i.href === '/generate/product-showcase'))
+  assert.ok(searchNav('video produk').some((i) => i.href === '/generate/product-showcase'))
+  assert.ok(APP.includes('<Route path="/generate/product-showcase" element={<ProRoute><ProductShowcasePage /></ProRoute>} />'))
+  assert.ok(PALETTE.includes("id: 'product-showcase'") && PALETTE.includes("route: '/generate/product-showcase'"))
+  assert.ok(META.includes("'/generate/product-showcase': ['Product Showcase 360', 'Buat Video']"))
+})
+
+test('halaman: form lengkap, pipeline batch existing, hasil Play/DOWNLOAD/Delete, resume', () => {
+  for (const teks of ['Foto Produk', 'Nama Produk', 'Harga Coret', 'Harga Promo', 'Keunggulan (maks 3)', 'CTA Penutup', 'Gaya Showcase', 'Voice-over natural', 'Background music', 'Generate Showcase', 'DOWNLOAD', 'DELETE ALL', 'CANCEL'])
+    assert.ok(PAGE.includes(teks), teks)
+  assert.ok(PAGE.includes("fetch('/api/animasi/batches'"), 'pipeline batch Animasi existing')
+  assert.ok(PAGE.includes('karakterUrl: upFoto.url'), 'foto produk sebagai referensi')
+  assert.ok(PAGE.includes("subStyle: 'karaoke'") && PAGE.includes("delivery: 'natural'"))
+  assert.ok(PAGE.includes('total === 1') && PAGE.includes('final_url'), '15 detik hasil langsung tanpa merge')
+  assert.ok(PAGE.includes('/merge'), '30 detik gabung otomatis')
+  assert.ok(PAGE.includes('retry-scene'), 'coba lagi tanpa potong ulang')
+  assert.ok(PAGE.includes('audio ambient bawaan model'), 'musik dijelaskan jujur')
+  assert.equal(PAGE.split('removeItem(KUNCI_BATCH)').length - 1, 2, 'kunci hanya dilepas hapus/batch hilang, hasil bertahan reload')
+})

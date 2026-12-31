@@ -120,6 +120,7 @@ const ClipGeniusPage = lazyWithRetry(() => import('@/pages/ClipGenius'))
 const StudioRedirectPage = lazyWithRetry(() => import('@/pages/StudioRedirect'))
 const HealthAnimPage = lazyWithRetry(() => import('@/pages/HealthAnimPage'))
 const AnimationGeneratorPage = lazyWithRetry(() => import('@/pages/AnimationGeneratorPage'))
+const ProductShowcasePage = lazyWithRetry(() => import('@/pages/ProductShowcasePage'))
 const DracinPage = lazyWithRetry(() => import('@/pages/DracinPage'))
 const AffiliateAutomationPage = lazyWithRetry(() => import('@/pages/AffiliateAutomation'))
 const AffiliateV2Page = lazyWithRetry(() => import('@/pages/AffiliateV2'))
@@ -461,6 +462,7 @@ export default function App() {
                         <Route path="/generate/video-edit" element={<ProRoute><StudioRedirectPage /></ProRoute>} />
                          <Route path="/generate/dracin" element={<ProRoute><DracinPage /></ProRoute>} />
                          <Route path="/generate/arkx-health" element={<ProRoute><HealthAnimPage /></ProRoute>} />
+                         <Route path="/generate/product-showcase" element={<ProRoute><ProductShowcasePage /></ProRoute>} />
                          <Route path="/generate/animation-generator" element={ANIMATION_GENERATOR_ENABLED ? <ProRoute><AnimationGeneratorPage /></ProRoute> : <FeaturePausedPage title="Animation Generator sedang dinonaktifkan sementara" description="Fitur Animation Generator ditutup sementara. Hasil yang sudah pernah kamu buat tetap tersimpan, dan fitur Animasi lain tetap berjalan seperti biasa." />} />
                         <Route path="/generate/affiliate-automation" element={AFFILIATE_AUTOMATION_ENABLED ? <ProRoute><AffiliateAutomationPage /></ProRoute> : <FeaturePausedPage title="Affiliate Automation sedang dinonaktifkan sementara" description="Fitur Affiliate Automation ditutup sementara untuk dikembangkan terpisah. Campaign, hasil video, riwayat, dan saldo kamu tetap tersimpan aman." />} />
                         {/* Affiliate Automation V2 di balik flag mati (Paket 8): menu/tautan tidak tampil,
