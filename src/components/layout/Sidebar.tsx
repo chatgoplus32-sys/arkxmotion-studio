@@ -243,6 +243,7 @@ export function Sidebar({ collapsed = false, onToggleMini, onClose }: SidebarPro
     { label: 'Affiliate Admin', href: '/admin/affiliate', icon: <Share2 className="h-4 w-4" /> },
     { label: 'Nexabot Sessions', href: '/admin/nexabot-sessions', icon: <Server className="h-4 w-4" /> },
     { label: 'System Settings', href: '/admin/settings', icon: <SlidersHorizontal className="h-4 w-4" /> },
+    { label: 'Backup & Restore', desc: 'Backup R2 otomatis & restore database', href: '/admin/backup-restore', icon: <Activity className="h-4 w-4" /> },
     { label: 'System Health', href: '/admin/health', icon: <Activity className="h-4 w-4" /> },
     { label: 'Notifications', href: '/admin/notifications', icon: <Bell className="h-4 w-4" /> },
   ]

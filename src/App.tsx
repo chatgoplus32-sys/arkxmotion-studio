@@ -109,6 +109,7 @@ const AdminProviderStatusPage = lazyWithRetry(() => import('@/pages/AdminProvide
 const AdminTopupPage = lazyWithRetry(() => import('@/pages/AdminTopup'))
 const AdminMigrasiSaldoPage = lazyWithRetry(() => import('@/pages/AdminMigrasiSaldo'))
 const AdminPromoTopupPage = lazyWithRetry(() => import('@/pages/AdminPromoTopup'))
+const AdminBackupRestorePage = lazyWithRetry(() => import('@/pages/AdminBackupRestore'))
 const AdminAnalyticsPage = lazyWithRetry(() => import('@/pages/AdminAnalytics'))
 const AdminActivityPage = lazyWithRetry(() => import('@/pages/AdminActivity'))
 const AdminCreditManagementPage = lazyWithRetry(() => import('@/pages/AdminCreditManagement'))
@@ -515,6 +516,7 @@ export default function App() {
                         <Route path="/admin/topup" element={<AdminTopupPage />} />
                         <Route path="/admin/migrasi-saldo" element={<AdminMigrasiSaldoPage />} />
                         <Route path="/admin/promo-topup" element={<AdminPromoTopupPage />} />
+                        <Route path="/admin/backup-restore" element={<AdminBackupRestorePage />} />
                         <Route path="/admin/api-partners" element={<AdminApiPartnersPage />} />
                         <Route path="/admin/analytics" element={<AdminAnalyticsPage />} />
                         <Route path="/admin/activity" element={<AdminActivityPage />} />
