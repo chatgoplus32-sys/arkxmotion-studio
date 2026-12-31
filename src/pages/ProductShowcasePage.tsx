@@ -322,42 +322,42 @@ export default function ProductShowcasePage() {
   }
 
   const estimasi = estimasiBiayaShowcase(durasi, NEXABOT_PRICE_FALLBACK)
-  const inputCls = 'w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-3.5 text-slate-900 font-medium placeholder:text-slate-400 focus:outline-none focus:ring-4 focus:ring-indigo-100 focus:border-indigo-400'
-  const labelCls = 'block text-xs font-bold text-slate-500 mb-2 uppercase tracking-wider'
+  const inputCls = 'w-full bg-background border border-border rounded-xl px-4 py-3.5 text-foreground font-medium placeholder:text-muted-foreground/70 focus:outline-none focus:ring-4 focus:ring-primary/20 focus:border-primary'
+  const labelCls = 'block text-xs font-bold text-muted-foreground mb-2 uppercase tracking-wider'
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 font-sans">
+    <div className="min-h-screen bg-background text-foreground font-sans">
       <div className="mx-auto max-w-4xl px-4 py-6 sm:py-8 space-y-6">
-        <div className="bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 shadow-sm">
+        <div className="bg-card border border-border rounded-2xl p-6 sm:p-8 shadow-sm">
           <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4 mb-6">
             <div>
-              <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-amber-50 text-amber-700 border border-amber-100 text-xs font-bold mb-4"><Rotate3d className="w-4 h-4" /> PRODUCT SHOWCASE 360</div>
-              <h1 className="text-2xl font-bold text-slate-900 mb-2">Foto produk jadi video iklan 360.</h1>
-              <p className="text-sm font-medium text-slate-500 leading-relaxed">Produk apa pun bisa — skincare, parfum, tas, gadget, makanan. Upload foto, isi harga dan keunggulan, produk berputar slow motion ala iklan dengan voice-over natural dan CTA.</p>
+              <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-amber-500/10 text-amber-500 border border-amber-500/30 text-xs font-bold mb-4"><Rotate3d className="w-4 h-4" /> PRODUCT SHOWCASE 360</div>
+              <h1 className="text-2xl font-bold text-foreground mb-2">Foto produk jadi video iklan 360.</h1>
+              <p className="text-sm font-medium text-muted-foreground leading-relaxed">Produk apa pun bisa — skincare, parfum, tas, gadget, makanan. Upload foto, isi harga dan keunggulan, produk berputar slow motion ala iklan dengan voice-over natural dan CTA.</p>
             </div>
-            <div className="shrink-0 rounded-xl bg-indigo-50 border border-indigo-100 px-5 py-3 text-center">
-              <div className="text-3xl font-extrabold text-indigo-700">{durasi}<span className="text-sm ml-1">detik</span></div>
-              <div className="text-xs font-semibold text-indigo-500 mt-1">total · {rasio}</div>
+            <div className="shrink-0 rounded-xl bg-primary/10 border border-primary/20 px-5 py-3 text-center">
+              <div className="text-3xl font-extrabold text-primary">{durasi}<span className="text-sm ml-1">detik</span></div>
+              <div className="text-xs font-semibold text-primary/80 mt-1">total · {rasio}</div>
             </div>
           </div>
 
           {error && (
-            <div className="mb-5 flex items-start gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-semibold text-red-700">
+            <div className="mb-5 flex items-start gap-3 rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm font-semibold text-red-500">
               <AlertCircle className="mt-0.5 h-5 w-5 shrink-0" /><span>{error}</span>
             </div>
           )}
 
           <span className={labelCls}>Foto Produk</span>
           {foto ? (
-            <div className="flex items-center gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3">
+            <div className="flex items-center gap-3 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3">
               {fotoPreview && <img src={fotoPreview} alt="Foto produk" className="h-16 w-16 shrink-0 rounded-lg object-cover" />}
-              <p className="min-w-0 flex-1 truncate text-sm font-bold text-slate-800">{foto.name}</p>
-              <button type="button" onClick={() => pilihFoto(null)} disabled={berjalan} aria-label="Hapus foto produk" className="shrink-0 rounded-lg border border-slate-200 bg-white p-2 text-slate-600 hover:bg-slate-50 disabled:opacity-50"><X className="h-4 w-4" /></button>
+              <p className="min-w-0 flex-1 truncate text-sm font-bold text-foreground">{foto.name}</p>
+              <button type="button" onClick={() => pilihFoto(null)} disabled={berjalan} aria-label="Hapus foto produk" className="shrink-0 rounded-lg border border-border bg-card p-2 text-muted-foreground hover:bg-accent disabled:opacity-50"><X className="h-4 w-4" /></button>
             </div>
           ) : (
-            <label className="flex cursor-pointer items-center gap-3 rounded-xl border border-dashed border-slate-300 bg-slate-50 px-4 py-5 hover:border-indigo-300">
-              <ImagePlus className="h-6 w-6 shrink-0 text-slate-400" />
-              <span className="text-sm font-bold text-slate-800">Upload foto produk (maks 10MB)</span>
+            <label className="flex cursor-pointer items-center gap-3 rounded-xl border border-dashed border-border bg-background px-4 py-5 hover:border-primary/50">
+              <ImagePlus className="h-6 w-6 shrink-0 text-muted-foreground/70" />
+              <span className="text-sm font-bold text-foreground">Upload foto produk (maks 10MB)</span>
               <input type="file" accept="image/*" className="hidden" disabled={berjalan} onChange={(e) => pilihFoto(e.target.files?.[0] || null)} />
             </label>
           )}
@@ -392,9 +392,9 @@ export default function ProductShowcasePage() {
           <span className={`${labelCls} mt-5`}>Gaya Showcase</span>
           <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-label="Gaya Product Showcase">
             {GAYA_SHOWCASE.map((g) => (
-              <button key={g.id} type="button" role="radio" aria-checked={gaya === g.id} onClick={() => setGaya(g.id)} disabled={berjalan} className={`rounded-xl border px-3 py-3 text-center transition-all disabled:opacity-60 ${gaya === g.id ? 'border-indigo-400 bg-indigo-50 text-indigo-700 ring-2 ring-indigo-100' : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-indigo-300'}`}>
+              <button key={g.id} type="button" role="radio" aria-checked={gaya === g.id} onClick={() => setGaya(g.id)} disabled={berjalan} className={`rounded-xl border px-3 py-3 text-center transition-all disabled:opacity-60 ${gaya === g.id ? 'border-primary bg-primary/10 text-primary ring-2 ring-primary/20' : 'border-border bg-background text-muted-foreground hover:border-primary/50'}`}>
                 <span className="block text-sm font-extrabold leading-none">{g.label}</span>
-                <span className={`mt-1 block text-[11px] font-bold ${gaya === g.id ? 'text-indigo-500' : 'text-slate-400'}`}>{g.desc}</span>
+                <span className={`mt-1 block text-[11px] font-bold ${gaya === g.id ? 'text-primary/80' : 'text-muted-foreground/70'}`}>{g.desc}</span>
               </button>
             ))}
           </div>
@@ -404,23 +404,23 @@ export default function ProductShowcasePage() {
               <span className={labelCls}>Durasi</span>
               <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Durasi Product Showcase">
                 {DURASI_SHOWCASE.map((d) => (
-                  <button key={d} type="button" role="radio" aria-checked={durasi === d} onClick={() => setDurasi(d)} disabled={berjalan} className={`rounded-xl border px-3 py-3 text-center transition-all disabled:opacity-60 ${durasi === d ? 'border-indigo-400 bg-indigo-50 text-indigo-700 ring-2 ring-indigo-100' : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-indigo-300'}`}>
+                  <button key={d} type="button" role="radio" aria-checked={durasi === d} onClick={() => setDurasi(d)} disabled={berjalan} className={`rounded-xl border px-3 py-3 text-center transition-all disabled:opacity-60 ${durasi === d ? 'border-primary bg-primary/10 text-primary ring-2 ring-primary/20' : 'border-border bg-background text-muted-foreground hover:border-primary/50'}`}>
                     <span className="block text-lg font-extrabold leading-none">{d}s</span>
-                    <span className={`mt-1 block text-[11px] font-bold ${durasi === d ? 'text-indigo-500' : 'text-slate-400'}`}>estimasi Rp{estimasiBiayaShowcase(d, NEXABOT_PRICE_FALLBACK).total.toLocaleString('id-ID')}</span>
+                    <span className={`mt-1 block text-[11px] font-bold ${durasi === d ? 'text-primary/80' : 'text-muted-foreground/70'}`}>estimasi Rp{estimasiBiayaShowcase(d, NEXABOT_PRICE_FALLBACK).total.toLocaleString('id-ID')}</span>
                   </button>
                 ))}
               </div>
-              <p className="text-[11px] text-slate-400 mt-1.5 leading-relaxed">Bagian yang gagal direfund otomatis. Paket Unlimited/admin gratis.</p>
+              <p className="text-[11px] text-muted-foreground/70 mt-1.5 leading-relaxed">Bagian yang gagal direfund otomatis. Paket Unlimited/admin gratis.</p>
             </div>
             <div>
               <span className={labelCls}>Aspect Ratio</span>
               <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Rasio Product Showcase">
                 {RASIO_SHOWCASE.map((r) => (
-                  <button key={r.id} type="button" role="radio" aria-checked={rasio === r.id} onClick={() => setRasio(r.id)} disabled={berjalan} className={`flex items-center justify-center gap-3 rounded-xl border px-3 py-3 transition-all disabled:opacity-60 ${rasio === r.id ? 'border-indigo-400 bg-indigo-50 text-indigo-700 ring-2 ring-indigo-100' : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-indigo-300'}`}>
-                    <span aria-hidden className={`block rounded-[4px] border-2 ${rasio === r.id ? 'border-indigo-500 bg-indigo-100' : 'border-slate-400 bg-white'} ${r.id === '16:9' ? 'h-5 w-9' : 'h-9 w-5'}`} />
+                  <button key={r.id} type="button" role="radio" aria-checked={rasio === r.id} onClick={() => setRasio(r.id)} disabled={berjalan} className={`flex items-center justify-center gap-3 rounded-xl border px-3 py-3 transition-all disabled:opacity-60 ${rasio === r.id ? 'border-primary bg-primary/10 text-primary ring-2 ring-primary/20' : 'border-border bg-background text-muted-foreground hover:border-primary/50'}`}>
+                    <span aria-hidden className={`block rounded-[4px] border-2 ${rasio === r.id ? 'border-primary bg-primary/20' : 'border-muted-foreground bg-card'} ${r.id === '16:9' ? 'h-5 w-9' : 'h-9 w-5'}`} />
                     <span className="text-left">
                       <span className="block text-base font-extrabold leading-none">{r.label}</span>
-                      <span className={`mt-1 block text-[11px] font-bold ${rasio === r.id ? 'text-indigo-500' : 'text-slate-400'}`}>{r.desc}</span>
+                      <span className={`mt-1 block text-[11px] font-bold ${rasio === r.id ? 'text-primary/80' : 'text-muted-foreground/70'}`}>{r.desc}</span>
                     </span>
                   </button>
                 ))}
@@ -430,36 +430,36 @@ export default function ProductShowcasePage() {
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-5 mt-5">
             <div>
-              <label className="flex items-start gap-3 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 cursor-pointer">
+              <label className="flex items-start gap-3 rounded-xl border border-border bg-background px-4 py-3 cursor-pointer">
                 <input type="checkbox" checked={voiceOn} onChange={(e) => setVoiceOn(e.target.checked)} disabled={berjalan} className="mt-0.5 h-5 w-5 shrink-0 accent-indigo-600" />
                 <span>
-                  <span className="block text-sm font-bold text-slate-800">Voice-over natural</span>
-                  <span className="block text-[11px] text-slate-500 leading-relaxed mt-0.5">Gaya kreator affiliate santai, subtitle karaoke sinkron suara berisi keunggulan, harga, dan CTA.</span>
+                  <span className="block text-sm font-bold text-foreground">Voice-over natural</span>
+                  <span className="block text-[11px] text-muted-foreground leading-relaxed mt-0.5">Gaya kreator affiliate santai, subtitle karaoke sinkron suara berisi keunggulan, harga, dan CTA.</span>
                 </span>
               </label>
               <label htmlFor="showcase-bahasa" className={`${labelCls} mt-4`}>Language</label>
-              <select id="showcase-bahasa" value={bahasa} onChange={(e) => setBahasa(e.target.value)} disabled={!voiceOn || berjalan} className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-3.5 text-slate-900 font-bold focus:outline-none focus:ring-4 focus:ring-indigo-100 focus:border-indigo-400 cursor-pointer disabled:opacity-50">
+              <select id="showcase-bahasa" value={bahasa} onChange={(e) => setBahasa(e.target.value)} disabled={!voiceOn || berjalan} className="w-full bg-background border border-border rounded-xl px-4 py-3.5 text-foreground font-bold focus:outline-none focus:ring-4 focus:ring-primary/20 focus:border-primary cursor-pointer disabled:opacity-50">
                 {BAHASA_ANIMATION.map((b) => <option key={b.id} value={b.id}>{b.label}</option>)}
               </select>
-              {bahasa !== 'indonesian' && <p className="text-[11px] text-slate-400 mt-1.5">Naskah disusun Bahasa Indonesia; bahasa {bahasaAnimation(bahasa).label} mengikuti kemampuan suara dan belum teruji satu per satu.</p>}
+              {bahasa !== 'indonesian' && <p className="text-[11px] text-muted-foreground/70 mt-1.5">Naskah disusun Bahasa Indonesia; bahasa {bahasaAnimation(bahasa).label} mengikuti kemampuan suara dan belum teruji satu per satu.</p>}
             </div>
             <div>
-              <label className="flex items-start gap-3 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 cursor-pointer">
+              <label className="flex items-start gap-3 rounded-xl border border-border bg-background px-4 py-3 cursor-pointer">
                 <input type="checkbox" checked={musikOn} onChange={(e) => setMusikOn(e.target.checked)} disabled={berjalan} className="mt-0.5 h-5 w-5 shrink-0 accent-indigo-600" />
                 <span>
-                  <span className="block text-sm font-bold text-slate-800">Background music</span>
-                  <span className="block text-[11px] text-slate-500 leading-relaxed mt-0.5">Dicampur pelan di bawah suara. Upload file musikmu; tanpa file, video memakai audio ambient bawaan model.</span>
+                  <span className="block text-sm font-bold text-foreground">Background music</span>
+                  <span className="block text-[11px] text-muted-foreground leading-relaxed mt-0.5">Dicampur pelan di bawah suara. Upload file musikmu; tanpa file, video memakai audio ambient bawaan model.</span>
                 </span>
               </label>
               {musikOn && (musik ? (
-                <div className="mt-3 flex items-center gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3">
-                  <p className="min-w-0 flex-1 truncate text-sm font-bold text-slate-800">{musik.name}</p>
-                  <button type="button" onClick={() => pilihMusik(null)} disabled={berjalan} className="shrink-0 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50 disabled:opacity-50">Hapus</button>
+                <div className="mt-3 flex items-center gap-3 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3">
+                  <p className="min-w-0 flex-1 truncate text-sm font-bold text-foreground">{musik.name}</p>
+                  <button type="button" onClick={() => pilihMusik(null)} disabled={berjalan} className="shrink-0 rounded-lg border border-border bg-card px-3 py-2 text-xs font-bold text-muted-foreground hover:bg-accent disabled:opacity-50">Hapus</button>
                 </div>
               ) : (
-                <label className="mt-3 flex cursor-pointer items-center gap-3 rounded-xl border border-dashed border-slate-300 bg-slate-50 px-4 py-3 hover:border-indigo-300">
-                  <Upload className="h-5 w-5 shrink-0 text-slate-400" />
-                  <span className="text-sm font-bold text-slate-800">Upload musik latar (opsional)</span>
+                <label className="mt-3 flex cursor-pointer items-center gap-3 rounded-xl border border-dashed border-border bg-background px-4 py-3 hover:border-primary/50">
+                  <Upload className="h-5 w-5 shrink-0 text-muted-foreground/70" />
+                  <span className="text-sm font-bold text-foreground">Upload musik latar (opsional)</span>
                   <input type="file" accept="audio/*" className="hidden" disabled={berjalan} onChange={(e) => pilihMusik(e.target.files?.[0] || null)} />
                 </label>
               ))}
@@ -467,10 +467,10 @@ export default function ProductShowcasePage() {
           </div>
 
           {nama.trim() && (
-            <div className="mt-5 rounded-xl border border-indigo-100 bg-indigo-50 px-4 py-3">
-              <p className="text-xs font-extrabold text-indigo-700 uppercase tracking-wider">Pratinjau naskah & teks promo</p>
-              {voiceOn && <p className="mt-1.5 text-sm font-semibold text-slate-700">“{naskahPratinjau}”</p>}
-              {teksPratinjau.length > 0 && <p className="mt-1.5 text-xs font-bold text-slate-500">{teksPratinjau.join('  →  ')}</p>}
+            <div className="mt-5 rounded-xl border border-primary/20 bg-primary/10 px-4 py-3">
+              <p className="text-xs font-extrabold text-primary uppercase tracking-wider">Pratinjau naskah & teks promo</p>
+              {voiceOn && <p className="mt-1.5 text-sm font-semibold text-muted-foreground">“{naskahPratinjau}”</p>}
+              {teksPratinjau.length > 0 && <p className="mt-1.5 text-xs font-bold text-muted-foreground">{teksPratinjau.join('  →  ')}</p>}
             </div>
           )}
 
@@ -478,37 +478,37 @@ export default function ProductShowcasePage() {
             {berjalan ? <Loader2 className="h-5 w-5 animate-spin" /> : <Rotate3d className="h-5 w-5" />}
             {berjalan ? 'Generating…' : `Generate Showcase · ${durasi}s · estimasi Rp${estimasi.total.toLocaleString('id-ID')}`}
           </button>
-          {status && <p className="mt-3 text-center text-sm font-semibold text-slate-500">{status}</p>}
+          {status && <p className="mt-3 text-center text-sm font-semibold text-muted-foreground">{status}</p>}
           {berjalan && (
-            <button type="button" onClick={() => void batalkan()} className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl border border-red-200 bg-red-50 px-5 py-3 text-sm font-extrabold text-red-700 hover:bg-red-100">
+            <button type="button" onClick={() => void batalkan()} className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl border border-red-500/30 bg-red-500/10 px-5 py-3 text-sm font-extrabold text-red-500 hover:bg-red-100">
               <X className="h-4 w-4" /> CANCEL
             </button>
           )}
         </div>
 
         {(berjalan || hasil || adaGagal || semuaSelesai) && (
-          <div className="bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 shadow-sm">
+          <div className="bg-card border border-border rounded-2xl p-6 sm:p-8 shadow-sm">
             <div className="flex items-center justify-between gap-3 mb-4">
-              <h2 className="text-lg font-extrabold text-slate-900">Hasil{namaHasil ? ` · ${namaHasil}` : ''} · {rasioHasil}</h2>
-              <button type="button" onClick={hapusHasil} disabled={berjalan} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50 disabled:opacity-50">
+              <h2 className="text-lg font-extrabold text-foreground">Hasil{namaHasil ? ` · ${namaHasil}` : ''} · {rasioHasil}</h2>
+              <button type="button" onClick={hapusHasil} disabled={berjalan} className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-card px-3 py-2 text-xs font-bold text-muted-foreground hover:bg-accent disabled:opacity-50">
                 <Trash2 className="h-4 w-4" /> DELETE ALL
               </button>
             </div>
             {berjalan && !hasil && (
               <div>
-                <div className="h-3 w-full overflow-hidden rounded-full bg-slate-100" role="progressbar" aria-valuenow={progres} aria-valuemin={0} aria-valuemax={100} aria-label="Progres generate showcase">
-                  <div className="h-full rounded-full bg-indigo-500 transition-all duration-700" style={{ width: `${Math.max(progres, 4)}%` }} />
+                <div className="h-3 w-full overflow-hidden rounded-full bg-muted" role="progressbar" aria-valuenow={progres} aria-valuemin={0} aria-valuemax={100} aria-label="Progres generate showcase">
+                  <div className="h-full rounded-full bg-primary/100 transition-all duration-700" style={{ width: `${Math.max(progres, 4)}%` }} />
                 </div>
-                <p className="mt-2 text-center text-sm font-bold text-slate-500">Membuat showcase 360… {progres}%</p>
+                <p className="mt-2 text-center text-sm font-bold text-muted-foreground">Membuat showcase 360… {progres}%</p>
               </div>
             )}
             {hasil && (
               <div>
                 <video src={hasil.url} controls playsInline className={`mx-auto w-full rounded-xl bg-black ${rasioHasil === '9:16' ? 'aspect-[9/16] max-w-sm' : 'aspect-video'}`} />
                 <div className="mt-3 flex flex-wrap items-center gap-2">
-                  <span className="inline-flex items-center gap-1.5 text-sm font-bold text-emerald-700"><PlayCircle className="h-5 w-5" /> Showcase siap — {hasil.durasi} detik · {rasioHasil}</span>
+                  <span className="inline-flex items-center gap-1.5 text-sm font-bold text-emerald-500"><PlayCircle className="h-5 w-5" /> Showcase siap — {hasil.durasi} detik · {rasioHasil}</span>
                   <a href={hasil.url} download={`product-showcase-360-${hasil.durasi}detik.mp4`} className="ml-auto inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-bold text-white hover:bg-emerald-700"><Download className="h-4 w-4" /> DOWNLOAD</a>
-                  <button type="button" onClick={hapusHasil} className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-bold text-slate-600 hover:bg-slate-50"><Trash2 className="h-4 w-4" /> Delete</button>
+                  <button type="button" onClick={hapusHasil} className="inline-flex items-center gap-2 rounded-xl border border-border bg-card px-4 py-2.5 text-xs font-bold text-muted-foreground hover:bg-accent"><Trash2 className="h-4 w-4" /> Delete</button>
                 </div>
               </div>
             )}
