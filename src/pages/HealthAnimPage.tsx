@@ -28,6 +28,7 @@ import {
   estimasiBiayaAnimation,
   gayaAnimation,
   jumlahSceneAnimation,
+  labelGayaTampil,
   subtitleAnimation,
   terapkanGayaAnimation,
   validasiPromptAnimation,
@@ -142,6 +143,9 @@ const HealthAnimTool = () => {
   // topik/narasi lama tidak diubah perilakunya.
   const [animPrompt, setAnimPrompt] = useState('');
   const [animGaya, setAnimGaya] = useState(GAYA_ANIMATION_DEFAULT);
+  // Snapshot gaya saat scene Animation Generator dibuat, supaya label
+  // panel hasil tidak ikut berubah bila pilihan gaya diganti sesudahnya.
+  const [animGayaScene, setAnimGayaScene] = useState(GAYA_ANIMATION_DEFAULT);
   const [animDurasi, setAnimDurasi] = useState<DurasiAnimation>(DURASI_ANIMATION_DEFAULT);
   const [animBahasa, setAnimBahasa] = useState(BAHASA_ANIMATION_DEFAULT);
   const [animVoiceOn, setAnimVoiceOn] = useState(true);
@@ -1422,6 +1426,7 @@ ATURAN MUTLAK:
         // dimatikan, narator tetap ditambahkan terpisah saat batch jalan.
         video_prompt: susunPromptVideoNarasiBebas(terapkanGayaAnimation(String(scene?.video_prompt || ''), animGaya)),
       })));
+      setAnimGayaScene(animGaya);
       setOmniScenesSource('animasi');
     } catch (error: any) {
       handleApiError(error, 'Gagal menyusun scene Animation Generator dari promptmu.');
@@ -2188,7 +2193,7 @@ ATURAN MUTLAK:
                     <div>
                       <h3 className="text-lg font-bold text-slate-900 flex items-center gap-2"><Check className="w-5 h-5 text-emerald-600" /> {omniScenes.length} scene siap dicopy</h3>
                       <p className="text-xs text-slate-500 mt-1">{omniScenesSource === 'narasi' ? 'Prompt video sengaja tanpa suara bawaan model; suara narator tetap ditambahkan otomatis saat video dibuat dari halaman ini.' : 'Copy narasi & prompt, lalu generate videonya di ARKX Studio dengan ARKX Nxbot.'}</p>
-                      <p className="text-xs text-slate-500 mt-1">Gaya animasi: <strong className="text-slate-800">{globalPromptStyle}</strong>{omniScenesSource === 'narasi' && omniTema ? <> · Tema terdeteksi: <strong className="text-slate-800">{omniTema}</strong></> : null}{omniScenesSource === 'narasi' ? <> · Suara narator tetap: <strong className="text-slate-800">{omniNarasiVoice} · natural</strong></> : null}</p>
+                      <p className="text-xs text-slate-500 mt-1">Gaya animasi: <strong className="text-slate-800">{labelGayaTampil(omniScenesSource, animGayaScene, globalPromptStyle)}</strong>{omniScenesSource === 'narasi' && omniTema ? <> · Tema terdeteksi: <strong className="text-slate-800">{omniTema}</strong></> : null}{omniScenesSource === 'narasi' ? <> · Suara narator tetap: <strong className="text-slate-800">{omniNarasiVoice} · natural</strong></> : null}</p>
                     </div>
                     <CopyButton
                       text={omniScenes.map(s2 => `Scene ${s2.scene} (${s2.role} · 15 detik)\nNarasi: ${s2.voiceover}\nVisual: ${s2.visual}\nVideo Prompt: ${s2.video_prompt}`).join('\n\n---\n\n')}
