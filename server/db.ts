@@ -2,6 +2,7 @@ import Database from 'better-sqlite3'
 import crypto from 'crypto'
 import path from 'path'
 import { fileURLToPath } from 'url'
+import { applyPendingRestore } from './lib/pendingRestore.js'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 // Path DB bisa ditimpa lewat env supaya test memakai file sendiri dan tidak
@@ -14,6 +15,9 @@ const dataDir = path.dirname(dbPath)
 if (!fs.existsSync(dataDir)) {
   fs.mkdirSync(dataDir, { recursive: true })
 }
+
+// Restore tertunda diterapkan SEBELUM DB dibuka (lihat lib/pendingRestore.ts).
+applyPendingRestore(dbPath)
 
 const db = new Database(dbPath)
 

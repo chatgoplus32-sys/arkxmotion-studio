@@ -62,7 +62,7 @@ test('database kosong dijawab eksplisit dan tidak menulis berkas apa pun', async
   assert.equal(result.ok, true)
   assert.equal(result.skipped, 'database-empty', 'harus disebut kosong, bukan sukses tanpa keterangan')
   assert.equal(result.offsite, undefined, 'tidak ada unggahan yang diklaim')
-  assert.equal(fs.readdirSync(dir).length, before, 'keputusan kosong diambil sebelum menulis snapshot')
+  assert.equal(fs.existsSync(dir) ? fs.readdirSync(dir).length : 0, before, 'keputusan kosong diambil sebelum menulis snapshot')
 })
 
 // ── status: bukti, bukan harapan ───────────────────────────────────────────
