@@ -10,18 +10,16 @@ const APP = baca('src/App.tsx')
 const PALETTE = baca('src/components/layout/CommandPalette.tsx')
 const META = baca('src/lib/routeMeta.ts')
 
-test('menu/bar sendiri: Animation Generator di grup Buat Video, Pro, bisa dicari', () => {
-  const item = NAV_ITEMS.find((i) => i.href === '/generate/animation-generator')
-  assert.ok(item, 'menu Animation Generator tidak ada')
-  assert.equal(item.label, 'Animation Generator')
-  assert.equal(item.group, 'video')
-  assert.equal(item.pro, true)
-  assert.ok(searchNav('animation generator').some((i) => i.href === '/generate/animation-generator'))
-  assert.ok(searchNav('voxel').some((i) => i.href === '/generate/animation-generator'))
+test('disembunyikan sementara: menu + pencarian tidak menampilkan Animation Generator', () => {
+  assert.ok(!NAV_ITEMS.some((i) => i.href === '/generate/animation-generator'), 'menu Animation Generator harus tersembunyi')
+  assert.ok(!searchNav('animation generator').some((i) => i.href === '/generate/animation-generator'))
+  assert.ok(!searchNav('voxel').some((i) => i.href === '/generate/animation-generator'))
 })
 
-test('route + palette + routeMeta Animation Generator Pro', () => {
-  assert.ok(APP.includes('<Route path="/generate/animation-generator" element={<ProRoute><AnimationGeneratorPage /></ProRoute>} />'))
+test('route + palette digerbangi flag, routeMeta tetap untuk dimunculkan lagi', () => {
+  assert.ok(APP.includes('ANIMATION_GENERATOR_ENABLED ? <ProRoute><AnimationGeneratorPage /></ProRoute> : <FeaturePausedPage'))
+  assert.ok(APP.includes('Animation Generator sedang dinonaktifkan sementara'))
+  assert.match(PALETTE, /ANIMATION_GENERATOR_ENABLED\s*\n?\s*\?/)
   assert.ok(PALETTE.includes("id: 'animation-generator'") && PALETTE.includes("route: '/generate/animation-generator'"))
   assert.ok(META.includes("'/generate/animation-generator': ['Animation Generator', 'Buat Video']"))
 })

@@ -14,6 +14,15 @@
 export const CLONE_VOICE_ENABLED = false
 
 /**
+ * Animation Generator disembunyikan sementara (31 Des 2026, keputusan
+ * operator): menu, pencarian, command palette menyembunyikannya dan rute
+ * /generate/animation-generator menampilkan halaman dinonaktifkan untuk
+ * admin+member. Kode halaman/lib dan pipeline Animasi tetap utuh — set
+ * true untuk memunculkan lagi.
+ */
+export const ANIMATION_GENERATOR_ENABLED = false
+
+/**
  * Affiliate Automation dinonaktifkan sementara (28 Des 2026, keputusan
  * operator): fitur dikembangkan terpisah dulu. Menu, command palette, dan
  * tautan antarhalaman menyembunyikannya; rute menampilkan halaman

@@ -3,7 +3,7 @@
  * pencarian menu, dan shortcut dashboard agar label tidak drift.
  * Label Bahasa Indonesia awam; rute tidak berubah.
  */
-import { AFFILIATE_AUTOMATION_ENABLED, AFFILIATE_V2_ENABLED, CLONE_VOICE_ENABLED } from './featureFlags'
+import { AFFILIATE_AUTOMATION_ENABLED, AFFILIATE_V2_ENABLED, ANIMATION_GENERATOR_ENABLED, CLONE_VOICE_ENABLED } from './featureFlags'
 
 export type NavGroupId = 'utama' | 'video' | 'gambar' | 'suara' | 'saldo' | 'lainnya' | 'lanjutan'
 
@@ -56,7 +56,10 @@ export const NAV_ITEMS: NavMenuItem[] = [
   { label: 'Animasi Tulisan', desc: 'Animasi tulisan & grafik dari tema', href: '/generate/motion-grafis', icon: 'Type', group: 'video', pro: true, keywords: ['motion grafis', 'tulisan bergerak', 'grafik', 'edukasi'] },
   { label: 'Video Otomatis dari Ide', desc: 'Satu ide jadi video otomatis (AUTO Studio)', href: '/generate/video-edit', icon: 'Rocket', group: 'video', pro: true, keywords: ['auto studio', 'otomatis', 'edit video'] },
   { label: 'Animasi dari Gambar', desc: 'Animasi dari gambar yang kamu unggah', href: '/generate/arkx-health', icon: 'HeartPulse', group: 'video', pro: true, keywords: ['arkx animasi', 'kesehatan', 'health'] },
-  { label: 'Animation Generator', desc: 'Satu prompt jadi animasi 30–60 detik, 5 gaya', href: '/generate/animation-generator', icon: 'Clapperboard', group: 'video', pro: true, keywords: ['animation generator', 'animasi', 'voxel', 'flat vector', 'paper cutout', 'low poly', 'retro game', 'kartun'] },
+  // Animation Generator disembunyikan sementara (ANIMATION_GENERATOR_ENABLED).
+  ...(ANIMATION_GENERATOR_ENABLED
+    ? [{ label: 'Animation Generator', desc: 'Satu prompt jadi animasi 30–60 detik, 5 gaya', href: '/generate/animation-generator', icon: 'Clapperboard', group: 'video' as NavGroupId, pro: true, keywords: ['animation generator', 'animasi', 'voxel', 'flat vector', 'paper cutout', 'low poly', 'retro game', 'kartun'] }]
+    : []),
   ...(AFFILIATE_AUTOMATION_ENABLED
     ? [{ label: 'Video Produk Massal', desc: 'Banyak video produk untuk jualan/afiliasi', href: '/generate/affiliate-automation', icon: 'Megaphone', group: 'video' as NavGroupId, pro: true, keywords: ['affiliate automation', 'produk', 'shopee', 'jualan', 'promosi'] }]
     : []),
