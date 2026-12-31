@@ -126,7 +126,11 @@ function publik(row: any) {
   let input: unknown = null
   try { input = row.input_json ? JSON.parse(row.input_json) : null } catch { input = null }
   const scenes = db.prepare('SELECT * FROM animasi_batch_scene WHERE batch_id = ? ORDER BY idx').all(row.id) as any[]
-  const sceneBersih = scenes.filter((x) => x.status === 'done' && x.final_url && x.watermark_bersih === 1)
+  // Layak gabung = bersih exact ATAU seam-blur berlabel Peringatan,
+  // sama seperti sceneLayakGabung worker dan paparan unduh per scene.
+  // Menghitung bersih-exact saja menyembunyikan gabungan yang sah
+  // (batch done, merged_url ada, tetapi tidak pernah tampil).
+  const sceneLayak = scenes.filter((x) => x.status === 'done' && x.final_url && (x.watermark_bersih === 1 || String(x.error || '').startsWith('Peringatan: watermark')))
   // Seam-blur berlabel peringatan (pojok diblur seperti menu Watermark
   // Remover) boleh tampil & tergabung dengan label tidak-bersih; yang
   // disembunyikan hanya final tanpa bukti yang tidak berlabel seam.
@@ -137,7 +141,7 @@ function publik(row: any) {
     error: row.error || '',
     // Gabungan hanya diserahkan bila semua scene final-nya terbukti
     // bersih; gabungan lama dari scene berwatermark disembunyikan.
-    merged_url: row.merged_url && !adaBelumBersih && (sceneBersih.length >= 2 || scenes.some((x) => x.finishing_ulang === 1)) ? row.merged_url : '',
+    merged_url: row.merged_url && !adaBelumBersih && (sceneLayak.length >= 2 || scenes.some((x) => x.finishing_ulang === 1)) ? row.merged_url : '',
     // Gabungan lama dari scene klaim-bersih pra-skor-template ditandai
     // perlu verifikasi (tidak disembunyikan): sesudah finishing ulang
     // semua scene, worker menggabung ulang otomatis dari file bersih.

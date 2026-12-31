@@ -3,10 +3,12 @@
  * alur satu halaman mengikuti NexaBot Animation Generator: satu prompt,
  * gaya, durasi, voice-over, subtitle, musik, lalu SATU tombol
  * "Generate Animation" langsung jalan sampai hasil (tanpa langkah
- * buat-scene terpisah). Di belakang layar pipeline batch Animasi yang
+ * buat-scene terpisah) dan tanpa istilah batch/scene menghadap
+ * user: prompt → opsi → Generate → progres → hasil. Di belakang
+ * layar pipeline batch Animasi yang
  * sama dipakai ulang: Gemini menyusun scene 15 detik, batch Omni per
  * scene, narator TTS tetap, subtitle ASS, gabung otomatis, watermark
- * bersih, potong saldo per scene + refund scene gagal.
+ * bersih, potong saldo + refund bagian gagal.
  */
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import {
@@ -17,10 +19,17 @@ import {
   GAYA_ANIMATION,
   GAYA_ANIMATION_DEFAULT,
   MAKS_PROMPT_ANIMATION,
+  RASIO_ANIMATION,
+  RASIO_ANIMATION_DEFAULT,
   SUBTITLE_ANIMATION,
   SUBTITLE_ANIMATION_DEFAULT,
   bahasaAnimation,
+  durasiAnimationValid,
   estimasiBiayaAnimation,
+  keadaanBatchAnimation,
+  labelTahapAnimation,
+  rasioAnimation,
+  terapkanRasioAnimation,
   gayaAnimation,
   jumlahSceneAnimation,
   subtitleAnimation,
@@ -29,11 +38,11 @@ import {
   type DurasiAnimation,
 } from '@/lib/animationGenerator'
 import { callGeminiRelay, muatStatusAiServer, tanganiErrorApi, Type } from '@/lib/geminiRelay'
-import { DEFAULT_NARASI_VOICE, MAKS_KATA_VOICEOVER, potongVoiceoverOmni, susunPromptVideoNarasiBebas } from '@/lib/omniScript'
+import { DEFAULT_NARASI_VOICE, MAKS_KATA_VOICEOVER, pastikanKarakterKonsisten, potongVoiceoverOmni, susunPromptVideoNarasiBebas } from '@/lib/omniScript'
 import { uploadBlobToCdn } from '@/lib/cdn'
 import { NEXABOT_PRICE_FALLBACK } from '@/lib/nexabotWallet'
 import { useAuthStore } from '@/stores/authStore'
-import { AlertCircle, Check, Download, Loader2, PlayCircle, Sparkles, Trash2, Upload, Video, X } from 'lucide-react'
+import { AlertCircle, Download, ImagePlus, Loader2, PlayCircle, Sparkles, Trash2, Upload, Wand2, X } from 'lucide-react'
 
 interface SceneHasil {
   scene: number
@@ -51,20 +60,28 @@ export default function AnimationGeneratorPage() {
   const [gaya, setGaya] = useState(GAYA_ANIMATION_DEFAULT)
   const [gayaHasil, setGayaHasil] = useState(GAYA_ANIMATION_DEFAULT)
   const [durasi, setDurasi] = useState<DurasiAnimation>(DURASI_ANIMATION_DEFAULT)
+  const [rasio, setRasio] = useState(RASIO_ANIMATION_DEFAULT)
+  const [rasioHasil, setRasioHasil] = useState(RASIO_ANIMATION_DEFAULT)
   const [bahasa, setBahasa] = useState(BAHASA_ANIMATION_DEFAULT)
   const [voiceOn, setVoiceOn] = useState(true)
   const [subtitle, setSubtitle] = useState(SUBTITLE_ANIMATION_DEFAULT)
   const [musikOn, setMusikOn] = useState(true)
   const [musik, setMusik] = useState<File | null>(null)
+  const [gambar, setGambar] = useState<File | null>(null)
+  const [gambarPreview, setGambarPreview] = useState('')
+  const [enhancing, setEnhancing] = useState(false)
+  const [promptHasil, setPromptHasil] = useState('')
   const [error, setError] = useState('')
   const [status, setStatus] = useState('')
   const [berjalan, setBerjalan] = useState(false)
   const [menggabung, setMenggabung] = useState(false)
   const [scenes, setScenes] = useState<SceneHasil[]>([])
-  const [hasil, setHasil] = useState<{ url: string; scenes: number; durasi: number } | null>(null)
+  const [hasil, setHasil] = useState<{ url: string; durasi: number } | null>(null)
+  const [progres, setProgres] = useState(0)
   const [aiSiap, setAiSiap] = useState<boolean | null>(null)
   const batchIdRef = useRef<number | null>(null)
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null)
+  const mergeDimintaRef = useRef<Set<number>>(new Set())
 
   useEffect(() => {
     void muatStatusAiServer(authToken).then((s) => setAiSiap(s.configured))
@@ -80,6 +97,26 @@ export default function AnimationGeneratorPage() {
       error: x.error || undefined,
     }))
 
+  /** Antrekan gabungan di server (idempoten); polling yang menuntaskan. */
+  const antreGabung = useCallback(async (batchId: number): Promise<boolean> => {
+    try {
+      const res = await fetch(`/api/animasi/batches/${batchId}/merge`, {
+        method: 'POST', headers: { Authorization: `Bearer ${authToken}` },
+      })
+      const data = await res.json().catch(() => null)
+      if (!res.ok) throw new Error(data?.error || `HTTP ${res.status}`)
+      setMenggabung(true)
+      setStatus(labelTahapAnimation('finishing'))
+      return true
+    } catch (e: any) {
+      mergeDimintaRef.current.delete(batchId)
+      setMenggabung(false)
+      setBerjalan(false)
+      setError(`Animasimu selesai dibuat, tetapi hasil akhir gagal disiapkan: ${e?.message || e}. Tekan Selesaikan Hasil untuk mencoba lagi.`)
+      return false
+    }
+  }, [authToken])
+
   const pantau = useCallback((batchId: number) => {
     if (pollRef.current) clearInterval(pollRef.current)
     const tick = async () => {
@@ -87,33 +124,75 @@ export default function AnimationGeneratorPage() {
         const res = await fetch(`/api/animasi/batches/${batchId}`, { headers: { Authorization: `Bearer ${authToken}` } })
         const data = await res.json().catch(() => null)
         const batch = data?.batch
-        if (!res.ok || !batch) throw new Error(data?.error || `HTTP ${res.status}`)
-        setScenes(petakan(batch))
-        const selesai = (batch.scenes || []).filter((x: any) => x.status === 'done').length
-        const aktif = (batch.scenes || []).filter((x: any) => x.status === 'generating').length
-        if (batch.merge_status === 'queued' || batch.merge_status === 'running') {
-          setMenggabung(true)
-          setStatus('Menggabungkan scene di server… halaman boleh ditinggal.')
+        if (res.status === 404) {
+          // Batch tersimpan sudah tidak ada: lepas kunci, form bersih.
+          if (pollRef.current) clearInterval(pollRef.current)
+          pollRef.current = null
+          setBerjalan(false)
+          setScenes([])
+          setHasil(null)
+          batchIdRef.current = null
+          try { localStorage.removeItem(KUNCI_BATCH) } catch {}
           return
         }
-        setMenggabung(false)
-        if (batch.status === 'queued' || batch.status === 'running' || batch.status === 'stopping') {
-          setStatus(batch.status === 'stopping' ? 'Menghentikan…' : `Membuat animasi: ${selesai}/${batch.scenes.length} scene selesai${aktif ? ` · ${aktif} sedang dibuat` : ''}. Halaman boleh ditinggal.`)
+        if (!res.ok || !batch) throw new Error(data?.error || `HTTP ${res.status}`)
+        setScenes(petakan(batch))
+        const { keadaan, selesai, total } = keadaanBatchAnimation(batch)
+        if (total) setProgres(Math.round((selesai / total) * 100))
+        if (batch.input?.aspectRatio) setRasioHasil(rasioAnimation(batch.input.aspectRatio).id)
+        if (keadaan === 'menggabung') {
+          setBerjalan(true)
+          setMenggabung(true)
+          setStatus(labelTahapAnimation('finishing'))
+          return
+        }
+        if (keadaan === 'berjalan') {
+          setBerjalan(true)
+          setMenggabung(false)
+          setStatus(batch.status === 'stopping' ? 'Menghentikan…' : labelTahapAnimation('generating', selesai, total))
+          return
+        }
+        if (keadaan === 'antre-gabung') {
+          // Semua scene berhasil tetapi gabungan belum ada: antrekan
+          // sekali lalu terus pantau — bukan vonis gagal.
+          setBerjalan(true)
+          if (!mergeDimintaRef.current.has(batchId)) {
+            mergeDimintaRef.current.add(batchId)
+            setStatus(labelTahapAnimation('finishing'))
+            if (!(await antreGabung(batchId))) {
+              if (pollRef.current) clearInterval(pollRef.current)
+              pollRef.current = null
+            }
+          } else if (batch.merge_status === 'done') {
+            // Merge mengaku selesai tetapi merged_url tidak tampil:
+            // berhenti memutar, beri jalan manual yang jujur.
+            if (pollRef.current) clearInterval(pollRef.current)
+            pollRef.current = null
+            setBerjalan(false)
+            setMenggabung(false)
+            setError('Animasimu selesai dibuat, tetapi hasil akhir belum tampil. Tekan Selesaikan Hasil untuk mencoba lagi.')
+            setStatus('')
+          } else {
+            setStatus(labelTahapAnimation('finishing'))
+          }
           return
         }
         if (pollRef.current) clearInterval(pollRef.current)
         pollRef.current = null
         setBerjalan(false)
-        if (batch.merged_url) {
-          setHasil({ url: batch.merged_url, scenes: selesai, durasi: batch.scenes.length * 15 })
-          setStatus(`Animasi siap — ${batch.scenes.length * 15} detik.`)
-          try { localStorage.removeItem(KUNCI_BATCH) } catch {}
-        } else if (batch.status === 'stopped') {
-          setStatus('Dihentikan. Scene yang belum jalan tidak ditagih.')
-          try { localStorage.removeItem(KUNCI_BATCH) } catch {}
+        setMenggabung(false)
+        if (keadaan === 'sukses') {
+          setHasil({ url: batch.merged_url, durasi: total * 15 })
+          setProgres(100)
+          setError('')
+          setStatus(`Animasi siap — ${total * 15} detik.`)
+          // Kunci batch SENGAJA dipertahankan: hasil harus tetap tampil
+          // sesudah reload; hanya DELETE ALL/generate baru yang melepas.
+        } else if (keadaan === 'dihentikan') {
+          setStatus('Dihentikan. Bagian yang belum jalan tidak ditagih.')
         } else {
-          setError(batch.error || 'Generate selesai dengan kegagalan. Scene gagal bisa diulang tanpa potong ulang.')
-          setStatus(`${selesai}/${batch.scenes.length} scene berhasil.`)
+          setError(batch.merge_error || batch.error || 'Generate belum berhasil. Tekan Coba Lagi — tanpa potong ulang.')
+          setStatus('')
         }
       } catch (e: any) {
         setStatus(`Memantau server… (${e?.message || 'jaringan'})`)
@@ -121,37 +200,76 @@ export default function AnimationGeneratorPage() {
     }
     void tick()
     pollRef.current = setInterval(tick, 3000)
-  }, [authToken])
+  }, [authToken, antreGabung])
 
-  // Sambung batch terakhir setelah reload.
+  // Sambung batch terakhir setelah reload — termasuk batch yang sudah
+  // selesai: hasil gabungan dan scene harus tetap tampil, bukan form
+  // kosong. Meta lokal memulihkan prompt/gaya/durasi; kunci lama berupa
+  // id polos tetap diterima.
   useEffect(() => {
     if (!authToken) return
     let tersimpan = ''
     try { tersimpan = localStorage.getItem(KUNCI_BATCH) || '' } catch {}
-    const id = Number(tersimpan)
+    if (!tersimpan) return
+    let id = Number(tersimpan)
+    try {
+      const meta = JSON.parse(tersimpan)
+      if (meta && typeof meta === 'object') {
+        id = Number(meta.batchId)
+        if (typeof meta.prompt === 'string') { setPrompt(meta.prompt); setPromptHasil(meta.prompt) }
+        if (meta.gaya) { setGaya(gayaAnimation(meta.gaya).id); setGayaHasil(gayaAnimation(meta.gaya).id) }
+        if (meta.durasi) setDurasi(durasiAnimationValid(meta.durasi))
+        if (meta.rasio) { setRasio(rasioAnimation(meta.rasio).id); setRasioHasil(rasioAnimation(meta.rasio).id) }
+      }
+    } catch { /* kunci lama: id polos */ }
     if (!id) return
-    ;(async () => {
-      try {
-        const res = await fetch(`/api/animasi/batches/${id}`, { headers: { Authorization: `Bearer ${authToken}` } })
-        const data = await res.json().catch(() => null)
-        const batch = data?.batch
-        if (!res.ok || !batch) return
-        batchIdRef.current = id
-        setScenes(petakan(batch))
-        if (batch.status === 'queued' || batch.status === 'running' || batch.status === 'stopping') {
-          setBerjalan(true)
-          pantau(id)
-        } else if (batch.status === 'done' && batch.merged_url) {
-          setHasil({ url: batch.merged_url, scenes: batch.scenes.length, durasi: batch.scenes.length * 15 })
-        }
-      } catch { /* resume gagal tidak menghalangi halaman */ }
-    })()
-  }, [authToken, pantau])
+    batchIdRef.current = id
+    setBerjalan(true)
+    pantau(id)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [authToken])
 
   const pilihMusik = (file: File | null) => {
     if (file && !file.type.startsWith('audio/')) { setError('Musik latar harus berupa file audio (mp3/wav/m4a).'); return }
     if (file && file.size > 20 * 1024 * 1024) { setError('Musik latar maksimal 20MB.'); return }
     setMusik(file)
+  }
+
+  const pilihGambar = (file: File | null) => {
+    if (gambarPreview) URL.revokeObjectURL(gambarPreview)
+    if (!file) { setGambar(null); setGambarPreview(''); return }
+    if (!file.type.startsWith('image/')) { setError('Add image harus berupa file gambar.'); return }
+    if (file.size > 10 * 1024 * 1024) { setError('Add image maksimal 10MB.'); return }
+    setGambar(file)
+    setGambarPreview(URL.createObjectURL(file))
+  }
+
+  /** Enhance prompt ala NexaBot: Gemini memperkaya prompt, gratis tanpa
+   *  potong saldo; gagal = prompt user tetap utuh. */
+  const enhancePrompt = async () => {
+    const dasar = prompt.trim()
+    if (!dasar || enhancing || berjalan) return
+    if (!authToken) { setError('Login dulu untuk memakai Enhance prompt.'); return }
+    if (aiSiap === false) { setError('Kunci Gemini server belum diisi admin. Promptmu tetap bisa dipakai apa adanya.'); return }
+    setEnhancing(true)
+    setError('')
+    try {
+      const model = (() => { try { return localStorage.getItem('arkxHealthModel') || 'gemini-3.1-flash-lite' } catch { return 'gemini-3.1-flash-lite' } })()
+      const schema = { type: Type.OBJECT, properties: { prompt: { type: Type.STRING } }, required: ['prompt'] }
+      const parsed = await callGeminiRelay(
+        `Perkaya prompt animasi berikut menjadi prompt yang lebih hidup dan jelas: sebutkan scene, karakter, aksi, dan gerakan kamera. Pertahankan maksud, karakter, dan bahasa aslinya. Maksimal 600 karakter, satu paragraf, tanpa penjelasan tambahan.\n\nPrompt asli:\n${dasar}`,
+        'Anda penulis prompt animasi pendek. Output JSON sesuai skema, hanya prompt hasil perkaya.',
+        schema,
+        { model, authToken },
+      )
+      const hasil = String(parsed?.prompt || '').trim().slice(0, MAKS_PROMPT_ANIMATION)
+      if (!hasil) throw new Error('kosong')
+      setPrompt(hasil)
+    } catch {
+      setError('Enhance prompt belum berhasil — promptmu tetap dipakai apa adanya.')
+    } finally {
+      setEnhancing(false)
+    }
   }
 
   /** Satu tombol Generate: susun scene → batch → gabung, tanpa klik kedua. */
@@ -169,8 +287,11 @@ export default function AnimationGeneratorPage() {
     const gayaPilih = gayaAnimation(gaya)
     const bahasaPilih = bahasaAnimation(bahasa)
     setGayaHasil(gaya)
+    setRasioHasil(rasio)
+    setPromptHasil(validasi.prompt)
+    setProgres(0)
     try {
-      setStatus('Menyusun scene dari promptmu…')
+      setStatus(labelTahapAnimation('storyboard'))
       const model = (() => { try { return localStorage.getItem('arkxHealthModel') || 'gemini-3.1-flash-lite' } catch { return 'gemini-3.1-flash-lite' } })()
       const schema = {
         type: Type.OBJECT,
@@ -193,21 +314,28 @@ export default function AnimationGeneratorPage() {
         required: ['scenes'],
       }
       const parsed = await callGeminiRelay(
-        `Buat animasi berdurasi total ${durasi} detik dari prompt berikut, dipecah menjadi TEPAT ${jumlahScene} scene berurutan, masing-masing 15 detik.\nPrompt animasi (scene, karakter, dan aksi):\n${validasi.prompt}\nGaya animasi: ${gayaPilih.label} — ${gayaPilih.desc}\n\nATURAN MUTLAK:\n1. Tepat ${jumlahScene} scene, bernomor 1 sampai ${jumlahScene}, membentuk satu cerita animasi yang berkesinambungan dengan karakter yang sama di semua scene.\n2. voiceover: ${voiceOn ? `narasi dalam ${bahasaPilih.namaNarasi}, 20-${MAKS_KATA_VOICEOVER} kata, maksimal 2 kalimat pendek — harus muat dibacakan dalam 15 detik dengan jeda natural` : 'kosongkan (string kosong), video tanpa narasi'}.\n3. visual: deskripsi visual scene dalam Bahasa Indonesia.\n4. video_prompt: prompt animasi BAHASA INGGRIS, satu paragraf, menyebut aksi karakter, kamera, gerakan kamera, lighting, dan durasi TEPAT 15 detik. JANGAN menulis instruksi voiceover atau dialog — suara ditangani sistem secara terpisah.`,
+        `Buat animasi berdurasi total ${durasi} detik dari prompt berikut, dipecah menjadi TEPAT ${jumlahScene} scene berurutan, masing-masing 15 detik.\nPrompt animasi (scene, karakter, dan aksi):\n${validasi.prompt}\nGaya animasi: ${gayaPilih.label} — ${gayaPilih.desc}\nRasio frame: ${rasio} (${rasioAnimation(rasio).desc}) — komposisi visual dan video_prompt harus cocok untuk frame ${rasio}.\n\nATURAN MUTLAK:\n1. Tepat ${jumlahScene} scene, bernomor 1 sampai ${jumlahScene}, membentuk satu cerita animasi yang berkesinambungan dengan karakter yang sama di semua scene.\n2. voiceover: ${voiceOn ? `narasi dalam ${bahasaPilih.namaNarasi}, 20-${MAKS_KATA_VOICEOVER} kata, maksimal 2 kalimat pendek — harus muat dibacakan dalam 15 detik dengan jeda natural` : 'kosongkan (string kosong), video tanpa narasi'}.\n3. visual: deskripsi visual scene dalam Bahasa Indonesia.\n4. video_prompt: prompt animasi BAHASA INGGRIS, satu paragraf, menyebut aksi karakter, kamera, gerakan kamera, lighting, dan durasi TEPAT 15 detik. JANGAN menulis instruksi voiceover atau dialog — suara ditangani sistem secara terpisah.`,
         `Anda penulis skrip animasi pendek. Output JSON sesuai skema. Narasi ${voiceOn ? `HANYA dalam ${bahasaPilih.namaNarasi}, maksimal ${MAKS_KATA_VOICEOVER} kata per scene agar pas 15 detik` : 'dikosongkan'}. Prompt video Bahasa Inggris. JANGAN menulis instruksi voiceover atau dialog di video_prompt.`,
         schema,
         { model, authToken },
       )
       const mentah = Array.isArray(parsed?.scenes) ? parsed.scenes : []
-      if (!mentah.length) throw new Error('AI tidak mengembalikan scene. Coba prompt yang lebih jelas.')
+      if (!mentah.length) throw new Error('AI belum bisa menyusun animasi dari prompt itu. Coba prompt yang lebih jelas.')
       const scenesKirim = mentah.slice(0, jumlahScene).map((scene: any, index: number) => ({
         scene: Number(scene?.scene) || index + 1,
         role: String(scene?.role || (index === 0 ? 'Pembuka' : index === jumlahScene - 1 ? 'Penutup' : 'Scene')),
         voiceover: voiceOn ? potongVoiceoverOmni(String(scene?.voiceover || '')) : '',
-        video_prompt: susunPromptVideoNarasiBebas(terapkanGayaAnimation(String(scene?.video_prompt || ''), gaya)),
+        video_prompt: gambar ? pastikanKarakterKonsisten(susunPromptVideoNarasiBebas(terapkanRasioAnimation(terapkanGayaAnimation(String(scene?.video_prompt || ''), gaya), rasio))) : susunPromptVideoNarasiBebas(terapkanRasioAnimation(terapkanGayaAnimation(String(scene?.video_prompt || ''), gaya), rasio)),
       }))
       setScenes(scenesKirim.map((s) => ({ scene: s.scene, role: s.role, status: 'idle' as const })))
 
+      let karakterUrl = ''
+      if (gambar) {
+        setStatus('Mengunggah gambar referensi…')
+        const up = await uploadBlobToCdn(gambar, gambar.name)
+        if (!up.ok || !up.url) throw new Error(up.error || 'Gambar referensi gagal diunggah.')
+        karakterUrl = up.url
+      }
       let musicUrl = ''
       if (musikOn && musik) {
         setStatus('Mengunggah musik latar…')
@@ -215,14 +343,14 @@ export default function AnimationGeneratorPage() {
         if (!up.ok || !up.url) throw new Error(up.error || 'Musik latar gagal diunggah.')
         musicUrl = up.url
       }
-      setStatus('Membuat animasi di server…')
+      setStatus(labelTahapAnimation('generating', 0, jumlahScene))
       const sub = subtitleAnimation(subtitle)
       const res = await fetch('/api/animasi/batches', {
         method: 'POST',
         headers: { Authorization: `Bearer ${authToken}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({
           scenes: scenesKirim,
-          aspectRatio: '16:9',
+          aspectRatio: rasio,
           model: 'omni_flash',
           useFixedVoice: voiceOn,
           voice: voiceOn ? DEFAULT_NARASI_VOICE : '',
@@ -233,14 +361,14 @@ export default function AnimationGeneratorPage() {
           subColor: '#FFD400',
           musicUrl,
           musicVolume: 0.15,
-          karakterUrl: '',
+          karakterUrl,
           duration: 15,
         }),
       })
       const data = await res.json().catch(() => null)
       if (!res.ok || !data?.batch) throw new Error(data?.error || `Gagal membuat animasi (HTTP ${res.status})`)
       batchIdRef.current = data.batch.id
-      try { localStorage.setItem(KUNCI_BATCH, String(data.batch.id)) } catch {}
+      try { localStorage.setItem(KUNCI_BATCH, JSON.stringify({ batchId: data.batch.id, prompt: validasi.prompt, gaya, durasi, rasio })) } catch {}
       pantau(data.batch.id)
     } catch (e: any) {
       tanganiErrorApi(e, 'Gagal membuat animasi dari promptmu.', setError)
@@ -271,25 +399,37 @@ export default function AnimationGeneratorPage() {
           body: JSON.stringify({ idx }),
         })
         const data = await res.json().catch(() => null)
-        if (!res.ok) throw new Error(data?.error || `Gagal mengulang scene ${idx + 1} (HTTP ${res.status})`)
+        if (!res.ok) throw new Error(data?.error || `Gagal mencoba lagi (HTTP ${res.status})`)
       }
       pantau(id)
     } catch (e: any) {
-      setError(e?.message || 'Gagal mengulang scene')
+      setError(e?.message || 'Gagal mencoba lagi')
       setBerjalan(false)
     }
+  }
+
+  const gabungManual = async () => {
+    const id = batchIdRef.current
+    if (!id || !authToken || berjalan) return
+    mergeDimintaRef.current.delete(id)
+    setError('')
+    setBerjalan(true)
+    mergeDimintaRef.current.add(id)
+    if (await antreGabung(id)) pantau(id)
   }
 
   const hapusHasil = () => {
     setHasil(null)
     setScenes([])
     setStatus('')
+    setProgres(0)
     batchIdRef.current = null
     try { localStorage.removeItem(KUNCI_BATCH) } catch {}
   }
 
   const estimasi = estimasiBiayaAnimation(durasi, NEXABOT_PRICE_FALLBACK)
   const adaGagal = scenes.some((s) => s.status === 'error')
+  const semuaSelesai = scenes.length >= 2 && scenes.every((s) => s.status === 'done')
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900 font-sans">
@@ -303,7 +443,7 @@ export default function AnimationGeneratorPage() {
             </div>
             <div className="shrink-0 rounded-xl bg-indigo-50 border border-indigo-100 px-5 py-3 text-center">
               <div className="text-3xl font-extrabold text-indigo-700">{durasi}<span className="text-sm ml-1">detik</span></div>
-              <div className="text-xs font-semibold text-indigo-500 mt-1">total · {estimasi.scene} scene</div>
+              <div className="text-xs font-semibold text-indigo-500 mt-1">total · {rasio}</div>
             </div>
           </div>
 
@@ -314,11 +454,26 @@ export default function AnimationGeneratorPage() {
           )}
 
           <label htmlFor="anim-prompt" className="block text-xs font-bold text-slate-500 mb-2 uppercase tracking-wider">Animation Prompt</label>
-          <textarea id="anim-prompt" value={prompt} onChange={(e) => setPrompt(e.target.value)} disabled={berjalan} maxLength={MAKS_PROMPT_ANIMATION} placeholder="Describe your animation... e.g. A voxel explorer crosses a floating island and finds a glowing crystal city" className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-3.5 text-slate-900 font-medium placeholder:text-slate-400 focus:outline-none focus:ring-4 focus:ring-indigo-100 focus:border-indigo-400 resize-y min-h-[110px]" />
-          <div className="flex items-start justify-between gap-3 mt-1.5">
-            <p className="text-[11px] text-slate-400 leading-relaxed">Scene, characters and action — karakter dideskripsikan lewat prompt, tanpa upload gambar.</p>
-            <span className="shrink-0 text-[11px] font-bold text-slate-400">{prompt.length}/{MAKS_PROMPT_ANIMATION}</span>
+          <textarea id="anim-prompt" value={prompt} onChange={(e) => setPrompt(e.target.value)} disabled={berjalan} maxLength={MAKS_PROMPT_ANIMATION} placeholder="Describe your animation — scene, characters, action, camera…" className="w-full bg-slate-50 border border-slate-200 rounded-xl px-4 py-3.5 text-slate-900 font-medium placeholder:text-slate-400 focus:outline-none focus:ring-4 focus:ring-indigo-100 focus:border-indigo-400 resize-y min-h-[110px]" />
+          <div className="flex items-center justify-between gap-3 mt-2">
+            <button type="button" onClick={() => void enhancePrompt()} disabled={berjalan || enhancing || !prompt.trim()} className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-2 text-xs font-extrabold text-indigo-700 hover:bg-indigo-100 disabled:opacity-50">
+              {enhancing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Wand2 className="h-4 w-4" />} Enhance prompt
+            </button>
+            <span className="text-[11px] font-bold text-slate-400">{prompt.length}/{MAKS_PROMPT_ANIMATION}</span>
+            {gambar ? (
+              <span className="inline-flex min-w-0 items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 px-2 py-1.5">
+                {gambarPreview && <img src={gambarPreview} alt="Gambar referensi karakter" className="h-8 w-8 shrink-0 rounded-md object-cover" />}
+                <span className="max-w-[120px] truncate text-xs font-bold text-slate-800">{gambar.name}</span>
+                <button type="button" onClick={() => pilihGambar(null)} disabled={berjalan} aria-label="Hapus gambar referensi" className="shrink-0 rounded-md border border-slate-200 bg-white p-1 text-slate-600 hover:bg-slate-50 disabled:opacity-50"><X className="h-3.5 w-3.5" /></button>
+              </span>
+            ) : (
+              <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-extrabold text-slate-700 hover:border-indigo-300">
+                <ImagePlus className="h-4 w-4" /> Add image
+                <input type="file" accept="image/*" className="hidden" disabled={berjalan} onChange={(e) => pilihGambar(e.target.files?.[0] || null)} />
+              </label>
+            )}
           </div>
+          <p className="text-[11px] text-slate-400 mt-1.5 leading-relaxed">Enhance prompt gratis, tanpa potong saldo. Add image opsional: gambar referensi karakter yang sama dipakai di seluruh animasi.</p>
 
           <span className="block text-xs font-bold text-slate-500 mt-5 mb-2 uppercase tracking-wider">Style · voxel 3D by default</span>
           <div className="grid grid-cols-2 sm:grid-cols-5 gap-2" role="radiogroup" aria-label="Gaya Animation Generator">
@@ -335,11 +490,24 @@ export default function AnimationGeneratorPage() {
             {DURASI_ANIMATION.map((d) => (
               <button key={d} type="button" role="radio" aria-checked={durasi === d} onClick={() => setDurasi(d)} disabled={berjalan} className={`rounded-xl border px-3 py-3 text-center transition-all disabled:opacity-60 ${durasi === d ? 'border-indigo-400 bg-indigo-50 text-indigo-700 ring-2 ring-indigo-100' : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-indigo-300'}`}>
                 <span className="block text-lg font-extrabold leading-none">{d}s</span>
-                <span className={`mt-1 block text-[11px] font-bold ${durasi === d ? 'text-indigo-500' : 'text-slate-400'}`}>{jumlahSceneAnimation(d)} scene · estimasi Rp{estimasiBiayaAnimation(d, NEXABOT_PRICE_FALLBACK).total.toLocaleString('id-ID')}</span>
+                <span className={`mt-1 block text-[11px] font-bold ${durasi === d ? 'text-indigo-500' : 'text-slate-400'}`}>estimasi Rp{estimasiBiayaAnimation(d, NEXABOT_PRICE_FALLBACK).total.toLocaleString('id-ID')}</span>
               </button>
             ))}
           </div>
-          <p className="text-[11px] text-slate-400 mt-1.5 leading-relaxed">Saldo dipotong per scene dan scene gagal direfund otomatis. Paket Unlimited/admin gratis.</p>
+          <p className="text-[11px] text-slate-400 mt-1.5 leading-relaxed">Bagian yang gagal direfund otomatis. Paket Unlimited/admin gratis.</p>
+
+          <span className="block text-xs font-bold text-slate-500 mt-5 mb-2 uppercase tracking-wider">Aspect Ratio</span>
+          <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Rasio Animation Generator">
+            {RASIO_ANIMATION.map((r) => (
+              <button key={r.id} type="button" role="radio" aria-checked={rasio === r.id} onClick={() => setRasio(r.id)} disabled={berjalan} className={`flex items-center justify-center gap-3 rounded-xl border px-3 py-3 transition-all disabled:opacity-60 ${rasio === r.id ? 'border-indigo-400 bg-indigo-50 text-indigo-700 ring-2 ring-indigo-100' : 'border-slate-200 bg-slate-50 text-slate-700 hover:border-indigo-300'}`}>
+                <span aria-hidden className={`block rounded-[4px] border-2 ${rasio === r.id ? 'border-indigo-500 bg-indigo-100' : 'border-slate-400 bg-white'} ${r.id === '16:9' ? 'h-5 w-9' : 'h-9 w-5'}`} />
+                <span className="text-left">
+                  <span className="block text-base font-extrabold leading-none">{r.label}</span>
+                  <span className={`mt-1 block text-[11px] font-bold ${rasio === r.id ? 'text-indigo-500' : 'text-slate-400'}`}>{r.desc}</span>
+                </span>
+              </button>
+            ))}
+          </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-5 mt-5">
             <div>
@@ -398,36 +566,38 @@ export default function AnimationGeneratorPage() {
           )}
         </div>
 
-        {(scenes.length > 0 || hasil) && (
+        {(berjalan || hasil || adaGagal || semuaSelesai) && (
           <div className="bg-white border border-slate-200 rounded-2xl p-6 sm:p-8 shadow-sm">
             <div className="flex items-center justify-between gap-3 mb-4">
-              <h2 className="text-lg font-extrabold text-slate-900">Hasil · {gayaAnimation(gayaHasil).label}</h2>
+              <h2 className="text-lg font-extrabold text-slate-900">Hasil · {gayaAnimation(gayaHasil).label} · {rasioHasil}</h2>
               <button type="button" onClick={hapusHasil} disabled={berjalan} className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-bold text-slate-600 hover:bg-slate-50 disabled:opacity-50">
                 <Trash2 className="h-4 w-4" /> DELETE ALL
               </button>
             </div>
+            {berjalan && !hasil && (
+              <div>
+                <div className="h-3 w-full overflow-hidden rounded-full bg-slate-100" role="progressbar" aria-valuenow={progres} aria-valuemin={0} aria-valuemax={100} aria-label="Progres generate animasi">
+                  <div className="h-full rounded-full bg-indigo-500 transition-all duration-700" style={{ width: `${Math.max(progres, 4)}%` }} />
+                </div>
+                <p className="mt-2 text-center text-sm font-bold text-slate-500">{menggabung ? 'Adding voice, subtitles & finishing render…' : `Generating voice, music & animation… ${progres}%`}</p>
+              </div>
+            )}
             {hasil && (
-              <div className="mb-5">
-                <video src={hasil.url} controls playsInline className="w-full rounded-xl bg-black aspect-video" />
+              <div>
+                {promptHasil && <p className="mb-3 line-clamp-2 text-sm font-semibold text-slate-600">{promptHasil}</p>}
+                <video src={hasil.url} controls playsInline className={`mx-auto w-full rounded-xl bg-black ${rasioHasil === '9:16' ? 'aspect-[9/16] max-w-sm' : 'aspect-video'}`} />
                 <div className="mt-3 flex flex-wrap items-center gap-2">
-                  <span className="inline-flex items-center gap-1.5 text-sm font-bold text-emerald-700"><PlayCircle className="h-5 w-5" /> Gabungan {hasil.scenes} scene siap — {hasil.durasi} detik</span>
+                  <span className="inline-flex items-center gap-1.5 text-sm font-bold text-emerald-700"><PlayCircle className="h-5 w-5" /> Animasi siap — {hasil.durasi} detik · {rasioHasil}</span>
                   <a href={hasil.url} download={`animation-generator-${hasil.durasi}detik.mp4`} className="ml-auto inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-bold text-white hover:bg-emerald-700"><Download className="h-4 w-4" /> DOWNLOAD</a>
                   <button type="button" onClick={hapusHasil} className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-bold text-slate-600 hover:bg-slate-50"><Trash2 className="h-4 w-4" /> Delete</button>
                 </div>
               </div>
             )}
-            <div className="space-y-2">
-              {scenes.map((s) => (
-                <div key={s.scene} className="flex items-center gap-3 rounded-xl border border-slate-200 bg-slate-50 px-4 py-3">
-                  {s.status === 'done' ? <Check className="h-5 w-5 shrink-0 text-emerald-600" /> : s.status === 'error' ? <AlertCircle className="h-5 w-5 shrink-0 text-red-500" /> : <Loader2 className="h-5 w-5 shrink-0 animate-spin text-indigo-500" />}
-                  <p className="min-w-0 flex-1 text-sm font-bold text-slate-800">Scene {s.scene}{s.role ? ` · ${s.role}` : ''} <span className="font-semibold text-slate-500">— {s.status === 'done' ? 'selesai · bersih terverifikasi' : s.status === 'error' ? (s.error || 'gagal') : s.status === 'running' ? 'sedang dibuat…' : 'antre'}</span></p>
-                  {s.status === 'done' && s.url && <a href={s.url} download={`animation-generator-scene-${s.scene}.mp4`} className="shrink-0 text-xs font-bold text-indigo-600 hover:text-indigo-800">Unduh MP4</a>}
-                </div>
-              ))}
-            </div>
-            {menggabung && <p className="mt-3 flex items-center gap-2 text-sm font-semibold text-slate-500"><Video className="h-4 w-4" /> Menggabungkan scene…</p>}
+            {semuaSelesai && !hasil && !berjalan && (
+              <button type="button" onClick={() => void gabungManual()} className="mt-4 w-full rounded-xl bg-emerald-600 px-5 py-3 text-sm font-extrabold text-white hover:bg-emerald-700">Selesaikan Hasil</button>
+            )}
             {adaGagal && !berjalan && (
-              <button type="button" onClick={() => void ulangSceneGagal()} className="mt-4 w-full rounded-xl bg-indigo-600 px-5 py-3 text-sm font-extrabold text-white hover:bg-indigo-700">Ulangi scene gagal (tanpa potong ulang)</button>
+              <button type="button" onClick={() => void ulangSceneGagal()} className="mt-4 w-full rounded-xl bg-indigo-600 px-5 py-3 text-sm font-extrabold text-white hover:bg-indigo-700">Coba Lagi (tanpa potong ulang)</button>
             )}
           </div>
         )}
