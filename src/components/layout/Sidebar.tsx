@@ -226,6 +226,7 @@ export function Sidebar({ collapsed = false, onToggleMini, onClose }: SidebarPro
     { label: 'User Management', href: '/admin/users', icon: <Shield className="h-4 w-4" />, badge: pendingCount > 0 ? String(pendingCount) : undefined },
     { label: 'Member & Saldo', desc: 'Saldo, paket & generate semua member', href: '/admin/member-overview', icon: <Wallet className="h-4 w-4" /> },
     { label: 'Approval TopUp', href: '/admin/topup', icon: <Banknote className="h-4 w-4" /> },
+    { label: 'Migrasi Saldo Provider', desc: 'Pindah saldo member antar provider', href: '/admin/migrasi-saldo', icon: <Wallet className="h-4 w-4" /> },
     { label: 'Partner ARKX API', href: '/admin/api-partners', icon: <Key className="h-4 w-4" /> },
     { label: 'Portal Reseller', href: 'https://arkxmotion-studio.win/portal', icon: <Globe className="h-4 w-4" /> },
     { label: 'Membership', href: '/admin/membership', icon: <Users className="h-4 w-4" /> },
