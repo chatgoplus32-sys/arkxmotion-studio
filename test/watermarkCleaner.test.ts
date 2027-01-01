@@ -27,6 +27,13 @@ import {
   skorOutlineRingPlanWatermark,
   watermarkExactTerverifikasi,
   dimensiTampilWatermark,
+  planGeometriOmniWatermark,
+  estimasiGainAdaptifFrameWatermark,
+  analisisGainRobustWatermark,
+  skorGainSisaRobustWatermark,
+  alphaMapLembutWatermark,
+  regionBlurSparkleWatermark,
+  AMBANG_OUTLIER_STRUKTUR_WATERMARK,
   AMBANG_SKOR_TEMPLATE_WATERMARK,
   MAKS_LINTASAN_GEMINI_KHUSUS,
   MAKS_SAMPEL_RAPAT_GEMINI_KHUSUS,
@@ -842,11 +849,25 @@ test('refine plan 72 kekecilan: simulasi residu memilih geometri bersih terverif
     alphaGain: 1,
   }
   const refined = refinePlanGeometriWatermark(plan72, [frame, frame, frame], W, H)
-  assert.equal(refined.width, 76, `geometri refine ${refined.width} harus 76 (sparkle nyata)`)
-  assert.deepEqual([refined.x, refined.y], [862, 1702])
+  // Estimator gain robust (1 Jan 2027) membaca gain sejati 0,86 pada
+  // plan 72 juga, jadi simulasi 72 kini bersih sungguhan (sisa -0,6,
+  // ring 1,8, MAE setara 76) dan boleh menang; yang dikunci adalah
+  // hasil refine lolos gerbang di bawah, bukan ukuran persisnya.
+  assert.ok([72, 76].includes(refined.width), `geometri refine ${refined.width} harus 72/76`)
+  assert.ok(Math.abs(refined.x + refined.width / 2 - 900) <= 2, 'pusat refine tetap di sparkle')
+  assert.ok(Math.abs(refined.y + refined.height / 2 - 1740) <= 2, 'pusat refine tetap di sparkle')
   const hasil = new Uint8Array(frame)
-  applyReverseAlphaToFrame(hasil, W, refined)
-  repairContourPadaFrame(hasil, W, refined)
+  // Cerminkan jalur encode nyata: gain adaptif robust per frame +
+  // blur residual + inpaint outline + contour, bukan gain kandidat.
+  const planEncode = {
+    ...refined,
+    alphaGain: estimasiGainAdaptifFrameWatermark(frame, W, refined) ?? refined.alphaGain,
+    blurResidual: true, blurResidualRadius: 3, blurResidualMix: 0.7,
+  }
+  applyReverseAlphaToFrame(hasil, W, planEncode)
+  const { inpaintOutlineSiluetPadaFrame } = await import('../server/lib/watermarkCleaner.ts')
+  inpaintOutlineSiluetPadaFrame(hasil, W, planEncode)
+  repairContourPadaFrame(hasil, W, planEncode)
   const sisa = Math.max(
     skorTemplatePlanWatermark(hasil, W, refined),
     skorTemplatePlanWatermark(hasil, W, katalog),
@@ -931,4 +952,134 @@ test('region blur lebar menutup penuh sparkle Omni portrait + feather', async ()
   const src = fs.readFileSync(new URL('../server/lib/watermarkCleaner.ts', import.meta.url), 'utf8')
   assert.match(src, /regionBlurLebarWatermark\(info\.width, info\.height, katalog\)/)
   assert.match(src, /format=yuva420p,geq=/)
+})
+
+// ── Insiden Omni Flash garis neon 1 Jan 2027 ─────────────────────────
+// Sparkle di atas garis neon lantai: estimator gain LS lama membaca
+// 0,86-0,90 (sejati 0,60) dan metrik sisa membaca garisnya sebagai
+// sisa sparkle (latar bersih pun sisa +51), exact gagal verifikasi
+// lalu jatuh ke blur blob. Estimator robust + gain sisa robust +
+// alpha lembut mengunci jalur bersihnya.
+function frameNeonSintetis(W: number, H: number): Uint8Array {
+  const f = new Uint8Array(W * H * 4)
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const i = (y * W + x) * 4
+      let r = 18 + (y / H) * 26 + (x / W) * 8
+      let g = 22 + (y / H) * 30
+      let b = 34 + (y / H) * 38
+      const d = Math.abs(y - (1160 + (x - 600) * -0.25))
+      const glow = Math.exp(-(d * d) / (2 * 5.5 ** 2))
+      const inti = Math.exp(-(d * d) / (2 * 2.5 ** 2))
+      r += 190 * (inti * 0.75 + glow * 0.25)
+      g += 190 * (inti * 0.95 + glow * 0.35)
+      b += 190 * (inti + glow * 0.45)
+      f[i] = Math.min(255, r); f[i + 1] = Math.min(255, g); f[i + 2] = Math.min(255, b); f[i + 3] = 255
+    }
+  }
+  return f
+}
+
+test('garis neon melintasi sparkle: gain robust akurat, gain sisa memisahkan bersih dari sisa', async () => {
+  const W = 720
+  const H = 1280
+  const plan = planGeometriOmniWatermark(W, H, await buatPlanKatalogGemini(W, H))
+  assert.ok(plan, 'plan Omni portrait ada')
+  assert.equal(plan.x, 576)
+  assert.equal(plan.y, 1136)
+  const asli = frameNeonSintetis(W, H)
+  const mentah = new Uint8Array(asli)
+  // Sparkle ter-encode lebih lunak dari katalog: alpha dilembutkan
+  // sebelum ditempel dengan gain sejati 0,60.
+  const mapEncode = alphaMapLembutWatermark(plan.alphaMap, plan.width)
+  for (let py = 0; py < plan.height; py++) {
+    for (let px = 0; px < plan.width; px++) {
+      const a = Math.min(0.99, mapEncode[py * plan.width + px] * 0.6)
+      const i = ((plan.y + py) * W + plan.x + px) * 4
+      for (let c = 0; c < 3; c++) mentah[i + c] = Math.round(mentah[i + c] * (1 - a) + 255 * a)
+    }
+  }
+  const analisis = analisisGainRobustWatermark(mentah, W, plan)
+  assert.ok(analisis, 'analisis robust ada')
+  assert.ok(analisis.outlierPositif > AMBANG_OUTLIER_STRUKTUR_WATERMARK,
+    `struktur neon terdeteksi: outlier ${analisis.outlierPositif}`)
+  const gainEst = estimasiGainAdaptifFrameWatermark(mentah, W, plan)
+  assert.ok(gainEst !== null && Math.abs(gainEst - 0.6) <= 0.08,
+    `gain robust ${gainEst} dekat sejati 0,60 (LS lama 0,86)`)
+  // Exact reverse alpha lembut: gain sisa kecil = bersih terbukti.
+  const planLembut = {
+    ...plan, blurResidual: false,
+    alphaMap: alphaMapLembutWatermark(plan.alphaMap, plan.width),
+    alphaGain: gainEst,
+  }
+  const hasil = new Uint8Array(mentah)
+  applyReverseAlphaToFrame(hasil, W, planLembut)
+  const gainSisa = skorGainSisaRobustWatermark(hasil, W, plan)
+  assert.ok(gainSisa && gainSisa.gain <= 0.1 && gainSisa.gain >= -0.15,
+    `gain sisa hasil bersih ${gainSisa?.gain}`)
+  // Kurang bersih (gain pakai 65% sejati) wajib ditolak metrik yang sama.
+  const kurang = new Uint8Array(mentah)
+  applyReverseAlphaToFrame(kurang, W, { ...planLembut, alphaGain: 0.39 })
+  const gainSisaKurang = skorGainSisaRobustWatermark(kurang, W, plan)
+  assert.ok(gainSisaKurang && gainSisaKurang.gain > 0.1,
+    `sisa sparkle tertolak: gain sisa ${gainSisaKurang?.gain}`)
+  // MAE ROI hasil jauh di bawah mentah dan di bawah blur blob.
+  const mae = (f: Uint8Array) => {
+    let j = 0
+    let n = 0
+    for (let y = plan.y - 8; y < plan.y + plan.height + 8; y++) {
+      for (let x = plan.x - 8; x < plan.x + plan.width + 8; x++) {
+        const i = (y * W + x) * 4
+        for (let c = 0; c < 3; c++) { j += Math.abs(f[i + c] - asli[i + c]); n++ }
+      }
+    }
+    return j / n
+  }
+  assert.ok(mae(hasil) < 2, `MAE ROI hasil ${mae(hasil)}`)
+  assert.ok(mae(hasil) < mae(mentah) / 3, `MAE hasil ${mae(hasil)} vs mentah ${mae(mentah)}`)
+})
+
+test('region blur sparkle: sekecil area sparkle, feather semua sisi, sparkle di zona opak', () => {
+  const r = regionBlurSparkleWatermark(720, 1280, { x: 576, y: 1136, width: 48, height: 48 })
+  assert.equal(r.featherSemuaSisi, true)
+  assert.ok(r.x + r.feather <= 576, 'tepi opak kiri menutup sparkle')
+  assert.ok(r.y + r.feather <= 1136, 'tepi opak atas menutup sparkle')
+  assert.ok(r.x + r.width - r.feather >= 624, 'tepi opak kanan menutup sparkle')
+  assert.ok(r.y + r.height - r.feather >= 1184, 'tepi opak bawah menutup sparkle')
+  assert.ok(r.width < 184 && r.height < 184, `region ${r.width}x${r.height} lebih kecil dari blur lebar 184`)
+})
+
+test('geminiKhusus: video Omni garis neon bersih exact terverifikasi, bukan blur blob', { skip: !ADA_FFMPEG }, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'arkx-wm-neon-'))
+  try {
+    const W = 720
+    const H = 1280
+    const plan = planGeometriOmniWatermark(W, H, await buatPlanKatalogGemini(W, H))
+    assert.ok(plan)
+    const mapEncode = alphaMapLembutWatermark(plan.alphaMap, plan.width)
+    const markedFile = path.join(dir, 'neon-marked.mp4')
+    const enc = spawn('ffmpeg', [
+      '-v', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', `${W}x${H}`, '-r', '12', '-i', 'pipe:0',
+      '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '12', '-pix_fmt', 'yuv420p', markedFile,
+    ])
+    for (let n = 0; n < 36; n++) {
+      const f = frameNeonSintetis(W, H)
+      for (let py = 0; py < plan.height; py++) {
+        for (let px = 0; px < plan.width; px++) {
+          const a = Math.min(0.99, mapEncode[py * plan.width + px] * 0.6)
+          const i = ((plan.y + py) * W + plan.x + px) * 4
+          for (let c = 0; c < 3; c++) f[i + c] = Math.round(f[i + c] * (1 - a) + 255 * a)
+        }
+      }
+      if (!enc.stdin.write(f)) await new Promise<void>((r) => enc.stdin.once('drain', () => r()))
+    }
+    enc.stdin.end()
+    await new Promise<void>((r) => enc.on('close', () => r()))
+    const hasil = await cleanVideoWatermark(fs.readFileSync(markedFile), { bergerak: true, geminiKhusus: true })
+    assert.equal(hasil.applied, true)
+    assert.equal(hasil.via, 'gemini-exact', `exact, bukan seam blur: ${hasil.reason}`)
+    assert.equal(hasil.terverifikasi, true, `terverifikasi: ${hasil.reason}`)
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
 })
