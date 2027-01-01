@@ -63,3 +63,11 @@ test('Generate admin memakai kunci server dashboard, bukan rotasi kunci pribadi'
   assert.match(page, /provider === 'createpulse' && cpSubmitTerkirimRef\.current/)
   assert.doesNotMatch(page, /\['roboneo', 'framia', 'createpulse'\]\.includes\(provider\)/)
 })
+
+test('Banner maintenance CreatePulse tidak tampil, provider lain tetap', () => {
+  const page = baca('src/pages/ImageToVideo.tsx')
+  // CreatePulse khusus admin Muse 2.0 + kunci server aktif: flag
+  // maintenance lama tidak ditampilkan lagi sebagai peringatan.
+  assert.match(page, /provider !== 'createpulse' && <MaintenanceBanner providerId=\{provider\} \/>/)
+  assert.doesNotMatch(page, /^\s*<MaintenanceBanner providerId=\{provider\} \/>/m)
+})

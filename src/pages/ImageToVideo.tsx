@@ -5766,7 +5766,10 @@ export default function ImageToVideoPage() {
           })}
         </div>
 
-        <MaintenanceBanner providerId={provider} />
+        {/* CreatePulse sudah dibuka khusus admin (Muse 2.0, kunci server
+            aktif) — flag maintenance lama di DB tidak lagi ditampilkan.
+            Provider lain yang maintenance tetap tampil peringatannya. */}
+        {provider !== 'createpulse' && <MaintenanceBanner providerId={provider} />}
 
         {/* Ringkasan layanan aktif */}
         <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-muted-foreground">
