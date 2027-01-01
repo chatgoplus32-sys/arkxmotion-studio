@@ -821,11 +821,43 @@ export const AMBANG_RING_OUTLINE_WATERMARK = 22
  * Null bila bukti tidak cukup (denominator kecil) — pemanggil memakai
  * gain plan seperti lama.
  */
-export function estimasiGainAdaptifFrameWatermark(
+export interface AnalisisGainRobustWatermark {
+  /** Gain efektif tak-terclamp (negatif = overshoot/diamond gelap). */
+  gain: number
+  /**
+   * Fraksi bobot piksel yang rasionya jauh di atas median (>median+0,25):
+   * struktur terang asli (garis neon lantai) yang melintasi ROI dan
+   * tidak terprediksi interpolasi eksterior. Terukur sintetis 1 Jan
+   * 2027: neon melintasi sparkle 0,23-0,30; rumput/batu/latar terang/
+   * gelap 0,00. Di atas ambang ini metrik sisa/ring/residu rata-rata
+   * salah positif (garis neon itu sendiri terbaca sebagai sisa
+   * sparkle: latar bersih tanpa watermark pun sisa +51) dan langkah
+   * poles (blur residual/inpaint outline/contour) merusak garisnya.
+   */
+  outlierPositif: number
+}
+
+/** Ambang fraksi outlier penanda struktur terang melintasi ROI. */
+export const AMBANG_OUTLIER_STRUKTUR_WATERMARK = 0.1
+
+/**
+ * Analisis gain robust satu frame: rasio per piksel
+ * r = (obs-bg)/(alpha*(255-bg)) terhadap prediksi latar eksterior
+ * H+V, lalu median berbobot d^2 + IRLS trim |r-median|<=0,18.
+ * Regresi LS lama salah baca bila garis neon terang melintasi ROI
+ * (insiden Omni Flash 1 Jan 2027: gain sejati 0,60 terbaca 0,86-0,90
+ * karena kecerahan neon diatribusikan ke alpha sparkle; exact lalu
+ * gagal verifikasi dan jatuh ke blur blob). Piksel neon adalah
+ * outlier positif minoritas, jadi median+trim memulihkan gain sejati
+ * (sintetis: 0,59 vs 0,60; varian gain 0,45/0,85/1,0 terbaca
+ * 0,45/0,84/0,99) tanpa mengubah perilaku latar biasa
+ * (rumput/terang/gelap/batu selisih <=0,03 dari LS lama).
+ */
+export function analisisGainRobustWatermark(
   frame: Uint8Array,
   frameWidth: number,
   plan: FramePlan,
-): number | null {
+): AnalisisGainRobustWatermark | null {
   const { x, y, width: w, height: h, alphaMap } = plan
   if (alphaMap.length !== w * h) return null
   const frameHeight = Math.floor(frame.length / 4 / frameWidth)
@@ -833,8 +865,7 @@ export function estimasiGainAdaptifFrameWatermark(
     const idx = (py * frameWidth + px) * 4
     return (frame[idx] + frame[idx + 1] + frame[idx + 2]) / 3
   }
-  let num = 0
-  let den = 0
+  const rasio: { r: number; bobot: number }[] = []
   for (let py = 0; py < h; py++) {
     const gy = y + py
     if (gy < 0 || gy >= frameHeight) continue
@@ -877,14 +908,102 @@ export function estimasiGainAdaptifFrameWatermark(
       }
       const d = a * (255 - bg)
       if (d < 5) continue
-      num += d * (lum(x + px, gy) - bg)
-      den += d * d
+      rasio.push({ r: (lum(x + px, gy) - bg) / d, bobot: d * d })
     }
   }
-  if (!(den > 1000)) return null
-  const gain = num / den
+  if (rasio.length < 30) return null
+  const totalBobot = rasio.reduce((s, p) => s + p.bobot, 0)
+  if (!(totalBobot > 1000)) return null
+  rasio.sort((p, q) => p.r - q.r)
+  let kumulatif = 0
+  let median = rasio[rasio.length - 1].r
+  for (const p of rasio) {
+    kumulatif += p.bobot
+    if (kumulatif >= totalBobot / 2) { median = p.r; break }
+  }
+  let num = 0
+  let den = 0
+  let bobotOutlier = 0
+  for (const p of rasio) {
+    if (p.r - median > 0.25) bobotOutlier += p.bobot
+    if (Math.abs(p.r - median) > 0.18) continue
+    num += p.bobot * p.r
+    den += p.bobot
+  }
+  const gain = den > 0 ? num / den : median
   if (!Number.isFinite(gain)) return null
-  return Math.max(0.05, Math.min(1.15, gain))
+  return { gain, outlierPositif: bobotOutlier / totalBobot }
+}
+
+export function estimasiGainAdaptifFrameWatermark(
+  frame: Uint8Array,
+  frameWidth: number,
+  plan: FramePlan,
+): number | null {
+  const analisis = analisisGainRobustWatermark(frame, frameWidth, plan)
+  if (!analisis) return null
+  return Math.max(0.05, Math.min(1.15, analisis.gain))
+}
+
+/**
+ * Gain sisa robust pada frame HASIL exact: ~0 = sparkle habis,
+ * positif besar = sparkle tersisa, negatif besar = overshoot.
+ * Terukur sintetis (neon/rumput/terang/gelap/batu): hasil bersih
+ * 0,002-0,023, kurang bersih (gain pakai 65% sejati) 0,24-0,27,
+ * overshoot (140%) -0,18..-0,38 (latar gelap clamp-fill +0,09).
+ * Hanya dipakai sebagai bukti alternatif bila struktur terang
+ * melintasi ROI membuat metrik sisa/ring salah positif; tanpa
+ * struktur gerbang lama tetap satu-satunya penentu.
+ */
+export function skorGainSisaRobustWatermark(
+  frame: Uint8Array,
+  frameWidth: number,
+  plan: FramePlan,
+): AnalisisGainRobustWatermark | null {
+  return analisisGainRobustWatermark(frame, frameWidth, plan)
+}
+
+const alphaLembutCache = new WeakMap<Float32Array, Float32Array>()
+
+/**
+ * Alpha map dilembutkan gauss [1,2,1]: sparkle ter-encode codec
+ * lebih lunak dari alpha katalog yang tajam, reverse dengan map
+ * tajam menyisakan outline diamond gelap tipis di siluet (terlihat
+ * di crop zoom hasil exact garis neon 1 Jan 2027). Di frame
+ * berstruktur terang langkah poles outline dimatikan demi menjaga
+ * garisnya, jadi kelembutan alpha yang menghapus outline-nya:
+ * sintetis MAE ROI lintas blur encode tajam..box5 membaik
+ * 0,58-2,13 (tajam) -> 0,48-1,33 (gauss3), terbaik di blur
+ * encode yang realistis (box3/gauss3: 0,56/0,48).
+ */
+export function alphaMapLembutWatermark(alphaMap: Float32Array, size: number): Float32Array {
+  const cached = alphaLembutCache.get(alphaMap)
+  if (cached) return cached
+  const kernel = [1, 2, 1]
+  const tmp = new Float32Array(alphaMap.length)
+  const out = new Float32Array(alphaMap.length)
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      let j = 0
+      for (let k = -1; k <= 1; k++) {
+        const qx = Math.max(0, Math.min(size - 1, x + k))
+        j += alphaMap[y * size + qx] * kernel[k + 1]
+      }
+      tmp[y * size + x] = j / 4
+    }
+  }
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      let j = 0
+      for (let k = -1; k <= 1; k++) {
+        const qy = Math.max(0, Math.min(size - 1, y + k))
+        j += tmp[qy * size + x] * kernel[k + 1]
+      }
+      out[y * size + x] = j / 4
+    }
+  }
+  alphaLembutCache.set(alphaMap, out)
+  return out
 }
 
 /**
@@ -1011,11 +1130,23 @@ export function daftarKandidatRefineWatermark(
         // menilai jalur yang sama, bukan gain tetap kandidat, supaya
         // biaya memprediksi hasil encode (batch 39: gain tetap selalu
         // gagal di salah satu frame, gain adaptif lolos semua).
-        const gainAdaptif = estimasiGainAdaptifFrameWatermark(salinan, rw, planCrop)
-        if (gainAdaptif !== null) planCrop.alphaGain = gainAdaptif
+        const analisisCrop = analisisGainRobustWatermark(salinan, rw, planCrop)
+        const strukturCrop = !!analisisCrop &&
+          analisisCrop.outlierPositif > AMBANG_OUTLIER_STRUKTUR_WATERMARK
+        if (analisisCrop !== null) {
+          planCrop.alphaGain = Math.max(0.05, Math.min(1.15, analisisCrop.gain))
+        }
+        if (strukturCrop) {
+          planCrop.blurResidual = false
+          planCrop.alphaMap = alphaMapLembutWatermark(planCrop.alphaMap, planCrop.width)
+          const analisisLembut = analisisGainRobustWatermark(salinan, rw, planCrop)
+          if (analisisLembut) {
+            planCrop.alphaGain = Math.max(0.05, Math.min(1.15, analisisLembut.gain))
+          }
+        }
         applyReverseAlphaToFrame(salinan, rw, planCrop)
-        inpaintOutlineSiluetPadaFrame(salinan, rw, planCrop)
-        repairContourPadaFrame(salinan, rw, planCrop)
+        if (!strukturCrop) inpaintOutlineSiluetPadaFrame(salinan, rw, planCrop)
+        if (!strukturCrop) repairContourPadaFrame(salinan, rw, planCrop)
         const sisa = skorTemplatePlanWatermark(salinan, rw, planCrop)
         // Sisa juga dinilai pada geometri terdeteksi awal, persis
         // verifikasi sesudah encode: kandidat lebih besar bisa terlihat
@@ -1073,9 +1204,19 @@ export function daftarKandidatRefineWatermark(
         // deteksi: ukuran terdeteksi adalah geometri katalog nyata,
         // kandidat jauh lebih besar hanya boleh menang bila buktinya
         // jauh lebih baik (kasus 72->76 ring 46 vs 1 tetap menang).
-        biaya = Math.max(
-          biaya, sisa, sisaAwal, -sisaAwal * 0.7, ring, tepiGelap, tepiGelapAwal,
-        )
+        if (strukturCrop) {
+          // Garis neon melintasi ROI: sisa/ring/tepiGelap membaca
+          // garisnya sebagai kegagalan dan justru memenangkan
+          // kandidat overgain yang menggelapkan garis. Biaya dari
+          // gain sisa robust (bersih ~0,02 -> 2,4; sisa sparkle
+          // 0,26 -> 31; overshoot -0,30 -> 36) pada skala yang sama.
+          const gainSisa = skorGainSisaRobustWatermark(salinan, rw, planCrop)
+          biaya = Math.max(biaya, gainSisa ? Math.abs(gainSisa.gain) * 120 : Infinity)
+        } else {
+          biaya = Math.max(
+            biaya, sisa, sisaAwal, -sisaAwal * 0.7, ring, tepiGelap, tepiGelapAwal,
+          )
+        }
       }
       biaya += Math.abs(size - plan.width) * 0.8
       if (Number.isFinite(biaya)) daftar.push({ plan: kandidat, biaya })
@@ -1384,9 +1525,13 @@ async function prosesExact(
           : plan
         if (planFrame) {
           let planPakai = planFrame
+          let strukturTerang = false
           if (contourRepair) {
-            const gainAdaptifMentah = estimasiGainAdaptifFrameWatermark(frame, info.width, planFrame)
-            const gainAdaptif = gainAdaptifMentah === null ? null : Math.min(1.15, gainAdaptifMentah * (planFrame.gainAdaptifSkala ?? 1))
+            const analisis = analisisGainRobustWatermark(frame, info.width, planFrame)
+            strukturTerang = !!analisis && analisis.outlierPositif > AMBANG_OUTLIER_STRUKTUR_WATERMARK
+            const gainAdaptif = analisis === null
+              ? null
+              : Math.min(1.15, Math.max(0.05, analisis.gain) * (planFrame.gainAdaptifSkala ?? 1))
             if (gainAdaptif !== null) {
               // EMA cepat: estimasi frame ini bukti langsung; EMA
               // lambat 0,35 tertinggal saat latar pojok berubah
@@ -1398,9 +1543,27 @@ async function prosesExact(
               planPakai = { ...planFrame, alphaGain: gainBerjalan }
             }
           }
+          // Struktur terang asli melintasi ROI (garis neon lantai):
+          // langkah poles menganggap garis itu residu outline lalu
+          // menghapus/menymearkannya (sintetis MAE ROI reverse-saja
+          // 1,19 -> poles penuh 4,58). Reverse-alpha robust saja
+          // yang bersih di sini; poles tetap jalan di latar biasa.
+          // Alpha dilembutkan supaya outline siluet tidak tersisa.
+          if (strukturTerang) {
+            const planLembut = {
+              ...planPakai, blurResidual: false,
+              alphaMap: alphaMapLembutWatermark(planPakai.alphaMap, planPakai.width),
+            }
+            const analisisLembut = analisisGainRobustWatermark(frame, info.width, planLembut)
+            if (analisisLembut) {
+              planLembut.alphaGain = Math.min(1.15,
+                Math.max(0.05, analisisLembut.gain) * (planFrame.gainAdaptifSkala ?? 1))
+            }
+            planPakai = planLembut
+          }
           applyReverseAlphaToFrame(frame, info.width, planPakai)
-          if (contourRepair) inpaintOutlineSiluetPadaFrame(frame, info.width, planPakai)
-          if (contourRepair) repairContourPadaFrame(frame, info.width, planPakai)
+          if (contourRepair && !strukturTerang) inpaintOutlineSiluetPadaFrame(frame, info.width, planPakai)
+          if (contourRepair && !strukturTerang) repairContourPadaFrame(frame, info.width, planPakai)
         }
         frameIndex++
         if (!encode.stdin.write(frame)) {
@@ -1499,17 +1662,34 @@ async function prosesExactStrip(
           offsetPotongan = frameBytes
         }
         totalPotongan -= frameBytes
-        const gainAdaptifMentah = estimasiGainAdaptifFrameWatermark(frame, rw, planStrip)
-        const gainAdaptif = gainAdaptifMentah === null ? null : Math.min(1.15, gainAdaptifMentah * (planStrip.gainAdaptifSkala ?? 1))
+        const analisis = analisisGainRobustWatermark(frame, rw, planStrip)
+        const strukturTerang = !!analisis && analisis.outlierPositif > AMBANG_OUTLIER_STRUKTUR_WATERMARK
+        const gainAdaptif = analisis === null
+          ? null
+          : Math.min(1.15, Math.max(0.05, analisis.gain) * (planStrip.gainAdaptifSkala ?? 1))
         if (gainAdaptif !== null) {
           gainBerjalan = gainBerjalan === null
             ? gainAdaptif
             : gainAdaptif
         }
-        const planPakai = gainBerjalan === null ? planStrip : { ...planStrip, alphaGain: gainBerjalan }
+        let planPakai = gainBerjalan === null ? planStrip : { ...planStrip, alphaGain: gainBerjalan }
+        // Garis neon melintasi ROI: poles merusak garisnya, reverse
+        // robust + alpha lembut saja (lihat prosesExact).
+        if (strukturTerang) {
+          const planLembut = {
+            ...planPakai, blurResidual: false,
+            alphaMap: alphaMapLembutWatermark(planPakai.alphaMap, planPakai.width),
+          }
+          const analisisLembut = analisisGainRobustWatermark(frame, rw, planLembut)
+          if (analisisLembut) {
+            planLembut.alphaGain = Math.min(1.15,
+              Math.max(0.05, analisisLembut.gain) * (planStrip.gainAdaptifSkala ?? 1))
+          }
+          planPakai = planLembut
+        }
         applyReverseAlphaToFrame(frame, rw, planPakai)
-        inpaintOutlineSiluetPadaFrame(frame, rw, planPakai)
-        repairContourPadaFrame(frame, rw, planPakai)
+        if (!strukturTerang) inpaintOutlineSiluetPadaFrame(frame, rw, planPakai)
+        if (!strukturTerang) repairContourPadaFrame(frame, rw, planPakai)
         if (!encode.stdin.write(frame)) {
           await new Promise<void>((r) => encode.stdin.once('drain', () => r()))
         }
@@ -1888,6 +2068,44 @@ export function regionBlurLebarWatermark(
   return { x, y, width: width - x, height: height - y, feather }
 }
 
+export interface RegionBlurWatermark {
+  x: number
+  y: number
+  width: number
+  height: number
+  feather: number
+  /** Feather keempat sisi (region tidak menempel tepi frame). */
+  featherSemuaSisi?: boolean
+}
+
+/**
+ * Region blur fallback untuk geometri sparkle yang DIKENAL (plan
+ * statis terdeteksi/Omni): hanya area sparkle + margin, feather
+ * semua sisi, sparkle di zona opak. Blur lebar 184x184 sampai tepi
+ * frame menyisakan blob terang samar besar (keluhan pengguna 1 Jan
+ * 2027 sesudah PR #295); inpaint/delogo/harmonik atas area yang sama
+ * terukur lebih buruk di scene garis neon (MAE ROI 19,6-41 vs blur
+ * 36, garis putus/smear), jadi fallback terakhir tetap blur tapi
+ * sekecil yang menutup sparkle. Mode bergerak posisi tak dikenal
+ * tetap blur lebar.
+ */
+export function regionBlurSparkleWatermark(
+  frameWidth: number,
+  frameHeight: number,
+  plan: { x: number; y: number; width: number; height: number },
+): RegionBlurWatermark {
+  const feather = Math.max(12, Math.round(plan.width / 2))
+  const margin = feather + Math.round(plan.width / 3)
+  const x = Math.max(0, plan.x - margin)
+  const y = Math.max(0, plan.y - margin)
+  const x2 = Math.min(frameWidth, plan.x + plan.width + margin)
+  const y2 = Math.min(frameHeight, plan.y + plan.height + margin)
+  return {
+    x, y, width: x2 - x, height: y2 - y, feather,
+    featherSemuaSisi: x2 < frameWidth && y2 < frameHeight,
+  }
+}
+
 /** Fallback seam-area: timpa region katalog kanan-bawah dengan blur. */
 async function prosesBlurRegion(
   inFile: string,
@@ -1895,15 +2113,16 @@ async function prosesBlurRegion(
   info: ProbeInfo,
   normalisasiAudio = false,
   lebar = false,
+  regionOverride?: RegionBlurWatermark,
 ): Promise<void> {
   const cfg = detectWatermarkConfig(info.width, info.height)
   const katalog = calculateWatermarkPosition(info.width, info.height, cfg)
   // Mode bergerak: watermark bisa berada jauh dari posisi katalog karena
   // zoom/pan gambar scene, jadi pojok kanan-bawah ditutup lebih lebar
   // sampai tepi frame — watermark tertutup walau exact gagal total.
-  const pos = lebar
+  const pos: RegionBlurWatermark = regionOverride ?? (lebar
     ? regionBlurLebarWatermark(info.width, info.height, katalog)
-    : { ...katalog, feather: 0 }
+    : { ...katalog, feather: 0 })
   // boxblur=radius:power:chromaRadius:chromaPower — radius harus lebih kecil
   // dari setengah ukuran plane-nya, kalau tidak FFmpeg menolak encode
   // (Invalid argument). Region kecil (mis. 48x48 untuk video 320x568):
@@ -1917,7 +2136,9 @@ async function prosesBlurRegion(
   // keras yang terlihat acak-acakan. Margin regionBlurLebarWatermark
   // memastikan sparkle berada di zona opak, bukan zona feather.
   const featherFilter = pos.feather > 0
-    ? `,format=yuva420p,geq=lum='p(X,Y)':cb='p(X,Y)':cr='p(X,Y)':a='255*min(1\\,min(X\\,Y)/${pos.feather})'`
+    ? pos.featherSemuaSisi
+      ? `,format=yuva420p,geq=lum='p(X,Y)':cb='p(X,Y)':cr='p(X,Y)':a='255*min(1\\,min(min(X\\,Y)\\,min(${pos.width - 1}-X\\,${pos.height - 1}-Y))/${pos.feather})'`
+      : `,format=yuva420p,geq=lum='p(X,Y)':cb='p(X,Y)':cr='p(X,Y)':a='255*min(1\\,min(X\\,Y)/${pos.feather})'`
     : ''
   const filter = `[0:v]split=2[base][src];[src]crop=${pos.width}:${pos.height}:${pos.x}:${pos.y},boxblur=${radius}:1:${chromaRadius}:1${featherFilter}[bl];[base][bl]overlay=${pos.x}:${pos.y}[v]`
   const args = [
@@ -2365,11 +2586,22 @@ async function cleanVideoWatermarkInternal(
             let tepiCepat = 0
             let intiCepat = 0
             let residuKuatCepat = 0
+            let gainSisaMaksCepat = -Infinity
+            let gainSisaMinCepat = Infinity
+            let strukturCepat = false
+            let frameTerbacaCepat = 0
             const frameHasilCepat = await Promise.all(titikSampel.slice(1, 4).map((t) => ambilFrameRgba(outCepat, t, info)))
             for (const rgbaHasil of frameHasilCepat) {
               if (!rgbaHasil) continue
+              frameTerbacaCepat++
               sisaCepat = Math.max(sisaCepat, skorTemplatePlanWatermark(rgbaHasil, info.width, planCepat))
               ringCepat = Math.max(ringCepat, skorOutlineRingPlanWatermark(rgbaHasil, info.width, info.height, planCepat))
+              const gainSisa = skorGainSisaRobustWatermark(rgbaHasil, info.width, planCepat)
+              if (gainSisa) {
+                gainSisaMaksCepat = Math.max(gainSisaMaksCepat, gainSisa.gain)
+                gainSisaMinCepat = Math.min(gainSisaMinCepat, gainSisa.gain)
+                if (gainSisa.outlierPositif > AMBANG_OUTLIER_STRUKTUR_WATERMARK) strukturCepat = true
+              }
               const residu = skorResiduOutlineWatermark(rgbaHasil, info.width, info.height, planCepat)
               tepiCepat = Math.max(tepiCepat, Math.abs(residu.tepi))
               intiCepat = Math.max(intiCepat, Math.abs(residu.inti))
@@ -2387,10 +2619,17 @@ async function cleanVideoWatermarkInternal(
                 if (deltaSum / (planCepat.width * planCepat.height * 3) >= 1.2) residuKuatCepat++
               }
             }
-            const bersihCepat = sisaCepat < AMBANG_SKOR_TEMPLATE_WATERMARK && sisaCepat > -25 &&
+            // Bukti robust khusus struktur terang melintasi ROI
+            // (garis neon): sisa/ring/residu kontur membaca garisnya
+            // sebagai kegagalan, gain sisa robust tidak (bersih
+            // <=0,023, sisa sparkle >=0,24, overshoot <=-0,18).
+            const bersihRobustCepat = strukturCepat && frameTerbacaCepat > 0 &&
+              gainSisaMaksCepat <= 0.1 && gainSisaMinCepat >= -0.15
+            const bersihCepat = bersihRobustCepat ||
+              (sisaCepat < AMBANG_SKOR_TEMPLATE_WATERMARK && sisaCepat > -25 &&
               residuKuatCepat < 2 &&
-              (ringCepat < AMBANG_RING_OUTLINE_WATERMARK || (tepiCepat <= 8 && intiCepat <= 12))
-            console.warn(`[wm-cepat] geometri Omni ${planCepat.width}@(${planCepat.x},${planCepat.y}) skala=${skalaCepat} sisa=${sisaCepat.toFixed(1)} ring=${ringCepat.toFixed(1)} residuTepi=${tepiCepat.toFixed(1)} residuInti=${intiCepat.toFixed(1)} bersih=${bersihCepat}`)
+              (ringCepat < AMBANG_RING_OUTLINE_WATERMARK || (tepiCepat <= 8 && intiCepat <= 12)))
+            console.warn(`[wm-cepat] geometri Omni ${planCepat.width}@(${planCepat.x},${planCepat.y}) skala=${skalaCepat} sisa=${sisaCepat.toFixed(1)} ring=${ringCepat.toFixed(1)} residuTepi=${tepiCepat.toFixed(1)} residuInti=${intiCepat.toFixed(1)} gainSisa=${Number.isFinite(gainSisaMaksCepat) ? gainSisaMaksCepat.toFixed(3) : '?'} struktur=${strukturCepat} bersih=${bersihCepat}`)
             if (bersihCepat) {
               return {
                 buffer: bufferCepat, applied: true, via: 'gemini-exact', terverifikasi: true,
@@ -2696,11 +2935,22 @@ async function cleanVideoWatermarkInternal(
         let residuTepiTerburuk = 0
         let residuIntiTerburuk = 0
         let sampelResiduKuat = 0
+        let gainSisaMaks = -Infinity
+        let gainSisaMin = Infinity
+        let strukturUpaya = false
+        let frameTerbacaUpaya = 0
         const frameHasil = await Promise.all(
           titikSampel.slice(1, 4).map((t) => ambilFrameRgba(outUpaya, t, info)),
         )
         for (const rgbaHasil of frameHasil) {
           if (!rgbaHasil) continue
+          frameTerbacaUpaya++
+          const gainSisaUpaya = skorGainSisaRobustWatermark(rgbaHasil, info.width, planK)
+          if (gainSisaUpaya) {
+            gainSisaMaks = Math.max(gainSisaMaks, gainSisaUpaya.gain)
+            gainSisaMin = Math.min(gainSisaMin, gainSisaUpaya.gain)
+            if (gainSisaUpaya.outlierPositif > AMBANG_OUTLIER_STRUKTUR_WATERMARK) strukturUpaya = true
+          }
           // Sisa dinilai pada plan encode ini + plan terdeteksi awal +
           // katalog: crescent sparkle yang lolos geometri terpilih tetap
           // tertangkap geometri awal/katalog, tanpa menghukum encode
@@ -2747,10 +2997,15 @@ async function cleanVideoWatermarkInternal(
         // tetap ring ketat saja.
         const outlineTerbuktiBersih = ringTerburuk < ambangRing ||
           (info.width <= info.height && residuTepiTerburuk <= 8 && residuIntiTerburuk <= 12)
+        // Bukti robust khusus struktur terang (garis neon) seperti
+        // jalur cepat: metrik rata-rata salah positif pada garisnya.
+        const bersihRobustUpaya = strukturUpaya && frameTerbacaUpaya > 0 &&
+          gainSisaMaks <= 0.1 && gainSisaMin >= -0.15
         const bersihTerbukti = (geometriOmniDikenal || upayaIni.skorLintas >= AMBANG_SKOR_TEMPLATE_WATERMARK) &&
-          skorSisa < AMBANG_SKOR_TEMPLATE_WATERMARK && skorSisa > -25 && !residuKontur &&
-          outlineTerbuktiBersih
-        console.warn(`[wm-verifikasi] upaya ${i + 1} ${planK.width}@(${planK.x},${planK.y}) g=${planK.alphaGain.toFixed(2)} sisa=${Number.isFinite(skorSisa) ? skorSisa.toFixed(1) : '?'} ring=${Number.isFinite(ringTerburuk) ? ringTerburuk.toFixed(1) : '?'} residuTepi=${residuTepiTerburuk.toFixed(1)} residuInti=${residuIntiTerburuk.toFixed(1)} residuKontur=${residuKontur} bersih=${bersihTerbukti}`)
+          (bersihRobustUpaya ||
+            (skorSisa < AMBANG_SKOR_TEMPLATE_WATERMARK && skorSisa > -25 && !residuKontur &&
+            outlineTerbuktiBersih))
+        console.warn(`[wm-verifikasi] upaya ${i + 1} ${planK.width}@(${planK.x},${planK.y}) g=${planK.alphaGain.toFixed(2)} sisa=${Number.isFinite(skorSisa) ? skorSisa.toFixed(1) : '?'} ring=${Number.isFinite(ringTerburuk) ? ringTerburuk.toFixed(1) : '?'} residuTepi=${residuTepiTerburuk.toFixed(1)} residuInti=${residuIntiTerburuk.toFixed(1)} residuKontur=${residuKontur} gainSisa=${Number.isFinite(gainSisaMaks) ? gainSisaMaks.toFixed(3) : '?'} struktur=${strukturUpaya} bersih=${bersihTerbukti}`)
         if (bersihTerbukti) {
           return { buffer, applied: true, via: 'gemini-exact', reason, terverifikasi: true }
         }
@@ -2802,10 +3057,17 @@ async function cleanVideoWatermarkInternal(
       // alih-alih menyerahkan hasil exact setengah jadi.
       if (true) {
         const outBlur = path.join(dir, 'gemini-landscape-blur.mp4')
-        await prosesBlurRegion(inFile, outBlur, info, !!opts?.normalisasiAudio, true)
+        // Geometri sparkle dikenal: blur sekecil area sparkle +
+        // feather semua sisi, bukan kotak lebar sampai tepi frame
+        // yang menyisakan blob besar. Landscape plan terdeteksi
+        // kurang reliabel, jadi tetap blur lebar katalog di sana.
+        const regionFallback = info.width <= info.height
+          ? regionBlurSparkleWatermark(info.width, info.height, planAwalTerdeteksi)
+          : undefined
+        await prosesBlurRegion(inFile, outBlur, info, !!opts?.normalisasiAudio, true, regionFallback)
         const bufferBlur = await fs.promises.readFile(outBlur)
         if (!bufferBlur.length) throw new Error('Hasil blur landscape kosong')
-        const reason = `exact tidak terverifikasi sesudah engine resmi, pojok ditutup blur lebar seperti menu Watermark Remover; upaya terbaik: ${reasonTerbaik}`
+        const reason = `exact tidak terverifikasi sesudah engine resmi, sparkle ditutup blur ${regionFallback ? 'area sparkle' : 'lebar'} seperti menu Watermark Remover; upaya terbaik: ${reasonTerbaik}`
         return {
           buffer: bufferBlur, applied: true, via: 'seam-area', reason,
           terverifikasi: false, peringatan: peringatanWatermarkBelumBersih(reason),
