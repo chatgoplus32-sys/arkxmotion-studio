@@ -16,6 +16,8 @@
 
 /** Biaya satu generate model premium jalur web (Premium Credit upstream). */
 export const PREMIUM_WEB_BIAYA = 1.5
+/** Biaya MiniMax H3 upstream (Premium Credit flat). */
+export const MINIMAX_H3_BIAYA = 0.3
 
 /** Label akun yang dicari bila admin belum mengatur pin (permintaan Citra). */
 export const PREMIUM_ACCOUNT_LABEL_DEFAULT = 'nuallakoko'
@@ -337,6 +339,8 @@ export interface CekAksesPremiumOpts {
   timeoutMs?: number
   /** Lewati cache (endpoint admin). */
   segar?: boolean
+  /** Biaya model ini (MiniMax H3 0,3; default 1,5). */
+  biaya?: number
 }
 
 /**
@@ -350,7 +354,7 @@ export async function cekAksesPremiumAkun(
   opts: CekAksesPremiumOpts,
 ): Promise<PremiumAccessStatus> {
   const now = opts.now ?? Date.now()
-  const kunci = `${akun.id}:${sidikCookie(akun.cookie)}`
+  const kunci = `${akun.id}:${sidikCookie(akun.cookie)}:${opts.biaya ?? PREMIUM_WEB_BIAYA}`
   if (!opts.segar) {
     const simpan = cacheAkses.get(kunci)
     if (simpan) {
@@ -380,7 +384,7 @@ export async function cekAksesPremiumAkun(
       }
     } else {
       const data = await res.json().catch(() => null)
-      status = { ...parsePremiumAccess(data, { now }), httpStatus: res.status }
+      status = { ...parsePremiumAccess(data, { now, biaya: opts.biaya }), httpStatus: res.status }
     }
   } catch (err: any) {
     status = {

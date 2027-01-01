@@ -224,6 +224,8 @@ export const PROVIDER_MODELS: Record<ProviderId, ModelOption[]> = {
     { value: 'nb:sd26f_t2v', label: '✍️ Text to Video 25 dtk — Seedance 2.6 720p Premium (ARKX Nxbot)', cr: 1.5, provider: 'nexabot', apiModel: 'seedance26flash_t2v', upstreamModel: 'seedance26flash' },
     { value: 'nb:sd26f_i2v', label: '🧩 Image to Video 25 dtk (1-2 img) — Seedance 2.6 720p Premium (ARKX Nxbot)', cr: 1.5, provider: 'nexabot', apiModel: 'seedance26flash_i2v', upstreamModel: 'seedance26flash' },
     { value: 'nb:sd26f_r2v', label: '🎬 Reference to Video 25 dtk — Seedance 2.6 720p Premium (ARKX Nxbot)', cr: 1.5, provider: 'nexabot', apiModel: 'seedance26flash_r2v', upstreamModel: 'seedance26flash' },
+    { value: 'nb:minimaxh3_t2v', label: '✍️ Text to Video 5-15 dtk — MiniMax H3 Premium (ARKX Nxbot)', cr: 0.3, provider: 'nexabot', apiModel: 'minimax-h3_t2v', upstreamModel: 'minimax-h3' },
+    { value: 'nb:minimaxh3_i2v', label: '🧩 Image to Video 5-15 dtk (1-9 img) — MiniMax H3 Premium (ARKX Nxbot)', cr: 0.3, provider: 'nexabot', apiModel: 'minimax-h3_i2v', upstreamModel: 'minimax-h3' },
     { value: 'nb:klingmc3', label: '🎭 Motion Control (1 gambar + 1 video) — Kling Motion Control 3.0 Premium (ARKX Nxbot)', cr: 1.5, provider: 'nexabot', apiModel: 'klingmotion3_motion', upstreamModel: 'klingmotion3' },
     // Premium Beta: 54 model x mode dari options resmi, flat Rp1.000.
     ...PREMIUM_BETA_MODELS.flatMap((m) => m.modes.map((mode) => ({
@@ -807,6 +809,16 @@ export const QUALITY_OPTIONS: Record<ProviderId, Record<string, Array<{ value: s
     'nb:sd26f_r2v': [
       { value: '25', label: '25 detik · 720p — Rp2.000 (2 Premium Credit)', mult: 1, duration: 25, cr: 1.5, resolution: '720' },
     ],
+    // MiniMax H3: 5-15 detik x 720p/480p, flat Rp300 (0,3 Premium Credit).
+    ...Object.fromEntries(
+      (['nb:minimaxh3_t2v', 'nb:minimaxh3_i2v'] as const).map((value) => [
+        value,
+        [10, ...Array.from({ length: 11 }, (_, i) => 5 + i).filter((d) => d !== 10)].flatMap((duration) => [
+          { value: `${duration}-720`, label: `${duration} detik · 720p — Rp300 (0,3 Premium Credit)`, mult: 1, duration, cr: 0.3, resolution: '720p' },
+          { value: `${duration}-480`, label: `${duration} detik · 480p — Rp300 (0,3 Premium Credit)`, mult: 1, duration, cr: 0.3, resolution: '480p' },
+        ]),
+      ]),
+    ),
     'nb:klingmc3': [
       { value: '720p', label: '720p — lebih cepat · Rp1.500 (1,5 Premium Credit)', mult: 1, duration: 0, cr: 1.5, resolution: '720p' },
       { value: '1080p', label: '1080p — lebih tajam, proses lebih lama · Rp1.500 (1,5 Premium Credit)', mult: 1, duration: 0, cr: 1.5, resolution: '1080p' },
@@ -949,6 +961,8 @@ export const MODEL_RATIO_RESTRICTIONS: Record<string, string[]> = {
   seedance26flash_t2v: ['16:9', '9:16', '1:1', '4:3'],
   seedance26flash_i2v: ['16:9', '9:16', '1:1', '4:3'],
   seedance26flash_r2v: ['16:9', '9:16', '1:1', '4:3'],
+  'minimax-h3_t2v': ['16:9', '9:16', '1:1', '4:3', '3:4', '21:9'],
+  'minimax-h3_i2v': ['16:9', '9:16', '1:1', '4:3', '3:4', '21:9'],
   // ARKXVids 2.0: 8 rasio Premium Generator, urutan chip upstream.
   nexavids_t2v: ['9:16', '16:9', '1:1', '4:3', '3:4', '21:9', '2:3', '3:2'],
   nexavids_i2v: ['9:16', '16:9', '1:1', '4:3', '3:4', '21:9', '2:3', '3:2'],

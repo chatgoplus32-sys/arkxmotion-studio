@@ -1303,6 +1303,7 @@ export async function submitNexabotPremiumBeta(
   }
   if (params.aspectRatio) body.aspect_ratio = params.aspectRatio
   if (params.resolution) body.resolution = params.resolution
+  if (params.durationSec) body.duration_sec = params.durationSec
   if (params.images?.length) body.images = params.images
   if (params.referenceVideos?.length) body.reference_videos = params.referenceVideos
   if (params.referenceAudios?.length) body.reference_audios = params.referenceAudios
@@ -1356,7 +1357,7 @@ export async function submitNexabotPremiumBeta(
 // /api/premium/generate dengan SESI COOKIE (akun server/member) — API key
 // tidak diterima. Billing member 1,5 Premium Credit = Rp1.500.
 
-export type NexabotPremiumWebModel = 'happywan45' | 'seedance26flash' | 'klingmotion3'
+export type NexabotPremiumWebModel = 'happywan45' | 'seedance26flash' | 'klingmotion3' | 'minimax-h3'
 export type NexabotPremiumWebMode = 't2v' | 'i2v' | 'r2v' | 'motion'
 
 export interface NexabotPremiumWebParams {
@@ -1366,7 +1367,9 @@ export interface NexabotPremiumWebParams {
   /** 16:9 | 9:16 | 1:1 | 4:3 | 3:4 | 21:9 (happywan45/seedance; default 16:9). */
   aspectRatio?: string
   /** Kling Motion Control saja: 720p (default) atau 1080p. */
-  resolution?: '720p' | '1080p'
+  resolution?: '480p' | '720p' | '1080p'
+  /** MiniMax H3 saja: 5-15 detik. */
+  durationSec?: number
   /** Data URI gambar (i2v 1-2; r2v opsional; motion tepat 1 gambar karakter). */
   images?: string[]
   /** Data URI video (r2v opsional; motion tepat 1 video gerakan). */
@@ -1377,12 +1380,14 @@ const PREMIUM_WEB_PROMPT_MAKS: Record<NexabotPremiumWebModel, number> = {
   happywan45: 20000,
   seedance26flash: 30000,
   klingmotion3: 2500,
+  'minimax-h3': 50000,
 }
 
 const PREMIUM_WEB_LABEL: Record<NexabotPremiumWebModel, string> = {
   happywan45: 'HappyWan 45s 480p',
   seedance26flash: 'Seedance 2.6 25s 720p',
   klingmotion3: 'Kling Motion Control 3.0',
+  'minimax-h3': 'MiniMax H3',
 }
 
 /**
@@ -1440,7 +1445,7 @@ export async function submitNexabotPremiumWeb(
         await sleep(delayMs)
         continue
       }
-      if (res.status === 402) throw new Error(jsonErrorMessage(errText) || `Premium Credit ARKX Nxbot tidak cukup atau sudah kedaluwarsa untuk ${label} (perlu 1,5 Premium Credit) — top up di nexabot.id/credits#premium-credit.`)
+      if (res.status === 402) throw new Error(jsonErrorMessage(errText) || `Premium Credit ARKX Nxbot tidak cukup atau sudah kedaluwarsa untuk ${label} (perlu ${params.model === 'minimax-h3' ? '0,3' : '1,5'} Premium Credit) — top up di nexabot.id/credits#premium-credit.`)
       if (res.status === 503) throw new Error(jsonErrorMessage(errText) || `${label} sedang tidak tersedia — coba lagi nanti, saldo tidak terpotong.`)
       throw new Error(jsonErrorMessage(errText) || `ARKX Nxbot ${label} HTTP ${res.status}: ${errText.slice(0, 200)}`)
     }
