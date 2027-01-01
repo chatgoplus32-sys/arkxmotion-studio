@@ -143,7 +143,7 @@ test('member ditolak 403 di rute master-key createpulse', async () => {
   }
 })
 
-test('GET awal: configured:false, source:none; generate admin ditolak (kunci belum diatur)', async () => {
+test('GET awal: configured:false, source:none; generate admin ditolak 503 (CreatePulse ditutup)', async () => {
   const res = await httpreq('GET', '/api/admin/createpulse/master-key', { token: adminToken() })
   assert.equal(res.status, 200)
   assert.equal(res.json.configured, false)
@@ -154,11 +154,11 @@ test('GET awal: configured:false, source:none; generate admin ditolak (kunci bel
     token: adminToken(),
     body: { kind: 'video', model: 'muse-2.0', prompt: 'x', aspect: '9:16', duration: 30 },
   })
-  assert.equal(gen.status, 400)
-  assert.match(String(gen.json.error), /belum diatur/)
+  assert.equal(gen.status, 503)
+  assert.match(String(gen.json.error), /ditutup sementara/)
 })
 
-test('PUT menyimpan kunci → configured:true, nilai tidak bocor; generate memakai kunci dashboard', async () => {
+test('PUT menyimpan kunci → configured:true, nilai tidak bocor; generate tetap 503 ditutup, kunci tersimpan utuh', async () => {
   const res = await httpreq('PUT', '/api/admin/createpulse/master-key', { token: adminToken(), body: { apiKey: DUMMY_KEY } })
   assert.equal(res.status, 200)
   assert.equal(res.json.configured, true)
@@ -173,12 +173,10 @@ test('PUT menyimpan kunci → configured:true, nilai tidak bocor; generate memak
     token: adminToken(),
     body: { kind: 'video', model: 'muse-2.0', prompt: 'x', aspect: '9:16', duration: 30 },
   })
-  assert.equal(gen.status, 200)
-  assert.equal(gen.json.batchId, 'batch-uji')
+  assert.equal(gen.status, 503)
+  assert.match(String(gen.json.error), /ditutup sementara/)
   assert.doesNotMatch(gen.text, new RegExp(DUMMY_KEY))
-  assert.equal(diterima.length, 1)
-  assert.equal(diterima[0].url, '/api/generate')
-  assert.equal(diterima[0].apiKey, DUMMY_KEY, 'relay harus memakai kunci dari app_settings')
+  assert.equal(diterima.length, 0, 'upstream tidak boleh dipanggil saat ditutup; kunci tetap tersimpan')
 })
 
 test('POST check: probe /status dengan X-API-Key; 404 batch = valid', async () => {
@@ -196,7 +194,7 @@ test('POST check: probe /status dengan X-API-Key; 404 batch = valid', async () =
   assert.equal(diterima[0].apiKey, DUMMY_KEY)
 })
 
-test('DELETE menghapus kunci dashboard → configured:false, generate ditolak lagi', async () => {
+test('DELETE menghapus kunci dashboard → configured:false, generate tetap ditolak 503', async () => {
   const res = await httpreq('DELETE', '/api/admin/createpulse/master-key', { token: adminToken() })
   assert.equal(res.status, 200)
   assert.equal(res.json.configured, false)
@@ -209,5 +207,5 @@ test('DELETE menghapus kunci dashboard → configured:false, generate ditolak la
     token: adminToken(),
     body: { kind: 'video', model: 'muse-2.0', prompt: 'x', aspect: '9:16', duration: 30 },
   })
-  assert.equal(gen.status, 400)
+  assert.equal(gen.status, 503)
 })

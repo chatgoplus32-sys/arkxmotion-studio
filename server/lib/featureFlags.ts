@@ -14,3 +14,13 @@
  */
 export const AFFILIATE_AUTOMATION_ENABLED = false
 
+/**
+ * Provider CreatePulse ditutup sementara (1 Jan 2027, keputusan operator).
+ * Saat false, relay generate + deduct menjawab 503 sebelum potong saldo /
+ * panggil upstream, untuk admin dan member. Status/download job lama,
+ * saldo, top-up, refund, dan kunci server tetap utuh. Hidupkan lagi: set
+ * true di sini, CREATEPULSE_ENABLED di src/lib/featureFlags.ts, dan cermin
+ * api/public/createpulse.ts + api/createpulse.ts, lalu deploy.
+ */
+export const CREATEPULSE_ENABLED = false
+

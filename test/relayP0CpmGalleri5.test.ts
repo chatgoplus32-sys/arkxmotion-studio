@@ -171,78 +171,68 @@ test('P0-3 generate tanpa login → 401, upstream tidak dipanggil', async () => 
   assert.equal(calls.length, 0)
 })
 
-test('P0-3 generate member → 403 khusus admin, kunci operator tidak dipakai', async () => {
+test('P0-3 generate member → 503 CreatePulse ditutup, kunci operator tidak dipakai', async () => {
   const r = await post('/api/public/createpulse?action=generate', userToken, { model: 'muse-2.0', prompt: 'x', duration: 10 })
-  assert.equal(r.status, 403)
-  assert.match(String(r.data?.error || ''), /khusus admin/)
+  assert.equal(r.status, 503)
+  assert.match(String(r.data?.error || ''), /ditutup sementara/)
   assert.equal(calls.length, 0, 'upstream tidak boleh dipanggil untuk member')
 })
 
-test('P0-3 generate member dengan tiket pun tetap 403 khusus admin', async () => {
+test('P0-3 generate member dengan tiket pun tetap 503 ditutup', async () => {
   const usageId = buatUsageCP(USER2_ID, 'muse-2.0', 700)
   const r = await post('/api/public/createpulse?action=generate', userToken,
     { model: 'muse-2.0', prompt: 'x', duration: 10 }, { 'X-Provider-Charge': String(usageId) })
-  assert.equal(r.status, 403)
+  assert.equal(r.status, 503)
   assert.equal(calls.length, 0)
 })
 
-test('P0-3 admin generate model lain → ditolak katalog (hanya Muse 2.0)', async () => {
+test('P0-3 admin generate model lain → 503 ditutup sebelum katalog/upstream', async () => {
   const r = await post('/api/public/createpulse?action=generate', adminToken,
     { model: 'model-mahal-lain', prompt: 'x', duration: 10 })
-  assert.equal(r.status, 400)
-  assert.match(String(r.data.error), /katalog/)
+  assert.equal(r.status, 503)
+  assert.match(String(r.data.error), /ditutup sementara/)
   assert.equal(calls.length, 0)
 })
 
-test('P0-3 alur legit admin: deduct Muse 30 detik Rp576 → generate kunci operator', async () => {
+test('P0-3 CreatePulse ditutup: deduct admin 503 saldo utuh, generate 503 upstream tidak dipanggil', async () => {
   const saldoAwal = saldoCP(ADMIN_ID)
   const deduct = await post('/api/createpulse/deduct', adminToken, { model: 'muse-2.0', duration: 30 })
-  assert.equal(deduct.status, 200)
-  assert.equal(deduct.data.deducted, 576)
-  assert.equal(saldoCP(ADMIN_ID), saldoAwal - 576)
-  const usageId = deduct.data.usage_id as number
-  assert.ok(Number.isInteger(usageId) && usageId > 0)
+  assert.equal(deduct.status, 503)
+  assert.match(String(deduct.data?.error || ''), /ditutup sementara/)
+  assert.equal(saldoCP(ADMIN_ID), saldoAwal, 'saldo tidak boleh terpotong saat ditutup')
 
-  enqueue({ ok: true, batchId: 'batch-1', status: 'processing' })
   const r = await post('/api/public/createpulse?action=generate', adminToken,
-    { model: 'muse-2.0', prompt: 'kucing menari', kind: 'video', aspect: '16:9', duration: 30 },
-    { 'X-Provider-Charge': String(usageId) })
-  assert.equal(r.status, 200)
-  assert.equal(r.data.batchId, 'batch-1')
-  assert.equal(calls.length, 1)
-  assert.match(calls[0].url, /createpulse\.online\/api\/generate/)
-  assert.equal(calls[0].headers['X-API-Key'], 'cp-operator-test-key')
-  assert.equal(JSON.parse(calls[0].body).duration, 30)
+    { model: 'muse-2.0', prompt: 'kucing menari', kind: 'video', aspect: '16:9', duration: 30 })
+  assert.equal(r.status, 503)
+  assert.equal(calls.length, 0, 'upstream tidak boleh dipanggil saat ditutup')
 })
 
-test('P0-3 deduct member → 403 khusus admin, saldo utuh', async () => {
+test('P0-3 deduct member → 503 ditutup, saldo utuh', async () => {
   const saldoAwal = saldoCP(USER_ID)
   const deduct = await post('/api/createpulse/deduct', userToken, { model: 'muse-2.0', duration: 10 })
-  assert.equal(deduct.status, 403)
+  assert.equal(deduct.status, 503)
   assert.equal(saldoCP(USER_ID), saldoAwal)
 })
 
-test('P0-3 admin generate Muse 20 detik jalan', async () => {
-  enqueue({ ok: true, batchId: 'batch-2', status: 'processing' })
+test('P0-3 admin generate Muse 20 detik → 503 ditutup', async () => {
   const r = await post('/api/public/createpulse?action=generate', adminToken,
     { model: 'muse-2.0', prompt: 'x', aspect: '9:16', duration: 20 })
-  assert.equal(r.status, 200)
-  assert.equal(JSON.parse(calls[0].body).duration, 20)
-})
-
-test('P0-3 kunci member sendiri (BYO) pun ditolak 403 khusus admin', async () => {
-  const r = await post('/api/public/createpulse?action=generate', userToken,
-    { model: 'muse-2.0', prompt: 'x', duration: 10 }, { 'X-API-Key': 'kunci-member-123' })
-  assert.equal(r.status, 403)
+  assert.equal(r.status, 503)
   assert.equal(calls.length, 0)
 })
 
-test('P0-3 admin generate tanpa tiket (kunci operator, tanpa potongan)', async () => {
-  enqueue({ ok: true, batchId: 'batch-admin', status: 'processing' })
+test('P0-3 kunci member sendiri (BYO) pun ditolak 503 ditutup', async () => {
+  const r = await post('/api/public/createpulse?action=generate', userToken,
+    { model: 'muse-2.0', prompt: 'x', duration: 10 }, { 'X-API-Key': 'kunci-member-123' })
+  assert.equal(r.status, 503)
+  assert.equal(calls.length, 0)
+})
+
+test('P0-3 admin generate tanpa tiket → 503 ditutup, kunci operator tidak dipakai', async () => {
   const r = await post('/api/public/createpulse?action=generate', adminToken,
     { model: 'muse-2.0', prompt: 'x', aspect: '9:16', duration: 10 })
-  assert.equal(r.status, 200)
-  assert.equal(calls[0].headers['X-API-Key'], 'cp-operator-test-key')
+  assert.equal(r.status, 503)
+  assert.equal(calls.length, 0)
 })
 
 test('P0-3 status: tanpa login → 401; login → jalan tanpa tiket', async () => {

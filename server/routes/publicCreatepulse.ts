@@ -9,6 +9,7 @@ import { walletUserIdFor } from '../lib/effectiveWallet.js'
 import { autoRefundUsage } from '../lib/autoRefund.js'
 import { canAccessProviderJob, pesanJobTidakDitemukan, recordProviderJobOwner } from '../lib/providerChargeTicket.js'
 import { validateCreatepulseSubmitParams } from '../../shared/relayParamBinding.js'
+import { CREATEPULSE_ENABLED } from '../lib/featureFlags.js'
 
 // ─── Proxy CreatePulse (jalur Express) ──────────────────────────────────────
 // Semua kebijakan dan pencatatan ada di shared/createpulseUpstream.ts, dipakai
@@ -209,9 +210,15 @@ router.all('/{*path}', (req: Request, res: Response, next: NextFunction) => {
 }, (req: AuthRequest, res: Response) => {
   const userId = req.user?.id
   if (!userId) return res.status(401).json({ error: 'Access token required' })
+  const action = (req.query.action as string) || req.body?.action || 'generate'
+  // CreatePulse ditutup sementara (1 Jan 2027): generate baru ditolak 503
+  // untuk admin+member sebelum potong saldo/panggil upstream. Status dan
+  // download job lama tetap jalan (khusus admin seperti sebelumnya).
+  if (!CREATEPULSE_ENABLED && action === 'generate') {
+    return res.status(503).json({ error: 'Provider CreatePulse sedang ditutup sementara.', code: 'CREATEPULSE_DISABLED' })
+  }
   // Sementara CreatePulse Muse 2.0 khusus admin — member ditolak semua aksi.
   if (!isAdminUser(userId)) return res.status(403).json({ error: 'CreatePulse Muse 2.0 sementara khusus admin.' })
-  const action = (req.query.action as string) || req.body?.action || 'generate'
 
   ;(async () => {
     try {

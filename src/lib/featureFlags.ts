@@ -33,3 +33,13 @@ export const ANIMATION_GENERATOR_ENABLED = false
  */
 export const AFFILIATE_AUTOMATION_ENABLED = false
 
+/**
+ * Provider CreatePulse ditutup sementara (1 Jan 2027, keputusan operator:
+ * baru diluncurkan malah lemot/tidak jelas). Kartu provider hilang dari
+ * Image to Video untuk admin+member dan API relay/deduct menolak generate
+ * baru (cermin flag ini di server/lib/featureFlags.ts + api/). Kode, saldo,
+ * top-up, riwayat, dan kunci server TIDAK dihapus — set true di semua flag
+ * untuk membuka lagi (Muse 2.0 khusus admin seperti sebelumnya).
+ */
+export const CREATEPULSE_ENABLED = false
+

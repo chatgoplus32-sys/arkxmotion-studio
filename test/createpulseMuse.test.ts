@@ -6,10 +6,20 @@ import { getCreatepulseCharge, CREATEPULSE_MUSE_USD, CREATEPULSE_USD_IDR_RATE } 
 
 const baca = (rel: string) => readFileSync(new URL(`../${rel}`, import.meta.url), 'utf8')
 
-test('CreatePulse Muse 2.0 khusus admin di Image to Video, member tidak melihat', () => {
+test('CreatePulse ditutup: kartu hilang admin+member, Muse 2.0 tetap di katalog', () => {
   const page = baca('src/pages/ImageToVideo.tsx')
-  // Kartu provider hanya ditambah untuk role admin.
-  assert.match(page, /i2vProviderIds = \(role\?: string\).*role === 'admin' \? \[\.\.\.I2V_PROVIDER_IDS, 'createpulse'\]/s)
+  // Flag mati di frontend+backend+api (tidak drift) dan kartu hanya
+  // ditambah bila flag hidup DAN role admin — sekarang tidak ada yang melihat.
+  for (const f of ['src/lib/featureFlags.ts', 'server/lib/featureFlags.ts', 'api/public/createpulse.ts', 'api/createpulse.ts']) {
+    assert.match(baca(f), /CREATEPULSE_ENABLED = false/, f)
+  }
+  assert.match(page, /i2vProviderIds = \(role\?: string\).*CREATEPULSE_ENABLED && role === 'admin' \? \[\.\.\.I2V_PROVIDER_IDS, 'createpulse'\]/s)
+  // Relay generate + deduct menolak 503 sebelum upstream/potong saldo;
+  // saldo/top-up/refund/kunci server tidak dihapus.
+  assert.match(baca('server/routes/publicCreatepulse.ts'), /!CREATEPULSE_ENABLED && action === 'generate'[\s\S]*?503[\s\S]*?CREATEPULSE_DISABLED/)
+  assert.match(baca('server/routes/createpulse.ts'), /!CREATEPULSE_ENABLED[\s\S]*?503[\s\S]*?CREATEPULSE_DISABLED/)
+  assert.match(baca('api/public/createpulse.ts'), /CREATEPULSE_DISABLED/)
+  assert.match(baca('api/createpulse.ts'), /CREATEPULSE_DISABLED/)
   assert.doesNotMatch(page, /I2V_PROVIDER_IDS: ProviderId\[\] = \[[^\]]*'createpulse'/)
   const konst = baca('src/pages/image-to-video/constants.ts')
   assert.match(konst, /createpulse: \[\s*\{ value: 'cp:muse-2\.0', label: 'Muse 2\.0'/)
