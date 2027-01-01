@@ -330,9 +330,9 @@ const CREATEPULSE_FIELDS = new Set([
   'kind', 'model', 'prompt', 'aspect', 'duration',
   'init_image_url', 'end_frame_url', 'image_reference_urls',
 ])
-/** Satu-satunya model CreatePulse yang dijual (10 detik, tarif rata). */
-export const CREATEPULSE_SERVER_MODEL = 'dreamina-seedance-2.0'
-export const CREATEPULSE_SERVER_DURATION = 10
+/** Satu-satunya model CreatePulse yang dibuka (admin saja, 10/20/30 detik). */
+export const CREATEPULSE_SERVER_MODEL = 'muse-2.0'
+export const CREATEPULSE_SERVER_DURATIONS = [10, 20, 30] as const
 
 /** Validasi generate CreatePulse berkunci server (model/durasi/aspek katalog). */
 export function validateCreatepulseSubmitParams(raw: unknown): string | null {
@@ -343,10 +343,10 @@ export function validateCreatepulseSubmitParams(raw: unknown): string | null {
     return `Model CreatePulse ${raw.model || '(kosong)'} tidak ada di katalog kunci server.`
   }
   if (raw.kind != null && raw.kind !== 'video') return 'kind CreatePulse hanya video.'
-  if (raw.duration != null && Number(raw.duration) !== CREATEPULSE_SERVER_DURATION) {
-    return `duration CreatePulse kunci server tetap ${CREATEPULSE_SERVER_DURATION} detik.`
+  if (raw.duration != null && !(CREATEPULSE_SERVER_DURATIONS as readonly number[]).includes(Number(raw.duration))) {
+    return 'duration CreatePulse Muse 2.0 hanya 10, 20, atau 30 detik.'
   }
-  if (raw.aspect != null && !['16:9', '9:16', '1:1', '4:3'].includes(String(raw.aspect))) {
+  if (raw.aspect != null && !['16:9', '9:16'].includes(String(raw.aspect))) {
     return `aspect ${raw.aspect} tidak didukung CreatePulse.`
   }
   const refs = jumlahMedia(raw.image_reference_urls)

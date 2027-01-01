@@ -1,7 +1,7 @@
 import { Router, Response } from 'express'
 import db from '../db.js'
 import { authenticateToken, AuthRequest } from '../middleware/auth.js'
-import { CREATEPULSE_MIN_TOPUP } from '../../shared/pricing.js'
+import { CREATEPULSE_MIN_TOPUP, createpulseMusePriceKey, CREATEPULSE_MUSE_DURATIONS } from '../../shared/pricing.js'
 import { providerUnitCharge } from '../lib/providerPricing.js'
 import { logPaymentVerify, nextUniqueCode } from '../lib/qrisPayment.js'
 import { canClientRefund } from '../lib/refundGuard.js'
@@ -92,11 +92,18 @@ router.post('/deduct', authenticateToken, (req: AuthRequest, res: Response) => {
     if (!userId) return res.status(401).json({ error: 'Unauthorized' })
     const walletUserId = walletUserIdFor(userId)
 
-    const { model, batch_id } = req.body
-    // Tarif per model ada di shared/pricing.ts — sama dengan yang dipakai
-    // endpoint publik /api/public/pricing, jadi angka yang ditampilkan ke user
-    // tidak bisa berbeda dari yang benar-benar dipotong di sini.
-    const cost = providerUnitCharge('createpulse', model)
+    // Sementara CreatePulse Muse 2.0 khusus admin — member ditolak.
+    if (req.user?.role !== 'admin') {
+      return res.status(403).json({ error: 'CreatePulse Muse 2.0 sementara khusus admin.' })
+    }
+    const { model, batch_id, duration } = req.body
+    if (model !== 'muse-2.0' || !(CREATEPULSE_MUSE_DURATIONS as readonly number[]).includes(Number(duration ?? 10))) {
+      return res.status(400).json({ error: 'CreatePulse hanya Muse 2.0 durasi 10, 20, atau 30 detik.' })
+    }
+    // Harga sesuai API per durasi (10s $0,011=Rp198 · 20s $0,022=Rp396 ·
+    // 30s $0,032=Rp576 pada kurs Rp18.000/$, bisa dioverride
+    // admin per kunci durasi) — sama dengan yang tampil di UI.
+    const cost = providerUnitCharge('createpulse', createpulseMusePriceKey(Number(duration ?? 10)))
 
     let row = db.prepare('SELECT balance FROM createpulse_balance WHERE user_id = ?').get(walletUserId) as { balance: number } | undefined
     if (!row) {

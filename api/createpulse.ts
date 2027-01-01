@@ -69,10 +69,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     // POST deduct
     if (sub === 'deduct' || url.includes('/deduct')) {
-      const { model, batch_id } = req.body || {}
-      // Tarif per model dari shared/pricing.ts — sumber yang sama dengan endpoint
-      // publik /api/public/pricing, jadi harga tampil == harga yang dipotong.
-      const cost = getCreatepulseCharge(model)
+      if (user.role !== 'admin') return res.status(403).json({ error: 'CreatePulse Muse 2.0 sementara khusus admin.' })
+      const { model, batch_id, duration } = req.body || {}
+      if (model !== 'muse-2.0' || ![10, 20, 30].includes(Number(duration ?? 10))) {
+        return res.status(400).json({ error: 'CreatePulse hanya Muse 2.0 durasi 10, 20, atau 30 detik.' })
+      }
+      const cost = getCreatepulseCharge(model, Number(duration ?? 10))
 
       const balRows = await sql`SELECT balance FROM createpulse_balance WHERE user_id = ${user.id}`
       let balance = balRows.length > 0 ? balRows[0].balance : 0

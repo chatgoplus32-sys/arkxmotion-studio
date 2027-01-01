@@ -75,7 +75,7 @@ export const PROVIDER_MODELS: Record<ProviderId, ModelOption[]> = {
     { value: 'rn:veo-3-fast', label: 'VEO 3.0 Fast (Roboneo)', cr: 100, provider: 'roboneo' },
   ],
   createpulse: [
-    { value: 'cp:dreamina-seedance-2.0', label: 'Seedance 2.0 Fast', cr: 22, provider: 'createpulse', apiModel: 'dreamina-seedance-2.0' },
+    { value: 'cp:muse-2.0', label: 'Muse 2.0', cr: 198, provider: 'createpulse', apiModel: 'muse-2.0' },
   ],
   // MuseAI disembunyikan sementara — katalog model dikosongkan (tipe tetap ada).
   muse: [],
@@ -455,11 +455,13 @@ export const QUALITY_OPTIONS: Record<ProviderId, Record<string, Array<{ value: s
     ],
   },
   createpulse: {
-    'cp:dreamina-seedance-2.0': [
-      { value: '10s', label: '10 detik', mult: 1, duration: 10 },
+    'cp:muse-2.0': [
+      { value: '10s', label: '10 detik · Rp198', mult: 1, duration: 10, cr: 198 },
+      { value: '20s', label: '20 detik · Rp396', mult: 2, duration: 20, cr: 396 },
+      { value: '30s', label: '30 detik · Rp576', mult: 576 / 198, duration: 30, cr: 576 },
     ],
     default: [
-      { value: '10s', label: '10 detik', mult: 1, duration: 10 },
+      { value: '10s', label: '10 detik · Rp198', mult: 1, duration: 10, cr: 198 },
     ],
   },
   weavy: {},
@@ -901,14 +903,23 @@ export const QUALITY_OPTIONS: Record<ProviderId, Record<string, Array<{ value: s
 // lagi — harga efektif dibaca dari /api/public/pricing lewat
 // src/lib/createpulsePricing.ts (bisa diubah admin di System Settings).
 export const CP_PRICES: Record<string, number> = {
-  'dreamina-seedance-2.0': 700,
+  'muse-2.0-10s': 198,
+  'muse-2.0-20s': 396,
+  'muse-2.0-30s': 576,
 }
-export const getCreatepulseCost = (apiModel?: string) => apiModel ? (CP_PRICES[apiModel] ?? 700) : 700
+export const getCreatepulseCost = (apiModel?: string, duration?: number | null) => {
+  if (apiModel === 'muse-2.0') {
+    const d = [10, 20, 30].includes(Number(duration)) ? Number(duration) : 10
+    return CP_PRICES[`muse-2.0-${d}s`]
+  }
+  return apiModel ? (CP_PRICES[apiModel] ?? 198) : 198
+}
 
 export const RATIOS = ['16:9', '9:16', '1:1', '4:3']
 
 /** Model-specific ratio restrictions (empty = use all RATIOS). */
 export const MODEL_RATIO_RESTRICTIONS: Record<string, string[]> = {
+  'cp:muse-2.0': ['9:16', '16:9'], // Muse 2.0 CreatePulse: hanya 16:9/9:16
   kling3_server10: ['9:16', '16:9'],
   kling21pro_server10: ['9:16', '16:9'],
   grok_imagine_s15: ['9:16', '16:9', '1:1', '4:3'],

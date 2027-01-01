@@ -209,6 +209,8 @@ router.all('/{*path}', (req: Request, res: Response, next: NextFunction) => {
 }, (req: AuthRequest, res: Response) => {
   const userId = req.user?.id
   if (!userId) return res.status(401).json({ error: 'Access token required' })
+  // Sementara CreatePulse Muse 2.0 khusus admin — member ditolak semua aksi.
+  if (!isAdminUser(userId)) return res.status(403).json({ error: 'CreatePulse Muse 2.0 sementara khusus admin.' })
   const action = (req.query.action as string) || req.body?.action || 'generate'
 
   ;(async () => {
@@ -218,6 +220,8 @@ router.all('/{*path}', (req: Request, res: Response, next: NextFunction) => {
         const model = typeof body?.model === 'string' ? body.model : ''
         const keyMilikKlien = clientApiKey(req)
 
+        const salahParamAwal = validateCreatepulseSubmitParams(body)
+        if (salahParamAwal) return res.status(400).json({ error: salahParamAwal })
         let usageId: number | null = null
         let apiKey: string
         if (keyMilikKlien) {
@@ -231,12 +235,10 @@ router.all('/{*path}', (req: Request, res: Response, next: NextFunction) => {
           if (!model) {
             return res.status(400).json({ error: 'model wajib diisi untuk generate kunci server' })
           }
-          // Binding tarif rata: hanya model katalog 10 detik yang dijual;
-          // durasi/aspek/field di luar itu ditolak sebelum tiket diklaim.
-          if (!isAdminUser(userId)) {
-            const salahParam = validateCreatepulseSubmitParams(body)
-            if (salahParam) return res.status(400).json({ error: salahParam })
-          }
+          // Hanya Muse 2.0, durasi 10/20/30 detik, rasio 16:9/9:16 —
+          // berlaku juga untuk admin.
+          const salahParam = validateCreatepulseSubmitParams(body)
+          if (salahParam) return res.status(400).json({ error: salahParam })
           if (!isAdminUser(userId)) {
             const header = req.headers['x-provider-charge']
             const mentah = Array.isArray(header) ? header[0] : header

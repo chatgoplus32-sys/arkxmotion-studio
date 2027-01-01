@@ -526,18 +526,33 @@ export function describeNexabotPricing(pricing: NexabotPricing): string {
 
 export const CREATEPULSE_MIN_TOPUP = 10000
 /** Harga untuk model yang tidak punya tarif khusus. */
-export const CREATEPULSE_DEFAULT_PRICE = 700
+export const CREATEPULSE_DEFAULT_PRICE = 198
 /** Tarif khusus per apiModel. Cermin `CP_PRICES` di src/pages/image-to-video/constants.ts. */
-export const CREATEPULSE_MODEL_PRICES: Record<string, number> = {
-  // Varian dasar (tanpa durasi khusus) — daftar ini harus mencakup SEMUA
-  // model yang tampil di UI CreatePulse, supaya admin bisa mengatur semua
-  // model dari System Settings. Keduanya sama dengan harga default (Rp 1.500).
-  'dreamina-seedance-2.0': 700,
+// Muse 2.0 saja, khusus admin di Image to Video. Harga sesuai API saja,
+// tanpa markup: harga upstream resmi CreatePulse (docs + dashboard,
+// terverifikasi 1 Jan 2027): 10s $0,011 · 20s $0,022 · 30s $0,032,
+// dikonversi kurs yang sama dengan harga API provider dollar lain di situs
+// ini (ARKX Studio/UniverseAI: harga API Rupiah = USD × Rp18.000, mis.
+// $0,05 = Rp900, $0,15 = Rp2.700). Hasil: 10s Rp198 · 20s Rp396 ·
+// 30s Rp576. Harga tampil = harga potong saldo; refund mengembalikan
+// persis nominal usage yang terpotong.
+export const CREATEPULSE_USD_IDR_RATE = 18000
+export const CREATEPULSE_MUSE_DURATIONS = [10, 20, 30] as const
+export const CREATEPULSE_MUSE_USD: Record<number, number> = { 10: 0.011, 20: 0.022, 30: 0.032 }
+export const CREATEPULSE_MODEL_PRICES: Record<string, number> = Object.fromEntries(
+  CREATEPULSE_MUSE_DURATIONS.map((d) => [`muse-2.0-${d}s`, Math.round(CREATEPULSE_MUSE_USD[d] * CREATEPULSE_USD_IDR_RATE)]),
+)
+
+/** Kunci harga Muse 2.0 per durasi (durasi tak dikenal jatuh ke 10s). */
+export function createpulseMusePriceKey(duration?: number | null): string {
+  const d = Number(duration)
+  return `muse-2.0-${(CREATEPULSE_MUSE_DURATIONS as readonly number[]).includes(d) ? d : 10}s`
 }
 
-/** Harga satu generate CreatePulse sesuai apiModel (default kalau tidak dikenal). */
-export function getCreatepulseCharge(model?: string): number {
+/** Harga satu generate CreatePulse sesuai model + durasi. */
+export function getCreatepulseCharge(model?: string, duration?: number | null): number {
   if (!model) return CREATEPULSE_DEFAULT_PRICE
+  if (model === 'muse-2.0') return CREATEPULSE_MODEL_PRICES[createpulseMusePriceKey(duration)]
   return CREATEPULSE_MODEL_PRICES[model] ?? CREATEPULSE_DEFAULT_PRICE
 }
 

@@ -167,7 +167,9 @@ export default function CreatePulseTopupPage() {
           </div>
         </div>
         <div className="mt-3 grid grid-cols-2 gap-2 text-[11px] text-muted-foreground">
-          <div>Seedance 2.0 (FAST): <b className="text-foreground">{formatRp(cpModelPrice(cpPricing, 'dreamina-seedance-2.0'))}/generate</b></div>
+          {[10, 20, 30].map((d) => (
+            <div key={d}>Muse 2.0 {d} detik: <b className="text-foreground">{formatRp(cpModelPrice(cpPricing, 'muse-2.0', d))}/generate</b></div>
+          ))}
         </div>
       </div>
 

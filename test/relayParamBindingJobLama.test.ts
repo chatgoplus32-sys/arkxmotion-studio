@@ -101,10 +101,13 @@ test('Seavi: durasi di luar spek model & field mahal ditolak', () => {
 
 test('CreatePulse/Kie/RunningHub/Nexabot: parameter mahal tarif rata ditolak', () => {
   assert.equal(validateCreatepulseSubmitParams({
-    kind: 'video', model: 'dreamina-seedance-2.0', prompt: 'x', aspect: '9:16', duration: 10,
+    kind: 'video', model: 'muse-2.0', prompt: 'x', aspect: '9:16', duration: 10,
+  }), null)
+  assert.equal(validateCreatepulseSubmitParams({
+    model: 'muse-2.0', prompt: 'x', duration: 30,
   }), null)
   assert.match(validateCreatepulseSubmitParams({
-    model: 'dreamina-seedance-2.0', prompt: 'x', duration: 30,
+    model: 'muse-2.0', prompt: 'x', duration: 15,
   })!, /duration/)
   assert.match(validateCreatepulseSubmitParams({ model: 'model-mahal', prompt: 'x', duration: 10 })!, /katalog/)
 

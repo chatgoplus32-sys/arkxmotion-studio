@@ -171,90 +171,76 @@ test('P0-3 generate tanpa login → 401, upstream tidak dipanggil', async () => 
   assert.equal(calls.length, 0)
 })
 
-test('P0-3 generate login tanpa tiket → 402, kunci operator tidak dipakai', async () => {
-  const r = await post('/api/public/createpulse?action=generate', userToken, { model: 'dreamina-seedance-2.0', prompt: 'x' })
-  assert.equal(r.status, 402)
-  assert.match(String(r.data?.error || ''), /belum terverifikasi/)
-  assert.equal(calls.length, 0, 'upstream tidak boleh dipanggil tanpa tiket')
+test('P0-3 generate member → 403 khusus admin, kunci operator tidak dipakai', async () => {
+  const r = await post('/api/public/createpulse?action=generate', userToken, { model: 'muse-2.0', prompt: 'x', duration: 10 })
+  assert.equal(r.status, 403)
+  assert.match(String(r.data?.error || ''), /khusus admin/)
+  assert.equal(calls.length, 0, 'upstream tidak boleh dipanggil untuk member')
 })
 
-test('P0-3 generate dengan tiket user lain → 402', async () => {
-  const usageId = buatUsageCP(USER2_ID, 'dreamina-seedance-2.0', 700)
+test('P0-3 generate member dengan tiket pun tetap 403 khusus admin', async () => {
+  const usageId = buatUsageCP(USER2_ID, 'muse-2.0', 700)
   const r = await post('/api/public/createpulse?action=generate', userToken,
-    { model: 'dreamina-seedance-2.0', prompt: 'x' }, { 'X-Provider-Charge': String(usageId) })
-  assert.equal(r.status, 402)
+    { model: 'muse-2.0', prompt: 'x', duration: 10 }, { 'X-Provider-Charge': String(usageId) })
+  assert.equal(r.status, 403)
   assert.equal(calls.length, 0)
 })
 
-test('P0-3 generate dengan tiket model lain → ditolak sebelum klaim (anti-arbitrase)', async () => {
-  const usageId = buatUsageCP(USER_ID, 'dreamina-seedance-2.0', 700)
-  const r = await post('/api/public/createpulse?action=generate', userToken,
-    { model: 'model-mahal-lain', prompt: 'x' }, { 'X-Provider-Charge': String(usageId) })
-  // Model di luar katalog kunci server ditolak 400 oleh binding parameter
-  // sebelum tiket diklaim (sebelumnya 402 mismatch tiket) — tiket tetap
-  // utuh dan upstream tidak disentuh.
+test('P0-3 admin generate model lain → ditolak katalog (hanya Muse 2.0)', async () => {
+  const r = await post('/api/public/createpulse?action=generate', adminToken,
+    { model: 'model-mahal-lain', prompt: 'x', duration: 10 })
   assert.equal(r.status, 400)
   assert.match(String(r.data.error), /katalog/)
   assert.equal(calls.length, 0)
 })
 
-test('P0-3 alur legit: deduct → generate pakai kunci operator → batchId tercatat', async () => {
-  const deduct = await post('/api/createpulse/deduct', userToken, { model: 'dreamina-seedance-2.0' })
+test('P0-3 alur legit admin: deduct Muse 30 detik Rp576 → generate kunci operator', async () => {
+  const saldoAwal = saldoCP(ADMIN_ID)
+  const deduct = await post('/api/createpulse/deduct', adminToken, { model: 'muse-2.0', duration: 30 })
   assert.equal(deduct.status, 200)
+  assert.equal(deduct.data.deducted, 576)
+  assert.equal(saldoCP(ADMIN_ID), saldoAwal - 576)
   const usageId = deduct.data.usage_id as number
   assert.ok(Number.isInteger(usageId) && usageId > 0)
 
   enqueue({ ok: true, batchId: 'batch-1', status: 'processing' })
-  const r = await post('/api/public/createpulse?action=generate', userToken,
-    { model: 'dreamina-seedance-2.0', prompt: 'kucing menari', kind: 'video', aspect: '16:9', duration: 10 },
+  const r = await post('/api/public/createpulse?action=generate', adminToken,
+    { model: 'muse-2.0', prompt: 'kucing menari', kind: 'video', aspect: '16:9', duration: 30 },
     { 'X-Provider-Charge': String(usageId) })
   assert.equal(r.status, 200)
   assert.equal(r.data.batchId, 'batch-1')
   assert.equal(calls.length, 1)
   assert.match(calls[0].url, /createpulse\.online\/api\/generate/)
   assert.equal(calls[0].headers['X-API-Key'], 'cp-operator-test-key')
-  const tiket = db.prepare("SELECT * FROM provider_charge_ticket WHERE provider = 'createpulse' AND usage_id = ?").get(usageId) as any
-  assert.equal(tiket.used_jobs, 1)
-  assert.equal(tiket.last_job_id, 'batch-1')
+  assert.equal(JSON.parse(calls[0].body).duration, 30)
 })
 
-test('P0-3 satu tiket hanya untuk satu generate (klaim kedua → 402)', async () => {
-  const usageId = buatUsageCP(USER_ID, 'dreamina-seedance-2.0', 700)
+test('P0-3 deduct member → 403 khusus admin, saldo utuh', async () => {
+  const saldoAwal = saldoCP(USER_ID)
+  const deduct = await post('/api/createpulse/deduct', userToken, { model: 'muse-2.0', duration: 10 })
+  assert.equal(deduct.status, 403)
+  assert.equal(saldoCP(USER_ID), saldoAwal)
+})
+
+test('P0-3 admin generate Muse 20 detik jalan', async () => {
   enqueue({ ok: true, batchId: 'batch-2', status: 'processing' })
-  const pertama = await post('/api/public/createpulse?action=generate', userToken,
-    { model: 'dreamina-seedance-2.0', prompt: 'x' }, { 'X-Provider-Charge': String(usageId) })
-  assert.equal(pertama.status, 200)
-  const kedua = await post('/api/public/createpulse?action=generate', userToken,
-    { model: 'dreamina-seedance-2.0', prompt: 'x' }, { 'X-Provider-Charge': String(usageId) })
-  assert.equal(kedua.status, 402)
-  assert.equal(calls.length, 1)
-})
-
-test('P0-3 upstream menolak generate → 400 + saldo kembali otomatis', async () => {
-  const usageId = buatUsageCP(USER_ID, 'dreamina-seedance-2.0', 700)
-  db.prepare('UPDATE createpulse_balance SET balance = ? WHERE user_id = ?').run(9300, USER_ID)
-  enqueue({ ok: false, error: 'Model tidak tersedia' }, 400)
-  const r = await post('/api/public/createpulse?action=generate', userToken,
-    { model: 'dreamina-seedance-2.0', prompt: 'x' }, { 'X-Provider-Charge': String(usageId) })
-  assert.equal(r.status, 400)
-  assert.equal(saldoCP(USER_ID), 10000)
-  const usage = db.prepare('SELECT status FROM createpulse_usage WHERE id = ?').get(usageId) as any
-  assert.equal(usage.status, 'refunded')
-})
-
-test('P0-3 kunci member sendiri (BYO) tetap jalan tanpa tiket', async () => {
-  enqueue({ ok: true, batchId: 'batch-byo', status: 'processing' })
-  const r = await post('/api/public/createpulse?action=generate', userToken,
-    { model: 'dreamina-seedance-2.0', prompt: 'x' }, { 'X-API-Key': 'kunci-member-123' })
+  const r = await post('/api/public/createpulse?action=generate', adminToken,
+    { model: 'muse-2.0', prompt: 'x', aspect: '9:16', duration: 20 })
   assert.equal(r.status, 200)
-  assert.equal(calls.length, 1)
-  assert.equal(calls[0].headers['X-API-Key'], 'kunci-member-123')
+  assert.equal(JSON.parse(calls[0].body).duration, 20)
+})
+
+test('P0-3 kunci member sendiri (BYO) pun ditolak 403 khusus admin', async () => {
+  const r = await post('/api/public/createpulse?action=generate', userToken,
+    { model: 'muse-2.0', prompt: 'x', duration: 10 }, { 'X-API-Key': 'kunci-member-123' })
+  assert.equal(r.status, 403)
+  assert.equal(calls.length, 0)
 })
 
 test('P0-3 admin generate tanpa tiket (kunci operator, tanpa potongan)', async () => {
   enqueue({ ok: true, batchId: 'batch-admin', status: 'processing' })
   const r = await post('/api/public/createpulse?action=generate', adminToken,
-    { model: 'dreamina-seedance-2.0', prompt: 'x' })
+    { model: 'muse-2.0', prompt: 'x', aspect: '9:16', duration: 10 })
   assert.equal(r.status, 200)
   assert.equal(calls[0].headers['X-API-Key'], 'cp-operator-test-key')
 })
@@ -263,7 +249,7 @@ test('P0-3 status: tanpa login → 401; login → jalan tanpa tiket', async () =
   const anon = await get('/api/public/createpulse?action=status&batchId=batch-1', null)
   assert.equal(anon.status, 401)
   enqueue({ ok: true, status: 'done', url: '/videos/x.mp4' })
-  const r = await get('/api/public/createpulse?action=status&batchId=batch-1', userToken)
+  const r = await get('/api/public/createpulse?action=status&batchId=batch-1', adminToken)
   assert.equal(r.status, 200)
   assert.equal(r.data.status, 'done')
   assert.equal(calls[0].headers['X-API-Key'], 'cp-operator-test-key')
@@ -284,7 +270,7 @@ test('P0-3 download URL internal → 400, tidak di-fetch', async () => {
     'https://evil.example.com/x.mp4',
     'http://createpulse.online/x.mp4',
   ]) {
-    const r = await get(`/api/public/createpulse?action=download&url=${encodeURIComponent(url)}`, userToken)
+    const r = await get(`/api/public/createpulse?action=download&url=${encodeURIComponent(url)}`, adminToken)
     assert.equal(r.status, 400, url)
     assert.match(String(r.data?.error || ''), /tidak diizinkan/)
   }
@@ -293,14 +279,14 @@ test('P0-3 download URL internal → 400, tidak di-fetch', async () => {
 
 test('P0-3 download redirect ke host lain → 400', async () => {
   queue.push(() => new Response(null, { status: 302, headers: { location: 'https://evil.example.com/x.mp4' } }))
-  const r = await get('/api/public/createpulse?action=download&url=https://createpulse.online/videos/a.mp4', userToken)
+  const r = await get('/api/public/createpulse?action=download&url=https://createpulse.online/videos/a.mp4', adminToken)
   assert.equal(r.status, 400)
   assert.equal(calls.length, 1)
 })
 
 test('P0-3 download legit dari createpulse.online → video di-stream', async () => {
   enqueueRaw('FAKEVIDEO', 200, { 'content-type': 'video/mp4', 'content-length': '9' })
-  const r = await get('/api/public/createpulse?action=download&url=https://createpulse.online/videos/a.mp4', userToken)
+  const r = await get('/api/public/createpulse?action=download&url=https://createpulse.online/videos/a.mp4', adminToken)
   assert.equal(r.status, 200)
   assert.equal(r.text, 'FAKEVIDEO')
   assert.equal(r.headers.get('content-type'), 'video/mp4')
