@@ -143,7 +143,7 @@ const PROVIDER_LIST = [
   { key: 'posbot', label: 'ARKX PSbot', desc: 'ARKX PSbot Developer API v1 — 120+ model AI: gambar, video T2V/I2V/R2V, motion control, lipsync, TTS & musik. Saldo Rupiah dipotong per generate, job gagal direfund 100% otomatis.' },
   { key: 'weavy', label: 'Weavy', desc: 'AI video generation platform (Kling, Sora, dan lainnya) — paste JWT token atau API key Weavy.' },
   { key: 'omni', label: 'Omni (Google Gemini)', desc: 'Omni (omni-1.2-flash) via freebeat.ai — generate video 15 detik dari teks. Kredit dipotong langsung di akun freebeat.' },
-  { key: 'dirghi', label: 'ARKX Drghi', desc: 'Kling Motion Control, Grok, Wan 3.0, Wan Ref, dan MiniMax H3 — hanya model Ready. API key diatur admin; member top up saldo Rupiah.' },
+  { key: 'dirghi', label: 'ARKX Drghi', desc: 'Dirghi Motion Ultra HD, Motion Control HD+, dan Wan 3.0 Ref — hanya model Ready. API key diatur admin; member top up saldo Rupiah.' },
   { key: 'universeai', label: 'ARKX Studio', desc: 'Seedance 2.5, Wan 3.0, Kling 4, OmniFlash 1.2 & MuseAI via api.universeai.id — API key diatur admin; member top up saldo Rupiah per combo durasi/resolusi.' },
   { key: 'kie', label: 'Kie AI', desc: 'Kling 3.0 & 2.6 Motion Control via api.kie.ai — top up saldo Kie AI lalu generate pakai token master dari pool operator, atau pakai API key milik member (tagihan mengikuti akun Kie AI).' },
 ] as const

@@ -12,7 +12,6 @@ const router = Router()
 const DIRGHI_UPSTREAM = (process.env.DIRGHI_BASE || 'https://dirghi-studio.web.id').replace(/\/+$/, '')
 
 const MOTION_MODELS = new Set(['dirghi_motion', 'dirghi_motion_v2', 'kling_mc_hd_1080p'])
-const MINIMAX_MODES = new Set(['free_creation', 'subject', 'first_last', 'video_edit', 'multi_ref'])
 const ALLOWED_FIELDS = new Set([
   'model', 'mode', 'image_url', 'image_urls', 'video_url', 'audio_url', 'prompt', 'end_image_url',
   'aspect_ratio', 'resolution', 'video_quality', 'duration', 'multi_image_urls', 'multi_video_urls',
@@ -46,7 +45,7 @@ export function validateDirghiPayload(raw: unknown): { ok: true; payload: Record
   }
   const payload: Record<string, unknown> = { model }
   const prompt = typeof body.prompt === 'string' ? body.prompt.trim() : ''
-  const promptMax = model.startsWith('wan_') ? 10000 : model.startsWith('minimax_') ? 5000 : 2500
+  const promptMax = model.startsWith('wan_') ? 10000 : 2500
   if (prompt.length > promptMax) return { ok: false, error: `Prompt maksimal ${promptMax} karakter` }
   if (prompt) payload.prompt = prompt
 
@@ -67,16 +66,17 @@ export function validateDirghiPayload(raw: unknown): { ok: true; payload: Record
   if (imageUrl != null && imageUrl !== '' && !isHttpUrl(imageUrl)) return { ok: false, error: 'image_url tidak valid' }
   if (videoUrl != null && videoUrl !== '' && !isHttpUrl(videoUrl)) return { ok: false, error: 'video_url tidak valid' }
   if (audioUrl != null && audioUrl !== '' && !isHttpUrl(audioUrl)) return { ok: false, error: 'audio_url tidak valid' }
-  if (model !== 'lipsync_v2' && audioUrl) return { ok: false, error: 'audio_url hanya untuk LipSync v2' }
+  if (audioUrl) return { ok: false, error: 'audio_url tidak didukung model ARKX Drghi yang tersedia' }
   if (endImageUrl != null && endImageUrl !== '' && !isHttpUrl(endImageUrl)) return { ok: false, error: 'end_image_url tidak valid' }
 
-  const isMinimax = model.startsWith('minimax_h3_')
-  if (!isMinimax && body.mode != null) return { ok: false, error: 'mode hanya untuk MiniMax H3' }
-  if (!isMinimax && (body.resolution != null || body.video_quality != null || body.duration != null)) {
-    return { ok: false, error: 'resolution/duration hanya untuk MiniMax H3' }
+  // MiniMax H3/LipSync v2/Kling 4.0 R2V disembunyikan 1 Jan 2027
+  // (offline/hilang di portal); field khasnya ditolak di sini, modelnya
+  // sendiri sudah ditolak gerbang Ready di atas sebelum saldo terpotong.
+  if (body.mode != null || body.resolution != null || body.video_quality != null || body.duration != null) {
+    return { ok: false, error: 'mode/resolution/duration tidak didukung model ARKX Drghi yang tersedia' }
   }
-  if (!isMinimax && (multiImages.length || multiVideos.length)) {
-    return { ok: false, error: 'multi_image_urls/multi_video_urls hanya untuk MiniMax H3 multi_ref' }
+  if (multiImages.length || multiVideos.length) {
+    return { ok: false, error: 'multi_image_urls/multi_video_urls tidak didukung model ARKX Drghi yang tersedia' }
   }
 
   if (MOTION_MODELS.has(model)) {
@@ -87,61 +87,13 @@ export function validateDirghiPayload(raw: unknown): { ok: true; payload: Record
     return { ok: true, payload }
   }
 
-  if (model === 'lipsync_v2') {
-    if (!isHttpUrl(imageUrl) || !isHttpUrl(audioUrl)) return { ok: false, error: 'LipSync v2 membutuhkan foto wajah dan audio (maks 30 detik)' }
-    if (imageUrls.length || videoUrl || endImageUrl) return { ok: false, error: 'LipSync v2 hanya menerima satu foto dan satu audio' }
-    payload.image_url = imageUrl
-    payload.audio_url = audioUrl
-    return { ok: true, payload }
-  }
-
-  if (model === 'wan_3.0_ref' || model === 'kling_4.0_r2v') {
-    const nama = model === 'wan_3.0_ref' ? 'Wan 3.0 Ref' : 'Kling 4.0 R2V'
+  if (model === 'wan_3.0_ref') {
     const images = imageUrls.length ? imageUrls : isHttpUrl(imageUrl) ? [imageUrl] : []
-    if (images.length < 1 || images.length > 6) return { ok: false, error: `${nama} membutuhkan 1-6 foto referensi` }
-    if (!isHttpUrl(videoUrl)) return { ok: false, error: `${nama} membutuhkan video referensi` }
-    if (endImageUrl) return { ok: false, error: `${nama} tidak menerima end_image_url` }
+    if (images.length < 1 || images.length > 6) return { ok: false, error: 'Wan 3.0 Ref membutuhkan 1-6 foto referensi' }
+    if (!isHttpUrl(videoUrl)) return { ok: false, error: 'Wan 3.0 Ref membutuhkan video referensi' }
+    if (endImageUrl) return { ok: false, error: 'Wan 3.0 Ref tidak menerima end_image_url' }
     payload.image_urls = images
     payload.video_url = videoUrl
-    return { ok: true, payload }
-  }
-
-  if (isMinimax) {
-    const mode = String(body.mode || 'free_creation')
-    if (!MINIMAX_MODES.has(mode)) return { ok: false, error: 'Mode MiniMax H3 tidak valid' }
-    const resolution = String(body.resolution || body.video_quality || model.replace('minimax_h3_', ''))
-    const expectedResolution = model.replace('minimax_h3_', '')
-    if (resolution !== expectedResolution) return { ok: false, error: `Model ${model} hanya menerima resolution ${expectedResolution}` }
-    const duration = Number(body.duration ?? 15)
-    if (![5, 10, 15].includes(duration)) return { ok: false, error: 'duration MiniMax H3 harus 5, 10, atau 15' }
-    payload.mode = mode
-    payload.resolution = resolution
-    payload.duration = String(duration)
-
-    const images = imageUrls.length ? imageUrls : isHttpUrl(imageUrl) ? [imageUrl] : []
-    if (mode === 'free_creation') {
-      if (images.length > 1 || videoUrl || multiImages.length || multiVideos.length) return { ok: false, error: 'MiniMax free_creation menerima maksimal 1 foto dan tanpa video' }
-      if (images[0]) payload.image_url = images[0]
-    } else if (mode === 'subject') {
-      if (images.length !== 1 || videoUrl || multiImages.length || multiVideos.length) return { ok: false, error: 'MiniMax subject membutuhkan tepat 1 foto dan tanpa video' }
-      payload.image_url = images[0]
-    } else if (mode === 'first_last') {
-      const frames = imageUrls.length ? imageUrls : [imageUrl, endImageUrl].filter(isHttpUrl)
-      if (frames.length !== 2 || videoUrl || multiImages.length || multiVideos.length) return { ok: false, error: 'MiniMax first_last membutuhkan tepat 2 foto dan tanpa video' }
-      payload.image_url = frames[0]
-      payload.end_image_url = frames[1]
-    } else if (mode === 'video_edit') {
-      if (!isHttpUrl(videoUrl) || images.length > 1 || multiImages.length || multiVideos.length) return { ok: false, error: 'MiniMax video_edit membutuhkan 1 video dan maksimal 1 foto' }
-      payload.video_url = videoUrl
-      if (images[0]) payload.image_url = images[0]
-    } else {
-      if (images.length || videoUrl || endImageUrl) return { ok: false, error: 'MiniMax multi_ref memakai multi_image_urls/multi_video_urls' }
-      if (multiImages.length > 9 || multiVideos.length > 3) return { ok: false, error: 'MiniMax multi_ref maksimal 9 foto dan 3 video' }
-      if (!multiImages.length && !multiVideos.length && !prompt) return { ok: false, error: 'MiniMax multi_ref membutuhkan prompt atau media referensi' }
-      if (multiImages.length) payload.multi_image_urls = multiImages
-      if (multiVideos.length) payload.multi_video_urls = multiVideos
-    }
-    if (mode !== 'first_last' && endImageUrl) return { ok: false, error: 'end_image_url hanya untuk MiniMax first_last' }
     return { ok: true, payload }
   }
 
