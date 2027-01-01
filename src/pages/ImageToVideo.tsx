@@ -5356,7 +5356,10 @@ export default function ImageToVideoPage() {
         if (provider === 'seavi' && seaviChargeRef.current && authToken && !isGenerationStopped(ephemeralTaskId)) {
           const batch = seaviChargeRef.current
           seaviChargeRef.current = null
-          const refunded = await refundSeaviWallet(authToken, { batch_id: batch })
+          const refunded = await refundSeaviWallet(authToken, {
+            batch_id: batch,
+            onLog: (msg, level) => addLog(msg, level as any, 'seavi'),
+          })
           if (refunded != null) {
             addLog(`💸 Token ARKX SV labs dikembalikan ✓ sisa ${refunded} token`, 'warn', 'seavi')
             setSeaviTokens(refunded)

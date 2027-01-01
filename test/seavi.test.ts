@@ -472,3 +472,63 @@ test('generateSeaviImage: poll image completed → URL string', async () => {
     globalThis.fetch = real
   }
 })
+
+// ── Polling tahan putus jaringan (kasus member 1 Jan 2027) ──────────────────
+// Job sudah dibuat upstream, lalu koneksi browser member putus sesaat saat
+// polling ("Failed to fetch"). Itu bukan kegagalan job: polling harus
+// mencoba lagi sampai completed, bukan langsung gagal total.
+
+test('poll: beberapa network error lalu completed → tetap berhasil + log peringatan', async () => {
+  let n = 0
+  const logs: string[] = []
+  const real = globalThis.fetch
+  globalThis.fetch = (async () => {
+    n++
+    if (n <= 3) throw new TypeError('Failed to fetch')
+    if (n === 4) {
+      return new Response(JSON.stringify({ id: 'r-net', status: 'processing', progress: 60 }), { status: 200 })
+    }
+    return new Response(JSON.stringify({
+      id: 'r-net', status: 'completed', progress: 100,
+      result: { url: 'https://cdn.seavilabs.site/net.mp4', format: 'mp4' },
+    }), { status: 200 })
+  }) as typeof fetch
+  try {
+    const out = await pollSeaviStatus('sea-key', 'r-net', {
+      pollIntervalMs: 1,
+      onLog: (msg) => logs.push(msg),
+    })
+    assert.equal(out.url, 'https://cdn.seavilabs.site/net.mp4')
+    assert.equal(n, 5)
+    assert.equal(logs.filter((l) => /koneksi putus/.test(l)).length, 3)
+  } finally {
+    globalThis.fetch = real
+  }
+})
+
+test('generateSeaviImage: network error saat polling image lalu completed → URL', async () => {
+  let n = 0
+  const logs: string[] = []
+  const real = globalThis.fetch
+  globalThis.fetch = (async () => {
+    n++
+    if (n === 1) return new Response(JSON.stringify({ id: 'img-net', status: 'queued' }), { status: 202 })
+    if (n <= 3) throw new TypeError('Failed to fetch')
+    return new Response(JSON.stringify({
+      id: 'img-net', status: 'completed', progress: 100,
+      result: { url: 'https://cdn.seavilabs.site/net.png', format: 'png' },
+    }), { status: 200 })
+  }) as typeof fetch
+  try {
+    const url = await generateSeaviImage(
+      'sea-key',
+      { model: 'gpt_image_2_server15', input: {}, params: { prompt: 'x' } },
+      null,
+      { pollIntervalMs: 1, onLog: (msg) => logs.push(msg) },
+    )
+    assert.equal(url, 'https://cdn.seavilabs.site/net.png')
+    assert.equal(logs.filter((l) => /koneksi putus/.test(l)).length, 2)
+  } finally {
+    globalThis.fetch = real
+  }
+})

@@ -1530,7 +1530,10 @@ export default function MotionPage() {
                 setProgress(Math.round((okCount / prepared.length) * 100))
               } catch (slotErr: any) {
                 if (batchId && authToken) {
-                  const refunded = await refundSeaviWallet(authToken, { batch_id: batchId })
+                  const refunded = await refundSeaviWallet(authToken, {
+                    batch_id: batchId,
+                    onLog: (msg, level) => addLog(`#${n} ${msg}`, level as any),
+                  })
                   if (refunded != null) {
                     setSeaviTokens(refunded)
                     addLog(`💸 #${n} token dikembalikan ✓ sisa ${refunded}`, 'warn')
