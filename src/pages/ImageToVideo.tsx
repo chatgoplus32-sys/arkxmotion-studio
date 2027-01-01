@@ -68,7 +68,7 @@ import {
   mullerUxRatioHint, mullerUxRatioLabel, mullerUxValidate, type MullerFilterId,
 } from '@/lib/mullerUx'
 import { useCreatepulsePricing, cpModelPrice } from '@/lib/createpulsePricing'
-import { isServerKey } from '@/lib/providerServerKey'
+import { isServerKey, SERVER_KEY } from '@/lib/providerServerKey'
 import { useProviderPricing, overrideFor, isUniverseAiComboDisabledClient, universeAiEffectivePrice } from '@/lib/effectivePricing'
 import { formatRp } from '@/lib/payment'
 import { useRunninghubPricing, rhModelPrice } from '@/lib/runninghubPricing'
@@ -226,6 +226,9 @@ export default function ImageToVideoPage() {
   const [mullerCatalogStatus, setMullerCatalogStatus] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle')
   const [mullerCatalogTick, setMullerCatalogTick] = useState(0)
   const mullerChargeRef = useRef<number | null>(null)
+  // CreatePulse: submit benar-benar terkirim ke relay/upstream. Penentu
+  // pesan "credit mungkin terpotong" — gagal sebelum submit tidak menampilkannya.
+  const cpSubmitTerkirimRef = useRef(false)
   const dirghiChargeRef = useRef<string | null>(null)
   const dirghiChargeIdRef = useRef<number | null>(null)
   const dirghiRecoveryRef = useRef<{ taskId: string; run: () => Promise<void>; fail: (error: Error) => Promise<void> } | null>(null)
@@ -2294,6 +2297,7 @@ export default function ImageToVideoPage() {
       if (chargeUsageId != null) submitHeaders['X-Provider-Charge'] = String(chargeUsageId)
       if (apiKey && !isServerKey(apiKey)) submitHeaders['X-API-Key'] = apiKey
 
+      cpSubmitTerkirimRef.current = true
       const submitRes = await fetch(`${CREATEPULSE_API}?action=generate`, {
         method: 'POST',
         headers: submitHeaders,
@@ -2741,35 +2745,18 @@ export default function ImageToVideoPage() {
     try {
       throwIfGenerationStopped(ephemeralTaskId)
       if (provider === 'createpulse') {
-        const rotation = await withTokenRotation<string>(
-          'createpulse',
-          async (apiKey, keyInfo) => {
-            addLog(`Trying key: ${keyInfo.name || keyInfo.id}`)
-            return await generateWithCreatePulse(apiKey)
-          },
-          {
-            onKeySwitch: (from, to, attempt) => {
-              addLog(`🔄 Token invalid! Switching key #${attempt}: "${from.name}" → "${to.name}"`, 'warn')
-            },
-            onError: (err, key) => {
-              if (detectTokenError('createpulse', err)) {
-                addLog(`Key "${key.name}" is invalid: ${err.message}`, 'warn')
-              }
-            },
-          }
-        )
-        if (rotation.ok && rotation.result) {
-          setResults((prev) => [rotation.result!, ...prev])
-          saveGalleryItem(rotation.result!)
-          successRef.current = true
-          setStatus((s) => ({ ...s, pct: 100, text: '✅ Selesai!' }))
-          notifyGenerationComplete(currentModel?.label || model, PROVIDER_CONFIGS[provider].name)
-          if (rotation.triedKeys > 1) {
-            addLog(`✅ Used key: ${rotation.usedKey?.name} (after ${rotation.triedKeys} keys tried)`, 'success')
-          }
-        } else {
-          throw new Error(rotation.error || 'Generation failed')
-        }
+        cpSubmitTerkirimRef.current = false
+        // CreatePulse khusus admin memakai kunci server yang ditanam di
+        // System Settings — relay menyuntikkannya, kunci tidak ke browser.
+        // Jangan lewat rotasi kunci pribadi: admin tanpa kunci pribadi dulu
+        // berhenti "No API keys for createpulse" sebelum submit.
+        addLog('🔑 Memakai kunci server CreatePulse (System Settings)', 'info', 'createpulse')
+        const hasilCp = await generateWithCreatePulse(SERVER_KEY)
+        setResults((prev) => [hasilCp, ...prev])
+        saveGalleryItem(hasilCp)
+        successRef.current = true
+        setStatus((s) => ({ ...s, pct: 100, text: '✅ Selesai!' }))
+        notifyGenerationComplete(currentModel?.label || model, PROVIDER_CONFIGS[provider].name)
        } else if (provider === 'roboneo') {
          if (!imgFile) {
            addLog('❌ Roboneo membutuhkan gambar input', 'error', 'roboneo')
@@ -5364,7 +5351,7 @@ export default function ImageToVideoPage() {
        addLog(`❌ Error: ${keterangan}`, 'error', provider)
        addToast(`Video belum berhasil dibuat — ${keterangan}. Coba lagi, atau hubungi admin bila terus berulang.`, 'error')
        if (logId) logGenerationFailed(logId, keterangan, Date.now() - startTime)
-       if (['roboneo', 'framia', 'createpulse'].includes(provider)) {
+       if (['roboneo', 'framia'].includes(provider) || (provider === 'createpulse' && cpSubmitTerkirimRef.current)) {
          addLog('⚠️ Credit mungkin sudah terpotong oleh server provider. Hubungi provider untuk refund jika gagal.', 'warn', provider)
        }
        setStatus((s) => ({ ...s, pct: 100, text: `❌ Error: ${keterangan}` }))
