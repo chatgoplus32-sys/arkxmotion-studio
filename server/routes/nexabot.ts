@@ -4632,8 +4632,11 @@ router.post('/premium-web', async (req: Request, res: Response) => {
     if (!spec.resolusiPilihan.includes(resolution)) {
       return res.status(400).json({ ok: false, error: `Resolusi ${spec.label} harus ${spec.resolusiPilihan.join(' atau ')}.` })
     }
-    duration = Math.round(Number(body.duration_sec ?? body.duration ?? 10))
-    if (!Number.isFinite(duration) || duration < (spec.durasiMin ?? 5) || duration > (spec.durasiMaks ?? 15)) {
+    // Tanpa default diam-diam: durasi pilihan user wajib terkirim persis.
+    // Default 10 di sini pernah menutupi field yang hilang dari klien,
+    // sehingga pilihan 15 detik menghasilkan video 10 detik.
+    duration = Number(body.duration_sec ?? body.duration)
+    if (!Number.isInteger(duration) || duration < (spec.durasiMin ?? 5) || duration > (spec.durasiMaks ?? 15)) {
       return res.status(400).json({ ok: false, error: `Durasi ${spec.label} harus ${spec.durasiMin}-${spec.durasiMaks} detik.` })
     }
   }

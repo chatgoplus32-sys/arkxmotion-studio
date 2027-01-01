@@ -19,6 +19,7 @@ import { NB_MEDIA_RULES, nbValidateMedia } from '../src/lib/nexabotMediaRules.ts
 import { PROVIDER_MODELS, QUALITY_OPTIONS, MODEL_RATIO_RESTRICTIONS } from '../src/pages/image-to-video/constants.ts'
 import { premiumWebUpstreamBody } from '../server/lib/nexabotPremiumWebBody.ts'
 import { parsePremiumAccess } from '../server/lib/nexabotPremiumWebAccess.ts'
+import { nexabotPremiumWebRequestBody } from '../src/lib/nexabot.ts'
 
 test('MiniMax H3: tarif Rp300, premium-web, unit lot 0, tidak gratis paket', () => {
   for (const model of ['minimax-h3_t2v', 'minimax-h3_i2v']) {
@@ -74,6 +75,39 @@ test('MiniMax H3 body upstream: model minimax-h3, duration + resolution angka + 
     use_unlimited: true,
     model: 'minimax-h3',
   })
+})
+
+test('MiniMax H3 durasi pilihan terkirim persis, tanpa default 10 diam-diam', () => {
+  // Regresi live 1 Jan 2027: UI/log menulis 15 detik dan hasil jadi
+  // 10 detik karena durationSec tidak dimasukkan ke body relay.
+  for (const durationSec of [5, 10, 15]) {
+    const body = nexabotPremiumWebRequestBody({
+      model: 'minimax-h3', mode: 'i2v', prompt: 'Affiliates produk',
+      aspectRatio: '9:16', resolution: '720p', durationSec,
+      images: ['data:image/png;base64,AAA'],
+    })
+    assert.equal(body.duration_sec, durationSec)
+    assert.equal(
+      premiumWebUpstreamBody({
+        model: 'minimax-h3', mode: 'i2v', prompt: body.prompt,
+        media: body.images, aspectRatio: body.aspect_ratio,
+        resolution: body.resolution, duration: body.duration_sec,
+      }).duration,
+      durationSec,
+    )
+  }
+  for (const durationSec of [undefined, 4, 16, 15.5]) {
+    assert.throws(
+      () => nexabotPremiumWebRequestBody({
+        model: 'minimax-h3', mode: 't2v', prompt: 'x', durationSec,
+      }),
+      /durasi harus bilangan bulat 5-15 detik/,
+    )
+  }
+  const route = readFileSync(new URL('../server/routes/nexabot.ts', import.meta.url), 'utf8')
+  const premiumRoute = route.slice(route.indexOf("router.post('/premium-web'"))
+  assert.ok(!premiumRoute.includes('body.duration_sec ?? body.duration ?? 10'),
+    'server premium-web tidak boleh menimpa durasi hilang dengan default 10')
 })
 
 test('MiniMax H3 akses premium: saldo 0,3 cukup untuk biaya 0,3, tidak untuk 1,5', () => {
