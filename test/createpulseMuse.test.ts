@@ -45,3 +45,21 @@ test('Server hanya menerima muse-2.0, durasi 10/20/30, rasio 16:9/9:16, harga pe
   assert.equal(getCreatepulseCharge('muse-2.0', 20), 396)
   assert.equal(getCreatepulseCharge('muse-2.0', 30), 576)
 })
+
+test('Generate admin memakai kunci server dashboard, bukan rotasi kunci pribadi', () => {
+  const page = baca('src/pages/ImageToVideo.tsx')
+  // Jalur langsung kunci server: tidak ada lagi withTokenRotation createpulse
+  // yang berhenti "No API keys" bila admin tidak punya kunci pribadi.
+  assert.match(page, /generateWithCreatePulse\(SERVER_KEY\)/)
+  assert.doesNotMatch(page, /withTokenRotation<string>\(\s*'createpulse'/)
+  // Submit + polling tidak mengirim X-API-Key untuk kunci server; relay
+  // menyuntikkan masterKey dari System Settings.
+  assert.match(page, /if \(apiKey && !isServerKey\(apiKey\)\) submitHeaders\['X-API-Key'\] = apiKey/)
+  assert.match(page, /if \(apiKey && !isServerKey\(apiKey\)\) pollHeaders\['X-API-Key'\] = apiKey/)
+  const relay = baca('server/routes/publicCreatepulse.ts')
+  assert.match(relay, /apiKey = createpulseServerKey\(\)/)
+  assert.match(relay, /const apiKey = kunciKlien \|\| createpulseServerKey\(\)/)
+  // Pesan credit hanya bila submit benar-benar terkirim.
+  assert.match(page, /provider === 'createpulse' && cpSubmitTerkirimRef\.current/)
+  assert.doesNotMatch(page, /\['roboneo', 'framia', 'createpulse'\]\.includes\(provider\)/)
+})
