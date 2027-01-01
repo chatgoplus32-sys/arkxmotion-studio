@@ -200,7 +200,7 @@ const MOTION_PROVIDER_INFO: Record<MotionProviderId | 'runninghub', { name: stri
   dirghi: {
     name: 'ARKX Drghi',
     tagline: 'Bayar pakai saldo Rupiah ARKX Drghi',
-    note: 'Server-managed — tanpa API key member. Top up saldo ARKX Drghi, lalu generate Motion Control Rp 1.500/generate dari foto karakter + video referensi. Job gagal terminal direfund; hasil dipakai apa adanya dari ARKX Drghi.',
+    note: 'Server-managed — tanpa API key member. Top up saldo ARKX Drghi, lalu generate Motion Control Rp 3.000/generate dari foto karakter + video referensi. Job gagal terminal direfund; hasil dipakai apa adanya dari ARKX Drghi.',
   },
   muller: {
     name: 'ARKX Muller',
