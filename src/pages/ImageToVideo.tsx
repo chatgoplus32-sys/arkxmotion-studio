@@ -143,7 +143,7 @@ const I2V_PROVIDER_HINTS: Partial<Record<ProviderId, { tagline: string; recommen
 // premiumUnitsForModel). Kartu model & kisaran harga provider harus memakai
 // angka member ini, bukan angka upstream.
 function nexabotMemberCredit(m: { cr: number; apiModel?: string }): number {
-  return isPremiumWebModelName(m.apiModel) ? premiumUnitsForModel(m.apiModel) / 4 : m.cr
+  return isPremiumWebModelName(m.apiModel) && premiumUnitsForModel(m.apiModel) > 0 ? premiumUnitsForModel(m.apiModel) / 4 : m.cr
 }
 
 export default function ImageToVideoPage() {
@@ -763,7 +763,7 @@ export default function ImageToVideoPage() {
   const SD26_MAX_IMAGES = 5
   const isNbT2V = isNb && nbApiModel === 't2v'
   const isNbSFV = isNb && nbApiModel === 'sfv'
-  const isNbI2V = isNb && (nbApiModel === 'i2v' || nbApiModel === 'veo_i2v' || nbApiModel === 'nexavids_i2v' || nbApiModel === 'happywan45_i2v' || nbApiModel === 'seedance26flash_i2v')
+  const isNbI2V = isNb && (nbApiModel === 'i2v' || nbApiModel === 'veo_i2v' || nbApiModel === 'nexavids_i2v' || nbApiModel === 'happywan45_i2v' || nbApiModel === 'seedance26flash_i2v' || nbApiModel === 'minimax-h3_i2v')
   const isNbVeo = isNb && (nbApiModel === 'veo_t2v' || nbApiModel === 'veo_i2v')
   const isNbR2V = isNb && (nbApiModel === 'r2v' || nbApiModel === 'nexavids_r2v' || nbApiModel === 'happywan45_r2v' || nbApiModel === 'seedance26flash_r2v')
   const isNbOmniFlash = isNb && nbApiModel === 'r2v'
@@ -1045,7 +1045,7 @@ export default function ImageToVideoPage() {
   // Kling 1,5 cr, HappyWAN 15 dtk 1,5 cr).
   const displayCredits = provider === 'nexabot'
     ? (isNbPremiumWeb
-      ? premiumUnitsForModel(nbApiModel) / 4
+      ? (premiumUnitsForModel(nbApiModel) > 0 ? premiumUnitsForModel(nbApiModel) / 4 : 0.3)
       : nbApiModel.startsWith('happywan_') && currentQuality?.value === '15'
         ? premiumUnitsForModel('happywan_15s') / 4
         : (totalCredits || 0.3))
@@ -2403,7 +2403,7 @@ export default function ImageToVideoPage() {
       // Model Premium Credit boleh dibayar dari saldo Premium Credit ATAU
       // saldo Rupiah sebesar tarif modelnya — jangan blokir hanya karena
       // saldo Rupiah di bawah tarif generate reguler.
-      && !(isPremiumCreditModelName(nbApiModel) && ((nbWallet?.premium_credits ?? 0) >= premiumUnitsForModel(nbApiModel) / 4 || (nbWallet?.balance ?? 0) >= premiumUnitsForModel(nbApiModel) * 250))
+      && !(isPremiumCreditModelName(nbApiModel) && ((premiumUnitsForModel(nbApiModel) > 0 && (nbWallet?.premium_credits ?? 0) >= premiumUnitsForModel(nbApiModel) / 4) || (nbWallet?.balance ?? 0) >= (premiumUnitsForModel(nbApiModel) > 0 ? premiumUnitsForModel(nbApiModel) * 250 : 300)))
       && (nbWallet?.balance ?? 0) < (nbWallet?.price ?? NEXABOT_PRICE_FALLBACK))
       // Booster sedang tidak dijual: jangan mengarahkan member ke paket yang
       // tombolnya mati. Paket Unlimited semua mode tetap mencakup Omni + GPT Image.
@@ -4369,7 +4369,7 @@ export default function ImageToVideoPage() {
             // Model premium jalur web: apiModel <model>_<mode>, upstreamModel
             // adalah id model web-nya (happywan45/seedance25flash/klingmotion3).
             const isPremiumWebModel = isPremiumWebModelName(apiModel as string)
-            const premiumWebUpstream = (currentModel?.upstreamModel || '') as 'happywan45' | 'seedance26flash' | 'klingmotion3'
+            const premiumWebUpstream = (currentModel?.upstreamModel || '') as 'happywan45' | 'seedance26flash' | 'klingmotion3' | 'minimax-h3'
             const premiumWebMode = isPremiumWebModel
               ? (apiModel as string).slice(premiumWebUpstream.length + 1)
               : apiModel
@@ -4659,7 +4659,10 @@ export default function ImageToVideoPage() {
                         : ['9:16', '16:9', '1:1', '4:3', '3:4', '21:9'].includes(ratio) ? ratio : '16:9',
                       resolution: premiumWebUpstream === 'klingmotion3'
                         ? (currentQuality?.resolution === '1080p' ? '1080p' : '720p')
-                        : undefined,
+                        : premiumWebUpstream === 'minimax-h3'
+                          ? (currentQuality?.resolution === '480p' ? '480p' : '720p')
+                          : undefined,
+                      durationSec: premiumWebUpstream === 'minimax-h3' ? (nbDuration ?? 10) : undefined,
                       images: nexImages.length > 0 ? nexImages : undefined,
                       referenceVideos: nexRefVideos.length > 0 ? nexRefVideos : undefined,
                     }, auth, {

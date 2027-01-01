@@ -39,9 +39,11 @@ export interface PremiumWebBodyInput {
   aspectRatio?: string
   /** Resolusi Kling dari klien ("720p"/"1080p"); model lain diabaikan. */
   resolution?: string
+  /** Durasi detik (MiniMax H3 5-15); model lama tanpa durationModes. */
+  duration?: number
 }
 
-const MODEL_DENGAN_ASPECT_RATIO = new Set(['happywan45', 'seedance25flash', 'seedance26flash'])
+const MODEL_DENGAN_ASPECT_RATIO = new Set(['happywan45', 'seedance25flash', 'seedance26flash', 'minimax-h3'])
 const ASPECT_PORTRAIT = new Set(['9:16', '3:4'])
 
 export function premiumWebUpstreamBody(input: PremiumWebBodyInput): Record<string, unknown> {
@@ -52,7 +54,8 @@ export function premiumWebUpstreamBody(input: PremiumWebBodyInput): Record<strin
   const ratio =
     model === 'klingmotion3' && input.aspectRatio && ASPECT_PORTRAIT.has(input.aspectRatio) ? 2 : 1
   const resolution =
-    model === 'klingmotion3' && input.resolution === '1080p' ? 1080 : 720
+    model === 'klingmotion3' && input.resolution === '1080p' ? 1080
+    : model === 'minimax-h3' && input.resolution === '480p' ? 480 : 720
   return {
     mode,
     prompt,
@@ -63,6 +66,7 @@ export function premiumWebUpstreamBody(input: PremiumWebBodyInput): Record<strin
       ? { aspect_ratio: input.aspectRatio }
       : {}),
     resolution,
+    ...(model === 'minimax-h3' && input.duration ? { duration: input.duration } : {}),
     use_unlimited: true,
     model,
   }

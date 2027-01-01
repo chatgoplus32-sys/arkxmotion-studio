@@ -4345,6 +4345,11 @@ interface PremiumWebSpec {
   r2vTotalMaks?: number
   r2vGambarMaks?: number
   r2vVideoMaks?: number
+  i2vGambarMaks?: number
+  durasiMin?: number
+  durasiMaks?: number
+  resolusiPilihan?: string[]
+  biayaPremium?: number
 }
 
 const PREMIUM_WEB_MODELS: Record<string, PremiumWebSpec> = {
@@ -4359,6 +4364,12 @@ const PREMIUM_WEB_MODELS: Record<string, PremiumWebSpec> = {
     durasi: 25, resolusiTetap: '720p',
     aspects: ['21:9', '16:9', '4:3', '1:1', '3:4', '9:16'],
     r2vTotalMaks: 10, r2vGambarMaks: 10, r2vVideoMaks: 5,
+  },
+  'minimax-h3': {
+    label: 'MiniMax H3', modes: ['t2v', 'i2v'], promptMaks: 50000,
+    aspects: ['16:9', '9:16', '1:1', '4:3', '3:4', '21:9'],
+    i2vGambarMaks: 9, durasiMin: 5, durasiMaks: 15,
+    resolusiPilihan: ['480p', '720p'], biayaPremium: 0.3,
   },
   klingmotion3: {
     label: 'Kling Motion Control 3.0', modes: ['motion'], promptMaks: 2500,
@@ -4385,11 +4396,12 @@ interface HasilAuthPremiumWeb {
 async function kandidatPremiumWeb(
   akun: ServerAccount,
   accountIdReservasiSendiri?: string,
+  biaya?: number,
 ): Promise<PremiumAccountCandidate<ServerAccount>> {
   const cookie = akun.cookie as string
   const akses = await cekAksesPremiumAkun(
     { id: akun.id, label: akun.label, cookie },
-    { base: NEXABOT_BASE, headers: sessionHeaders(cookie) },
+    { base: NEXABOT_BASE, headers: sessionHeaders(cookie), biaya },
   )
   const kredensial = kredensialAkun(akun, { cookieSaja: true })
   const sibuk = kredensial ? nexabotLaneBusy(nexabotSubmitLaneKey(kredensial)).busy : true
@@ -4470,7 +4482,7 @@ async function authPremiumWebSubmit(req: Request, model: string, mode: string): 
         labelAkun: akun.label,
       }
     }
-    const kandidat = await kandidatPremiumWeb(akun, awal.accountId)
+    const kandidat = await kandidatPremiumWeb(akun, awal.accountId, PREMIUM_WEB_MODELS[model]?.biayaPremium)
     console.log(
       `[nexabot-local] premium-web submit ${model}/${mode}: akun ter-pin "${akun.label}" (${sumber}), ` +
       `akses premium ${ringkasAksesPremium(kandidat.akses)}`,
@@ -4510,7 +4522,7 @@ async function authPremiumWebSubmit(req: Request, model: string, mode: string): 
   }
 
   // Tanpa pin (admin mematikan): pilih akun cookie berakses premium aktif.
-  const kandidat = await Promise.all(akunCookie.map((a) => kandidatPremiumWeb(a, awal.accountId)))
+  const kandidat = await Promise.all(akunCookie.map((a) => kandidatPremiumWeb(a, awal.accountId, PREMIUM_WEB_MODELS[model]?.biayaPremium)))
   const pilihan = pilihKandidatPremium(kandidat)
   for (const lewat of pilihan.dilewati) {
     console.log(`[nexabot-local] premium-web: akun "${lewat.label}" dilewati — ${lewat.alasan}`)
@@ -4561,7 +4573,7 @@ router.post('/premium-web', async (req: Request, res: Response) => {
   const model = String(body.model || '').trim().toLowerCase()
   const spec = PREMIUM_WEB_MODELS[model]
   if (!spec) {
-    return res.status(400).json({ ok: false, error: model === 'seedance25flash' ? 'Seedance 2.5 Flash Premium sudah dihapus — pakai Seedance di Premium Beta (Rp1.000/video). Saldo tidak terpotong.' : 'Model premium jalur web harus happywan45, seedance26flash, atau klingmotion3.' })
+    return res.status(400).json({ ok: false, error: model === 'seedance25flash' ? 'Seedance 2.5 Flash Premium sudah dihapus — pakai Seedance di Premium Beta (Rp1.000/video). Saldo tidak terpotong.' : 'Model premium jalur web harus happywan45, seedance26flash, klingmotion3, atau minimax-h3.' })
   }
   const mode = String(body.mode || '').trim().toLowerCase() || (model === 'klingmotion3' ? 'motion' : 't2v')
   if (!spec.modes.includes(mode)) {
@@ -4584,8 +4596,9 @@ router.post('/premium-web', async (req: Request, res: Response) => {
   if (mode === 't2v' && (gambar.length || videoRef.length)) {
     return res.status(400).json({ ok: false, error: `${spec.label} t2v tidak menerima media input.` })
   }
-  if (mode === 'i2v' && (gambar.length < 1 || gambar.length > 2 || videoRef.length)) {
-    return res.status(400).json({ ok: false, error: `${spec.label} i2v butuh 1-2 gambar (frame awal + akhir), tanpa video.` })
+  const i2vMaks = spec.i2vGambarMaks ?? 2
+  if (mode === 'i2v' && (gambar.length < 1 || gambar.length > i2vMaks || videoRef.length)) {
+    return res.status(400).json({ ok: false, error: `${spec.label} i2v butuh 1-${i2vMaks} gambar, tanpa video.` })
   }
   if (mode === 'r2v') {
     const total = gambar.length + videoRef.length
@@ -4610,6 +4623,18 @@ router.post('/premium-web', async (req: Request, res: Response) => {
     resolution = String(body.resolution || '720p').trim().toLowerCase()
     if (resolution !== '720p' && resolution !== '1080p') {
       return res.status(400).json({ ok: false, error: 'Resolusi Kling Motion Control 3.0 harus 720p atau 1080p.' })
+    }
+  }
+
+  let duration: number | undefined
+  if (spec.resolusiPilihan) {
+    resolution = String(body.resolution || '720p').trim().toLowerCase()
+    if (!spec.resolusiPilihan.includes(resolution)) {
+      return res.status(400).json({ ok: false, error: `Resolusi ${spec.label} harus ${spec.resolusiPilihan.join(' atau ')}.` })
+    }
+    duration = Math.round(Number(body.duration_sec ?? body.duration ?? 10))
+    if (!Number.isFinite(duration) || duration < (spec.durasiMin ?? 5) || duration > (spec.durasiMaks ?? 15)) {
+      return res.status(400).json({ ok: false, error: `Durasi ${spec.label} harus ${spec.durasiMin}-${spec.durasiMaks} detik.` })
     }
   }
 
@@ -4652,6 +4677,7 @@ router.post('/premium-web', async (req: Request, res: Response) => {
     media,
     aspectRatio,
     resolution,
+    duration,
   })
   console.log(
     `[nexabot-local] POST /api/premium/generate (model: ${model}, mode: ${mode}, akun: "${hasilAuth.labelAkun || auth.labelAkun || 'tidak diketahui'}")`,

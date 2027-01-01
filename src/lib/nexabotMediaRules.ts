@@ -19,7 +19,7 @@ export interface NbMediaRule {
   maxVideos: number
 }
 
-export const NB_MEDIA_RULES: Record<NexabotMode | 'img' | 'music' | 'tts' | 'veo_t2v' | 'veo_i2v' | 'nexavids_t2v' | 'nexavids_i2v' | 'nexavids_r2v' | 'nexavids_extend' | 'nexavids_img' | 'happywan_t2v' | 'happywan_i2v' | 'happywan_r2v' | 'happywan_v2v' | 'happywan45_t2v' | 'happywan45_i2v' | 'happywan45_r2v' | 'seedance25flash_t2v' | 'seedance25flash_i2v' | 'seedance25flash_r2v' | 'seedance26flash_t2v' | 'seedance26flash_i2v' | 'seedance26flash_r2v' | 'klingmotion3_motion', NbMediaRule> = {
+export const NB_MEDIA_RULES: Record<NexabotMode | 'img' | 'music' | 'tts' | 'veo_t2v' | 'veo_i2v' | 'nexavids_t2v' | 'nexavids_i2v' | 'nexavids_r2v' | 'nexavids_extend' | 'nexavids_img' | 'happywan_t2v' | 'happywan_i2v' | 'happywan_r2v' | 'happywan_v2v' | 'happywan45_t2v' | 'happywan45_i2v' | 'happywan45_r2v' | 'seedance25flash_t2v' | 'seedance25flash_i2v' | 'seedance25flash_r2v' | 'seedance26flash_t2v' | 'seedance26flash_i2v' | 'seedance26flash_r2v' | 'klingmotion3_motion' | 'minimax-h3_t2v' | 'minimax-h3_i2v', NbMediaRule> = {
   t2v: { minImages: 0, maxImages: 0, minVideos: 0, maxVideos: 0 },
   sfv: { minImages: 1, maxImages: 1, minVideos: 0, maxVideos: 0 },
   i2v: { minImages: 1, maxImages: 5, minVideos: 0, maxVideos: 0 },
@@ -65,6 +65,9 @@ export const NB_MEDIA_RULES: Record<NexabotMode | 'img' | 'music' | 'tts' | 'veo
   seedance26flash_r2v: { minImages: 0, maxImages: 10, minVideos: 0, maxVideos: 5 },
   // Kling Motion Control 3.0: tepat 1 gambar karakter + 1 video gerakan.
   klingmotion3_motion: { minImages: 1, maxImages: 1, minVideos: 1, maxVideos: 1 },
+  // MiniMax H3 Premium Generator: t2v tanpa media, i2v 1-9 gambar referensi.
+  'minimax-h3_t2v': { minImages: 0, maxImages: 0, minVideos: 0, maxVideos: 0 },
+  'minimax-h3_i2v': { minImages: 1, maxImages: 9, minVideos: 0, maxVideos: 0 },
 }
 
 export function nbMediaRule(mode: string): NbMediaRule {

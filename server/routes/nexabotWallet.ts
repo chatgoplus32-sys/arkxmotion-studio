@@ -722,7 +722,7 @@ export function potongSaldoNexabotServer(
     return {
       ok: false,
       error: premiumModel
-        ? `Saldo ARKX Nxbot tidak cukup (Rp ${saldoKini.toLocaleString('id-ID')}) dan tidak ada Premium Credit aktif. Butuh Rp ${cost.toLocaleString('id-ID')} atau ${(unitButuh / 4).toLocaleString('id-ID')} Premium Credit${isNexavidsModelName(model) ? ', atau ambil Paket Unlimited Premium NexaVids 2.0 Rp15.000/hari' : ''} — top up di halaman Top Up ARKX Nxbot.`
+        ? `Saldo ARKX Nxbot tidak cukup (Rp ${saldoKini.toLocaleString('id-ID')}) dan tidak ada Premium Credit aktif. Butuh Rp ${cost.toLocaleString('id-ID')}${unitButuh > 0 ? ` atau ${(unitButuh / 4).toLocaleString('id-ID')} Premium Credit` : ''}${isNexavidsModelName(model) ? ', atau ambil Paket Unlimited Premium NexaVids 2.0 Rp15.000/hari' : ''} — top up di halaman Top Up ARKX Nxbot.`
         : `Saldo ARKX Nxbot tidak cukup (Rp ${saldoKini.toLocaleString('id-ID')}). Butuh Rp ${cost.toLocaleString('id-ID')} — top up dulu atau ambil Paket ${entry.label} Rp ${entry.price.toLocaleString('id-ID')} / ${entry.days} hari.`,
       balance: saldoKini,
       required: cost,
@@ -739,7 +739,7 @@ export function potongSaldoNexabotServer(
     const lama = usageLama()
     if (lama) return hasilIdempoten(lama)
     const saldoKini = ensureBalanceRow(walletUserId)
-    const punyaPremium = !pkg && premiumModel && premiumUnits(walletUserId) >= unitButuh
+    const punyaPremium = !pkg && premiumModel && unitButuh > 0 && premiumUnits(walletUserId) >= unitButuh
     if (!punyaPremium && saldoKini < cost) return saldoKurang(saldoKini)
 
     let premiumLotId = 0

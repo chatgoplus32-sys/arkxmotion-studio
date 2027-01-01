@@ -310,6 +310,10 @@ export const NEXABOT_MODEL_PRICES: Record<string, number> = {
   seedance26flash_i2v: 2000,
   seedance26flash_r2v: 2000,
   klingmotion3_motion: 1500,
+  // MiniMax H3 (Premium Generator web, model minimax-h3): 0,3 Premium
+  // Credit upstream flat 5-15 dtk 480p/720p = Rp300 saldo Nxbot.
+  'minimax-h3_t2v': 300,
+  'minimax-h3_i2v': 300,
 }
 
 /**
@@ -330,6 +334,9 @@ export function premiumUnitsForModel(model: string | null | undefined): number {
   if (nama.startsWith('happywan45_')) return 10
   if (nama.startsWith('seedance25flash_') || nama.startsWith('seedance26flash_')) return 8
   if (nama.startsWith('klingmotion3_')) return 6
+  // MiniMax H3 0,3 kredit tidak terwakili unit seperempat: 0 = selalu
+  // ditagih Rp300 saldo Nxbot, Premium Credit lot member tidak disentuh.
+  if (nama.startsWith('minimax-h3_')) return 0
   return 2
 }
 
@@ -373,7 +380,7 @@ export function isPremiumWebModelName(model: string | null | undefined): boolean
   const nama = String(model || '').toLowerCase()
   // Seedance 2.5 Flash TIDAK lagi di sini: sejak 23 Des 2026 ia memakai API
   // Premium Generator resmi (relay /seedance25flash, API key) seperti HappyWAN.
-  return nama.startsWith('happywan45_') || nama.startsWith('seedance26flash_') || nama.startsWith('klingmotion3_')
+  return nama.startsWith('happywan45_') || nama.startsWith('seedance26flash_') || nama.startsWith('klingmotion3_') || nama.startsWith('minimax-h3_')
 }
 
 /** Model Seedance 2.5 Flash (API Premium resmi, relay /seedance25flash). */
