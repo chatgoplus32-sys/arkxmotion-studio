@@ -1640,6 +1640,25 @@ export default function ImageToVideoPage() {
     pilihOmniModelMode(omniModelId, mode)
   }
 
+  // MiniMax H3 Premium (jalur web Premium Generator, Rp300 flat) bukan
+  // model Omni, jadi tidak ada di OMNI_NXBOT_MODELS. Tanpa kartu ini di
+  // langkah 3, member terjebak di panel Omni: picker umum disembunyikan
+  // selama model Omni aktif, sehingga MiniMax tidak pernah terjangkau.
+  // Memilihnya pindah ke alur umum (ModelPicker tampil, bisa balik ke
+  // Omni dari sana); lampiran dipangkas ke maks 9 gambar i2v.
+  const pilihMiniMaxH3 = () => {
+    const imgs = refFiles.filter((f) => f.type.startsWith('image/')).slice(0, 9)
+    if (imgs.length !== refFiles.length) {
+      setRefUrls(imgs.map((f) => refUrls[refFiles.indexOf(f)] || URL.createObjectURL(f)))
+      setRefFiles(imgs)
+      addToast(`Lampiran disesuaikan dengan MiniMax H3 (${imgs.length} gambar dipertahankan, sisanya dilepas)`, 'info')
+    }
+    setModel('nb:minimaxh3_i2v')
+    const opt = (QUALITY_OPTIONS.nexabot['nb:minimaxh3_i2v'] || [])[0]
+    if (opt) setQuality(opt.value)
+    addToast('Model MiniMax H3 Premium dipilih — Rp300/generate. Atur durasi/resolusi dan lampiran di langkah berikutnya.', 'info')
+  }
+
   // Satu pool lampiran Omni: gambar + video dibatasi per jenis sesuai
   // mode. "Tambah" benar-benar menambah; kelebihan/salah jenis ditolak
   // dengan alasan jelas, bukan dipotong diam-diam.
@@ -6271,7 +6290,7 @@ export default function ImageToVideoPage() {
         <div id="omni-nxbot" className="space-y-4">
           <Section
             title="3 · Pilih Model AI"
-            sub="Ketuk model yang mau dipakai. Omni Flash 1.2 adalah model utama; Omni Lama varian lama yang lebih murah."
+            sub="Ketuk model yang mau dipakai. Omni Flash 1.2 adalah model utama; Omni Lama varian lama yang lebih murah; MiniMax H3 Premium dari Premium Generator."
           >
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2" role="group" aria-label="Pilih model AI ARKX Nxbot">
               {OMNI_NXBOT_MODELS.map((m) => {
@@ -6314,6 +6333,31 @@ export default function ImageToVideoPage() {
                   </button>
                 )
               })}
+              {/* MiniMax H3 Premium: bukan model Omni, tapi harus terjangkau
+                  dari langkah ini juga (picker umum sembunyi saat Omni aktif). */}
+              <button
+                type="button"
+                aria-pressed={false}
+                onClick={pilihMiniMaxH3}
+                className="flex min-h-[104px] flex-col rounded-2xl border-2 border-border bg-card/30 p-4 text-left transition-all hover:-translate-y-0.5 hover:border-primary/40 hover:bg-card/60"
+              >
+                <span className="flex items-start gap-3">
+                  <span aria-hidden="true" className="grid h-11 w-11 shrink-0 place-items-center rounded-xl border border-border bg-background/60 text-2xl">🎞️</span>
+                  <span className="min-w-0 flex-1">
+                    <span className="flex flex-wrap items-center gap-1.5">
+                      <span className="text-base font-bold">MiniMax H3 Premium</span>
+                      <span className="rounded-full border border-amber-500/40 bg-amber-500/10 px-1.5 py-0.5 text-[9px] font-semibold text-amber-600 dark:text-amber-400">Premium</span>
+                    </span>
+                    <span className="mt-1 block text-xs leading-relaxed text-muted-foreground">Dari teks atau 1–9 gambar, durasi 5–15 detik, 480p/720p.</span>
+                    <span className="mt-1 block text-[11px] text-muted-foreground">
+                      Biaya: <b className="text-foreground">Rp300</b> per generate
+                    </span>
+                  </span>
+                </span>
+                <span className="mt-3 inline-flex w-fit items-center gap-1 rounded-full border border-border px-2 py-0.5 text-[11px] font-semibold text-muted-foreground">
+                  Ketuk untuk pakai model ini
+                </span>
+              </button>
             </div>
           </Section>
 
