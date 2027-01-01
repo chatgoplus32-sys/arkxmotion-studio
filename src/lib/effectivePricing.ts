@@ -33,7 +33,7 @@ const EMPTY: Record<EffProvider, ProviderEffective> = {
   posbot: { models: {}, defaultCharge: 1000 },
   runninghub: { models: {}, defaultCharge: 2500 },
   createpulse: { models: {}, defaultCharge: 198 },
-  dirghi: { models: {}, defaultCharge: 1500 },
+  dirghi: { models: {}, defaultCharge: 3000 },
   kie: { models: {}, defaultCharge: 1500 },
   universeai: { models: {}, defaultCharge: 1000, disabled: [] },
 }

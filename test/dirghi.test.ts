@@ -1,7 +1,7 @@
 // ─── Test provider Dirghi Studio ───────────────────────────────────────────
 // Katalog hanya 4 model Ready (docs 28 Des 2026, cek portal 1 Jan 2027:
 // MiniMax H3 offline, LipSync v2 + Kling 4.0 R2V hilang — disembunyikan);
-// Motion flat Rp1.500, non-Motion tarif kredit
+// Motion flat Rp3.000 (3 CR), non-Motion tarif kredit
 // provider × Rp1.000. Semua fetch/DB di test ini lokal/stub — tidak ada
 // request ke dirghi-studio.web.id dan tidak memakai API key asli.
 import test, { after, before } from 'node:test'
@@ -103,7 +103,7 @@ test('katalog tepat 4 model Ready: 3 Motion + 1 video, Offline absen', () => {
   assert.deepEqual(Object.keys(DIRGHI_MODELS).sort(), [...READY].sort())
   assert.equal(dirghiModelsByCategory('motion').length, 3)
   assert.equal(dirghiModelsByCategory('video').length, 1)
-  // Label Motion mengikuti portal 1 Jan 2027, harga tetap Rp1.500.
+  // Label Motion mengikuti portal 1 Jan 2027, harga Rp3.000 (3 CR × Rp1.000).
   assert.equal(DIRGHI_MODELS.dirghi_motion.label, 'Dirghi Motion Ultra HD · 1080p · 30 dtk')
   assert.equal(DIRGHI_MODELS.dirghi_motion.resolution, '1080p')
   assert.equal(DIRGHI_MODELS.dirghi_motion_v2.label, 'Dirghi Motion V2 (SCAIL-2) · 1080p · 30 dtk')
@@ -116,9 +116,9 @@ test('katalog tepat 4 model Ready: 3 Motion + 1 video, Offline absen', () => {
   }
 })
 
-test('harga member: Motion flat Rp1.500, non-Motion kredit × Rp1.000', () => {
+test('harga member: Motion flat Rp3.000 (3 CR), non-Motion kredit × Rp1.000', () => {
   const expected: Record<string, number> = {
-    dirghi_motion: 1500, dirghi_motion_v2: 1500, kling_mc_hd_1080p: 1500,
+    dirghi_motion: 3000, dirghi_motion_v2: 3000, kling_mc_hd_1080p: 3000,
     'wan_3.0_ref': 2500,
   }
   assert.deepEqual({ ...DIRGHI_MODEL_PRICES }, expected)
@@ -287,14 +287,14 @@ test('validasi server menolak Offline/field asing/media salah sebelum upstream',
 
 test('pricing server/publik, QRIS registry, dan queue status Dirghi', () => {
   assert.ok(PROVIDER_IDS.includes('dirghi'))
-  assert.equal(providerUnitCharge('dirghi', 'dg:dirghi_motion'), 1500)
+  assert.equal(providerUnitCharge('dirghi', 'dg:dirghi_motion'), 3000)
   assert.equal(providerUnitCharge('dirghi', 'wan_3.0_ref'), 2500)
   assert.deepEqual(getProviderPricing('dirghi').catalog, { ...DIRGHI_MODEL_PRICES })
 
   const pub = buildPublicPricing().providers.dirghi
   assert.equal(pub.name, 'ARKX Drghi')
   assert.deepEqual(pub.models, { ...DIRGHI_MODEL_PRICES })
-  assert.deepEqual(pub.price_range, { min: 1500, max: 2500 })
+  assert.deepEqual(pub.price_range, { min: 2500, max: 3000 })
 
   const qris = QRIS_TABLES.find((t: any) => t.table === 'dirghi_topup')
   assert.deepEqual(
@@ -331,8 +331,8 @@ test('wallet deduct menolak Offline, refund tepat sekali', async () => {
     model: 'dg:kling_mc_hd_1080p', quantity: 1, batch_id: 'dirghi-test-batch',
   })
   assert.equal(deduct.status, 200, JSON.stringify(deduct.body))
-  assert.equal(deduct.body.deducted, 1500)
-  assert.equal(deduct.body.balance, 8500)
+  assert.equal(deduct.body.deducted, 3000)
+  assert.equal(deduct.body.balance, 7000)
 
   const refund1 = await walletApi('POST', '/api/dirghi-wallet/refund', { batch_id: 'dirghi-test-batch' })
   assert.equal(refund1.status, 200, JSON.stringify(refund1.body))

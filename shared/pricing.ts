@@ -1014,16 +1014,17 @@ export function findClipperUnlimitedPackage(slug?: string | null): ClipperUnlimi
 // MiniMax H3 (480p/768p/1080p) offline di portal dan LipSync v2 +
 // Kling 4.0 R2V hilang dari daftar portal, jadi kelimanya disembunyikan
 // dari katalog ini (wallet + relay menolak sebelum saldo terpotong).
-// Motion Control flat Rp1.500/generate (Dirghi Motion Ultra HD 1080p,
+// Motion Control flat Rp3.000/generate (Dirghi Motion Ultra HD 1080p,
 // Dirghi Motion V2 1080p, Motion Control HD+ 1080p — masing-masing
-// 3 kredit/generate di portal). Non-Motion mengikuti tarif kredit
-// provider × Rp1.000/kredit (revisi James 2026-12-06).
+// 3 kredit/generate di portal, 1 kredit = Rp1.000, jadi 3 CR = Rp3.000;
+// koreksi user 1 Jan 2027, sebelumnya keliru Rp1.500). Non-Motion
+// mengikuti tarif kredit provider × Rp1.000/kredit.
 export const DIRGHI_MIN_TOPUP = 10000
 export const DIRGHI_TOPUP_MAX = 5000000
 export const DIRGHI_TOPUP_PRESETS = [10000, 25000, 50000, 100000, 250000, 500000] as const
 export const DIRGHI_CREDIT_PRICE = 1000
-export const DIRGHI_MOTION_PRICE = 1500
-export const DIRGHI_DEFAULT_CHARGE = 1500
+export const DIRGHI_MOTION_PRICE = 3000
+export const DIRGHI_DEFAULT_CHARGE = 3000
 
 export const DIRGHI_READY_MODELS = [
   'dirghi_motion',

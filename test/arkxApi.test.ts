@@ -277,9 +277,9 @@ test('katalog: portal/docs/API satu sumber, semua fitur NexaBot + harga + paket'
     ARKX_API_MODELS.map((m) => [m.id, m.basePrice]),
   )
   assert.deepEqual(Object.fromEntries(catalogue.data.models.map((m: any) => [m.id, m.price])), {
-    dirghi_motion: 1500,
-    dirghi_motion_v2: 1500,
-    kling_mc_hd_1080p: 1500,
+    dirghi_motion: 3000,
+    dirghi_motion_v2: 3000,
+    kling_mc_hd_1080p: 3000,
     omni_flash: 500,
     omni_lama: 150,
     nexabot_image: 150,
@@ -437,7 +437,7 @@ test('generate sukses: potong tepat sekali, idempotency replay gratis', async ()
   })
   assert.equal(generated.status, 202)
   assert.equal(generated.data.status, 'processing')
-  assert.equal(generated.data.charge_amount, 1500)
+  assert.equal(generated.data.charge_amount, 3000)
   firstTaskId = generated.data.task_id
   assert.equal(upstreamCalls, before + 1)
 
@@ -449,7 +449,7 @@ test('generate sukses: potong tepat sekali, idempotency replay gratis', async ()
   assert.equal(replay.data.task_id, firstTaskId)
   assert.equal(upstreamCalls, before + 1, 'replay tidak boleh submit ulang')
   const balanceAfter = (await call('GET', '/api/v1/user/balance', { apiKey })).data.balance
-  assert.equal(balanceBefore - balanceAfter, 1500)
+  assert.equal(balanceBefore - balanceAfter, 3000)
 })
 
 test('status/result/download task sendiri', async () => {
@@ -622,15 +622,15 @@ test('penolakan eksplisit upstream: refund tepat sekali', async () => {
   upstreamMode = 'success'
 })
 
-test('Motion Control HD reseller: potong Rp1.500', async () => {
+test('Motion Control HD reseller: potong Rp3.000 (3 CR)', async () => {
   const balanceBefore = (await call('GET', '/api/v1/user/balance', { apiKey })).data.balance
   const generated = await call('POST', '/api/v1/video/generate', {
     apiKey,
     body: { ...generateBody, model: 'kling_mc_hd_1080p' },
   })
   assert.equal(generated.status, 202)
-  assert.equal(generated.data.charge_amount, 1500)
-  assert.equal(balanceBefore - (await call('GET', '/api/v1/user/balance', { apiKey })).data.balance, 1500)
+  assert.equal(generated.data.charge_amount, 3000)
+  assert.equal(balanceBefore - (await call('GET', '/api/v1/user/balance', { apiKey })).data.balance, 3000)
   upstreamStatus = 'success'
   const status = await call('GET', `/api/v1/video/status/${generated.data.task_id}`, { apiKey })
   assert.equal(status.data.status, 'success')
@@ -825,9 +825,9 @@ test('paket unlimited NexaBot Rp25rb/7 hari: beli, perpanjang, Rp0 NexaBot, Moti
   // Motion Control tetap dipotong walau paket aktif.
   const motion = await call('POST', '/api/v1/video/generate', { apiKey, body: generateBody })
   assert.equal(motion.status, 202)
-  assert.equal(motion.data.charge_amount, 1500)
+  assert.equal(motion.data.charge_amount, 3000)
   assert.equal(motion.data.package_covered, false)
-  assert.equal(balanceActive - (await balance()).balance, 1500)
+  assert.equal(balanceActive - (await balance()).balance, 3000)
   upstreamStatus = 'success'
   await call('GET', `/api/v1/video/status/${motion.data.task_id}`, { apiKey })
   upstreamStatus = 'processing'
@@ -989,7 +989,7 @@ test('concurrent limit: slot penuh ditolak tanpa potong saldo', async () => {
   assert.equal(status.data.status, 'failed')
   assert.equal(status.data.refunded, true)
   const balanceFinal = (await call('GET', '/api/v1/user/balance', { apiKey })).data.balance
-  assert.equal(balanceFinal, balanceBefore + 1500)
+  assert.equal(balanceFinal, balanceBefore + 3000)
   upstreamStatus = 'processing'
   db.prepare('UPDATE arkx_api_partner SET concurrent_limit = 12 WHERE id = ?').run(partnerId)
 })
@@ -1197,7 +1197,7 @@ test('submit ambiguous Dirghi/NexaBot: tetap processing tanpa refund, reaper ref
   assert.equal(ambiguous.data.code, 'SUBMIT_AMBIGUOUS')
   assert.ok(ambiguous.data.status_detail)
   assert.equal(ambiguous.data.refunded, false)
-  assert.equal(before - await balanceNow(), 1500, 'charge ditahan, belum direfund')
+  assert.equal(before - await balanceNow(), 3000, 'charge ditahan, belum direfund')
 
   // Basi (crash-after-charge tanpa upstream id): status memicu reaper.
   db.prepare("UPDATE arkx_api_task SET created_at = datetime('now', '-3 hours') WHERE id = ?").run(ambiguous.data.task_id)

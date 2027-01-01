@@ -148,9 +148,9 @@ const PROVIDERS = {
     ...AA2_MOTION_MODELS.filter(m => m.provider === 'kie').map(m => ({ key: m.key, label: m.label, cr: m.cr })),
   ] },
   dirghi: { name: 'ARKX Drghi', models: [
-    { key: 'dg:dirghi_motion', label: 'Dirghi Motion Ultra HD · 1080p · 30 dtk (ARKX Drghi)', cr: 1500 },
-    { key: 'dg:dirghi_motion_v2', label: 'Dirghi Motion V2 (SCAIL-2) · 1080p · 30 dtk (ARKX Drghi)', cr: 1500 },
-    { key: 'dg:kling_mc_hd_1080p', label: 'Motion Control HD+ · 1080p · 30 dtk (ARKX Drghi)', cr: 1500 },
+    { key: 'dg:dirghi_motion', label: 'Dirghi Motion Ultra HD · 1080p · 30 dtk (ARKX Drghi)', cr: 3000 },
+    { key: 'dg:dirghi_motion_v2', label: 'Dirghi Motion V2 (SCAIL-2) · 1080p · 30 dtk (ARKX Drghi)', cr: 3000 },
+    { key: 'dg:kling_mc_hd_1080p', label: 'Motion Control HD+ · 1080p · 30 dtk (ARKX Drghi)', cr: 3000 },
   ] },
   muller: { name: 'ARKX Muller', models: [{ key: 'mlr:muller-motion', label: 'Muller Motion (ARKX Muller)', cr: 250 }] },
   // ARKX Studio (UniverseAI): cr = harga Rupiah combo motion termurah model itu.

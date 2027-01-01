@@ -77,7 +77,7 @@ export const ARKX_API_MODELS: ArkxApiModel[] = [
     resolution: '1080p',
     maxDurationSeconds: 30,
     aspectRatios: ['9:16', '16:9'],
-    basePrice: 1500,
+    basePrice: 3000,
     status: 'ready',
   },
   {
@@ -89,7 +89,7 @@ export const ARKX_API_MODELS: ArkxApiModel[] = [
     resolution: '1080p',
     maxDurationSeconds: 30,
     aspectRatios: ['9:16', '16:9'],
-    basePrice: 1500,
+    basePrice: 3000,
     status: 'ready',
   },
   {
@@ -101,7 +101,7 @@ export const ARKX_API_MODELS: ArkxApiModel[] = [
     resolution: '1080p',
     maxDurationSeconds: 30,
     aspectRatios: ['9:16', '16:9'],
-    basePrice: 1500,
+    basePrice: 3000,
     status: 'ready',
   },
   {

@@ -177,7 +177,7 @@ const SERVER_KEY_PROVIDERS: Record<string, { label: string; route: string; cost:
   seavi: { label: 'ARKX SV labs', route: '/topup/seavi', cost: 'Biaya tiap generate dipotong dari saldo ARKX SV labs sesuai model yang dipilih.' },
   posbot: { label: 'ARKX PSbot', route: '/topup/posbot', cost: 'Biaya tiap generate dipotong dari saldo ARKX PSbot sesuai model yang dipilih; job gagal direfund otomatis.' },
   runninghub: { label: 'RunningHub', route: '/topup/kie', cost: 'Top up RunningHub dihentikan sementara — provider sudah tidak aktif (KOID). Saldo lama dimigrasi ke Kie AI; top up & generate dilanjutkan di Kie AI (Rp 1.500/generate).' },
-  dirghi: { label: 'ARKX Drghi', route: '/topup/dirghi', cost: 'Motion Control Rp1.500/generate; model lain mengikuti tarif kredit provider × Rp1.000. Job gagal direfund otomatis.' },
+  dirghi: { label: 'ARKX Drghi', route: '/topup/dirghi', cost: 'Motion Control Rp3.000/generate (3 kredit); model lain mengikuti tarif kredit provider × Rp1.000. Job gagal direfund otomatis.' },
   universeai: { label: 'ARKX Studio', route: '/topup/universeai', cost: 'Harga per combo model/durasi/resolusi (mis. OmniFlash Rp540, Seedance mulai Rp6.750). Job gagal direfund otomatis.' },
   clipper: { label: 'Clipper', route: '/topup/clipper', cost: 'Analisis link gratis. Tiap render klip dipotong Rp 700/klip dari saldo Clipper member atau gratis selama Paket Unlimited Harian aktif. Admin memakai saldo server Rp 200/klip. Render gagal direfund otomatis.', toolRoute: '/tools/clipper', toolLabel: 'Buka Tool Clipper' },
 }
