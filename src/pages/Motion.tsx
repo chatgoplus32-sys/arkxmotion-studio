@@ -3081,6 +3081,21 @@ export default function MotionPage() {
     }
   }
 
+  // Generate Lagi = form baru: prompt + slot foto/video dikosongkan,
+  // provider/model tetap, hasil sebelumnya tetap di riwayat.
+  const generateLagiFormBaru = () => {
+    if (generating) return
+    slots.forEach((s) => {
+      if (s.imageUrl?.startsWith('blob:')) URL.revokeObjectURL(s.imageUrl)
+      if (s.videoUrl?.startsWith('blob:')) URL.revokeObjectURL(s.videoUrl)
+    })
+    setPrompt('')
+    setNegativePrompt('')
+    setSlots([createSlot()])
+    setProgress(0)
+    window.scrollTo({ top: 0, behavior: 'smooth' })
+  }
+
   const handleGenerate = async () => {
     if (submitRef.current) return
     submitRef.current = true
@@ -3603,7 +3618,7 @@ export default function MotionPage() {
                 <Button
                   size="sm"
                   className="w-full"
-                  onClick={handleGenerate}
+                  onClick={generateLagiFormBaru}
                 >
                   <Rocket className="h-4 w-4" /> Generate Lagi
                 </Button>

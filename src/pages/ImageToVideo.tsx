@@ -2594,6 +2594,28 @@ export default function ImageToVideoPage() {
     } finally { generatingRef.current = false; setGenerating(false) }
   }
 
+  // Generate Lagi = form baru: prompt + semua foto/video/audio input
+  // dikosongkan supaya bisa input foto baru atau ganti model, tanpa
+  // refresh. Provider/model/rasio/kualitas tetap; hasil sebelumnya
+  // tetap di galeri/Hasil Saya (results & galleryItems tidak disentuh).
+  const generateLagiFormBaru = () => {
+    if (generating) return
+    const cabut = (u: string | null | undefined) => { if (u && u.startsWith('blob:')) URL.revokeObjectURL(u) }
+    cabut(imgUrl); cabut(startFrameUrl); cabut(endFrameUrl)
+    refUrls.forEach(cabut); sd26Urls.forEach(cabut)
+    mullerImages.forEach((m) => cabut(m.url)); cabut(mullerVideo?.url); cabut(mullerAudio?.url)
+    setPrompt('')
+    setImgFile(null); setImgUrl(null)
+    setStartFrameFile(null); setStartFrameUrl(null)
+    setEndFrameFile(null); setEndFrameUrl(null)
+    pasangNbLampiran({ files: [], urls: [] })
+    setSd26Files([]); setSd26Urls([])
+    setMullerImages([]); setMullerVideo(null); setMullerAudio(null); setMullerMediaDurasi({})
+    setUniverseAiAudioFile(null)
+    setStatus({ show: false, text: '', pct: 0, time: '' })
+    window.scrollTo({ top: 0, behavior: 'smooth' })
+  }
+
   const handleGenerate = async () => {
     if (posbotRecoveryRef.current || dirghiRecoveryRef.current || generatingRef.current || posbotStartingRef.current || dirghiStartingRef.current) return
     // Guard double-submit sinkron untuk SEMUA provider: generatingRef
@@ -6597,7 +6619,7 @@ export default function ImageToVideoPage() {
                   <div className="h-full bg-primary transition-all" style={{ width: `${status.pct}%` }} />
                 </div>
                 {!generating && status.pct === 100 && results.length > 0 && (
-                  <Button size="sm" className="mt-3 w-full" onClick={handleGenerate}>
+                  <Button size="sm" className="mt-3 w-full" onClick={generateLagiFormBaru}>
                     <Rocket className="h-4 w-4" /> Generate Lagi
                   </Button>
                 )}
@@ -7077,7 +7099,7 @@ export default function ImageToVideoPage() {
                   <div className="h-full bg-primary transition-all" style={{ width: `${status.pct}%` }} />
                 </div>
                 {!generating && status.pct === 100 && results.length > 0 && (
-                  <Button size="sm" className="mt-3 w-full" onClick={handleGenerate}>
+                  <Button size="sm" className="mt-3 w-full" onClick={generateLagiFormBaru}>
                     <Rocket className="h-4 w-4" /> Generate Lagi
                   </Button>
                 )}
@@ -7529,7 +7551,7 @@ export default function ImageToVideoPage() {
                   <div className="h-full bg-primary transition-all" style={{ width: `${status.pct}%` }} />
                 </div>
                 {!generating && status.pct === 100 && results.length > 0 && (
-                  <Button size="sm" className="mt-3 w-full" onClick={handleGenerate}>
+                  <Button size="sm" className="mt-3 w-full" onClick={generateLagiFormBaru}>
                     <Rocket className="h-4 w-4" /> Generate Lagi
                   </Button>
                 )}
@@ -8000,7 +8022,7 @@ export default function ImageToVideoPage() {
                   <div className="h-full bg-primary transition-all" style={{ width: `${status.pct}%` }} />
                 </div>
                 {!generating && status.pct === 100 && results.length > 0 && (
-                  <Button size="sm" className="mt-3 w-full" onClick={handleGenerate}>
+                  <Button size="sm" className="mt-3 w-full" onClick={generateLagiFormBaru}>
                     <Rocket className="h-4 w-4" /> Generate Lagi
                   </Button>
                 )}
@@ -8632,7 +8654,7 @@ export default function ImageToVideoPage() {
                   <div className="h-full bg-primary transition-all" style={{ width: `${status.pct}%` }} />
                 </div>
                 {!generating && status.pct === 100 && results.length > 0 && (
-                  <Button size="sm" className="mt-3 w-full" onClick={handleGenerate}>
+                  <Button size="sm" className="mt-3 w-full" onClick={generateLagiFormBaru}>
                     <Rocket className="h-4 w-4" /> Generate Lagi
                   </Button>
                 )}
@@ -9274,7 +9296,7 @@ export default function ImageToVideoPage() {
                   />
                 </div>
                 {!generating && status.pct === 100 && results.length > 0 && (
-                  <Button size="sm" className="mt-3 w-full" onClick={handleGenerate}>
+                  <Button size="sm" className="mt-3 w-full" onClick={generateLagiFormBaru}>
                     <Rocket className="h-4 w-4" /> Generate Lagi
                   </Button>
                 )}
@@ -10521,7 +10543,7 @@ export default function ImageToVideoPage() {
                    <Button
                      size="sm"
                      className="w-full mt-3"
-                     onClick={handleGenerate}
+                     onClick={generateLagiFormBaru}
                    >
                      <Rocket className="h-4 w-4" /> Generate Lagi
                    </Button>
