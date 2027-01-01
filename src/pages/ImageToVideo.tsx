@@ -361,6 +361,10 @@ export default function ImageToVideoPage() {
   const [showPreview, setShowPreview] = useState(false)
   const [showAdvanced, setShowAdvanced] = useState(false)
   const [status, setStatus] = useState({ show: false, text: '', pct: 0, time: '' })
+  // Tombol Generate Lagi sesudah berhasil: tetap tampil sampai user
+  // sendiri menekannya / mulai generate baru — tidak boleh hilang
+  // oleh timer auto-hide panel status.
+  const [tampilGenerateLagi, setTampilGenerateLagi] = useState(false)
   const [compressDialog, setCompressDialog] = useState<{ msg: string; pct?: number } | null>(null)
   const [generating, setGenerating] = useState(() => getActiveTasks().filter((t) => t.page === 'image-to-video').length > 0)
   const [logs, setLogs] = useState<Array<{ time: string; msg: string; level: string }>>(() => getLogs())
@@ -2613,6 +2617,7 @@ export default function ImageToVideoPage() {
     setMullerImages([]); setMullerVideo(null); setMullerAudio(null); setMullerMediaDurasi({})
     setUniverseAiAudioFile(null)
     setStatus({ show: false, text: '', pct: 0, time: '' })
+    setTampilGenerateLagi(false)
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }
 
@@ -2670,6 +2675,7 @@ export default function ImageToVideoPage() {
 
     setGenerating(true)
     successRef.current = false
+    setTampilGenerateLagi(false)
     generatingRef.current = true
     clearLogs()
     setLogs([])
@@ -5396,12 +5402,18 @@ export default function ImageToVideoPage() {
       setGenerating(false)
       generatingRef.current = false
       if (wasGenerating && successRef.current) {
+        setTampilGenerateLagi(true)
         addToast(`Generate selesai: ${PROVIDER_CONFIGS[provider].icon} ${model}`, 'success')
         setTimeout(() => resultsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 200)
       }
-      setTimeout(() => {
-        if (!posbotRecoveryRef.current && !dirghiRecoveryRef.current && !dirghiAmbiguousRef.current && !generatingRef.current) setStatus((s) => ({ ...s, show: false }))
-      }, 3000)
+      // Panel status hanya auto-hide bila gagal: bila berhasil, panel
+      // + tombol Generate Lagi tetap tampil sampai user memilih sendiri
+      // (Generate Lagi / generate baru), tidak hilang oleh timer.
+      if (!successRef.current) {
+        setTimeout(() => {
+          if (!posbotRecoveryRef.current && !dirghiRecoveryRef.current && !dirghiAmbiguousRef.current && !generatingRef.current) setStatus((s) => ({ ...s, show: false }))
+        }, 3000)
+      }
     }
   }
 
@@ -6618,7 +6630,7 @@ export default function ImageToVideoPage() {
                 <div role="progressbar" aria-label="Kemajuan pembuatan video" aria-valuemin={0} aria-valuemax={100} aria-valuenow={status.pct} className="h-1 overflow-hidden rounded-full bg-border">
                   <div className="h-full bg-primary transition-all" style={{ width: `${status.pct}%` }} />
                 </div>
-                {!generating && status.pct === 100 && results.length > 0 && (
+                {!generating && tampilGenerateLagi && results.length > 0 && (
                   <Button size="sm" className="mt-3 w-full" onClick={generateLagiFormBaru}>
                     <Rocket className="h-4 w-4" /> Generate Lagi
                   </Button>
@@ -7098,7 +7110,7 @@ export default function ImageToVideoPage() {
                 <div role="progressbar" aria-label="Kemajuan pembuatan video" aria-valuemin={0} aria-valuemax={100} aria-valuenow={status.pct} className="h-1 overflow-hidden rounded-full bg-border">
                   <div className="h-full bg-primary transition-all" style={{ width: `${status.pct}%` }} />
                 </div>
-                {!generating && status.pct === 100 && results.length > 0 && (
+                {!generating && tampilGenerateLagi && results.length > 0 && (
                   <Button size="sm" className="mt-3 w-full" onClick={generateLagiFormBaru}>
                     <Rocket className="h-4 w-4" /> Generate Lagi
                   </Button>
@@ -7550,7 +7562,7 @@ export default function ImageToVideoPage() {
                 <div role="progressbar" aria-label="Kemajuan pembuatan video" aria-valuemin={0} aria-valuemax={100} aria-valuenow={status.pct} className="h-1 overflow-hidden rounded-full bg-border">
                   <div className="h-full bg-primary transition-all" style={{ width: `${status.pct}%` }} />
                 </div>
-                {!generating && status.pct === 100 && results.length > 0 && (
+                {!generating && tampilGenerateLagi && results.length > 0 && (
                   <Button size="sm" className="mt-3 w-full" onClick={generateLagiFormBaru}>
                     <Rocket className="h-4 w-4" /> Generate Lagi
                   </Button>
@@ -8021,7 +8033,7 @@ export default function ImageToVideoPage() {
                 <div role="progressbar" aria-label="Kemajuan pembuatan video" aria-valuemin={0} aria-valuemax={100} aria-valuenow={status.pct} className="h-1 overflow-hidden rounded-full bg-border">
                   <div className="h-full bg-primary transition-all" style={{ width: `${status.pct}%` }} />
                 </div>
-                {!generating && status.pct === 100 && results.length > 0 && (
+                {!generating && tampilGenerateLagi && results.length > 0 && (
                   <Button size="sm" className="mt-3 w-full" onClick={generateLagiFormBaru}>
                     <Rocket className="h-4 w-4" /> Generate Lagi
                   </Button>
@@ -8653,7 +8665,7 @@ export default function ImageToVideoPage() {
                 <div role="progressbar" aria-label="Kemajuan pembuatan video" aria-valuemin={0} aria-valuemax={100} aria-valuenow={status.pct} className="h-1 overflow-hidden rounded-full bg-border">
                   <div className="h-full bg-primary transition-all" style={{ width: `${status.pct}%` }} />
                 </div>
-                {!generating && status.pct === 100 && results.length > 0 && (
+                {!generating && tampilGenerateLagi && results.length > 0 && (
                   <Button size="sm" className="mt-3 w-full" onClick={generateLagiFormBaru}>
                     <Rocket className="h-4 w-4" /> Generate Lagi
                   </Button>
@@ -9295,7 +9307,7 @@ export default function ImageToVideoPage() {
                     style={{ width: `${status.pct}%` }}
                   />
                 </div>
-                {!generating && status.pct === 100 && results.length > 0 && (
+                {!generating && tampilGenerateLagi && results.length > 0 && (
                   <Button size="sm" className="mt-3 w-full" onClick={generateLagiFormBaru}>
                     <Rocket className="h-4 w-4" /> Generate Lagi
                   </Button>
@@ -10539,7 +10551,7 @@ export default function ImageToVideoPage() {
                  {dirghiAmbiguous && (
                    <div className="mt-3 text-xs text-warning">Submit ARKX Drghi belum jelas hasilnya. Generate ulang diblokir agar tidak dobel; hubungi admin untuk cek task/saldo.</div>
                  )}
-                 {!posbotUnresolved && !dirghiUnresolved && !generating && status.pct === 100 && results.length > 0 && (
+                 {!posbotUnresolved && !dirghiUnresolved && !generating && tampilGenerateLagi && results.length > 0 && (
                    <Button
                      size="sm"
                      className="w-full mt-3"

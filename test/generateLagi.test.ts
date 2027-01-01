@@ -43,3 +43,18 @@ test('Product Showcase + Animation Generator + Animasi + LipSync punya Generate 
   assert.match(baca('src/pages/HealthAnimPage.tsx'), /setOmniNarasi\(''\)/)
   assert.match(baca('src/pages/LipSync.tsx'), /setFoto\(null\); setAudio\(null\)/)
 })
+
+test('Generate Lagi tidak hilang sendiri sesudah berhasil', () => {
+  const page = baca('src/pages/ImageToVideo.tsx')
+  // Akar masalah: panel status auto-hide 3 detik di finally, tombol ada
+  // di dalam panel itu. Sekarang auto-hide hanya bila gagal.
+  assert.match(page, /if \(!successRef\.current\) \{\s*\n\s*setTimeout\(\(\) => \{[\s\S]{0,300}show: false/)
+  assert.match(page, /setTampilGenerateLagi\(true\)/)
+  assert.equal((page.match(/tampilGenerateLagi && results\.length > 0/g) || []).length, 7)
+  // Hanya hilang saat user menekan Generate Lagi / mulai generate baru.
+  assert.equal((page.match(/setTampilGenerateLagi\(false\)/g) || []).length, 2)
+  // Menu lain: tombol terikat hasil persisten, tanpa timer auto-hide hasil.
+  for (const rel of ['src/pages/ProductShowcasePage.tsx', 'src/pages/AnimationGeneratorPage.tsx', 'src/pages/LipSync.tsx']) {
+    assert.doesNotMatch(baca(rel), /setTimeout\([^)]*setHasil\(null\)|setTimeout\([^)]*setTask\(null\)/, rel)
+  }
+})
