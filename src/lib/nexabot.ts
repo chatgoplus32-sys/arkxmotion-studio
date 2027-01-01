@@ -1391,6 +1391,35 @@ const PREMIUM_WEB_LABEL: Record<NexabotPremiumWebModel, string> = {
 }
 
 /**
+ * Body request relay /premium-web. MiniMax H3 WAJIB meneruskan durasi
+ * pilihan user sebagai duration_sec: tanpa field ini server memakai
+ * default 10 detik, sehingga pilihan 15 detik menghasilkan video 10 detik
+ * walau log UI menulis 15 detik (bug live 1 Jan 2027).
+ */
+export function nexabotPremiumWebRequestBody(
+  params: NexabotPremiumWebParams,
+  prompt = String(params.prompt || '').trim(),
+): Record<string, any> {
+  const body: Record<string, any> = {
+    model: params.model,
+    mode: params.mode,
+    prompt,
+  }
+  if (params.aspectRatio) body.aspect_ratio = params.aspectRatio
+  if (params.resolution) body.resolution = params.resolution
+  if (params.model === 'minimax-h3') {
+    const durationSec = Number(params.durationSec)
+    if (!Number.isInteger(durationSec) || durationSec < 5 || durationSec > 15) {
+      throw new Error('MiniMax H3: durasi harus bilangan bulat 5-15 detik.')
+    }
+    body.duration_sec = durationSec
+  }
+  if (params.images?.length) body.images = params.images
+  if (params.referenceVideos?.length) body.reference_videos = params.referenceVideos
+  return body
+}
+
+/**
  * Submit model premium jalur web lewat relay /premium-web. Hanya sesi
  * cookie (master server atau cookie member) — API key pribadi ditolak
  * relay dengan pesan jelas. 429 aman diulang (belum ada job).
@@ -1414,15 +1443,7 @@ export async function submitNexabotPremiumWeb(
   if (prompt.length > promptMaks) {
     throw new Error(`${label}: prompt ${prompt.length.toLocaleString('id-ID')} karakter — maksimal ${promptMaks.toLocaleString('id-ID')} karakter.`)
   }
-  const body: Record<string, any> = {
-    model: params.model,
-    mode: params.mode,
-    prompt,
-  }
-  if (params.aspectRatio) body.aspect_ratio = params.aspectRatio
-  if (params.resolution) body.resolution = params.resolution
-  if (params.images?.length) body.images = params.images
-  if (params.referenceVideos?.length) body.reference_videos = params.referenceVideos
+  const body = nexabotPremiumWebRequestBody(params, prompt)
 
   const maxAttempts = Math.max(1, opts.maxAttempts ?? 24)
   for (let attempt = 1; ; attempt++) {
