@@ -165,6 +165,17 @@ export default function LipSyncPage() {
     }
   }
 
+  // Generate Lagi = form baru: prompt + foto + audio dikosongkan
+  // (provider/model tetap), hasil sebelumnya tetap di Hasil Saya.
+  const generateLagiFormBaru = () => {
+    if (busy) return
+    if (foto?.url.startsWith('blob:')) URL.revokeObjectURL(foto.url)
+    if (audio?.url.startsWith('blob:')) URL.revokeObjectURL(audio.url)
+    setPrompt(''); setFoto(null); setAudio(null); setAudioDetik('')
+    setTask(null); setError(null); setDipotong(null)
+    window.scrollTo({ top: 0, behavior: 'smooth' })
+  }
+
   const mulai = async () => {
     if (!token || busy || !model || !modeMeta) return
     if (modeMeta.images.min > 0 && !foto) { setError('Upload foto wajah dulu.'); return }
@@ -462,6 +473,9 @@ export default function LipSyncPage() {
                   <a href={task.url} target="_blank" rel="noreferrer" download className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-2 text-xs font-medium text-primary-foreground hover:opacity-90">
                     <Download className="h-3.5 w-3.5" /> Unduh video
                   </a>
+                  <button type="button" onClick={generateLagiFormBaru} className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-2 text-xs font-medium text-white hover:bg-indigo-700">
+                    <Sparkles className="h-3.5 w-3.5" /> Generate Lagi
+                  </button>
                   {task.cost != null && task.cost > 0 && <Badge>{task.cost.toLocaleString('id-ID')} Kredit</Badge>}
                   {task.refunded != null && task.refunded > 0 && <Badge>Refund {task.refunded.toLocaleString('id-ID')}</Badge>}
                   <span className="text-[11px] text-muted-foreground">URL hasil Muller berlaku 7 hari — unduh sekarang. Hasil juga tersimpan di Hasil Saya.</span>

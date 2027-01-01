@@ -240,6 +240,19 @@ const HealthAnimTool = () => {
     setOmniScenes([]);
     setOmniScenesSource(null);
   };
+  // Generate Lagi = form baru: topik/narasi/tema + foto karakter +
+  // musik dikosongkan (mode/rasio/gaya tetap), hasil sebelumnya tetap
+  // di server/Hasil Saya, tanpa refresh.
+  const generateLagiFormBaru = () => {
+    if (loadingOmniBatch || mergingBatch || loadingOmni) return
+    setOmniIdea(''); setOmniNarasi(''); setOmniTema('')
+    if (omniKarakterPreview.startsWith('blob:')) URL.revokeObjectURL(omniKarakterPreview)
+    setOmniKarakterFoto(null); setOmniKarakterPreview('')
+    setOmniMusik(null); setOmniCaption(null); setAppError(''); setOmniStatus('')
+    clearOmniScenes(); clearOmniBatch(); clearOmniVideo()
+    try { localStorage.removeItem('arkx-animasi.batchId') } catch {}
+    window.scrollTo({ top: 0, behavior: 'smooth' })
+  };
   useEffect(() => () => {
     if (omniVideoUrl.current) URL.revokeObjectURL(omniVideoUrl.current);
     if (mergedVideoUrlRef.current) URL.revokeObjectURL(mergedVideoUrlRef.current);
@@ -2068,7 +2081,7 @@ ATURAN MUTLAK:
                     <div className="mt-5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-4">
                       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-3">
                         <p className="text-sm font-bold text-emerald-800"><Check className="w-4 h-4 inline mr-1" />Gabungan {omniMerged.scenes} scene siap — {omniMerged.scenes * 15} detik</p>
-                        <a href={omniMerged.url} download={`arkx-health-anim-${omniMerged.scenes}-scene-${omniMerged.scenes * 15}detik.mp4`} className="inline-flex items-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold px-4 py-2.5 rounded-xl transition-colors"><Video className="w-4 h-4" /> Unduh MP4</a>
+                        <span className="inline-flex flex-wrap gap-2"><a href={omniMerged.url} download={`arkx-health-anim-${omniMerged.scenes}-scene-${omniMerged.scenes * 15}detik.mp4`} className="inline-flex items-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold px-4 py-2.5 rounded-xl transition-colors"><Video className="w-4 h-4" /> Unduh MP4</a><button type="button" onClick={generateLagiFormBaru} className="inline-flex items-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold px-4 py-2.5 rounded-xl transition-colors"><Sparkles className="w-4 h-4" /> Generate Lagi</button></span>
                       </div>
                       <div className="rounded-xl overflow-hidden bg-slate-900 border border-emerald-500/30 flex justify-center"><video src={omniMerged.url} controls playsInline preload="metadata" aria-label="Video gabungan semua scene" className="w-full max-h-[480px]" /></div>
                       <p className="text-[11px] text-emerald-800/80 mt-2">Hasil gabungan disimpan di server — tetap bisa diunduh setelah tab ditutup.</p>
@@ -2101,7 +2114,7 @@ ATURAN MUTLAK:
                 {omniVideo && <section className="bg-card border border-border rounded-2xl p-6 sm:p-8 shadow-sm anim-fade-in-up" aria-label="Hasil video Omni Flash">
                   <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-5">
                     <div><h3 className="text-lg font-bold text-foreground flex items-center gap-2"><Check className="w-5 h-5 text-emerald-600" /> Video Omni Flash siap</h3><p className="text-xs text-muted-foreground mt-1">15 detik · {omniVideo.aspectRatio} · MP4 · 720p</p></div>
-                    <a href={omniVideo.url} download="arkx-omni-flash-15-detik.mp4" className="inline-flex items-center justify-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-sm px-5 py-3 rounded-xl"><Video className="w-4 h-4" /> Unduh MP4</a>
+                    <span className="inline-flex flex-wrap gap-2"><a href={omniVideo.url} download="arkx-omni-flash-15-detik.mp4" className="inline-flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm px-5 py-3 rounded-xl"><Video className="w-4 h-4" /> Unduh MP4</a><button type="button" onClick={generateLagiFormBaru} className="inline-flex items-center justify-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-sm px-5 py-3 rounded-xl"><Sparkles className="w-4 h-4" /> Generate Lagi</button></span>
                   </div>
                   <div className="rounded-xl overflow-hidden bg-slate-900 border border-border flex justify-center"><video src={omniVideo.url} controls playsInline preload="metadata" aria-label="Video Omni Flash 15 detik" className="w-full max-h-[560px]" /></div>
                   <p className="text-xs text-muted-foreground mt-4 leading-relaxed">Unduh sebelum menutup tab atau membuat video baru. Hasil sementara berada di memori browser, bukan galeri publik.</p>

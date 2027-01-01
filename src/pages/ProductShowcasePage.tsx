@@ -311,6 +311,17 @@ export default function ProductShowcasePage() {
     if (await antreGabung(id)) pantau(id)
   }
 
+  // Generate Lagi = form baru: foto + nama/harga/keunggulan dikosongkan
+  // (gaya/rasio/durasi tetap), hasil sebelumnya tetap di server/Hasil Saya.
+  const generateLagiFormBaru = () => {
+    if (berjalan) return
+    pilihFoto(null)
+    setNama(''); setHargaCoret(''); setHargaPromo(''); setKeunggulan(['', '', ''])
+    setCta(CTA_SHOWCASE_DEFAULT); setMusik(null); setError('')
+    hapusHasil()
+    window.scrollTo({ top: 0, behavior: 'smooth' })
+  }
+
   const hapusHasil = () => {
     setHasil(null)
     setStatus('')
@@ -508,6 +519,7 @@ export default function ProductShowcasePage() {
                 <div className="mt-3 flex flex-wrap items-center gap-2">
                   <span className="inline-flex items-center gap-1.5 text-sm font-bold text-emerald-500"><PlayCircle className="h-5 w-5" /> Showcase siap — {hasil.durasi} detik · {rasioHasil}</span>
                   <a href={hasil.url} download={`product-showcase-360-${hasil.durasi}detik.mp4`} className="ml-auto inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-bold text-white hover:bg-emerald-700"><Download className="h-4 w-4" /> DOWNLOAD</a>
+                  <button type="button" onClick={generateLagiFormBaru} className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-xs font-bold text-white hover:bg-indigo-700"><Rotate3d className="h-4 w-4" /> Generate Lagi</button>
                   <button type="button" onClick={hapusHasil} className="inline-flex items-center gap-2 rounded-xl border border-border bg-card px-4 py-2.5 text-xs font-bold text-muted-foreground hover:bg-accent"><Trash2 className="h-4 w-4" /> Delete</button>
                 </div>
               </div>
