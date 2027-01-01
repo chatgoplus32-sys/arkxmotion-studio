@@ -2911,3 +2911,16 @@ db.exec('CREATE INDEX IF NOT EXISTS idx_aff_balance_ledger_user ON affiliate_bal
     db.exec('CREATE INDEX IF NOT EXISTS idx_affiliate_withdrawals_status ON affiliate_withdrawals(status, created_at)')
   })()
 })()
+
+// Affiliate Automation V2 dihapus total (1 Jan 2027, keputusan operator):
+// kode, endpoint, UI, dan worker sudah dibuang. Tabelnya dulu dibuat lazy
+// di balik flag mati dan tidak pernah dipakai live; drop idempoten ini
+// membersihkan sisa tabel kosong bila sempat terbentuk. Tabel affiliate
+// lama (affiliate_auto_*, affiliate_accounts, komisi) TIDAK disentuh.
+db.exec(`
+  DROP TABLE IF EXISTS affiliate_v2_attempt;
+  DROP TABLE IF EXISTS affiliate_v2_job;
+  DROP TABLE IF EXISTS affiliate_v2_batch;
+  DROP TABLE IF EXISTS affiliate_v2_product_truth;
+  DROP TABLE IF EXISTS affiliate_v2_campaign;
+`)

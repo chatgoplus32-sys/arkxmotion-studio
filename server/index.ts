@@ -122,7 +122,6 @@ import { startVelianpayPoller } from './lib/velianpay.js'
 import { startPaygatemeLicensePoller } from './lib/paygateme.js'
 import affiliateRoutes from './routes/affiliate.js'
 import affiliateAutoRoutes from './routes/affiliateAuto.js'
-import affiliateV2Routes from './routes/affiliateV2.js'
 import { MAIN_CSP, STUDIO_CSP } from './lib/securityHeaders.js'
 
 // .env sudah dimuat server/env.ts (impor pertama), yaitu sebelum modul-modul di
@@ -274,7 +273,6 @@ app.use('/api', licenseGuard)
 app.use('/api/auth', authRoutes)
 app.use('/api/affiliate', affiliateRoutes)
 app.use('/api/affiliate-auto', affiliateAutoRoutes)
-app.use('/api/affiliate-v2', affiliateV2Routes)
 app.use('/api/maam', maamApiRoutes)
 app.use('/api/maam', maamRoutes)
 app.use('/api/feature-request', featureRequestRoutes)
