@@ -1006,12 +1006,18 @@ export function findClipperUnlimitedPackage(slug?: string | null): ClipperUnlimi
 }
 
 // ── ARKX Drghi ──────────────────────────────────────────────────────────
-// Wallet Rupiah server-managed. Katalog mengikuti docs Dirghi 28 Des 2026:
-// hanya model Ready yang tampil/diteruskan relay; model Offline (Kling MC
-// 2.6/3.0, Grok, Wan 3.0 varian foto, dll) sengaja tidak ada di katalog ini
-// agar member tidak terpotong untuk submit yang pasti maintenance. Motion
-// Control flat Rp1.500/generate. Non-Motion mengikuti tarif kredit provider
-// × Rp1.000/kredit (revisi James 2026-12-06).
+// Wallet Rupiah server-managed. Katalog mengikuti docs Dirghi 28 Des 2026,
+// dicek ulang ke portal/katalog API Dirghi 1 Jan 2027: hanya model Ready
+// yang tampil/diteruskan relay; model Offline (Kling MC 2.6/3.0, Grok,
+// Wan 3.0 varian foto, dll) sengaja tidak ada di katalog ini agar member
+// tidak terpotong untuk submit yang pasti maintenance. Per 1 Jan 2027
+// MiniMax H3 (480p/768p/1080p) offline di portal dan LipSync v2 +
+// Kling 4.0 R2V hilang dari daftar portal, jadi kelimanya disembunyikan
+// dari katalog ini (wallet + relay menolak sebelum saldo terpotong).
+// Motion Control flat Rp1.500/generate (Dirghi Motion Ultra HD 1080p,
+// Dirghi Motion V2 1080p, Motion Control HD+ 1080p — masing-masing
+// 3 kredit/generate di portal). Non-Motion mengikuti tarif kredit
+// provider × Rp1.000/kredit (revisi James 2026-12-06).
 export const DIRGHI_MIN_TOPUP = 10000
 export const DIRGHI_TOPUP_MAX = 5000000
 export const DIRGHI_TOPUP_PRESETS = [10000, 25000, 50000, 100000, 250000, 500000] as const
@@ -1023,11 +1029,6 @@ export const DIRGHI_READY_MODELS = [
   'dirghi_motion',
   'dirghi_motion_v2',
   'kling_mc_hd_1080p',
-  'lipsync_v2',
-  'kling_4.0_r2v',
-  'minimax_h3_480p',
-  'minimax_h3_768p',
-  'minimax_h3_1080p',
   'wan_3.0_ref',
 ] as const
 
@@ -1037,11 +1038,6 @@ export const DIRGHI_MODEL_CREDITS: Record<DirghiReadyModel, number> = {
   dirghi_motion: 3,
   dirghi_motion_v2: 3,
   kling_mc_hd_1080p: 3,
-  lipsync_v2: 3,
-  'kling_4.0_r2v': 3,
-  minimax_h3_480p: 1,
-  minimax_h3_768p: 1.5,
-  minimax_h3_1080p: 2,
   'wan_3.0_ref': 2.5,
 }
 
@@ -1049,11 +1045,6 @@ export const DIRGHI_MODEL_PRICES: Record<DirghiReadyModel, number> = {
   dirghi_motion: DIRGHI_MOTION_PRICE,
   dirghi_motion_v2: DIRGHI_MOTION_PRICE,
   kling_mc_hd_1080p: DIRGHI_MOTION_PRICE,
-  lipsync_v2: 3000,
-  'kling_4.0_r2v': 3000,
-  minimax_h3_480p: 1000,
-  minimax_h3_768p: 1500,
-  minimax_h3_1080p: 2000,
   'wan_3.0_ref': 2500,
 }
 

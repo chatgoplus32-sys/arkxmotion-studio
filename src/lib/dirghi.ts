@@ -7,7 +7,6 @@ const DIRGHI_PROXY = '/api/public/dirghi'
 export const DIRGHI_POLL_INTERVAL_MS = 4000
 
 export type DirghiCategory = 'motion' | 'video'
-export type DirghiMinimaxMode = 'free_creation' | 'subject' | 'first_last' | 'video_edit' | 'multi_ref'
 
 export interface DirghiModeSpec {
   id: string
@@ -32,19 +31,10 @@ export interface DirghiModelSpec {
   aspects: string[]
   promptMax: number
   modes: DirghiModeSpec[]
-  sendMode?: boolean
 }
 
 const motionMode: DirghiModeSpec = { id: 'motion', label: 'Motion Control', imageMin: 1, imageMax: 1, video: 'required' }
-const lipsyncMode: DirghiModeSpec = { id: 'lipsync', label: 'LipSync', imageMin: 1, imageMax: 1, video: 'none', audio: 'required' }
 const refMode: DirghiModeSpec = { id: 'r2v', label: 'Reference to Video', imageMin: 1, imageMax: 6, video: 'required' }
-const minimaxModes: DirghiModeSpec[] = [
-  { id: 'free_creation', label: 'Kreasi Bebas', imageMin: 0, imageMax: 1, video: 'none' },
-  { id: 'subject', label: 'Subjek', imageMin: 1, imageMax: 1, video: 'none' },
-  { id: 'first_last', label: 'First & Last Frame', imageMin: 2, imageMax: 2, video: 'none' },
-  { id: 'video_edit', label: 'Edit Video', imageMin: 0, imageMax: 1, video: 'required' },
-  { id: 'multi_ref', label: 'Multi-Reference', imageMin: 0, imageMax: 9, video: 'optional', videoMax: 3 },
-]
 
 const spec = (input: Omit<DirghiModelSpec, 'aspects'> & { aspects?: string[] }): DirghiModelSpec => ({
   aspects: ['9:16', '16:9'],
@@ -52,14 +42,13 @@ const spec = (input: Omit<DirghiModelSpec, 'aspects'> & { aspects?: string[] }):
 })
 
 export const DIRGHI_MODELS: Record<string, DirghiModelSpec> = {
-  dirghi_motion: spec({ id: 'dirghi_motion', label: 'Dirghi Motion · 30 dtk', category: 'motion', credits: 3, price: 1500, resolution: '720p', durationLabel: '30 dtk', promptMax: 2500, modes: [motionMode] }),
-  dirghi_motion_v2: spec({ id: 'dirghi_motion_v2', label: 'Dirghi Motion v2 (Veo Omni Motion) · 30 dtk', category: 'motion', credits: 3, price: 1500, resolution: '720p', durationLabel: '30 dtk', promptMax: 2500, modes: [motionMode] }),
-  kling_mc_hd_1080p: spec({ id: 'kling_mc_hd_1080p', label: 'Kling Motion Control HD · 1080p · 30 dtk', category: 'motion', credits: 3, price: 1500, resolution: '1080p', durationLabel: '30 dtk', promptMax: 2500, modes: [motionMode] }),
-  lipsync_v2: spec({ id: 'lipsync_v2', label: 'LipSync v2 · foto + audio maks 30 dtk', category: 'video', credits: 3, price: 3000, resolution: '720p', durationLabel: '30 dtk', promptMax: 2500, modes: [lipsyncMode] }),
-  'kling_4.0_r2v': spec({ id: 'kling_4.0_r2v', label: 'Kling 4.0 R2V · 720p · 15 dtk', category: 'video', credits: 3, price: 3000, resolution: '720p', durationLabel: '15 dtk', promptMax: 2500, modes: [refMode] }),
-  minimax_h3_480p: spec({ id: 'minimax_h3_480p', label: 'MiniMax H3 · 480p · 5–15 dtk', category: 'video', credits: 1, price: 1000, resolution: '480p', durationLabel: '5–15 dtk', durations: [5, 10, 15], promptMax: 5000, modes: minimaxModes, sendMode: true }),
-  minimax_h3_768p: spec({ id: 'minimax_h3_768p', label: 'MiniMax H3 · 768p · 5–15 dtk', category: 'video', credits: 1.5, price: 1500, resolution: '768p', durationLabel: '5–15 dtk', durations: [5, 10, 15], promptMax: 5000, modes: minimaxModes, sendMode: true }),
-  minimax_h3_1080p: spec({ id: 'minimax_h3_1080p', label: 'MiniMax H3 · 1080p · 5–15 dtk', category: 'video', credits: 2, price: 2000, resolution: '1080p', durationLabel: '5–15 dtk', durations: [5, 10, 15], promptMax: 5000, modes: minimaxModes, sendMode: true }),
+  dirghi_motion: spec({ id: 'dirghi_motion', label: 'Dirghi Motion Ultra HD · 1080p · 30 dtk', category: 'motion', credits: 3, price: 1500, resolution: '1080p', durationLabel: '30 dtk', promptMax: 2500, modes: [motionMode] }),
+  dirghi_motion_v2: spec({ id: 'dirghi_motion_v2', label: 'Dirghi Motion V2 (SCAIL-2) · 1080p · 30 dtk', category: 'motion', credits: 3, price: 1500, resolution: '1080p', durationLabel: '30 dtk', promptMax: 2500, modes: [motionMode] }),
+  kling_mc_hd_1080p: spec({ id: 'kling_mc_hd_1080p', label: 'Motion Control HD+ · 1080p · 30 dtk', category: 'motion', credits: 3, price: 1500, resolution: '1080p', durationLabel: '30 dtk', promptMax: 2500, modes: [motionMode] }),
+  // Disembunyikan 1 Jan 2027 (cek portal Dirghi): MiniMax H3
+  // 480p/768p/1080p offline, LipSync v2 + Kling 4.0 R2V hilang dari
+  // daftar portal — tidak ada di katalog ini, sama seperti model
+  // Offline lain. Riwayat job lama tidak dihapus.
   'wan_3.0_ref': spec({ id: 'wan_3.0_ref', label: 'Wan 3.0 Ref · 720p · 15 dtk', category: 'video', credits: 2.5, price: 2500, resolution: '720p', durationLabel: '15 dtk', promptMax: 10000, modes: [refMode] }),
 }
 
@@ -110,9 +99,6 @@ export function buildDirghiPayload(modelSpec: DirghiModelSpec, input: DirghiPayl
   if (mode.audio !== 'required' && input.audioUrl) {
     throw new Error(`${modelSpec.label} mode ${mode.label} tidak menerima audio referensi`)
   }
-  if (mode.id === 'multi_ref' && !images.length && !videos.length && !prompt) {
-    throw new Error('MiniMax multi_ref membutuhkan prompt atau media referensi')
-  }
   if (prompt.length > modelSpec.promptMax) {
     throw new Error(`Prompt maksimal ${modelSpec.promptMax} karakter (saat ini ${prompt.length})`)
   }
@@ -124,33 +110,12 @@ export function buildDirghiPayload(modelSpec: DirghiModelSpec, input: DirghiPayl
 
   const payload: Record<string, unknown> = { model: modelSpec.id, aspect_ratio: aspect }
   if (prompt) payload.prompt = prompt
-  if (modelSpec.sendMode) {
-    payload.mode = mode.id
-    payload.resolution = modelSpec.resolution
-    // Default = durasi pertama yang memang didukung model, bukan angka 15
-    // yang kebetulan cocok untuk MiniMax.
-    payload.duration = String(input.duration ?? modelSpec.durations?.[0] ?? 15)
-  }
   if (modelSpec.category === 'motion') {
     payload.image_url = images[0]
     payload.video_url = videos[0]
-  } else if (modelSpec.id === 'lipsync_v2') {
-    payload.image_url = images[0]
-    payload.audio_url = input.audioUrl
-  } else if (modelSpec.id === 'wan_3.0_ref' || modelSpec.id === 'kling_4.0_r2v') {
+  } else if (modelSpec.id === 'wan_3.0_ref') {
     payload.image_urls = images
     payload.video_url = videos[0]
-  } else if (modelSpec.sendMode) {
-    if (mode.id === 'first_last') {
-      payload.image_url = images[0]
-      payload.end_image_url = images[1]
-    } else if (mode.id === 'multi_ref') {
-      if (images.length) payload.multi_image_urls = images
-      if (videos.length) payload.multi_video_urls = videos
-    } else {
-      if (images[0]) payload.image_url = images[0]
-      if (videos[0]) payload.video_url = videos[0]
-    }
   } else if (images[0]) {
     payload.image_url = images[0]
   }

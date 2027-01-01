@@ -129,7 +129,7 @@ const I2V_PROVIDER_HINTS: Partial<Record<ProviderId, { tagline: string; recommen
   nexabot: { tagline: 'Paling mudah untuk pemula — Omni Flash dari teks, foto, bahan gambar, referensi video, sampai lanjutkan video.', recommended: true },
   seavi: { tagline: 'Banyak model populer (Kling, Seedance, Wan) — bayar pakai token, 1–2 token per video.' },
   posbot: { tagline: 'Banyak pilihan model (Grok, Seedance, Wan, Kling, Omni Flash) — bayar saldo Rupiah per video, harga jelas di tiap model.' },
-  dirghi: { tagline: 'MiniMax H3 5 cara pakai, LipSync, dan R2V Kling/Wan — bayar saldo Rupiah per video, harga jelas di tiap model.' },
+  dirghi: { tagline: 'Wan 3.0 Referensi Video — bayar saldo Rupiah per video, harga jelas di tiap model.' },
   universeai: { tagline: '37 model (Seedance, HappyWAN, Wan, Kling, PixVerse, OmniFlash) — bayar saldo Rupiah, harga persis tampil sebelum generate.' },
   muller: { tagline: 'Katalog model video live dari Muller — bayar saldo Rupiah, harga terlihat di tiap model sebelum generate.' },
   createpulse: { tagline: 'Khusus admin — Muse 2.0 dari foto jadi video 10/20/30 detik, harga per durasi.' },
@@ -5730,7 +5730,7 @@ export default function ImageToVideoPage() {
                     ) : pid === 'posbot' ? (
                       <>29 model AI · <b className="text-foreground">Rp1.000–6.000</b>/video</>
                     ) : pid === 'dirghi' ? (
-                      <>6 model AI · <b className="text-foreground">Rp1.000–3.000</b>/video</>
+                      <>1 model AI · <b className="text-foreground">Rp2.500</b>/video</>
                     ) : pid === 'universeai' ? (
                       <>37 model AI · <b className="text-foreground">mulai Rp180</b>/video</>
                     ) : pid === 'muller' ? (
@@ -7641,7 +7641,7 @@ export default function ImageToVideoPage() {
                 type="search"
                 value={dgSearch}
                 onChange={(e) => setDgSearch(e.target.value)}
-                placeholder="Ketik nama model, mis. Grok, Wan, MiniMax, referensi, panjang..."
+                placeholder="Ketik nama model, mis. Wan, referensi, panjang..."
                 aria-label="Cari model ARKX Drghi"
                 className="min-h-[48px] w-full rounded-xl border border-border bg-background/60 px-3.5 py-2.5 text-sm outline-none transition focus:border-primary/60"
               />
@@ -7712,7 +7712,7 @@ export default function ImageToVideoPage() {
               return !q.split(/\s+/).every((w) => hay.includes(w))
             })) && (
               <p className="rounded-xl border border-dashed border-border/60 bg-card/20 px-4 py-5 text-center text-sm text-muted-foreground">
-                Tidak ada model yang cocok dengan “{dgSearch}”. Hapus kata pencariannya untuk melihat semua 10 model.
+                Tidak ada model yang cocok dengan “{dgSearch}”. Hapus kata pencariannya untuk melihat semua model.
               </p>
             )}
           </Section>

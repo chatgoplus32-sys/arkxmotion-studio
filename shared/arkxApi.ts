@@ -70,11 +70,11 @@ export interface ArkxApiModel {
 export const ARKX_API_MODELS: ArkxApiModel[] = [
   {
     id: 'dirghi_motion',
-    label: 'Dirghi Motion',
+    label: 'Dirghi Motion Ultra HD',
     category: 'Motion Control',
     provider: 'dirghi',
     kind: 'video',
-    resolution: '720p',
+    resolution: '1080p',
     maxDurationSeconds: 30,
     aspectRatios: ['9:16', '16:9'],
     basePrice: 1500,
@@ -82,11 +82,11 @@ export const ARKX_API_MODELS: ArkxApiModel[] = [
   },
   {
     id: 'dirghi_motion_v2',
-    label: 'Dirghi Motion v2 (Veo Omni Motion)',
+    label: 'Dirghi Motion V2 (SCAIL-2)',
     category: 'Motion Control',
     provider: 'dirghi',
     kind: 'video',
-    resolution: '720p',
+    resolution: '1080p',
     maxDurationSeconds: 30,
     aspectRatios: ['9:16', '16:9'],
     basePrice: 1500,
@@ -94,7 +94,7 @@ export const ARKX_API_MODELS: ArkxApiModel[] = [
   },
   {
     id: 'kling_mc_hd_1080p',
-    label: 'Kling Motion Control HD',
+    label: 'Motion Control HD+',
     category: 'Motion Control',
     provider: 'dirghi',
     kind: 'video',

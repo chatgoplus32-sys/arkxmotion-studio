@@ -15,7 +15,9 @@
  * hanya memberi nama bersih, pengelompokan, dan penjelasan bahasa
  * Indonesia. Value katalog (`dg:*`), apiModel, tarif, dan billing
  * tidak berubah. Model motion (Kling MC) tidak ada di halaman ini —
- * itu halaman Motion; yang ditata di sini 6 model kategori video Ready (docs 28 Des 2026).
+ * itu halaman Motion; yang ditata di sini model kategori video Ready
+ * (docs 28 Des 2026, dicek ulang portal 1 Jan 2027: MiniMax H3 offline,
+ * LipSync v2 + Kling 4.0 R2V hilang dari portal — disembunyikan).
  */
 import { getDirghiSpec, type DirghiModelSpec, type DirghiModeSpec } from './dirghi.js'
 
@@ -63,20 +65,16 @@ const CONTOH_MULTI = 'Contoh: gabungkan orang dan produk dari foto referensi, be
 const CONTOH_REF = 'Contoh: tiru gerakan dari video referensi, orangnya tetap seperti di foto, suasana sinematik...'
 
 /**
- * 10 model video Drghi di katalog halaman, urutan tampil per
+ * Model video Drghi Ready di katalog halaman, urutan tampil per
  * kelompok kemampuan. Kelompok ditentukan mode nyata di spec:
  * bisa tanpa foto = teks-foto, wajib 1 foto tanpa video = foto,
- * wajib video referensi = referensi.
+ * wajib video referensi = referensi. Per 1 Jan 2027 tinggal
+ * Wan 3.0 Ref (MiniMax H3 offline, LipSync v2 + Kling 4.0 R2V
+ * hilang dari portal Dirghi — disembunyikan, grup kosong tidak
+ * dirender halaman).
  */
 export const DRGHI_CATALOG: DrghiCatalogEntry[] = [
-  // ── Teks atau foto jadi video (bisa tanpa foto) ──
-  { value: 'dg:minimax_h3_480p', group: 'teks-foto', label: 'MiniMax H3 · 480p', pembeda: '5–15 detik · 5 cara pakai: kreasi bebas, subjek, foto awal+akhir, edit video, multi-referensi', badge: 'Paling murah', promptPlaceholder: CONTOH_MULTI },
-  { value: 'dg:minimax_h3_768p', group: 'teks-foto', label: 'MiniMax H3 · 768p', pembeda: '5–15 detik · lebih tajam dari 480p · 5 cara pakai yang sama', promptPlaceholder: CONTOH_MULTI },
-  { value: 'dg:minimax_h3_1080p', group: 'teks-foto', label: 'MiniMax H3 · 1080p', pembeda: '5–15 detik · paling tajam · 5 cara pakai yang sama', promptPlaceholder: CONTOH_MULTI },
-  // ── Foto + audio jadi video (LipSync) ──
-  { value: 'dg:lipsync_v2', group: 'foto', label: 'LipSync v2', pembeda: '1 foto wajah + 1 audio maks 30 detik · bibir mengikuti suara', promptPlaceholder: CONTOH_FOTO },
   // ── Referensi video ──
-  { value: 'dg:kling_4.0_r2v', group: 'referensi', label: 'Kling 4.0 R2V', pembeda: '15 detik · 720p · 1 video wajib + 1–6 foto', promptPlaceholder: CONTOH_REF },
   { value: 'dg:wan_3.0_ref', group: 'referensi', label: 'Wan 3.0 Referensi Video', pembeda: '15 detik · 720p · 1 video wajib + 1–6 foto', promptPlaceholder: CONTOH_REF },
 ]
 

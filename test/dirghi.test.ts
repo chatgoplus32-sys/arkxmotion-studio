@@ -1,5 +1,7 @@
 // ─── Test provider Dirghi Studio ───────────────────────────────────────────
-// Katalog hanya 9 model Ready docs 28 Des 2026; Motion flat Rp1.500, non-Motion tarif kredit
+// Katalog hanya 4 model Ready (docs 28 Des 2026, cek portal 1 Jan 2027:
+// MiniMax H3 offline, LipSync v2 + Kling 4.0 R2V hilang — disembunyikan);
+// Motion flat Rp1.500, non-Motion tarif kredit
 // provider × Rp1.000. Semua fetch/DB di test ini lokal/stub — tidak ada
 // request ke dirghi-studio.web.id dan tidak memakai API key asli.
 import test, { after, before } from 'node:test'
@@ -32,11 +34,12 @@ import {
 } from '../src/lib/dirghi.js'
 
 const READY = [
-  'dirghi_motion', 'dirghi_motion_v2', 'kling_mc_hd_1080p',
-  'lipsync_v2', 'kling_4.0_r2v',
-  'minimax_h3_480p', 'minimax_h3_768p', 'minimax_h3_1080p', 'wan_3.0_ref',
+  'dirghi_motion', 'dirghi_motion_v2', 'kling_mc_hd_1080p', 'wan_3.0_ref',
 ]
 const OFFLINE = [
+  // Disembunyikan 1 Jan 2027: offline/hilang di portal Dirghi.
+  'lipsync_v2', 'kling_4.0_r2v',
+  'minimax_h3_480p', 'minimax_h3_768p', 'minimax_h3_1080p',
   'kling_2.6_std', 'kling_2.6_pro', 'kling_3.0_mc_std', 'kling_3.0_mc_pro',
   'kling_4.0_flash', 'kling_4.0', 'happy_wan', 'magi_2', 'grok_imagine',
   'wan_3.0', 'wan_3.0_480p_30s', 'seedance_2.0_mini',
@@ -95,11 +98,17 @@ async function walletApi(method: string, pathName: string, body?: unknown) {
   return { status: res.status, body: await res.json().catch(() => ({})) }
 }
 
-test('katalog tepat 9 model Ready: 3 Motion + 6 video, Offline absen', () => {
+test('katalog tepat 4 model Ready: 3 Motion + 1 video, Offline absen', () => {
   assert.deepEqual([...DIRGHI_READY_MODELS], READY)
   assert.deepEqual(Object.keys(DIRGHI_MODELS).sort(), [...READY].sort())
   assert.equal(dirghiModelsByCategory('motion').length, 3)
-  assert.equal(dirghiModelsByCategory('video').length, 6)
+  assert.equal(dirghiModelsByCategory('video').length, 1)
+  // Label Motion mengikuti portal 1 Jan 2027, harga tetap Rp1.500.
+  assert.equal(DIRGHI_MODELS.dirghi_motion.label, 'Dirghi Motion Ultra HD · 1080p · 30 dtk')
+  assert.equal(DIRGHI_MODELS.dirghi_motion.resolution, '1080p')
+  assert.equal(DIRGHI_MODELS.dirghi_motion_v2.label, 'Dirghi Motion V2 (SCAIL-2) · 1080p · 30 dtk')
+  assert.equal(DIRGHI_MODELS.dirghi_motion_v2.resolution, '1080p')
+  assert.equal(DIRGHI_MODELS.kling_mc_hd_1080p.label, 'Motion Control HD+ · 1080p · 30 dtk')
   for (const id of OFFLINE) {
     assert.equal(DIRGHI_MODELS[id], undefined, `${id} tidak boleh tampil`)
     assert.equal(isDirghiReadyModel(id), false)
@@ -110,8 +119,6 @@ test('katalog tepat 9 model Ready: 3 Motion + 6 video, Offline absen', () => {
 test('harga member: Motion flat Rp1.500, non-Motion kredit × Rp1.000', () => {
   const expected: Record<string, number> = {
     dirghi_motion: 1500, dirghi_motion_v2: 1500, kling_mc_hd_1080p: 1500,
-    lipsync_v2: 3000, 'kling_4.0_r2v': 3000,
-    minimax_h3_480p: 1000, minimax_h3_768p: 1500, minimax_h3_1080p: 2000,
     'wan_3.0_ref': 2500,
   }
   assert.deepEqual({ ...DIRGHI_MODEL_PRICES }, expected)
@@ -125,7 +132,7 @@ test('harga member: Motion flat Rp1.500, non-Motion kredit × Rp1.000', () => {
   }
 })
 
-test('payload Motion/LipSync/Kling R2V/Wan Ref valid dan invalid', () => {
+test('payload Motion/Wan Ref valid dan invalid', () => {
   const motion = getDirghiSpec('dirghi_motion')!
   assert.deepEqual(
     buildDirghiPayload(motion, { imageUrls: [img()], videoUrls: [vid()], prompt: 'gerak' }),
@@ -134,21 +141,6 @@ test('payload Motion/LipSync/Kling R2V/Wan Ref valid dan invalid', () => {
   assert.throws(() => buildDirghiPayload(motion, { imageUrls: [img()] }), /video/)
   assert.throws(() => buildDirghiPayload(motion, { imageUrls: [img(), img(2)], videoUrls: [vid()] }), /1-1 foto/)
   assert.throws(() => buildDirghiPayload(motion, { imageUrls: [img()], videoUrls: [vid()], audioUrl: 'https://example.com/a.mp3' }), /audio/)
-
-  const lipsync = getDirghiSpec('lipsync_v2')!
-  assert.deepEqual(
-    buildDirghiPayload(lipsync, { imageUrls: [img()], audioUrl: 'https://example.com/a.mp3' }),
-    { model: 'lipsync_v2', aspect_ratio: '9:16', image_url: img(), audio_url: 'https://example.com/a.mp3' },
-  )
-  assert.throws(() => buildDirghiPayload(lipsync, { imageUrls: [img()] }), /audio/)
-  assert.throws(() => buildDirghiPayload(lipsync, { audioUrl: 'https://example.com/a.mp3' }), /1-1 foto/)
-
-  const klingR2v = getDirghiSpec('kling_4.0_r2v')!
-  assert.deepEqual(
-    buildDirghiPayload(klingR2v, { imageUrls: [img(), img(2)], videoUrls: [vid()] }).image_urls,
-    [img(), img(2)],
-  )
-  assert.throws(() => buildDirghiPayload(klingR2v, { imageUrls: [img()] }), /video/)
 
   const ref = getDirghiSpec('wan_3.0_ref')!
   assert.deepEqual(
@@ -166,44 +158,6 @@ test('payload Motion/LipSync/Kling R2V/Wan Ref valid dan invalid', () => {
     imageUrls: [1, 2, 3, 4, 5, 6, 7].map(img), videoUrls: [vid()],
   }), /1-6 foto/)
   assert.throws(() => buildDirghiPayload(ref, { imageUrls: [img()] }), /video/)
-})
-
-test('payload MiniMax H3 semua mode + durasi/resolusi/prompt', () => {
-  const spec = getDirghiSpec('minimax_h3_768p')!
-  const free = buildDirghiPayload(spec, { mode: 'free_creation', prompt: 'bebas', duration: 5 })
-  assert.equal(free.mode, 'free_creation')
-  assert.equal(free.resolution, '768p')
-  assert.equal(free.duration, '5')
-  assert.equal(buildDirghiPayload(spec, { mode: 'subject', imageUrls: [img()] }).image_url, img())
-  const firstLast = buildDirghiPayload(spec, { mode: 'first_last', imageUrls: [img(), img(2)] })
-  assert.equal(firstLast.image_url, img())
-  assert.equal(firstLast.end_image_url, img(2))
-  const edit = buildDirghiPayload(spec, { mode: 'video_edit', imageUrls: [img()], videoUrls: [vid()] })
-  assert.equal(edit.video_url, vid())
-  const multi = buildDirghiPayload(spec, {
-    mode: 'multi_ref',
-    imageUrls: [1, 2, 3, 4, 5, 6, 7, 8, 9].map(img),
-    videoUrls: [1, 2, 3].map(vid),
-    prompt: '@Image1 dan @Video1',
-  })
-  assert.equal((multi.multi_image_urls as string[]).length, 9)
-  assert.equal((multi.multi_video_urls as string[]).length, 3)
-
-  assert.throws(() => buildDirghiPayload(spec, { mode: 'subject' }), /1-1 foto/)
-  assert.throws(() => buildDirghiPayload(spec, { mode: 'first_last', imageUrls: [img()] }), /2-2 foto/)
-  assert.throws(() => buildDirghiPayload(spec, { mode: 'video_edit', imageUrls: [img()] }), /video/)
-  assert.throws(() => buildDirghiPayload(spec, {
-    mode: 'multi_ref', imageUrls: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(img),
-  }), /0-9 foto/)
-  assert.throws(() => buildDirghiPayload(spec, {
-    mode: 'multi_ref', videoUrls: [1, 2, 3, 4].map(vid),
-  }), /maksimal 3 video/)
-  assert.throws(() => buildDirghiPayload(spec, { mode: 'free_creation', duration: 7 }), /5\/10\/15/)
-  // Tanpa durasi dipilih, default = durasi pertama yang didukung model.
-  assert.equal(buildDirghiPayload(spec, { mode: 'free_creation', prompt: 'bebas' }).duration, '5')
-  assert.throws(() => buildDirghiPayload(spec, { mode: 'free_creation', prompt: 'x'.repeat(5001) }), /5000/)
-  assert.throws(() => buildDirghiPayload(spec, { mode: 'subject_ref', imageUrls: [img()] }), /tidak tersedia/)
-  assert.throws(() => buildDirghiPayload(spec, { mode: 'free_creation', aspectRatio: '1:1' }), /Rasio/)
 })
 
 test('parser balance/submit/status dan error mapping', () => {
@@ -286,7 +240,7 @@ test('submit 429 retry tiket sama; error ambigu tidak di-retry', async () => {
     return Response.json({ status: 'success', success: true, task_id: 'DS-429' })
   }) as typeof fetch
   try {
-    const result = await submitDirghiGeneration({ model: 'minimax_h3_480p', prompt: 'x' }, 77, { retryDelayMs: 1 })
+    const result = await submitDirghiGeneration({ model: 'wan_3.0_ref', prompt: 'x' }, 77, { retryDelayMs: 1 })
     assert.equal(result.taskId, 'DS-429')
     assert.equal(calls, 2)
     assert.deepEqual(charges, ['77', '77'])
@@ -301,7 +255,7 @@ test('submit 429 retry tiket sama; error ambigu tidak di-retry', async () => {
   }) as typeof fetch
   try {
     await assert.rejects(
-      submitDirghiGeneration({ model: 'minimax_h3_480p', prompt: 'x' }, 78),
+      submitDirghiGeneration({ model: 'wan_3.0_ref', prompt: 'x' }, 78),
       (err: unknown) => err instanceof DirghiSubmitError && !err.beforeTask && err.status === 0,
     )
     assert.equal(calls, 1, 'submit ambigu tidak boleh dibuat ulang')
@@ -315,24 +269,19 @@ test('validasi server menolak Offline/field asing/media salah sebelum upstream',
     const result = validateDirghiPayload({ model, image_url: img(), video_url: vid(), prompt: 'x' })
     assert.equal(result.ok, false, `${model} harus ditolak server`)
   }
-  assert.equal(validateDirghiPayload({ model: 'minimax_h3_480p', prompt: 'x', api_key: 'nope' }).ok, false)
+  assert.equal(validateDirghiPayload({ model: 'wan_3.0_ref', prompt: 'x', api_key: 'nope' }).ok, false)
   assert.equal(validateDirghiPayload({ model: 'dirghi_motion', image_url: img() }).ok, false)
-  assert.equal(validateDirghiPayload({ model: 'lipsync_v2', image_url: img() }).ok, false)
-  assert.equal(validateDirghiPayload({ model: 'lipsync_v2', image_url: img(), audio_url: 'https://example.com/a.mp3' }).ok, true)
-  assert.equal(validateDirghiPayload({ model: 'kling_4.0_r2v', image_urls: [img()], video_url: vid() }).ok, true)
-  assert.equal(validateDirghiPayload({ model: 'kling_4.0_r2v', image_urls: [img()], audio_url: 'https://example.com/a.mp3', video_url: vid() }).ok, false)
+  // Model disembunyikan 1 Jan 2027 ditolak server walau payload-nya sah.
+  assert.equal(validateDirghiPayload({ model: 'lipsync_v2', image_url: img(), audio_url: 'https://example.com/a.mp3' }).ok, false)
+  assert.equal(validateDirghiPayload({ model: 'kling_4.0_r2v', image_urls: [img()], video_url: vid() }).ok, false)
+  assert.equal(validateDirghiPayload({
+    model: 'minimax_h3_480p', mode: 'first_last', image_url: img(), end_image_url: img(2), resolution: '480p', duration: '10',
+  }).ok, false)
   assert.equal(validateDirghiPayload({
     model: 'wan_3.0_ref', image_urls: [1, 2, 3, 4, 5, 6, 7].map(img), video_url: vid(),
   }).ok, false)
   assert.equal(validateDirghiPayload({
-    model: 'minimax_h3_480p', mode: 'first_last', image_url: img(), end_image_url: img(2), resolution: '480p', duration: '10',
-  }).ok, true)
-  assert.equal(validateDirghiPayload({
-    model: 'minimax_h3_480p', mode: 'free_creation', resolution: '1080p',
-  }).ok, false)
-  assert.equal(validateDirghiPayload({
-    model: 'minimax_h3_1080p', mode: 'multi_ref',
-    multi_image_urls: [img()], multi_video_urls: [vid()], prompt: '@Image1 @Video1',
+    model: 'wan_3.0_ref', image_urls: [img()], video_url: vid(),
   }).ok, true)
 })
 
@@ -345,7 +294,7 @@ test('pricing server/publik, QRIS registry, dan queue status Dirghi', () => {
   const pub = buildPublicPricing().providers.dirghi
   assert.equal(pub.name, 'ARKX Drghi')
   assert.deepEqual(pub.models, { ...DIRGHI_MODEL_PRICES })
-  assert.deepEqual(pub.price_range, { min: 1000, max: 3000 })
+  assert.deepEqual(pub.price_range, { min: 1500, max: 2500 })
 
   const qris = QRIS_TABLES.find((t: any) => t.table === 'dirghi_topup')
   assert.deepEqual(
@@ -368,6 +317,13 @@ test('wallet deduct menolak Offline, refund tepat sekali', async () => {
     model: 'seedance_2.0_mini', quantity: 1, batch_id: 'offline-test',
   })
   assert.equal(offline.status, 400)
+  // Model disembunyikan 1 Jan 2027 juga ditolak sebelum saldo terpotong.
+  for (const model of ['lipsync_v2', 'kling_4.0_r2v', 'minimax_h3_480p', 'minimax_h3_768p', 'minimax_h3_1080p']) {
+    const hidden = await walletApi('POST', '/api/dirghi-wallet/deduct', {
+      model, quantity: 1, batch_id: `hidden-${model}`,
+    })
+    assert.equal(hidden.status, 400, `${model} harus ditolak wallet`)
+  }
   assert.equal((db.prepare('SELECT balance FROM dirghi_balance WHERE user_id = 1').get() as any).balance, 10000)
   assert.equal((db.prepare('SELECT COUNT(*) AS n FROM dirghi_usage').get() as any).n, 0)
 
@@ -389,7 +345,7 @@ test('wallet deduct menolak Offline, refund tepat sekali', async () => {
 test('relay menolak tiket model murah untuk submit model mahal', async () => {
   db.prepare("INSERT OR REPLACE INTO app_settings (key, value) VALUES ('dirghi_master_api_key', 'test-only-fake-key')").run()
   const usage = db.prepare(
-    "INSERT INTO dirghi_usage (user_id, model, cost, units, batch_id, status) VALUES (1, 'minimax_h3_480p', 1000, 1, 'mismatch-test', 'used')",
+    "INSERT INTO dirghi_usage (user_id, model, cost, units, batch_id, status) VALUES (1, 'dirghi_motion', 1500, 1, 'mismatch-test', 'used')",
   ).run()
   const res = await fetch(`${base}/api/public/dirghi/generate`, {
     method: 'POST',
