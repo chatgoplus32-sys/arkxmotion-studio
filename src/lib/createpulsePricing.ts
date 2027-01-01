@@ -7,11 +7,14 @@
 // Kunci model = apiModel yang dikirim ke upstream & /deduct.
 import { useEffect, useState } from 'react'
 export const CREATEPULSE_PRICE_FALLBACK: Record<string, number> = {
-  // Hanya Seedance 2.0 (FAST) yang dipakai.
-  'dreamina-seedance-2.0': 700,
+  // Hanya Muse 2.0 yang dipakai (Image to Video, admin saja), harga per durasi.
+  // Harga API CreatePulse ($0,011/$0,022/$0,032) × kurs situs Rp18.000/$.
+  'muse-2.0-10s': 198,
+  'muse-2.0-20s': 396,
+  'muse-2.0-30s': 576,
 }
 
-export const CREATEPULSE_DEFAULT_FALLBACK = 700
+export const CREATEPULSE_DEFAULT_FALLBACK = 198
 
 export interface CreatepulsePricing {
   /** Harga efektif per model (Rp/generate). */
@@ -51,9 +54,13 @@ export async function fetchCreatepulsePricing(): Promise<CreatepulsePricing> {
   }
 }
 
-/** Harga efektif model (Rp). */
-export function cpModelPrice(pricing: CreatepulsePricing, model?: string): number {
+/** Harga efektif model (Rp); Muse 2.0 per durasi 10/20/30 detik. */
+export function cpModelPrice(pricing: CreatepulsePricing, model?: string, duration?: number | null): number {
   if (!model) return pricing.defaultPrice
+  if (model === 'muse-2.0') {
+    const d = [10, 20, 30].includes(Number(duration)) ? Number(duration) : 10
+    return pricing.models[`muse-2.0-${d}s`] ?? CREATEPULSE_PRICE_FALLBACK[`muse-2.0-${d}s`]
+  }
   return pricing.models[model] ?? pricing.defaultPrice
 }
 

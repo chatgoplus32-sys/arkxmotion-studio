@@ -1,0 +1,47 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { validateCreatepulseSubmitParams, CREATEPULSE_SERVER_MODEL, CREATEPULSE_SERVER_DURATIONS } from '../shared/relayParamBinding.ts'
+import { getCreatepulseCharge, CREATEPULSE_MUSE_USD, CREATEPULSE_USD_IDR_RATE } from '../shared/pricing.ts'
+
+const baca = (rel: string) => readFileSync(new URL(`../${rel}`, import.meta.url), 'utf8')
+
+test('CreatePulse Muse 2.0 khusus admin di Image to Video, member tidak melihat', () => {
+  const page = baca('src/pages/ImageToVideo.tsx')
+  // Kartu provider hanya ditambah untuk role admin.
+  assert.match(page, /i2vProviderIds = \(role\?: string\).*role === 'admin' \? \[\.\.\.I2V_PROVIDER_IDS, 'createpulse'\]/s)
+  assert.doesNotMatch(page, /I2V_PROVIDER_IDS: ProviderId\[\] = \[[^\]]*'createpulse'/)
+  const konst = baca('src/pages/image-to-video/constants.ts')
+  assert.match(konst, /createpulse: \[\s*\{ value: 'cp:muse-2\.0', label: 'Muse 2\.0'/)
+  assert.doesNotMatch(konst, /cp:dreamina-seedance/)
+  // Durasi 10/20/30 tampil dengan harga per durasi.
+  assert.match(konst, /20 detik · Rp396/)
+  assert.match(konst, /30 detik · Rp576/)
+  // Menu lain tidak ikut dibuka: provider tetap tersembunyi global.
+  assert.match(baca('src/stores/providerManager.ts'), /HIDDEN_PROVIDERS[^\n]*'createpulse'/)
+  // API menolak member: relay + deduct.
+  assert.match(baca('server/routes/publicCreatepulse.ts'), /khusus admin/)
+  assert.match(baca('server/routes/createpulse.ts'), /khusus admin/)
+})
+
+test('Server hanya menerima muse-2.0, durasi 10/20/30, rasio 16:9/9:16, harga per durasi', () => {
+  assert.equal(CREATEPULSE_SERVER_MODEL, 'muse-2.0')
+  assert.deepEqual([...CREATEPULSE_SERVER_DURATIONS], [10, 20, 30])
+  for (const duration of [10, 20, 30]) {
+    assert.equal(validateCreatepulseSubmitParams({ kind: 'video', model: 'muse-2.0', prompt: 'x', aspect: '9:16', duration }), null)
+    assert.equal(validateCreatepulseSubmitParams({ kind: 'video', model: 'muse-2.0', prompt: 'x', aspect: '16:9', duration }), null)
+  }
+  assert.match(validateCreatepulseSubmitParams({ model: 'muse-2.0', prompt: 'x', duration: 15 })!, /duration/)
+  assert.match(validateCreatepulseSubmitParams({ model: 'dreamina-seedance-2.0', prompt: 'x', duration: 10 })!, /katalog/)
+  assert.match(validateCreatepulseSubmitParams({ model: 'muse-2.0', prompt: 'x', aspect: '1:1', duration: 10 })!, /aspect/)
+  // Harga sesuai API saja: upstream $0,011/$0,022/$0,032 × kurs situs
+  // Rp18.000/$ (pola ARKX Studio/UniverseAI) → Rp198/Rp396/Rp576.
+  assert.deepEqual(CREATEPULSE_MUSE_USD, { 10: 0.011, 20: 0.022, 30: 0.032 })
+  assert.equal(CREATEPULSE_USD_IDR_RATE, 18000)
+  for (const d of [10, 20, 30]) {
+    assert.equal(getCreatepulseCharge('muse-2.0', d), Math.round(CREATEPULSE_MUSE_USD[d] * CREATEPULSE_USD_IDR_RATE))
+  }
+  assert.equal(getCreatepulseCharge('muse-2.0', 10), 198)
+  assert.equal(getCreatepulseCharge('muse-2.0', 20), 396)
+  assert.equal(getCreatepulseCharge('muse-2.0', 30), 576)
+})

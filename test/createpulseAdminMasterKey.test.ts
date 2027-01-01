@@ -152,7 +152,7 @@ test('GET awal: configured:false, source:none; generate admin ditolak (kunci bel
 
   const gen = await httpreq('POST', '/api/public/createpulse?action=generate', {
     token: adminToken(),
-    body: { model: 'uji' },
+    body: { kind: 'video', model: 'muse-2.0', prompt: 'x', aspect: '9:16', duration: 30 },
   })
   assert.equal(gen.status, 400)
   assert.match(String(gen.json.error), /belum diatur/)
@@ -171,7 +171,7 @@ test('PUT menyimpan kunci → configured:true, nilai tidak bocor; generate memak
   diterima.length = 0
   const gen = await httpreq('POST', '/api/public/createpulse?action=generate', {
     token: adminToken(),
-    body: { model: 'uji' },
+    body: { kind: 'video', model: 'muse-2.0', prompt: 'x', aspect: '9:16', duration: 30 },
   })
   assert.equal(gen.status, 200)
   assert.equal(gen.json.batchId, 'batch-uji')
@@ -207,7 +207,7 @@ test('DELETE menghapus kunci dashboard → configured:false, generate ditolak la
 
   const gen = await httpreq('POST', '/api/public/createpulse?action=generate', {
     token: adminToken(),
-    body: { model: 'uji' },
+    body: { kind: 'video', model: 'muse-2.0', prompt: 'x', aspect: '9:16', duration: 30 },
   })
   assert.equal(gen.status, 400)
 })

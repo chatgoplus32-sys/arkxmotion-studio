@@ -118,8 +118,11 @@ import {
 // voice resmi ARKX Nxbot (GET /api/v1/modes → voices).
 const NEXABOT_DEFAULT_VOICE = 'Achernar'
 
-// Provider yang tampil di halaman Image to Video.
+// Provider yang tampil di halaman Image to Video. CreatePulse Muse 2.0
+// sementara KHUSUS ADMIN — member tidak melihat kartunya sama sekali.
 const I2V_PROVIDER_IDS: ProviderId[] = ['nexabot', 'seavi', 'posbot', 'dirghi', 'universeai', 'muller']
+const i2vProviderIds = (role?: string): ProviderId[] =>
+  role === 'admin' ? [...I2V_PROVIDER_IDS, 'createpulse'] : I2V_PROVIDER_IDS
 
 // Bahasa sehari-hari untuk pemilih provider — hindari istilah model/keys mentah.
 const I2V_PROVIDER_HINTS: Partial<Record<ProviderId, { tagline: string; recommended?: boolean }>> = {
@@ -129,6 +132,7 @@ const I2V_PROVIDER_HINTS: Partial<Record<ProviderId, { tagline: string; recommen
   dirghi: { tagline: 'MiniMax H3 5 cara pakai, LipSync, dan R2V Kling/Wan — bayar saldo Rupiah per video, harga jelas di tiap model.' },
   universeai: { tagline: '37 model (Seedance, HappyWAN, Wan, Kling, PixVerse, OmniFlash) — bayar saldo Rupiah, harga persis tampil sebelum generate.' },
   muller: { tagline: 'Katalog model video live dari Muller — bayar saldo Rupiah, harga terlihat di tiap model sebelum generate.' },
+  createpulse: { tagline: 'Khusus admin — Muse 2.0 dari foto jadi video 10/20/30 detik, harga per durasi.' },
 }
 
 // Kredit yang ditampilkan ke member untuk model ARKX Nxbot. Model premium
@@ -179,7 +183,7 @@ export default function ImageToVideoPage() {
   // Harga CreatePulse efektif dari server (System Settings → Harga Token & Wallet)
   // dipakai untuk tampilan; angka yang terpotong tetap dari server /deduct.
   const createpulsePricing = useCreatepulsePricing()
-  const cpCost = (apiModel?: string) => cpModelPrice(createpulsePricing, apiModel)
+  const cpCost = (apiModel?: string, duration?: number | null) => cpModelPrice(createpulsePricing, apiModel, duration)
   // Wallet ARKX Nxbot user (harga/generate dari server) + status Paket Unlimited
   // (varian Mingguan/Bulanan/Tahunan — mana pun yang sedang aktif).
   const [nbWallet, setNbWallet] = useState<NexabotWallet | null>(null)
@@ -270,7 +274,7 @@ export default function ImageToVideoPage() {
   // Provider default: ikuti routing user, tapi jatuh ke provider pertama yang
   // terlihat bila routing menunjuk provider yang disembunyikan.
   const I2V_VISIBLE_FALLBACK: ProviderId = I2V_PROVIDER_IDS[0]
-  const providerBiasaAwal: ProviderId = (I2V_PROVIDER_IDS as readonly string[]).includes(routing['image-to-video'] || '')
+  const providerBiasaAwal: ProviderId = (i2vProviderIds(user?.role) as readonly string[]).includes(routing['image-to-video'] || '')
     ? routing['image-to-video']
     : I2V_VISIBLE_FALLBACK
   // ── Dua jalur yang tegas terpisah ─────────────────────────────────────
@@ -2210,7 +2214,7 @@ export default function ImageToVideoPage() {
 
   const generateWithCreatePulse = async (apiKey: string) => {
     const duration = currentQuality?.duration || 10
-    const cost = cpCost(currentModel?.apiModel)
+    const cost = cpCost(currentModel?.apiModel, duration)
     const isAdmin = user?.role === 'admin'
     // usage_id dari respons /deduct — referensi refund paling presisi. Kalau deduct
     // gagal, nilai ini tetap undefined sehingga catch TIDAK mengembalikan saldo yang
@@ -2228,7 +2232,7 @@ export default function ImageToVideoPage() {
       const deductRes = await fetch('/api/createpulse/deduct', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${authToken}` },
-        body: JSON.stringify({ model: currentModel?.apiModel || 'dreamina-seedance-2.0' }),
+        body: JSON.stringify({ model: currentModel?.apiModel || 'muse-2.0', duration }),
       })
       if (!deductRes.ok) {
         const d = await deductRes.json().catch(() => ({}))
@@ -2264,7 +2268,7 @@ export default function ImageToVideoPage() {
 
       const body: any = {
         kind: 'video',
-        model: currentModel?.apiModel || 'dreamina-seedance-2.0',
+        model: currentModel?.apiModel || 'muse-2.0',
         prompt,
         aspect: ratio,
         duration,
@@ -2387,7 +2391,7 @@ export default function ImageToVideoPage() {
     if (!hasActiveKey && !pakaiKunciServer && provider !== 'roboneo' && provider !== 'createpulse')
       return `Tidak ada API key aktif untuk ${PROVIDER_CONFIGS[provider].name}`
     if (provider === 'createpulse' && !authToken) return 'Login dulu untuk memakai CreatePulse'
-    if (provider === 'createpulse' && user?.role !== 'admin' && cpBalance < cpCost(currentModel?.apiModel)) return 'Saldo CreatePulse tidak cukup. Top up minimal Rp 10.000'
+    if (provider === 'createpulse' && user?.role !== 'admin') return 'CreatePulse Muse 2.0 sementara khusus admin'
     // ARKX Nxbot: paket aktif untuk mode ini = gratis, jadi cek saldo hanya saat tidak aktif.
     if (provider === 'nexabot' && user?.role !== 'admin' && !nbFreeForCurrentMode
       // Model Premium Credit boleh dibayar dari saldo Premium Credit ATAU
@@ -5422,7 +5426,7 @@ export default function ImageToVideoPage() {
 
   // Hanya provider di I2V_PROVIDER_IDS yang tampil sebagai kartu; sisanya
   // (wavespeed, framia, oneover, firefly, genspark, riverside) masih disembunyikan.
-  const PROVIDER_IDS: ProviderId[] = I2V_PROVIDER_IDS
+  const PROVIDER_IDS: ProviderId[] = i2vProviderIds(user?.role)
 
   return (
     <PageContent>
@@ -5820,17 +5824,18 @@ export default function ImageToVideoPage() {
               <div className="text-xs font-medium text-primary">💜 CreatePulse {user?.role === 'admin' && '(Admin — Free)'}</div>
               {user?.role !== 'admin' && (
                 <div className="text-xs">
-                  Saldo: <b className={`font-bold ${cpBalance >= cpCost(currentModel?.apiModel) ? 'text-success' : 'text-destructive'}`}>
+                  Saldo: <b className={`font-bold ${cpBalance >= cpCost(currentModel?.apiModel, currentQuality?.duration) ? 'text-success' : 'text-destructive'}`}>
                     Rp {cpBalance.toLocaleString('id-ID')}
                   </b>
                 </div>
               )}
             </div>
-            <div className="grid grid-cols-2 gap-2 text-[11px] text-muted-foreground">
-              <div>Seedance 2.0 (FAST · 10s): <b className="text-foreground">{user?.role === 'admin' ? 'GRATIS' : `Rp ${cpCost('dreamina-seedance-2.0').toLocaleString('id-ID')}`}</b></div>
-              {user?.role !== 'admin' && <div>Failed generations: <b className="text-success">auto-refunded</b></div>}
+            <div className="grid grid-cols-3 gap-2 text-[11px] text-muted-foreground">
+              {[10, 20, 30].map((d) => (
+                <div key={d}>Muse 2.0 {d} detik: <b className="text-foreground">Rp {cpCost('muse-2.0', d).toLocaleString('id-ID')}</b>{user?.role === 'admin' ? ' (admin gratis)' : ''}</div>
+              ))}
             </div>
-            {user?.role !== 'admin' && cpBalance < cpCost(currentModel?.apiModel) && (
+            {user?.role !== 'admin' && cpBalance < cpCost(currentModel?.apiModel, currentQuality?.duration) && (
               <div className="mt-2 text-[11px]">
                 <a href="/topup/createpulse" className="text-primary hover:underline font-medium">
                   Top Up Saldo →
@@ -10327,7 +10332,7 @@ export default function ImageToVideoPage() {
                     apiModel: m.apiModel,
                     familyLabel: (m as any).familyLabel,
                     priceLabel: provider === 'createpulse'
-                      ? `Rp ${cpCost(m.apiModel).toLocaleString('id-ID')}`
+                      ? `mulai Rp ${cpCost(m.apiModel, 10).toLocaleString('id-ID')}`
                       : provider === 'muller'
                         ? `mulai ${(m as any).estimate ? '±' : ''}Rp ${m.cr.toLocaleString('id-ID')}`
                         : provider === 'universeai'
@@ -10503,7 +10508,7 @@ export default function ImageToVideoPage() {
                 )}
               </Button>
               <div className="text-xs text-muted-foreground">
-                Perkiraan biaya: <b className="text-foreground font-mono">{provider === 'createpulse' ? `Rp ${cpCost(currentModel?.apiModel).toLocaleString('id-ID')}` : provider === 'nexabot' ? nbCostLabel : provider === 'posbot' || provider === 'dirghi' ? `Rp ${totalCredits.toLocaleString('id-ID')}` : provider === 'runninghub' ? formatRp(rhCost) : provider === 'seavi' ? `${totalCredits} token` : `${totalCredits} credits`}</b>
+                Perkiraan biaya: <b className="text-foreground font-mono">{provider === 'createpulse' ? `Rp ${cpCost(currentModel?.apiModel, currentQuality?.duration).toLocaleString('id-ID')}` : provider === 'nexabot' ? nbCostLabel : provider === 'posbot' || provider === 'dirghi' ? `Rp ${totalCredits.toLocaleString('id-ID')}` : provider === 'runninghub' ? formatRp(rhCost) : provider === 'seavi' ? `${totalCredits} token` : `${totalCredits} credits`}</b>
                 {provider !== 'createpulse' && <BalanceBadge provider={provider} required={totalCredits} />}
               </div>
               {isNbNexavids && nvValidationError && !generating ? (
@@ -10622,7 +10627,7 @@ export default function ImageToVideoPage() {
                 </div>
                 <div className="flex justify-between">
                   <span className="text-muted-foreground">Est. Cost</span>
-                  <span className="font-medium text-primary">{provider === 'createpulse' ? `Rp ${cpCost(currentModel?.apiModel).toLocaleString('id-ID')}` : provider === 'nexabot' ? nbCostLabel : provider === 'posbot' || provider === 'dirghi' ? `Rp ${totalCredits.toLocaleString('id-ID')}` : provider === 'seavi' ? `${totalCredits} token` : `${totalCredits} credits`}</span>
+                  <span className="font-medium text-primary">{provider === 'createpulse' ? `Rp ${cpCost(currentModel?.apiModel, currentQuality?.duration).toLocaleString('id-ID')}` : provider === 'nexabot' ? nbCostLabel : provider === 'posbot' || provider === 'dirghi' ? `Rp ${totalCredits.toLocaleString('id-ID')}` : provider === 'seavi' ? `${totalCredits} token` : `${totalCredits} credits`}</span>
                 </div>
               </div>
 

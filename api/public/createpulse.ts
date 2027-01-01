@@ -1,5 +1,7 @@
 import type { VercelRequest, VercelResponse } from '../vercel-types.ts'
+import jwt from 'jsonwebtoken'
 import { callCreatepulseUpstream } from '../../shared/createpulseUpstream.js'
+import { validateCreatepulseSubmitParams } from '../../shared/relayParamBinding.js'
 
 // ─── Proxy CreatePulse (versi Vercel) ───────────────────────────────────────
 // Cermin dari server/routes/publicCreatepulse.ts; kebijakan dan pencatatannya
@@ -24,12 +26,25 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
   if (req.method === 'OPTIONS') return res.status(200).end()
 
+  // Sementara CreatePulse Muse 2.0 khusus admin — cermin jalur Express.
+  const auth = String(req.headers['authorization'] || '')
+  let role = ''
+  try {
+    const secret = process.env.JWT_SECRET || ''
+    if (secret && auth.startsWith('Bearer ')) {
+      role = String((jwt.verify(auth.slice(7), secret) as any)?.role || '')
+    }
+  } catch { role = '' }
+  if (role !== 'admin') return res.status(403).json({ error: 'CreatePulse Muse 2.0 sementara khusus admin.' })
+
   const apiKey = req.headers['x-api-key'] || ADMIN_CP_KEY
   const action = (req.query.action || req.body?.action || 'generate') as string
 
   try {
     if (action === 'generate' && req.method === 'POST') {
       const { action: _, ...body } = req.body || {}
+      const salahParam = validateCreatepulseSubmitParams(body)
+      if (salahParam) return res.status(400).json({ error: salahParam })
       const r = await callCreatepulseUpstream({
         action: 'generate',
         url: `${CP_API}/generate`,
