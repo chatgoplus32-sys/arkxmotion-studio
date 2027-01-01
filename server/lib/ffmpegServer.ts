@@ -36,6 +36,48 @@ async function tmpdir(prefix: string): Promise<string> {
   return fsp.mkdtemp(path.join(os.tmpdir(), prefix))
 }
 
+/** Durasi WAV dari header (byte rate + ukuran data); 0 bila tak terbaca. */
+export function durasiWavDetik(buf: Buffer): number {
+  try {
+    if (buf.length < 44 || buf.toString('ascii', 0, 4) !== 'RIFF') return 0
+    const byteRate = buf.readUInt32LE(28)
+    // Cari chunk 'data' (header bisa punya chunk tambahan sebelum data).
+    let off = 12
+    while (off + 8 <= buf.length) {
+      const id = buf.toString('ascii', off, off + 4)
+      const ukuran = buf.readUInt32LE(off + 4)
+      if (id === 'data') return byteRate > 0 ? Math.min(ukuran, buf.length - off - 8) / byteRate : 0
+      off += 8 + ukuran + (ukuran % 2)
+    }
+    return 0
+  } catch { return 0 }
+}
+
+export interface RencanaSuaraScene {
+  /** Faktor atempo (1 = normal; >1 suara dipercepat halus). */
+  tempo: number
+  /** Durasi suara sesudah atempo. */
+  durasiSuara: number
+  /** Durasi akhir scene (video di-freeze-pad bila suara tetap lebih panjang). */
+  durasiAkhir: number
+  /** Tambahan freeze frame di ekor video. */
+  freezeDetik: number
+}
+
+/**
+ * Rencana tempel suara: suara lebih panjang dari video dipercepat halus
+ * (atempo maks 1,3x); bila masih lebih panjang, ekor video di-freeze
+ * (tpad clone) — narasi TIDAK pernah terpotong diam-diam di tengah kalimat.
+ */
+export function rencanaSuaraScene(durasiVideo: number, durasiSuara: number): RencanaSuaraScene {
+  const video = Math.max(0.1, durasiVideo || 15)
+  const suara = Math.max(0, durasiSuara || 0)
+  const tempo = suara > video ? Math.min(1.3, suara / video) : 1
+  const durasiSuaraAkhir = tempo > 1 ? suara / tempo : suara
+  const durasiAkhir = Math.max(video, durasiSuaraAkhir)
+  return { tempo, durasiSuara: durasiSuaraAkhir, durasiAkhir, freezeDetik: Math.max(0, durasiAkhir - video) }
+}
+
 export interface TempelSuaraOpts {
   /** ASS subtitle yang dibakar ke video (teks narasi per kata). */
   assText?: string
@@ -68,28 +110,43 @@ export async function tempelSuaraVideo(video: Buffer, voiceWav: Buffer, opts: Te
 
     const filter: string[] = []
     const durasi = await durasiVideoFile(videoPath)
-    // apad WAJIB dibatasi sepanjang video: tanpa whole_dur ia tidak pernah
-    // berakhir dan amix(duration=first) macet — frame video tidak mengalir.
-    filter.push(`[1:a]apad=whole_dur=${durasi.toFixed(3)}[voice]`)
+    const durasiSuara = durasiWavDetik(voiceWav) || await durasiVideoFile(voicePath)
+    const rencana = rencanaSuaraScene(durasi, durasiSuara)
+    const total = rencana.durasiAkhir
+    // Suara kepanjangan: atempo halus dulu, sisa overflow di-freeze di
+    // ekor video — bukan -shortest yang memotong kalimat diam-diam.
+    const atempo = rencana.tempo > 1.001 ? `atempo=${rencana.tempo.toFixed(3)},` : ''
+    // apad WAJIB dibatasi: tanpa whole_dur ia tidak pernah berakhir dan
+    // amix(duration=first) macet — frame video tidak mengalir.
+    filter.push(`[1:a]${atempo}apad=whole_dur=${total.toFixed(3)},atrim=0:${total.toFixed(3)}[voice]`)
     let audioMap = '[voice]'
     if (opts.music) {
+      // Jalur legacy (batch lama): musik per scene dengan fade + ducking
+      // sidechain + normalize=0 supaya volume narator tidak turun.
       const vol = Math.min(0.4, Math.max(0.05, opts.musicVolume ?? 0.16))
-      filter.push(`[2:a]volume=${vol.toFixed(2)}[mus]`)
-      filter.push('[voice][mus]amix=inputs=2:duration=first:dropout_transition=0[aout]')
+      const fadeOutMulai = Math.max(0, total - 1.5)
+      filter.push('[voice]asplit=2[voiceMain][voiceSc]')
+      filter.push(`[2:a]atrim=0:${total.toFixed(3)},volume=${vol.toFixed(2)},afade=t=in:st=0:d=1,afade=t=out:st=${fadeOutMulai.toFixed(3)}:d=1.5[mus]`)
+      filter.push('[mus][voiceSc]sidechaincompress=threshold=0.02:ratio=8:attack=20:release=300[musDuck]')
+      filter.push('[voiceMain][musDuck]amix=inputs=2:duration=first:dropout_transition=0:normalize=0[aout]')
       audioMap = '[aout]'
     }
     let videoMap = '0:v'
+    const freeze = rencana.freezeDetik > 0.05 ? `tpad=stop_mode=clone:stop_duration=${rencana.freezeDetik.toFixed(3)},` : ''
     if (opts.assText) {
       const assPath = path.join(dir, 'sub.ass')
       await fsp.writeFile(assPath, opts.assText)
-      filter.push(`[0:v]ass=${assPath}[vout]`)
+      filter.push(`[0:v]${freeze}ass=${assPath}[vout]`)
+      videoMap = '[vout]'
+    } else if (freeze) {
+      filter.push(`[0:v]${freeze.replace(/,$/, '')}[vout]`)
       videoMap = '[vout]'
     }
 
     args.push(
       '-filter_complex', filter.join(';'),
       '-map', videoMap, '-map', audioMap,
-      '-shortest',
+      '-t', total.toFixed(3),
       '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-pix_fmt', 'yuv420p',
       '-c:a', 'aac', '-b:a', '128k',
       '-movflags', '+faststart',
@@ -235,9 +292,28 @@ export async function gabungVideoDracin(buffers: Buffer[], aspectRatio: AspekDra
   }
 }
 
+export interface GabungVideoOpts {
+  /** Musik latar dipasang SEKALI di hasil gabungan (kontinu antar-scene). */
+  music?: Buffer
+  musicVolume?: number
+}
+
+/** Filter musik gabungan: loop, fade in/out, ducking di bawah narator, normalize=0. */
+export function filterMusikGabungan(totalDetik: number, volume: number): string {
+  const total = Math.max(0.1, totalDetik)
+  const vol = Math.min(0.4, Math.max(0.05, volume || 0.16))
+  const fadeOutMulai = Math.max(0, total - 2)
+  return [
+    '[0:a]asplit=2[main][sc]',
+    `[1:a]atrim=0:${total.toFixed(3)},volume=${vol.toFixed(2)},afade=t=in:st=0:d=1.5,afade=t=out:st=${fadeOutMulai.toFixed(3)}:d=2[mus]`,
+    '[mus][sc]sidechaincompress=threshold=0.02:ratio=8:attack=20:release=300[musDuck]',
+    '[main][musDuck]amix=inputs=2:duration=first:dropout_transition=0:normalize=0[aout]',
+  ].join(';')
+}
+
 /** Gabung beberapa video scene jadi satu MP4 (copy dulu, re-encode bila beda codec). */
-export async function gabungVideo(buffers: Buffer[]): Promise<Buffer> {
-  if (buffers.length === 1) return buffers[0]
+export async function gabungVideo(buffers: Buffer[], opts: GabungVideoOpts = {}): Promise<Buffer> {
+  if (buffers.length === 1 && !opts.music) return buffers[0]
   const dir = await tmpdir('arkx-animasi-merge-')
   try {
     const listLines: string[] = []
@@ -248,18 +324,34 @@ export async function gabungVideo(buffers: Buffer[]): Promise<Buffer> {
     }
     const listPath = path.join(dir, 'list.txt')
     await fsp.writeFile(listPath, listLines.join('\n') + '\n')
+    const rawPath = path.join(dir, 'merged-raw.mp4')
     const outPath = path.join(dir, 'merged.mp4')
     try {
-      await ffmpeg(['-f', 'concat', '-safe', '0', '-protocol_whitelist', 'file,crypto,pipe', '-i', listPath, '-c', 'copy', '-movflags', '+faststart', outPath])
+      await ffmpeg(['-f', 'concat', '-safe', '0', '-protocol_whitelist', 'file,crypto,pipe', '-i', listPath, '-c', 'copy', '-movflags', '+faststart', rawPath])
     } catch {
       // Scene yang belum di-mux bisa beda parameter encoder — gabung ulang
       // dengan decode/encode supaya tetap jadi satu video utuh.
       await ffmpeg([
         '-f', 'concat', '-safe', '0', '-protocol_whitelist', 'file,crypto,pipe', '-i', listPath,
         '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-pix_fmt', 'yuv420p',
-        '-c:a', 'aac', '-b:a', '128k', '-movflags', '+faststart', outPath,
+        '-c:a', 'aac', '-b:a', '128k', '-movflags', '+faststart', rawPath,
       ])
     }
+    if (!opts.music) return await fsp.readFile(rawPath)
+    // Musik SEKALI di gabungan: kontinu antar-scene (tidak restart tiap
+    // 15 detik), fade in/out, ducking sidechain di bawah narator.
+    const musicPath = path.join(dir, 'music')
+    await fsp.writeFile(musicPath, opts.music)
+    const total = await durasiVideoFile(rawPath)
+    await ffmpeg([
+      '-protocol_whitelist', 'file,crypto,pipe', '-i', rawPath,
+      '-stream_loop', '-1', '-protocol_whitelist', 'file,crypto,pipe', '-i', musicPath,
+      '-filter_complex', filterMusikGabungan(total, opts.musicVolume ?? 0.16),
+      '-map', '0:v', '-map', '[aout]',
+      '-t', total.toFixed(3),
+      '-c:v', 'copy', '-c:a', 'aac', '-b:a', '128k',
+      '-movflags', '+faststart', outPath,
+    ])
     return await fsp.readFile(outPath)
   } finally {
     await fsp.rm(dir, { recursive: true, force: true })

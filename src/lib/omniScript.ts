@@ -139,3 +139,32 @@ export function pastikanKarakterKonsisten(prompt: string): string {
   if (/character consistency: the main character must be exactly/i.test(dasar)) return dasar
   return dasar ? `${dasar}\n${INSTRUKSI_KARAKTER_KONSISTEN}` : INSTRUKSI_KARAKTER_KONSISTEN
 }
+
+/** Narasi tempelan minimum: beberapa kalimat, bukan 1 kata yang dikarang AI. */
+export const MIN_KATA_NARASI_BEBAS = 20
+export const MIN_KATA_VOICEOVER_SCENE = 15
+
+export interface SceneNarasiMentah { voiceover?: unknown; video_prompt?: unknown; visual?: unknown }
+
+/**
+ * Validasi hasil Gemini Narasi Bebas SEBELUM ditampilkan/dibayar:
+ * jumlah scene harus persis, tiap voiceover 15-33 kata (tidak dipotong
+ * diam-diam di tengah kalimat), prompt video wajib terisi.
+ * Mengembalikan pesan error pertama, atau null bila sah.
+ */
+export function validasiSceneNarasiBebas(scenes: SceneNarasiMentah[], jumlahDiminta: number): string | null {
+  if (!Array.isArray(scenes) || scenes.length !== jumlahDiminta) {
+    return `AI mengembalikan ${Array.isArray(scenes) ? scenes.length : 0} scene, diminta tepat ${jumlahDiminta}. Coba buat scene lagi.`
+  }
+  for (let i = 0; i < scenes.length; i++) {
+    const vo = String(scenes[i]?.voiceover || '').trim()
+    const kata = hitungKataOmni(vo)
+    if (kata < MIN_KATA_VOICEOVER_SCENE || kata > MAKS_KATA_VOICEOVER) {
+      return `Voiceover scene ${i + 1} ${kata} kata — harus ${MIN_KATA_VOICEOVER_SCENE}-${MAKS_KATA_VOICEOVER} kata agar pas dibacakan. Coba buat scene lagi.`
+    }
+    if (!String(scenes[i]?.video_prompt || '').trim()) {
+      return `Prompt video scene ${i + 1} kosong dari AI. Coba buat scene lagi.`
+    }
+  }
+  return null
+}

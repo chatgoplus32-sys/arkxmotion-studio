@@ -68,7 +68,7 @@ async function post(pathname: string, body: unknown) {
   return { status: res.status, data: await res.json().catch(() => null) as any }
 }
 
-const sceneAnimasi = { scenes: [{ scene: 1, role: 'Hook', voiceover: 'Halo', video_prompt: 'Kucing lucu di taman' }] }
+const sceneAnimasi = { duration: 15, scenes: Array.from({ length: 3 }, (_, i) => ({ scene: i + 1, role: i === 0 ? 'Hook' : 'Scene', voiceover: 'Halo dunia ini narasi uji', video_prompt: 'Kucing lucu di taman' })) }
 const episodeDracin = {
   duration: 15,
   scenes: Array.from({ length: 6 }, (_, i) => ({
