@@ -1,0 +1,58 @@
+// Katalog gaya animasi ARKX Animasi (Narasi Bebas + Dari Topik).
+// Setiap gaya punya arahan prompt Inggris yang tegas: karakteristik visual,
+// gerak kamera, pencahayaan, dan larangan gaya lain — supaya hasil Omni
+// benar-benar sesuai gaya yang dipilih, bukan sekadar nama gaya.
+export interface GayaAnimasi {
+  value: string;
+  label: string;
+  direction: string;
+}
+
+const d = (s: string) => `STRICT STYLE LOCK: ${s} Keep this exact style in every frame and every scene; do not drift into any other art style.`;
+
+export const GAYA_ANIMASI: GayaAnimasi[] = [
+  { value: 'Microscopic 3D Pixar-style', label: 'Microscopic 3D Pixar-style', direction: d('Microscopic 3D Pixar-style animation inside a living body: cute rounded organ and cell characters with big expressive eyes, glossy subsurface-scattering materials, soft volumetric god-rays through fluid, macro camera gliding between cells, warm cinematic lighting. Not flat 2D, not realistic, not anime.') },
+  { value: 'TikSehat', label: 'TikSehat', direction: d('Bright Indonesian health-education short-video style: cheerful 3D cartoon characters, bold saturated colors, clean studio lighting, fast punchy camera zooms on key moments, big readable shapes made for phone screens. Not dark, not realistic, not watercolor.') },
+  { value: 'Sehat30Hari', label: 'Sehat30Hari', direction: d('Friendly daily-health-habit 3D cartoon: warm morning light, tidy home and body-interior sets, gentle tracking camera, soft pastel palette with green accents, calm encouraging mood. Not neon, not horror, not flat vector.') },
+  { value: 'SiKawanSehat', label: 'SiKawanSehat', direction: d('Buddy-character 3D cartoon: one lovable mascot companion guiding the viewer, rounded shapes, soft shadows, eye-level camera following the mascot, bright friendly color grade. Not realistic, not comic-book halftone.') },
+  { value: 'BodyTalk', label: 'BodyTalk', direction: d('Talking-organ 3D cartoon: expressive organ characters with mouths and gestures explaining themselves, theatrical spotlight lighting, medium shots with slow push-in, vivid reds and pinks of body interiors. Not silent diagram, not flat illustration.') },
+  { value: 'Pixar 3D Cartoon', label: 'Pixar 3D Cartoon', direction: d('High-end Pixar-style 3D animation: appealing stylized characters, detailed textured materials, cinematic three-point lighting, shallow depth of field, smooth dolly and crane camera moves, emotional warm color grade. Not anime, not low-poly, not photorealistic humans.') },
+  { value: 'Claymorphism 3D', label: 'Claymorphism 3D', direction: d('Claymorphism 3D render: soft inflated clay-like shapes, matte pastel materials, gentle studio softbox lighting, slow orbiting camera, minimal clean background, cute UI-like objects. Not stop-motion fingerprints, not realistic, not sharp edges.') },
+  { value: '2D Flat Illustration', label: '2D Flat Illustration', direction: d('Modern 2D flat vector illustration animation: solid color shapes, no gradients or only subtle ones, clean geometric characters, smooth sliding and scaling motion, flat even lighting, minimal background. Not 3D, not textured painting, not anime line art.') },
+  { value: 'Whiteboard Animation', label: 'Whiteboard Animation', direction: d('Whiteboard doodle animation: black marker line drawings on a clean white board, elements drawn in stroke by stroke, simple stick-like figures and icons, occasional single accent color, static top-down camera. Not colored cartoon, not 3D, no photorealism.') },
+  { value: 'Watercolor Storybook', label: 'Watercolor Storybook', direction: d('Watercolor storybook painting: visible pigment blooms, paper texture, soft bleeding edges, gentle pan across painted scenes, dreamy warm light, hand-painted characters. Not digital flat vector, not 3D render, not sharp outlines.') },
+  { value: 'Isometric 3D', label: 'Isometric 3D', direction: d('Isometric 3D diorama: fixed 45-degree isometric camera, tiny detailed rooms and characters, soft shadows, pastel palette, slow rotate or tilt-shift feel, everything miniature and tidy. Not eye-level camera, not realistic scale.') },
+  { value: 'Comic Book Bold', label: 'Comic Book Bold', direction: d('Bold comic book style: thick ink outlines, halftone dot shading, saturated primary colors, dynamic action angles, speed lines and impact frames, dramatic contrast lighting. Not soft pastel, not 3D Pixar, not watercolor.') },
+  { value: 'Anime Style', label: 'Anime Style', direction: d('Japanese TV anime style: cel shading, clean line art, large expressive eyes, vibrant hair colors, dramatic speed lines and emotional close-ups, bright anime lighting. Not 3D render, not western cartoon, not realistic.') },
+  { value: 'Realistic 3D', label: 'Realistic 3D', direction: d('Realistic 3D CGI render: physically based materials, detailed skin and fabric, ray-traced reflections, cinematic camera with realistic depth of field, natural lighting. Not cartoon proportions, not flat illustration, not live-action footage.') },
+  { value: 'Dongeng 2D Storybook', label: 'Dongeng 2D Storybook · cerita & dongeng', direction: d('Indonesian folktale 2D storybook: warm hand-drawn illustration, batik-inspired patterns and tropical village details, golden-hour light, slow storybook pan and parallax layers, gentle nostalgic mood. Not anime, not 3D, not neon.') },
+  { value: 'Motion Graphics Promo', label: 'Motion Graphics Promo · iklan & promosi energik', direction: d('Energetic advertising motion graphics: bold kinetic shapes, product-hero lighting, fast whip pans and punch-in zooms, glossy gradients, confetti-like particles, punchy commercial pacing. Not slow documentary, not muted colors.') },
+  { value: 'Dokumenter Sinematik', label: 'Dokumenter Sinematik · realistis & faktual', direction: d('Cinematic documentary realism: observational camera, natural available light, real textures and locations, slow respectful dolly, muted filmic grade, factual calm mood. Not cartoon, not staged advertising gloss.') },
+  { value: 'Sinematik Realistis', label: 'Sinematik Realistis · live-action film, lighting dramatis & depth of field', direction: d('Live-action cinematic film look, not 3D animation and not documentary: real actors and real locations shot like a short film scene, dramatic cinematic lighting with motivated practicals and soft shadows, shallow depth of field with creamy bokeh, smooth slow dolly and gentle pan camera movement, filmic color grade with natural skin tones, subtle film grain on top; grounded, realistic, emotionally warm.') },
+  { value: 'Stop-Motion Clay', label: 'Stop-Motion Clay · gerak boneka tanah liat', direction: d('Stop-motion claymation: handmade plasticine puppets with visible fingerprints, miniature physical sets, slightly jerky frame-by-frame movement, warm practical set lighting, fixed tripod shots with small reframing. Not smooth CGI, not flat 2D.') },
+  { value: 'Remotion Motion Graphics', label: 'Remotion Motion Graphics · motion design sinematik', direction: d('Motion graphics direction in the style of Remotion: springy eased entrances, never linear motion; every element enters with fade, rise and slight scale together; elements stagger in one by one a few frames apart; kinetic typography with word-by-word caption reveal synced to the narration; slow Ken Burns zoom and pan on any still image; layered depth over a soft background mesh; unified color grade plus subtle film grain and vignette on top; smooth pacing at 30 frames per second.') },
+  // --- Gaya tren sekarang ---
+  { value: 'Chibi 3D Low-Poly', label: 'Chibi 3D Low-Poly · karakter imut viral', direction: d('Cute chibi 3D low-poly animation: tiny big-headed characters with simple faceted low-poly geometry, soft matte colors, cozy miniature environments, bouncy squash-and-stretch movement, gentle orbiting camera, warm soft lighting. Not realistic proportions, not anime cel shading, not high-detail Pixar.') },
+  { value: 'Voxel 3D', label: 'Voxel 3D · dunia kubus game', direction: d('Voxel 3D animation: everything built from small colorful cubes like a voxel game world, blocky characters and props, crisp edges, playful hopping movement, slow isometric orbit camera, bright game lighting. Not smooth sculpted 3D, not flat 2D.') },
+  { value: 'Papercraft Berlapis', label: 'Papercraft Berlapis · kertas potong 3D', direction: d('Layered papercraft animation: cut-paper layers with visible paper edges and soft drop shadows between layers, parallax depth as camera pans, handcrafted textures, warm desk-lamp lighting, elements pop up like a paper diorama. Not digital flat vector, not clay.') },
+  { value: 'Stickman Viral', label: 'Stickman Viral · animasi garis sederhana', direction: d('Viral stickman animation: simple black stick figures with expressive body language on plain backgrounds, fast comedic timing, minimal props drawn in the same line style, occasional zoom punch-ins, flat even lighting. Not detailed characters, not 3D, not colored cartoon.') },
+  { value: 'Neon Cyberpunk', label: 'Neon Cyberpunk · kota neon futuristik', direction: d('Neon cyberpunk animation: rain-slick futuristic city, glowing pink and cyan neon signs, volumetric haze, reflective wet surfaces, slow cinematic tracking camera, high-contrast night lighting. Not pastel daylight, not storybook, not flat illustration.') },
+  { value: 'Retro VHS 90an', label: 'Retro VHS 90an · kaset jadul', direction: d('Retro 1990s VHS animation: analog tape grain, chromatic aberration, tracking lines and slight image wobble, saturated retro colors, dated camcorder framing and zoom, nostalgic home-video lighting. Not clean modern render, not 4K sharpness.') },
+  { value: 'Anime Sinematik', label: 'Anime Sinematik · film anime layar lebar', direction: d('Cinematic anime film style: detailed painted backgrounds, film-quality cel shading, dramatic sky and light rays, emotional close-ups, slow cinematic pans and rack focus, rich color grading like a theatrical anime movie. Not TV-anime flatness, not 3D render, not western cartoon.') },
+  { value: 'Kawaii Pastel 3D', label: 'Kawaii Pastel 3D · imut warna pastel', direction: d('Kawaii pastel 3D animation: ultra-cute rounded characters, candy pastel palette, glossy soft materials, sparkles and floating hearts, dreamy soft lighting, slow cute camera bobbing. Not dark themes, not realistic, not bold comic colors.') },
+  { value: 'Diorama Miniatur', label: 'Diorama Miniatur · dunia kecil tilt-shift', direction: d('Miniature diorama animation: tiny handcrafted-looking world on a base, tilt-shift blur at frame edges, macro camera gliding over miniature streets and characters, warm workshop lighting, everything small and detailed. Not full-scale realism, not flat illustration.') },
+  { value: 'Wool Felt Craft', label: 'Wool Felt Craft · boneka kain flanel', direction: d('Wool felt craft animation: needle-felted characters and props with fuzzy fibers, stitched seams, handmade miniature sets, gentle stop-motion-like movement, soft warm lighting, cozy storybook mood. Not plastic CGI smoothness, not clay fingerprints, not flat vector.') },
+];
+
+export function arahanGayaAnimasi(value: string): string {
+  return GAYA_ANIMASI.find((g) => g.value === value)?.direction || '';
+}
+
+/** Tempel arahan gaya ke video_prompt bila belum ada (idempoten). */
+export function tempelArahanGaya(videoPrompt: string, value: string): string {
+  const arahan = arahanGayaAnimasi(value);
+  const bersih = String(videoPrompt || '').trim();
+  if (!arahan) return bersih;
+  if (bersih.includes('STRICT STYLE LOCK')) return bersih;
+  return bersih ? `${bersih}\n${arahan}` : arahan;
+}
