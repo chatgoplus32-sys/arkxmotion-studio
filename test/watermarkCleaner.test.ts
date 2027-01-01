@@ -906,3 +906,29 @@ test('daftar kandidat refine: terurut biaya + wiring encode kedua geometri berbe
   assert.match(src, /\[wm-refine\] plan terdeteksi/)
   assert.match(src, /\[wm-verifikasi\] upaya/)
 })
+
+test('region blur lebar menutup penuh sparkle Omni portrait + feather', async () => {
+  const { regionBlurLebarWatermark } = await import('../server/lib/watermarkCleaner.ts')
+  // Insiden 1 Jan 2027: katalog 48@(640,1200) di 720x1280, region lama
+  // 128x128@(592,1152) menyisakan ujung sparkle Omni 48@(576,1136).
+  const r720 = regionBlurLebarWatermark(720, 1280, { x: 640, y: 1200, width: 48, height: 48 })
+  assert.equal(r720.feather, 24)
+  assert.ok(r720.x + r720.feather <= 576, `tepi opak kiri ${r720.x}+${r720.feather} harus <= 576`)
+  assert.ok(r720.y + r720.feather <= 1136, `tepi opak atas ${r720.y}+${r720.feather} harus <= 1136`)
+  assert.equal(r720.x + r720.width, 720)
+  assert.equal(r720.y + r720.height, 1280)
+  // 1080x1920: sparkle Omni 72@(864,1704), katalog 72@(960,1800).
+  const r1080 = regionBlurLebarWatermark(1080, 1920, { x: 960, y: 1800, width: 72, height: 72 })
+  assert.ok(r1080.x + r1080.feather <= 864)
+  assert.ok(r1080.y + r1080.feather <= 1704)
+  assert.equal(r1080.x + r1080.width, 1080)
+  assert.equal(r1080.y + r1080.height, 1920)
+  // Landscape: tetap perluasan katalog sampai tepi, feather tetap ada.
+  const rLand = regionBlurLebarWatermark(1280, 720, { x: 1200, y: 640, width: 48, height: 48 })
+  assert.equal(rLand.x, 1152)
+  assert.equal(rLand.y, 592)
+  assert.ok(rLand.feather > 0)
+  const src = fs.readFileSync(new URL('../server/lib/watermarkCleaner.ts', import.meta.url), 'utf8')
+  assert.match(src, /regionBlurLebarWatermark\(info\.width, info\.height, katalog\)/)
+  assert.match(src, /format=yuva420p,geq=/)
+})

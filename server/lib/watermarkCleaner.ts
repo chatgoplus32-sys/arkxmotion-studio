@@ -1855,6 +1855,39 @@ export function planSisaPadaWaktu(
   return terdekat?.plan ?? null
 }
 
+/**
+ * Region blur lebar fallback seam-area. Insiden 1 Jan 2027 (Omni Flash
+ * portrait 720x1280): region lama hanya diperluas satu lebar katalog
+ * dari posisi katalog 48@(640,1200) -> kotak 128x128 di (592,1152),
+ * padahal sparkle Omni nyata 48@(576,1136) — ujung atas/kiri sparkle
+ * menonjol 16px keluar kotak dan tepinya keras, hasil acak-acakan.
+ * Region sekarang adalah gabungan perluasan katalog DAN geometri Omni
+ * dikenal ditambah margin di luar feather, jadi sparkle tertutup penuh
+ * oleh bagian blur yang opak; feather di tepi atas/kiri menghilangkan
+ * garis kotak keras (tepi kanan/bawah menempel tepi frame).
+ */
+export function regionBlurLebarWatermark(
+  width: number,
+  height: number,
+  katalog: { x: number; y: number; width: number; height: number },
+): { x: number; y: number; width: number; height: number; feather: number } {
+  const feather = Math.max(12, Math.round(Math.min(width, height) / 30))
+  let x = katalog.x - katalog.width
+  let y = katalog.y - katalog.height
+  const rasio = width / height
+  if (rasio >= 0.5 && rasio <= 0.65) {
+    const size = Math.round(width / 15)
+    if (size >= 32 && size <= 96) {
+      const margin = feather + Math.round(size / 3)
+      x = Math.min(x, Math.round(width * 0.8) - margin)
+      y = Math.min(y, Math.round(height * (1136 / 1280)) - margin)
+    }
+  }
+  x = Math.max(0, x)
+  y = Math.max(0, y)
+  return { x, y, width: width - x, height: height - y, feather }
+}
+
 /** Fallback seam-area: timpa region katalog kanan-bawah dengan blur. */
 async function prosesBlurRegion(
   inFile: string,
@@ -1869,13 +1902,8 @@ async function prosesBlurRegion(
   // zoom/pan gambar scene, jadi pojok kanan-bawah ditutup lebih lebar
   // sampai tepi frame — watermark tertutup walau exact gagal total.
   const pos = lebar
-    ? {
-        x: Math.max(0, katalog.x - katalog.width),
-        y: Math.max(0, katalog.y - katalog.height),
-        width: info.width - Math.max(0, katalog.x - katalog.width),
-        height: info.height - Math.max(0, katalog.y - katalog.height),
-      }
-    : katalog
+    ? regionBlurLebarWatermark(info.width, info.height, katalog)
+    : { ...katalog, feather: 0 }
   // boxblur=radius:power:chromaRadius:chromaPower — radius harus lebih kecil
   // dari setengah ukuran plane-nya, kalau tidak FFmpeg menolak encode
   // (Invalid argument). Region kecil (mis. 48x48 untuk video 320x568):
@@ -1884,7 +1912,14 @@ async function prosesBlurRegion(
   const sisiTerkecil = Math.min(pos.width, pos.height)
   const radius = Math.max(1, Math.min(20, Math.round(pos.width / 3), Math.floor(sisiTerkecil / 2) - 1))
   const chromaRadius = Math.max(1, Math.min(12, radius, Math.floor(sisiTerkecil / 4) - 1))
-  const filter = `[0:v]split=2[base][src];[src]crop=${pos.width}:${pos.height}:${pos.x}:${pos.y},boxblur=${radius}:1:${chromaRadius}:1[bl];[base][bl]overlay=${pos.x}:${pos.y}[v]`
+  // Blur lebar di-feather di tepi atas/kiri (alpha naik 0->255 sejauh
+  // feather px): tanpa ini overlay blur meninggalkan kotak bertepi
+  // keras yang terlihat acak-acakan. Margin regionBlurLebarWatermark
+  // memastikan sparkle berada di zona opak, bukan zona feather.
+  const featherFilter = pos.feather > 0
+    ? `,format=yuva420p,geq=lum='p(X,Y)':cb='p(X,Y)':cr='p(X,Y)':a='255*min(1\\,min(X\\,Y)/${pos.feather})'`
+    : ''
+  const filter = `[0:v]split=2[base][src];[src]crop=${pos.width}:${pos.height}:${pos.x}:${pos.y},boxblur=${radius}:1:${chromaRadius}:1${featherFilter}[bl];[base][bl]overlay=${pos.x}:${pos.y}[v]`
   const args = [
     '-y', '-protocol_whitelist', 'file,crypto,pipe', '-i', inFile,
     '-filter_complex', filter,
