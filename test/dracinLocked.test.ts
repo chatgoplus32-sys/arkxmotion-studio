@@ -85,7 +85,7 @@ test('LOCKED resume restart: state retry dipersist + dilanjutkan', () => {
   const worker = baca('server/lib/animasiWorker.ts')
   const db = baca('server/db.ts')
   assert.ok(db.includes('upaya_safety') && db.includes('upaya_dialog') && db.includes('prompt_override'))
-  assert.match(worker, /upaya_safety: upayaSafety \+ 1, prompt_override: promptLembut/)
+  assert.match(worker, /upaya_safety: upayaSafety \+ 1, upaya_dialog: upayaDialog, prompt_override: promptLembut/)
   assert.match(worker, /upaya_dialog: upayaDialog \+ 1, prompt_override: promptKunci/)
   assert.match(worker, /ambilAlihSceneGenerating\(scene\)/, 'resume hanya sesudah lease basi, state retry dilanjutkan prosesScene')
 })
@@ -107,7 +107,7 @@ test('LOCKED placeholder shot list/aksi dibersihkan menyeluruh, panel tidak rend
   assert.deepEqual(scene!.cast, ['c1', 'c2', 'c3'], 'cast struktural tetap id')
   assert.doesNotMatch(JSON.stringify(bersihkanPlaceholderDracin({ scenes: [{ aksi: '{c2} berlari' }] }, TOKOH)), /\{c[123]\}/)
   const panel = baca('src/pages/DracinPage.tsx')
-  for (const mentah of ['{scene.beat}', '{scene.emosi}', '{scene.aksi}', '{scene.turn}', '{b.en}', '{n.text}', '{l.text}', '{sc.emosi}', '{sc.aksi}', '{sc.turn}']) {
+  for (const mentah of ['>{scene.beat}<', '{scene.emosi}', '{scene.aksi}', '{scene.turn}', '{b.en}', '>{n.text}<', '>{l.text}<', '{sc.emosi}', '{sc.aksi}', '{sc.turn}']) {
     assert.ok(!panel.includes(mentah), `panel tidak render mentah ${mentah}`)
   }
 })

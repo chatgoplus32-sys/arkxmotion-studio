@@ -27,15 +27,15 @@ const MAKS_KATA_VOICEOVER = 33
  *  Tanpa ini, akun free bisa memanggil API langsung dan melewati halaman. */
 function requireProAnimasi(req: AuthRequest, res: Response, next: NextFunction) {
   const uid = req.user?.id
-  if (!uid) return res.status(401).json({ error: 'Login dulu.' })
+  if (!uid) return gagal(res, 401, 'Login dulu untuk memakai ARKX Animasi.')
   const row = db.prepare('SELECT role, plan FROM users WHERE id = ?').get(uid) as { role: string; plan: string } | undefined
   const isPro = row?.role === 'admin' || row?.plan === 'pro'
   if (!isPro) {
-    return res.status(403).json({ error: 'pro_required', message: 'ARKX Animasi hanya untuk member Pro. Upgrade dulu untuk membuat batch.' })
+    return gagalKode(res, 403, 'pro_required', 'ARKX Animasi hanya untuk member Pro. Upgrade dulu untuk membuat batch.')
   }
   const lic = getLicenseState(uid)
   if (lic.kind === 'MONTHLY_LICENSE' && !lic.isActive) {
-    return res.status(403).json({ error: 'license_expired', message: 'Lisensi bulananmu sudah kedaluwarsa. Perpanjang lisensi untuk memakai ARKX Animasi.' })
+    return gagalKode(res, 403, 'license_expired', 'Lisensi bulananmu sudah kedaluwarsa. Perpanjang lisensi untuk memakai ARKX Animasi lagi.')
   }
   next()
 }
@@ -45,6 +45,33 @@ const urlHttps = (v: unknown): string => {
   const u = teks(v, 2000)
   return /^https:\/\//i.test(u) ? u : ''
 }
+
+/** Semua error route ini { error, message }: message manusia untuk UI
+ *  (data.message), error dipertahankan untuk klien lama; kode mesin
+ *  (pro_required/license_expired) selalu berpasangan pesan manusia. */
+function gagal(res: Response, status: number, pesan: string, extra: Record<string, unknown> = {}) {
+  return res.status(status).json({ error: pesan, message: pesan, ...extra })
+}
+function gagalKode(res: Response, status: number, kode: string, pesan: string) {
+  return res.status(status).json({ error: kode, message: pesan })
+}
+
+/** Batch Animasi aktif LAIN milik user: retry/finishing/merge batch
+ *  lama tidak menumpuk di atas batch yang sedang diproses (cek yang
+ *  sama seperti pembuatan; batch itu sendiri dikecualikan, episode
+ *  Drama Cina tidak memblokir Animasi). */
+function adaBatchAktifLain(userId: number, kecualiId: number): boolean {
+  const row = db.prepare(
+    `SELECT id FROM animasi_batch
+     WHERE user_id = ? AND id <> ?
+       AND COALESCE(json_extract(input_json, '$.mode'), 'animasi') <> 'dracin'
+       AND (status IN ('queued','running','stopping') OR merge_status IN ('queued','running'))
+     LIMIT 1`,
+  ).get(userId, kecualiId)
+  return !!row
+}
+const PESAN_BATCH_AKTIF_LAIN =
+  'Masih ada batch ARKX Animasi lain yang sedang diproses — tunggu selesai atau hentikan dulu sebelum mengulang/menggabung batch lama ini.'
 
 function publik(row: any) {
   let input: unknown = null
@@ -104,7 +131,7 @@ router.post('/batches', authenticateToken, requireProAnimasi, (req: AuthRequest,
     const userId = req.user!.id
     // Satu batch Animasi aktif per user; episode Drama Cina yang berjalan
     // tidak memblokir Animasi (lane kosong harus terisi, bukan menunggu).
-    if (batchAktifUntukMode(userId, 'animasi')) return res.status(429).json({ error: 'Masih ada batch ARKX Animasi yang sedang diproses — tunggu selesai atau hentikan dulu.' })
+    if (batchAktifUntukMode(userId, 'animasi')) return gagal(res, 429, 'Masih ada batch ARKX Animasi yang sedang diproses — tunggu selesai atau hentikan dulu.')
 
     // Batas server = batas UI (P0): scene hanya 3/4/6, durasi terkunci
     // 15 detik/scene (Omni Lama tetap 10 detik di upstream), voiceover
@@ -112,25 +139,25 @@ router.post('/batches', authenticateToken, requireProAnimasi, (req: AuthRequest,
     // 12 scene x 60 detik seharga flat per scene.
     const scenesRaw = Array.isArray(req.body?.scenes) ? req.body.scenes : []
     if (!JUMLAH_SCENE_SAH.includes(scenesRaw.length)) {
-      return res.status(400).json({ error: `Jumlah scene harus 3, 4, atau 6 (diterima ${scenesRaw.length}).` })
+      return gagal(res, 400, `Jumlah scene harus 3, 4, atau 6 (diterima ${scenesRaw.length}).`)
     }
     if (req.body?.duration != null && Number(req.body.duration) !== DURASI_SCENE) {
-      return res.status(400).json({ error: `Durasi tiap scene terkunci ${DURASI_SCENE} detik.` })
+      return gagal(res, 400, `Durasi tiap scene terkunci ${DURASI_SCENE} detik.`)
     }
     const scenes: Array<{ scene: number; role: string; voiceover: string; video_prompt: string }> = []
     for (let i = 0; i < scenesRaw.length; i++) {
       const x = scenesRaw[i]
       const voiceover = typeof x?.voiceover === 'string' ? x.voiceover.trim() : ''
-      if (!voiceover) return res.status(400).json({ error: `Voiceover scene ${i + 1} wajib diisi.` })
+      if (!voiceover) return gagal(res, 400, `Voiceover scene ${i + 1} wajib diisi.`)
       if (voiceover.length > MAKS_KARAKTER_VOICEOVER) {
-        return res.status(400).json({ error: `Voiceover scene ${i + 1} terlalu panjang (${voiceover.length} karakter, maks ${MAKS_KARAKTER_VOICEOVER}).` })
+        return gagal(res, 400, `Voiceover scene ${i + 1} terlalu panjang (${voiceover.length} karakter, maks ${MAKS_KARAKTER_VOICEOVER}).`)
       }
       const kata = voiceover.split(/\s+/).filter(Boolean).length
       if (kata > MAKS_KATA_VOICEOVER) {
-        return res.status(400).json({ error: `Voiceover scene ${i + 1} ${kata} kata — maks ${MAKS_KATA_VOICEOVER} kata agar pas dibacakan.` })
+        return gagal(res, 400, `Voiceover scene ${i + 1} ${kata} kata — maks ${MAKS_KATA_VOICEOVER} kata agar pas dibacakan.`)
       }
       const videoPrompt = teks(x?.video_prompt, 4000)
-      if (!videoPrompt) return res.status(400).json({ error: `Prompt video scene ${i + 1} wajib diisi.` })
+      if (!videoPrompt) return gagal(res, 400, `Prompt video scene ${i + 1} wajib diisi.`)
       scenes.push({
         scene: Number(x?.scene) || i + 1,
         role: teks(x?.role, 40) || (i === 0 ? 'Hook' : 'Scene'),
@@ -142,7 +169,7 @@ router.post('/batches', authenticateToken, requireProAnimasi, (req: AuthRequest,
     const useFixedVoice = req.body?.useFixedVoice === true
     const voice = teks(req.body?.voice, 60)
     if (useFixedVoice && !ALLOWED_VOICES.has(voice)) {
-      return res.status(400).json({ error: 'Pilih voice narator yang valid dulu' })
+      return gagal(res, 400, 'Pilih voice narator yang valid dulu')
     }
     const deliveryRaw = teks(req.body?.delivery, 40) || 'natural'
     const delivery = Object.prototype.hasOwnProperty.call(DELIVERY, deliveryRaw) ? deliveryRaw : 'natural'
@@ -176,7 +203,7 @@ router.post('/batches', authenticateToken, requireProAnimasi, (req: AuthRequest,
       label: `${scenes.length} scene ARKX Animasi`,
     })
     if (!cekSaldo.ok) {
-      return res.status(402).json({ error: cekSaldo.error, balance: cekSaldo.balance, required: cekSaldo.required })
+      return gagal(res, 402, cekSaldo.error, { balance: cekSaldo.balance, required: cekSaldo.required })
     }
 
     const buat = db.transaction(() => {
@@ -191,7 +218,7 @@ router.post('/batches', authenticateToken, requireProAnimasi, (req: AuthRequest,
     kickAnimasiBatch()
     res.status(201).json({ batch: publik(row) })
   } catch (e: any) {
-    res.status(500).json({ error: e?.message || 'Gagal membuat batch' })
+    gagal(res, 500, e?.message || 'Gagal membuat batch')
   }
 })
 
@@ -206,14 +233,14 @@ router.get('/batches', authenticateToken, requireProAnimasi, (req: AuthRequest, 
 
 router.get('/batches/:id', authenticateToken, requireProAnimasi, (req: AuthRequest, res: Response) => {
   const row = batchMilik(Number(req.params.id), req.user!.id)
-  if (!row) return res.status(404).json({ error: 'Batch tidak ditemukan' })
+  if (!row) return gagal(res, 404, 'Batch tidak ditemukan')
   res.json({ batch: publik(row) })
 })
 
 router.post('/batches/:id/stop', authenticateToken, requireProAnimasi, (req: AuthRequest, res: Response) => {
   const id = Number(req.params.id)
   const row = batchMilik(id, req.user!.id)
-  if (!row) return res.status(404).json({ error: 'Batch tidak ditemukan' })
+  if (!row) return gagal(res, 404, 'Batch tidak ditemukan')
   db.prepare("UPDATE animasi_batch SET status = 'stopping', updated_at = CURRENT_TIMESTAMP WHERE id = ? AND status IN ('queued','running')").run(id)
   kickAnimasiBatch()
   res.json({ batch: publik(batchMilik(id, req.user!.id)) })
@@ -225,17 +252,18 @@ router.post('/batches/:id/retry-scene', authenticateToken, requireProAnimasi, (r
     const id = Number(req.params.id)
     const idx = Number(req.body?.idx)
     const row = batchMilik(id, userId)
-    if (!row) return res.status(404).json({ error: 'Batch tidak ditemukan' })
+    if (!row) return gagal(res, 404, 'Batch tidak ditemukan')
+    if (adaBatchAktifLain(userId, id)) return gagal(res, 429, PESAN_BATCH_AKTIF_LAIN)
     // Antre ulang atomik yang sama dengan Drama Cina (worker bersama):
     // scene berbayar berjob direkonsiliasi (poll/unduh job yang sama,
     // tanpa potong/submit baru), bukan terkunci 409 selamanya. ARKX
     // Animasi tetap tidak mengantrekan retry selagi batch berjalan.
     const antre = antrekanUlangSceneBatch(id, idx, { bolehSaatBatchJalan: false })
-    if (antre.ok === false) return res.status(antre.status).json({ error: antre.error })
+    if (antre.ok === false) return gagal(res, antre.status, antre.error)
     kickAnimasiBatch()
     res.json({ batch: publik(batchMilik(id, userId)), retry_mode: antre.rencana })
   } catch (e: any) {
-    res.status(500).json({ error: e?.message || 'Gagal mengulang scene' })
+    gagal(res, 500, e?.message || 'Gagal mengulang scene')
   }
 })
 
@@ -244,29 +272,31 @@ router.post('/batches/:id/finishing-ulang', authenticateToken, requireProAnimasi
     const userId = req.user!.id
     const id = Number(req.params.id)
     const idx = Number(req.body?.idx)
-    if (!batchMilik(id, userId)) return res.status(404).json({ error: 'Batch tidak ditemukan' })
+    if (!batchMilik(id, userId)) return gagal(res, 404, 'Batch tidak ditemukan')
+    if (adaBatchAktifLain(userId, id)) return gagal(res, 429, PESAN_BATCH_AKTIF_LAIN)
     // Finishing ulang scene done: unduh job asli + cleaner skor
     // template, tanpa potong saldo baru, member+admin sama. File lama
     // hanya diganti bila pengganti terverifikasi bersih.
     const antre = antrekanFinishingUlangScene(id, idx)
-    if (antre.ok === false) return res.status(antre.status).json({ error: antre.error })
+    if (antre.ok === false) return gagal(res, antre.status, antre.error)
     kickAnimasiBatch()
     res.json({ batch: publik(batchMilik(id, userId)), retry_mode: antre.rencana })
   } catch (e: any) {
-    res.status(500).json({ error: e?.message || 'Gagal finishing ulang scene' })
+    gagal(res, 500, e?.message || 'Gagal finishing ulang scene')
   }
 })
 
 router.post('/batches/:id/merge', authenticateToken, requireProAnimasi, (req: AuthRequest, res: Response) => {
   try {
     const id = Number(req.params.id)
-    if (!batchMilik(id, req.user!.id)) return res.status(404).json({ error: 'Batch tidak ditemukan' })
+    if (!batchMilik(id, req.user!.id)) return gagal(res, 404, 'Batch tidak ditemukan')
+    if (adaBatchAktifLain(req.user!.id, id)) return gagal(res, 429, PESAN_BATCH_AKTIF_LAIN)
     // Background sama seperti Drama Cina: 202 + polling, tanpa timeout.
     const antre = antrekanMergeBatch(id)
-    if (antre.ok === false) return res.status(antre.status).json({ error: antre.error })
+    if (antre.ok === false) return gagal(res, antre.status, antre.error)
     res.status(202).json({ batch: publik(batchMilik(id, req.user!.id)), merge_status: antre.merge_status })
   } catch (e: any) {
-    res.status(400).json({ error: e?.message || 'Gagal menggabung scene' })
+    gagal(res, 400, e?.message || 'Gagal menggabung scene')
   }
 })
 

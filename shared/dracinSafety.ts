@@ -344,10 +344,12 @@ export function bolehRetrySceneDracin(
   statusSceneTarget: string,
   statusSemuaScene: string[] = [],
   watermarkBersih = true,
+  generateLagiBerbayar = false,
 ): KeputusanRetrySceneDracin {
   // Scene done lama tanpa bukti bersih watermark boleh diulang
-  // (finishing ulang job yang sama); done bersih tetap terkunci.
-  if (statusSceneTarget === 'done' && watermarkBersih) {
+  // (finishing ulang job yang sama). Done bersih hanya boleh lewat
+  // Generate Lagi berbayar eksplisit (submit baru Rp150/scene).
+  if (statusSceneTarget === 'done' && watermarkBersih && !generateLagiBerbayar) {
     return { boleh: false, alasan: 'Scene ini sudah selesai — tidak perlu diulang.' }
   }
   if (statusSceneTarget === 'generating' || statusSceneTarget === 'queued') {

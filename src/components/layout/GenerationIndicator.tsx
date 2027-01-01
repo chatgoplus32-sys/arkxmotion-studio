@@ -41,6 +41,7 @@ const PAGE_META: Record<ActiveTask['page'], { href: string; label: string; icon:
   'upscale-video': { href: '/generate/upscale-video', label: 'Upscale Video', icon: Clapperboard },
   'lip-sync': { href: '/generate/lip-sync', label: 'Lip Sync', icon: Mic },
   'arkx-health': { href: '/generate/arkx-health', label: 'ARKX Animasi', icon: Film },
+  // Dracin terdaftar: DracinPage mendaftarkan task 'dracin' selama batch/merge berjalan.
   dracin: { href: '/generate/dracin', label: 'Drama Cina', icon: Film },
   'affiliate-automation': { href: '/generate/affiliate-automation', label: 'ARKX Affiliate Automation', icon: Film },
   clipper: { href: '/tools/clipper', label: 'AI Video Clipper', icon: Clapperboard },
@@ -294,6 +295,7 @@ export function GenerationIndicator() {
                         <span className="mt-0.5 flex items-center gap-1.5 text-[11px] text-muted-foreground">
                           <Loader2 className="h-3 w-3 animate-spin text-primary" />
                           {modeLabelDariJudul(task.model, meta.label)} · {formatElapsed(now - startedAt)}
+                          {task.page === 'dracin' && ' · berjalan di server, tab boleh ditutup'}
                         </span>
                         <span role="progressbar" aria-label="Sedang membuat, belum selesai" className="mt-1.5 block h-1.5 w-full overflow-hidden rounded-full bg-primary/10">
                           <span className="animate-generation-sweep block h-full w-1/3 rounded-full bg-gradient-to-r from-primary/30 via-primary to-primary/30 shadow-[0_0_8px_rgba(0,168,255,0.5)]" />

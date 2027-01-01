@@ -124,7 +124,7 @@ test('pemisahan: HealthAnimPage tidak lagi memuat Dracin', () => {
   // suara di halaman tetap memakai buatVoiceoverNarasi lokal.
   assert.ok(HEALTH.includes("fetch('/api/tts'"), 'jalur TTS Narasi Bebas hilang')
   assert.ok(HEALTH.includes('buatVoiceoverNarasi('), 'preview suara Narasi Bebas hilang')
-  assert.ok(HEALTH.includes('susunPromptVideoNarasiBebas(scene.video_prompt)'), 'prompt Narasi Bebas hilang')
+  assert.ok(HEALTH.includes('susunPromptVideoNarasiBebas(scene.video_prompt, durasiScene)'), 'prompt Narasi Bebas hilang')
   assert.ok(HEALTH.includes("fetch('/api/tts'"), 'endpoint TTS Narasi Bebas hilang')
   assert.ok(readFileSync(path.join(ROOT, 'server/lib/animasiWorker.ts'), 'utf8').includes('tempelSuaraVideo(videoBuf, wav'), 'tempel audio Narasi Bebas hilang')
   assert.ok(HEALTH.includes("omniMode === 'narasi' ? 'Buat Narasi & Prompt dulu untuk membuat video'"), 'label tombol video Narasi Bebas berubah')

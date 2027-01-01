@@ -1554,6 +1554,6 @@ test('regresi 27Des: state retry safety/dialog dipersist untuk resume restart', 
   const worker = readFileSync(path.join(root, 'server/lib/animasiWorker.ts'), 'utf8')
   const db = readFileSync(path.join(root, 'server/db.ts'), 'utf8')
   assert.ok(db.includes('upaya_safety') && db.includes('prompt_override'), 'kolom state retry ada')
-  assert.ok(worker.includes('upaya_safety: upayaSafety + 1, prompt_override: promptLembut'), 'retry safety dipersist sebelum rekursi')
+  assert.ok(worker.includes('upaya_safety: upayaSafety + 1, upaya_dialog: upayaDialog, prompt_override: promptLembut'), 'retry safety dipersist sebelum rekursi')
   assert.ok(worker.includes('scene.prompt_override'), 'resume membaca prompt tersimpan')
 })

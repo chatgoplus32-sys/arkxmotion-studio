@@ -102,6 +102,45 @@ const urlHttpsDracin = (url: unknown): url is string =>
 
 const formatRupiahDracin = (n: number): string => `Rp${Math.round(n).toLocaleString('id-ID')}`;
 
+/** Batas panjang input halaman. Yang eksplisit di server batch Dracin:
+ *  role scene maks 40, voiceover maks 2.500, prompt video maks 12.000
+ *  karakter (server/routes/dracin.ts + shared/dracinSafety). Input lain
+ *  dibatasi aman supaya snapshot episode (maks 300.000 karakter di
+ *  server) dan prompt Gemini tidak membengkak / terpotong diam-diam. */
+const BATAS_INPUT_DRACIN = {
+  kataKunci: 200, judul: 200, konsep: 2000, latar: 300,
+  namaTokoh: 60, peranTokoh: 120, sifatTokoh: 300,
+  penampilanTokoh: 1000, outfitTokoh: 1000,
+  beatScene: 2000, dialogScene: 500, narasiScene: 300,
+  roleScene: 40, voiceoverScene: 2500, promptScene: 12000,
+  modelGemini: 100,
+} as const;
+
+/** Pesan error server yang manusiawi: utamakan data.message server;
+ *  kode mentah seperti license_expired / pro_required tidak pernah
+ *  ditampilkan apa adanya ke member. */
+const pesanServerDracin = (data: any, fallback: string): string => {
+  const kode = String(data?.error || '');
+  if (kode === 'license_expired') {
+    return `${String(data?.message || 'Lisensi bulananmu sudah kedaluwarsa.')} Perpanjang lisensi dulu untuk memakai Drama Cina — belum ada potongan saldo.`;
+  }
+  if (kode === 'pro_required') {
+    return String(data?.message || 'Drama Cina hanya untuk member Pro. Upgrade ke Pro dulu untuk memakai fitur ini.');
+  }
+  if (typeof data?.message === 'string' && data.message.trim()) return data.message.trim();
+  if (kode && !/^[a-z0-9_]+$/i.test(kode)) return kode;
+  return fallback;
+};
+
+/** Waktu batch server (created_at/updated_at SQLite UTC) → epoch ms. */
+const waktuBatchDracin = (batch: any): number => {
+  const mentah = String(batch?.updated_at || batch?.created_at || '');
+  if (!mentah) return 0;
+  const iso = /Z$|[+-]\d{2}:?\d{2}$/.test(mentah) ? mentah : `${mentah.replace(' ', 'T')}Z`;
+  const t = Date.parse(iso);
+  return Number.isFinite(t) ? t : 0;
+};
+
 /** Penanda foto manual yang belum diunggah (untuk hitung peringatan sheet
  *  kurang). Berbentuk https supaya lolos saringan yang sama dengan media
  *  sungguhan; tidak pernah dikirim — saat submit diganti URL unggahan asli
@@ -190,6 +229,15 @@ export default function DracinPage() {
   const [aiServer, setAiServer] = useState<{ configured: boolean | null; loading: boolean }>({ configured: null, loading: true });
   const [aiDailyCap, setAiDailyCap] = useState<number | null>(null);
   const [aiUsed, setAiUsed] = useState<number | null>(null);
+  // Batal panggilan Gemini: AbortController di wrapper halaman. Relay
+  // bersama belum menerima signal, jadi batal menghentikan penantian di
+  // halaman ini dan hasil yang datang belakangan diabaikan; panggilan
+  // yang sudah sampai server mungkin tetap diproses & kuota terpakai.
+  const geminiAbortRef = useRef<AbortController | null>(null);
+  const [geminiBerjalan, setGeminiBerjalan] = useState(false);
+  const batalkanGeminiDracin = () => { geminiAbortRef.current?.abort(); };
+  const sisaKuotaGeminiDracin = aiDailyCap != null && aiUsed != null
+    ? Math.max(0, aiDailyCap - aiUsed) : null;
   const saveAiModel = (event: React.FormEvent) => {
     event.preventDefault();
     try { localStorage.setItem('arkxHealthModel', aiModel.trim() || 'gemini-3.1-flash-lite'); } catch {}
@@ -252,15 +300,35 @@ export default function DracinPage() {
   };
 
   // Panggilan Gemini lewat relay server — wrapper tipis di atas lib bersama.
-  const callGeminiAPI = async (prompt: string, systemInstruction: string, schema: any, mediaData?: { mimeType: string, data: string }) =>
-    callGeminiRelay(prompt, systemInstruction, schema, {
-      model: aiModel.trim() || 'gemini-3.1-flash-lite',
-      authToken,
-      onCallInfo: setAiCallInfo,
-      onUsed: () => setAiUsed((u) => (u == null ? u : u + 1)),
-      onNeedAiSettings: () => setAiSettingsOpen(true),
-      mediaData,
-    });
+  const callGeminiAPI = async (prompt: string, systemInstruction: string, schema: any, mediaData?: { mimeType: string, data: string }) => {
+    const controller = new AbortController();
+    geminiAbortRef.current = controller;
+    setGeminiBerjalan(true);
+    try {
+      return await Promise.race([
+        callGeminiRelay(prompt, systemInstruction, schema, {
+          model: aiModel.trim() || 'gemini-3.1-flash-lite',
+          authToken,
+          onCallInfo: (info) => { if (!controller.signal.aborted) setAiCallInfo(info); },
+          onUsed: () => setAiUsed((u) => (u == null ? u : u + 1)),
+          onNeedAiSettings: () => setAiSettingsOpen(true),
+          mediaData,
+          signal: controller.signal,
+        }),
+        new Promise<never>((_, reject) => {
+          controller.signal.addEventListener('abort', () => {
+            const e = new Error('Panggilan Gemini dibatalkan. Bila permintaan sudah sampai server, kuota hari ini mungkin tetap terpakai satu panggilan.');
+            e.name = 'AbortError';
+            reject(e);
+          }, { once: true });
+        }),
+      ]);
+    } finally {
+      if (geminiAbortRef.current === controller) geminiAbortRef.current = null;
+      setGeminiBerjalan(false);
+      void loadAiStatus();
+    }
+  };
 
   const handleApiError = (error: any, defaultMessage: string, area: AreaErrorDracin) =>
     // Setter sengaja mengabaikan pengosongan otomatis 8 detik dari
@@ -296,6 +364,14 @@ export default function DracinPage() {
       .map(([id, v]) => [id, v.url]),
   );
   const [dracinEpisode, setDracinEpisode] = useState(1);
+  // P0-3 penanda draft lokal (Part 2): timestamp draft terakhir; pemulihan
+  // batch server yang lebih lama TIDAK boleh menimpa draft yang lebih baru.
+  const draftTersimpanPadaRef = useRef(0);
+  const [draftInfoDracin, setDraftInfoDracin] = useState('');
+  const [pemulihanServerDracin, setPemulihanServerDracin] = useState<any | null>(null);
+  // Konfirmasi edit tokoh penghapus scene: sekali per rangkaian edit,
+  // bukan tiap ketikan. Direset tiap scene baru selesai dibuat.
+  const konfirmasiEditTokohRef = useRef(false);
   // Cerita buatan sendiri: judul + konsep/sinopsis ketikan pengguna sendiri,
   // bukan hanya daftar ide dari Gemini.
   const [kataKunciDracin, setKataKunciDracin] = useState('');
@@ -321,6 +397,10 @@ export default function DracinPage() {
       const raw = localStorage.getItem('arkxHealthDracinBaru');
       if (!raw) return;
       const tersimpan = JSON.parse(raw);
+      if (Number.isFinite(Number(tersimpan?.tersimpanPada))) {
+        draftTersimpanPadaRef.current = Number(tersimpan.tersimpanPada);
+        setDraftInfoDracin(`Draft lokal tersimpan ${new Date(draftTersimpanPadaRef.current).toLocaleString('id-ID')} — draft yang lebih baru dari batch server tidak akan ditimpa pemulihan server.`);
+      }
       if (tersimpan?.cerita && Array.isArray(tersimpan?.tokoh) && tersimpan.tokoh.length) {
         setDracinCerita(tersimpan.cerita);
         setDracinTokoh(tersimpan.tokoh);
@@ -381,7 +461,10 @@ export default function DracinPage() {
     scenes: DracinScene[] = [],
   ) => {
     try {
-      localStorage.setItem('arkxHealthDracinBaru', JSON.stringify({ cerita, tokoh, lokasi, episode, rencana, scenes }));
+      const tersimpanPada = Date.now();
+      draftTersimpanPadaRef.current = tersimpanPada;
+      localStorage.setItem('arkxHealthDracinBaru', JSON.stringify({ cerita, tokoh, lokasi, episode, rencana, scenes, tersimpanPada }));
+      setDraftInfoDracin(`Draft lokal tersimpan ${new Date(tersimpanPada).toLocaleString('id-ID')} — draft yang lebih baru dari batch server tidak akan ditimpa pemulihan server.`);
     } catch { /* penyimpanan lokal opsional */ }
   };
 
@@ -842,6 +925,7 @@ export default function DracinPage() {
     setOmniKarakterFotoUntuk('');
     clearOmniMerged();
     lupakanBatchDracin();
+    draftTersimpanPadaRef.current = 0; setDraftInfoDracin(''); setPemulihanServerDracin(null); konfirmasiEditTokohRef.current = false;
     try { localStorage.removeItem('arkxHealthDracinBaru'); } catch { /* opsional */ }
   };
 
@@ -911,6 +995,7 @@ export default function DracinPage() {
       tampilErrorDracin('Maksimal 3 tokoh. Hapus satu tokoh dulu bila ingin menambah yang lain.', 'tokohManual');
       return;
     }
+    if (!pastikanEditTokohDracin('Menambah tokoh')) return;
     const terpakai = new Set(dracinTokoh.map((t) => t.id));
     const id = (['c1', 'c2', 'c3'] as const).find((x) => !terpakai.has(x));
     if (!id) return;
@@ -941,8 +1026,19 @@ export default function DracinPage() {
     setPeranTokohManual('');
   };
 
+  /** Scene yang sudah jadi akan terhapus bila tokoh diubah/dihapus/ditambah:
+   *  minta konfirmasi dulu (sekali per rangkaian edit), batal = tidak ada
+   *  perubahan apa pun. */
+  const pastikanEditTokohDracin = (aksi: string): boolean => {
+    if (!dracinScenes.length || konfirmasiEditTokohRef.current) return true;
+    const ok = window.confirm(`${aksi} akan menghapus ${dracinScenes.length} scene Episode ${dracinEpisode} yang sudah dibuat (rencana & prompt ikut terhapus dan harus dibuat ulang lewat Gemini). Lanjutkan?`);
+    if (ok) konfirmasiEditTokohRef.current = true;
+    return ok;
+  };
+
   const hapusTokohDracin = (id: string) => {
     if (loadingDracin) return;
+    if (!pastikanEditTokohDracin('Menghapus tokoh ini')) return;
     const tersisa = dracinTokoh.filter((t) => t.id !== id);
     bersihkanReferensiWajahTokohDracin([id]);
     lupakanBatchDracin();
@@ -1006,6 +1102,7 @@ export default function DracinPage() {
   // Edit karakter manual: rencana & scene yang sudah dibuat tidak berlaku
   // lagi (tokoh berubah), jadi ikut direset supaya tidak ada prompt basi.
   const ubahTokohDracin = (id: string, patch: Partial<DracinTokoh>) => {
+    if (!pastikanEditTokohDracin('Mengedit tokoh')) return;
     const lama = dracinTokoh.find((t) => t.id === id);
     const identitasBerubah = Boolean(lama) && (
       (patch.nama !== undefined && patch.nama !== lama!.nama)
@@ -1407,11 +1504,11 @@ export default function DracinPage() {
   };
 
   const buatSceneDracin = async () => {
-    if (!dracinCerita || !dracinTokoh.length || loadingDracin) {
-      if (!dracinCerita || !dracinTokoh.length) {
+    if (!dracinCerita || dracinTokoh.length < 2 || loadingDracin) {
+      if (!dracinCerita || dracinTokoh.length < 2) {
         const pesan = !dracinCerita
           ? 'Pilih cerita Dracin dulu (langkah 2).'
-          : 'Buat karakter Dracin dulu (langkah 3).';
+          : `Langkah 4 butuh minimal 2 tokoh untuk drama konfrontasi — sekarang baru ${dracinTokoh.length} tokoh. Tambah/buat tokoh lagi di Langkah 3 dulu.`;
         tampilErrorDracin(pesan, 'prompt');
         setDracinPromptError(pesan);
       }
@@ -1453,6 +1550,7 @@ export default function DracinPage() {
       const batch2 = await tulisSceneDracinBatch([4, 5, 6], rencana, akhir3, ringkasanSceneDracin(batch1));
       const semua = [...batch1, ...batch2].sort((a, b) => a.no - b.no);
       setDracinScenes(bersihkanPlaceholderDracin(semua, dracinTokoh));
+      konfirmasiEditTokohRef.current = false;
       petakanSceneDracinKeOmni(semua, rencana);
       simpanRiwayatDracin(dracinCerita, dracinTokoh, rencana.locations, dracinEpisode, rencana, semua);
     } catch (e: any) {
@@ -1528,6 +1626,7 @@ export default function DracinPage() {
       const batch2 = await tulisSceneDracinBatch([4, 5, 6], rencana, batch1.find((s) => s.no === 3)?.endStateEn || '', `${ringkasanLalu}\n${ringkasanSceneDracin(batch1)}`);
       const semua = [...batch1, ...batch2].sort((a, b) => a.no - b.no);
       setDracinScenes(bersihkanPlaceholderDracin(semua, dracinTokoh));
+      konfirmasiEditTokohRef.current = false;
       setDracinEpisode(episodeBaru);
       clearOmniMerged();
       setOmniBatch([]);
@@ -1549,9 +1648,36 @@ export default function DracinPage() {
   // otomatis dari model video). Tanpa TTS, tanpa tempel audio, tanpa
   // subtitle, tanpa musik — audio bawaan model dipertahankan.
   // ============================================================================
+  /** Edit dialog/narasi/beat satu scene sebelum bayar. Prompt video
+   *  dibangun ulang otomatis dari scene terbaru (effect petakan), dan
+   *  draft lokal diperbarui dengan timestamp baru. */
+  const ubahSceneDracin = (no: number, patch: Partial<DracinScene>) => {
+    const berikut = dracinScenes.map((sc) => (sc.no === no ? { ...sc, ...patch } : sc));
+    setDracinScenes(berikut);
+    if (dracinCerita) simpanRiwayatDracin(dracinCerita, dracinTokoh, dracinLokasi, dracinEpisode, dracinRencana, berikut);
+  };
+
+  /** Validasi semua scene SEBELUM modal konfirmasi bayar dibuka:
+   *  aturan scene yang sama seperti hasil Gemini + batas server
+   *  (prompt maks 12.000, voiceover maks 2.500, role maks 40). */
+  const validasiSebelumBayarDracin = (): string | null => {
+    for (const sc of dracinScenes) {
+      const masalah = validasiSceneDracin(sc);
+      if (masalah.length) return `Scene ${sc.no} belum valid: ${masalah.slice(0, 3).join('; ')}. Perbaiki dialog/beat scene itu di Langkah 4 dulu — belum ada potongan.`;
+      if ((sc.purpose || '').length > BATAS_INPUT_DRACIN.roleScene) return `Scene ${sc.no}: label/role melebihi ${BATAS_INPUT_DRACIN.roleScene} karakter (batas server).`;
+    }
+    for (const sc of omniScenes) {
+      if (sc.video_prompt.length > BATAS_INPUT_DRACIN.promptScene) return `Prompt scene ${sc.scene} terlalu panjang (${sc.video_prompt.length} karakter, maks ${BATAS_INPUT_DRACIN.promptScene.toLocaleString('id-ID')} — batas server). Persingkat dialog/beat scene itu dulu.`;
+      if (sc.voiceover.length > BATAS_INPUT_DRACIN.voiceoverScene) return `Dialog scene ${sc.scene} terlalu panjang (maks ${BATAS_INPUT_DRACIN.voiceoverScene.toLocaleString('id-ID')} karakter — batas server). Persingkat dulu.`;
+    }
+    return null;
+  };
+
   const generateDracinBatch = () => {
     if (loadingOmniBatch || loadingDracin) return;
     if (omniScenes.length === 0) return;
+    const masalahScene = validasiSebelumBayarDracin();
+    if (masalahScene) { tampilErrorDracin(masalahScene, 'video'); return; }
     setAppError('');
     if (!authToken) {
       tampilErrorDracin('Login dulu untuk membuat video dengan saldo ARKX Nxbot.', 'video');
@@ -1615,7 +1741,7 @@ export default function DracinPage() {
           headers: { Authorization: `Bearer ${authToken}` },
         }, 15_000);
         const data = await res.json().catch(() => null);
-        if (!res.ok) throw new Error(data?.error || 'Gagal mengantrekan gabungan di server');
+        if (!res.ok) throw new Error(pesanServerDracin(data, 'Gagal mengantrekan gabungan di server'));
         pantauBatchServerDracin(batchId);
       } catch (e: any) {
         setMergingBatch(false);
@@ -1654,7 +1780,7 @@ export default function DracinPage() {
         }, 10_000);
         const data = await res.json().catch(() => null);
         const batch = data?.batch;
-        if (!res.ok || !batch) throw new Error(data?.error || `HTTP ${res.status}`);
+        if (!res.ok || !batch) throw new Error(pesanServerDracin(data, `Gagal memantau batch (HTTP ${res.status})`));
         if (dracinBatchIdRef.current !== batchId) return; // batch lama sudah dilupakan (reset/lanjut)
         setOmniBatch(petakanSceneServerDracin(batch));
         const selesai = (batch.scenes || []).filter((x: any) => x.status === 'done').length;
@@ -1789,12 +1915,22 @@ export default function DracinPage() {
           }),
           aspectRatio: omniAspectRatio,
           model: 'omni_flash',
+          draft_updated_at: draftTersimpanPadaRef.current || Date.now(),
           // Snapshot episode disimpan server bersama batch: reload /
           // pindah perangkat memulihkan form + panel dari sini, bukan
           // hanya localStorage browser ini.
           episode: {
             cerita: dracinCerita, tokoh: dracinTokoh, lokasi: dracinLokasi,
             episode: dracinEpisode, rencana: dracinRencana, scenes: dracinScenes,
+            // Snapshot resume: rasio + sheet/foto yang benar-benar terkirim
+            // + foto wajah referensi, supaya pemulihan server memakai
+            // rasio/sheet/foto yang sama (bukan tebakan browser ini).
+            rasio: omniAspectRatio,
+            aspectRatio: omniAspectRatio,
+            sheets: Object.fromEntries(Object.entries(dracinSheetImages)
+              .filter(([, img]) => urlHttpsDracin(img?.url)).map(([id, img]) => [id, img.url])),
+            fotoPerTokoh,
+            referensiWajah: petaReferensiWajahDracin(),
           },
           duration: 15,
           // Kontrak server: array pasangan, urutan array = urutan cast
@@ -1806,7 +1942,7 @@ export default function DracinPage() {
         }),
       });
       const data = await res.json().catch(() => null);
-      if (!res.ok || !data?.batch) throw new Error(data?.error || `Gagal membuat batch (HTTP ${res.status})`);
+      if (!res.ok || !data?.batch) throw new Error(pesanServerDracin(data, `Gagal membuat batch (HTTP ${res.status})`));
       const batchId = data.batch.id as number;
       dracinBatchIdRef.current = batchId;
       try { localStorage.setItem('arkx-dracin.batchId', String(batchId)); } catch {}
@@ -1842,7 +1978,7 @@ export default function DracinPage() {
           body: JSON.stringify({ idx }),
         });
         const data = await res.json().catch(() => null);
-        if (!res.ok) throw new Error(data?.error || `Gagal mengulang scene ${idx + 1} (HTTP ${res.status})`);
+        if (!res.ok) throw new Error(pesanServerDracin(data, `Gagal mengulang scene ${idx + 1} (HTTP ${res.status})`));
       }
       pantauBatchServerDracin(batchId);
     } catch (e: any) {
@@ -1852,6 +1988,45 @@ export default function DracinPage() {
       const pesanToken = pesanTokenKedaluwarsaDracin(e);
       tampilErrorDracin(pesanToken || e?.message || 'Gagal mengulang scene gagal', 'batch');
       if (pesanToken) setOmniBatchStatus(pesanToken);
+      setLoadingOmniBatch(false);
+    } finally {
+      retrySceneBerjalanRef.current = false;
+    }
+  };
+
+  /** Generate Lagi satu scene yang SUDAH selesai (hasil kurang puas):
+   *  endpoint retry-scene yang sama, harga sama Rp150/scene (harga satuan
+   *  wallet; gratis hanya bila admin/Unlimited/Booster menanggungnya).
+   *  Hasil lama scene itu diganti dan gabungan perlu dibuat ulang. */
+  const generateLagiSceneDracin = async (idx: number) => {
+    if (retrySceneBerjalanRef.current) return;
+    const batchId = dracinBatchIdRef.current;
+    if (!batchId || !authToken) {
+      tampilErrorDracin('Batch server tidak ditemukan — buat ulang batch dari awal.', 'batch');
+      return;
+    }
+    const labelHarga = gratisEpisodeDracin ? labelGratisDracin : formatRupiahDracin(hargaSatuanDracin);
+    if (!window.confirm(`Generate Lagi Scene ${omniBatch[idx]?.scene ?? idx + 1} seharga ${labelHarga}? Video scene ini dibuat ulang dan hasil lamanya diganti; gabungan episode perlu dibuat ulang sesudahnya. Scene lain tidak ditagih ulang.`)) return;
+    const masalahSaldo = await cekSaldoDracin(1, 'i2v', `Generate Lagi scene ${idx + 1}`);
+    if (masalahSaldo) { tampilErrorDracin(masalahSaldo, 'batch'); return; }
+    retrySceneBerjalanRef.current = true;
+    setLoadingOmniBatch(true);
+    setAppError('');
+    try {
+      const res = await fetchBatchDracin(`/api/dracin/batches/${batchId}/retry-scene`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${authToken}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ idx, generate_lagi: true }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok) throw new Error(pesanServerDracin(data, `Gagal Generate Lagi scene ${idx + 1} (HTTP ${res.status})`));
+      clearOmniMerged();
+      setOmniBatchStatus(`Generate Lagi Scene ${omniBatch[idx]?.scene ?? idx + 1} berjalan di server (${labelHarga}) — sesudah selesai, gabungkan lagi episodenya.`);
+      pantauBatchServerDracin(batchId);
+      void muatWalletDracin();
+    } catch (e: any) {
+      const pesanToken = pesanTokenKedaluwarsaDracin(e);
+      tampilErrorDracin(pesanToken || e?.message || 'Gagal Generate Lagi scene', 'batch');
       setLoadingOmniBatch(false);
     } finally {
       retrySceneBerjalanRef.current = false;
@@ -1880,7 +2055,7 @@ export default function DracinPage() {
           body: JSON.stringify({ idx }),
         });
         const data = await res.json().catch(() => null);
-        if (!res.ok) throw new Error(data?.error || `Gagal finishing ulang scene ${idx + 1} (HTTP ${res.status})`);
+        if (!res.ok) throw new Error(pesanServerDracin(data, `Gagal finishing ulang scene ${idx + 1} (HTTP ${res.status})`));
       }
       setOmniBatchStatus('Finishing ulang watermark berjalan di server — tanpa potong saldo baru, file lama diganti hanya bila hasil baru terverifikasi bersih.');
       pantauBatchServerDracin(batchId);
@@ -1892,6 +2067,89 @@ export default function DracinPage() {
     } finally {
       retrySceneBerjalanRef.current = false;
     }
+  };
+
+  /** Terapkan snapshot episode dari respons batch server: cerita/tokoh/
+   *  rencana/scene + rasio, sheet, dan foto referensi dari server bila
+   *  tersedia (input.aspectRatio, input.mediaByScene, episode.rasio/
+   *  sheets/fotoPerTokoh/referensiWajah) — bukan tebakan browser ini. */
+  const terapkanSnapshotServerDracin = (batch: any) => {
+    const ep = batch.input?.episode;
+    const rasioServer: '9:16' | '16:9' | null =
+      ep?.rasio === '16:9' || ep?.aspectRatio === '16:9' || batch.input?.aspectRatio === '16:9' ? '16:9'
+      : ep?.rasio === '9:16' || ep?.aspectRatio === '9:16' || batch.input?.aspectRatio === '9:16' ? '9:16' : null;
+    if (rasioServer) {
+      setOmniAspectRatio(rasioServer);
+      try { localStorage.setItem('arkxHealthDracinRatio', rasioServer); } catch { /* opsional */ }
+    }
+    if (ep?.cerita && Array.isArray(ep?.tokoh) && ep.tokoh.length) {
+      const tokohServer = ep.tokoh as DracinTokoh[];
+      setDracinCerita(ep.cerita);
+      setDracinTokoh(tokohServer);
+      if (Array.isArray(ep.lokasi)) setDracinLokasi(ep.lokasi);
+      if (Number.isFinite(Number(ep.episode))) setDracinEpisode(Math.max(1, Number(ep.episode)));
+      if (ep.rencana) setDracinRencana(bersihkanPlaceholderDracin(ep.rencana, tokohServer));
+      // Foto wajah referensi dari snapshot server.
+      const refServer: Record<string, string> = {};
+      if (ep.referensiWajah && typeof ep.referensiWajah === 'object') {
+        for (const t of tokohServer) {
+          const url = ep.referensiWajah[t.id];
+          if (urlHttpsDracin(url)) refServer[t.id] = url;
+        }
+      }
+      if (Object.keys(refServer).length) {
+        const refState = Object.fromEntries(Object.entries(refServer).map(([id, url]) => [id, { url }]));
+        dracinReferensiWajahRef.current = refState;
+        setDracinReferensiWajah(refState);
+      }
+      // Sheet dari snapshot server; bila tidak ada, dari mediaByScene
+      // batch (media yang benar-benar terkirim per scene).
+      const sheetServer: Record<string, string> = {};
+      if (ep.sheets && typeof ep.sheets === 'object') {
+        for (const t of tokohServer) if (urlHttpsDracin(ep.sheets[t.id])) sheetServer[t.id] = ep.sheets[t.id];
+      }
+      if (ep.fotoPerTokoh && typeof ep.fotoPerTokoh === 'object') {
+        for (const t of tokohServer) if (!sheetServer[t.id] && urlHttpsDracin(ep.fotoPerTokoh[t.id])) sheetServer[t.id] = ep.fotoPerTokoh[t.id];
+      }
+      if (Array.isArray(batch.input?.mediaByScene)) {
+        for (const perScene of batch.input.mediaByScene) {
+          const pasangan = Array.isArray(perScene) ? perScene : Object.entries(perScene || {}).map(([tokohId, url]) => ({ tokohId, url }));
+          for (const m of pasangan) {
+            if (m?.tokohId && !sheetServer[m.tokohId] && urlHttpsDracin(m.url)) sheetServer[m.tokohId] = m.url;
+          }
+        }
+      }
+      if (Object.keys(sheetServer).length) {
+        const images: Record<string, SheetImageDracin> = {};
+        for (const t of tokohServer) {
+          if (sheetServer[t.id]) images[t.id] = { url: sheetServer[t.id], loading: false, sidik: sidikSheetDracin(t, refServer[t.id] || '') };
+        }
+        setDracinSheetImages(images);
+        setDracinReferensiNonaktif([]);
+        setDracinSheets(tokohServer.filter((t) => images[t.id]).map((t) => ({
+          tokoh: t,
+          prompt: promptSheetKarakterDracin(t, ep.cerita, Boolean(refServer[t.id])),
+        })));
+      }
+      if (Array.isArray(ep.scenes) && ep.scenes.length) {
+        const scenesBersih = bersihkanPlaceholderDracin(ep.scenes, tokohServer);
+        setDracinScenes(scenesBersih);
+        setOmniScenes(scenesBersih.map((sc: DracinScene) => ({
+          scene: sc.no,
+          role: sc.purpose || 'Drama',
+          voiceover: (sc.lines || []).map((l) => {
+            const pembicara = tokohServer.find((t) => t.id === l.who);
+            return `${pembicara ? pembicara.nama : l.who}: "${gantiPlaceholderTokoh(l.text, tokohServer)}"`;
+          }).join(' '),
+          visual: gantiPlaceholderTokoh(sc.beat, tokohServer),
+          video_prompt: susunPromptVideoDracinBaru(sc, (ep.lokasi || []).find((l: DracinLokasi) => l.id === sc.locationId), tokohServer, rasioServer || omniAspectRatio),
+        })));
+      }
+    }
+    setPemulihanServerDracin(null);
+    dracinBatchIdRef.current = batch.id;
+    try { localStorage.setItem('arkx-dracin.batchId', String(batch.id)); } catch {}
+    pantauBatchServerDracin(batch.id);
   };
 
   // Pemulihan batch: id batch persisten di localStorage; panel +
@@ -1916,43 +2174,58 @@ export default function DracinPage() {
     // Tidak ada batchId lokal (reload/browser baru): pulihkan batch
     // dracin terakhir dari server + snapshot episodenya, supaya form
     // dan panel hasil tidak kosong sesudah reload.
+    // P0-3: bila draft lokal LEBIH BARU dari batch server terakhir
+    // (mis. Part 2 sudah disusun sesudah batch lama selesai), draft
+    // dipertahankan — pemulihan server hanya DITAWARKAN, tidak menimpa.
     void (async () => {
       try {
         const res = await fetchBatchDracin('/api/dracin/batches', {
           headers: { Authorization: `Bearer ${authToken}` },
         }, 10_000);
         const data = await res.json().catch(() => null);
-        const batch = data?.batches?.[0];
-        if (!res.ok || !batch?.id || dracinBatchIdRef.current) return;
-        const ep = batch.input?.episode;
-        if (ep?.cerita && Array.isArray(ep?.tokoh) && ep.tokoh.length) {
-          setDracinCerita(ep.cerita);
-          setDracinTokoh(ep.tokoh);
-          if (Array.isArray(ep.lokasi)) setDracinLokasi(ep.lokasi);
-          if (Number.isFinite(Number(ep.episode))) setDracinEpisode(Math.max(1, Number(ep.episode)));
-          if (ep.rencana) setDracinRencana(bersihkanPlaceholderDracin(ep.rencana, ep.tokoh));
-          if (Array.isArray(ep.scenes) && ep.scenes.length) {
-            const scenesBersih = bersihkanPlaceholderDracin(ep.scenes, ep.tokoh);
-            setDracinScenes(scenesBersih);
-            setOmniScenes(scenesBersih.map((sc: DracinScene) => ({
-              scene: sc.no,
-              role: sc.purpose || 'Drama',
-              voiceover: (sc.lines || []).map((l) => {
-                const pembicara = (ep.tokoh as DracinTokoh[]).find((t) => t.id === l.who);
-                return `${pembicara ? pembicara.nama : l.who}: "${gantiPlaceholderTokoh(l.text, ep.tokoh)}"`;
-              }).join(' '),
-              visual: gantiPlaceholderTokoh(sc.beat, ep.tokoh),
-              video_prompt: susunPromptVideoDracinBaru(sc, (ep.lokasi || []).find((l: DracinLokasi) => l.id === sc.locationId), ep.tokoh, omniAspectRatio),
-            })));
+        if (!res.ok) {
+          // license_expired / pro_required tampil manusia, bukan kode mentah.
+          if (data?.error === 'license_expired' || data?.error === 'pro_required') {
+            tampilErrorDracin(pesanServerDracin(data, 'Drama Cina belum bisa dipakai.'), 'batch');
           }
+          return;
         }
-        dracinBatchIdRef.current = batch.id;
-        try { localStorage.setItem('arkx-dracin.batchId', String(batch.id)); } catch {}
-        pantauBatchServerDracin(batch.id);
+        const batch = data?.batches?.[0];
+        if (!batch?.id || dracinBatchIdRef.current) return;
+        const waktuBatch = waktuBatchDracin(batch);
+        if (draftTersimpanPadaRef.current > 0 && waktuBatch > 0 && draftTersimpanPadaRef.current > waktuBatch) {
+          setPemulihanServerDracin(batch);
+          setDraftInfoDracin(`Draft lokal Anda (${new Date(draftTersimpanPadaRef.current).toLocaleString('id-ID')}) lebih baru dari batch server terakhir (${new Date(waktuBatch).toLocaleString('id-ID')}), jadi draft dipertahankan dan pemulihan server tidak menimpanya.`);
+          return;
+        }
+        terapkanSnapshotServerDracin(batch);
       } catch { /* pemulihan opsional */ }
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [authToken]);
+
+  // (i) Indikator progres header: batch/merge Dracin terdaftar sebagai
+  // task 'dracin' (PAGE_META GenerationIndicator) selama berjalan,
+  // sama untuk admin dan member; dilepas saat selesai/berhenti.
+  const tugasHeaderDracinRef = useRef<string | null>(null);
+  useEffect(() => {
+    const berjalan = loadingOmniBatch || mergingBatch;
+    if (berjalan && !tugasHeaderDracinRef.current) {
+      tugasHeaderDracinRef.current = startGenerationTask({
+        page: 'dracin',
+        model: `Drama Cina · Episode ${dracinEpisode}`,
+        prompt: dracinCerita?.judul || 'Drama Cina',
+        provider: 'ARKX Nxbot',
+      });
+    }
+    if (!berjalan && tugasHeaderDracinRef.current) {
+      removeActiveTask(tugasHeaderDracinRef.current);
+      tugasHeaderDracinRef.current = null;
+    }
+  }, [loadingOmniBatch, mergingBatch, dracinEpisode, dracinCerita]);
+  useEffect(() => () => {
+    if (tugasHeaderDracinRef.current) removeActiveTask(tugasHeaderDracinRef.current);
+  }, []);
 
   // Tokoh cast yang belum punya sheet/foto referensi terpasang —
   // diperingatkan jelas sebelum generate, bukan diam-diam tanpa referensi.
@@ -1965,6 +2238,26 @@ export default function DracinPage() {
   const saldoKurangDracin = !gratisEpisodeDracin && dracinWallet && dracinWallet.balance < totalEpisodeDracin
     ? totalEpisodeDracin - dracinWallet.balance
     : 0;
+
+  // (g) Caption + hashtag siap posting dari cerita/scene episode ini.
+  const captionPostingDracin = (() => {
+    if (!dracinCerita) return '';
+    const hook = dracinCerita.hook || dracinScenes[0]?.lines?.[0]?.text || dracinCerita.sinopsis;
+    const cliff = dracinRencana?.cliffhangerAkhir ? gantiPlaceholderTokoh(dracinRencana.cliffhangerAkhir, dracinTokoh) : '';
+    const kataTag = [dracinCerita.trope, dracinCerita.genre]
+      .flatMap((x) => String(x || '').split(/[^\p{L}\p{N}]+/u))
+      .filter((x) => x.length >= 3)
+      .slice(0, 4)
+      .map((x) => `#${x.charAt(0).toUpperCase()}${x.slice(1)}`);
+    const tags = [...new Set(['#DramaCina', '#Dracin', '#DramaIndonesia', '#DramaPendek', '#FYP', ...kataTag, `#Part${dracinEpisode}`])].join(' ');
+    return [
+      `${dracinCerita.judul} — Part ${dracinEpisode}`,
+      hook ? `"${gantiPlaceholderTokoh(String(hook), dracinTokoh)}"` : '',
+      dracinCerita.sinopsis,
+      cliff ? `Akhirnya… ${cliff} Lanjut Part ${dracinEpisode + 1}?` : `Lanjut Part ${dracinEpisode + 1}? Tulis di komentar!`,
+      tags,
+    ].filter(Boolean).join('\n\n');
+  })();
 
   // Error inline dekat aksi asal error (selain banner atas): di mobile
   // member sering jauh dari banner saat menekan tombol langkah bawah.
@@ -1997,6 +2290,29 @@ export default function DracinPage() {
         <div className="flex items-start gap-3 rounded-xl border border-rose-200 bg-rose-50 p-4 text-rose-700 shadow-sm">
           <AlertCircle className="mt-0.5 h-5 w-5 shrink-0" />
           <p className="text-sm font-medium">{appError}</p>
+        </div>
+      )}
+
+      {(sisaKuotaGeminiDracin != null || draftInfoDracin) && (
+        <div className="rounded-xl border border-border bg-surface px-4 py-3 text-xs text-muted-foreground leading-relaxed space-y-1">
+          {sisaKuotaGeminiDracin != null && (
+            <p>Sisa kuota Gemini hari ini: <strong className="text-foreground">{sisaKuotaGeminiDracin} dari {aiDailyCap} panggilan</strong> (terpakai {aiUsed}).</p>
+          )}
+          {draftInfoDracin && <p>{draftInfoDracin}</p>}
+          {pemulihanServerDracin && (
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              <span className="font-bold text-foreground">Ada batch server yang lebih lama dari draft Anda.</span>
+              <button type="button" onClick={() => terapkanSnapshotServerDracin(pemulihanServerDracin)} className="rounded-lg border border-indigo-300 bg-card px-3 py-1.5 font-bold text-indigo-700 hover:bg-primary/10">Pakai hasil server (timpa draft)</button>
+              <button type="button" onClick={() => setPemulihanServerDracin(null)} className="rounded-lg border border-border bg-card px-3 py-1.5 font-bold text-muted-foreground hover:bg-surface">Pertahankan draft saya</button>
+            </div>
+          )}
+        </div>
+      )}
+      {geminiBerjalan && (
+        <div role="status" aria-live="polite" className="flex flex-wrap items-center gap-3 rounded-xl border border-indigo-100 bg-primary/10 px-4 py-3 text-xs text-indigo-800">
+          <span className="inline-flex items-center gap-2 font-bold"><Loader2 className="h-4 w-4 animate-spin" />{dracinStatus || 'Memanggil Gemini…'}</span>
+          <button type="button" onClick={batalkanGeminiDracin} className="rounded-lg border border-rose-300 bg-white px-3 py-1.5 font-bold text-rose-700 hover:bg-rose-50">Batalkan panggilan Gemini</button>
+          <span className="text-indigo-700/80">Batal menghentikan penantian di halaman ini; bila permintaan sudah sampai server, kuota mungkin tetap terpakai.</span>
         </div>
       )}
 
@@ -2050,7 +2366,7 @@ export default function DracinPage() {
             {/* Langkah 1 — Kata kunci / trope, Langkah 2 — Pilih judul */}
             <div>
               <span className="block text-xs font-bold text-muted-foreground mb-2 uppercase tracking-wider">Langkah 1 · Kata Kunci / Trope</span>
-              <label className="block mb-2"><span className="text-[11px] font-bold text-muted-foreground">Ketik contoh kata kunci (atau ketuk trope di bawah)</span><input type="text" value={kataKunciDracin} onChange={e => setKataKunciDracin(e.target.value)} disabled={loadingDracin || loadingOmniBatch} placeholder="mis. istri dihina mertua ternyata pewaris" className="mt-1 w-full bg-card border border-border rounded-lg px-3 py-2.5 text-sm font-bold text-foreground" /></label>
+              <label className="block mb-2"><span className="text-[11px] font-bold text-muted-foreground">Ketik contoh kata kunci (atau ketuk trope di bawah)</span><input type="text" value={kataKunciDracin} maxLength={BATAS_INPUT_DRACIN.kataKunci} onChange={e => setKataKunciDracin(e.target.value)} disabled={loadingDracin || loadingOmniBatch} placeholder="mis. istri dihina mertua ternyata pewaris" className="mt-1 w-full bg-card border border-border rounded-lg px-3 py-2.5 text-sm font-bold text-foreground" /></label>
               <div className="flex flex-wrap gap-1.5 mb-3">
                 {DRACIN_TROPE_KATALOG.map((t) => (
                   <button key={t.id} type="button" disabled={loadingDracin || loadingOmniBatch || mergingBatch} onClick={() => setKataKunciDracin(t.kataKunci)} className={`touch-manipulation rounded-full border px-3 py-1.5 text-xs font-bold transition disabled:opacity-50 ${kataKunciDracin === t.kataKunci ? 'border-indigo-600 bg-indigo-600 text-white' : 'border-border bg-surface text-foreground hover:bg-secondary'}`}>{t.label}</button>
@@ -2070,10 +2386,10 @@ export default function DracinPage() {
               <div className="mt-3 rounded-xl border border-dashed border-primary/50 bg-primary/10 p-3 space-y-2">
                 <p className="text-xs font-bold text-indigo-800">Atau tulis cerita Anda sendiri</p>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  <label className="block"><span className="text-[11px] font-bold text-muted-foreground">Judul cerita saya</span><input type="text" value={judulSendiri} onChange={e => setJudulSendiri(e.target.value)} disabled={loadingDracin || loadingOmniBatch} placeholder="mis. Cinta di Kampung Halaman" className="mt-1 w-full bg-card border border-border rounded-lg px-3 py-2 text-sm font-bold text-foreground" /></label>
+                  <label className="block"><span className="text-[11px] font-bold text-muted-foreground">Judul cerita saya</span><input type="text" value={judulSendiri} maxLength={BATAS_INPUT_DRACIN.judul} onChange={e => setJudulSendiri(e.target.value)} disabled={loadingDracin || loadingOmniBatch} placeholder="mis. Cinta di Kampung Halaman" className="mt-1 w-full bg-card border border-border rounded-lg px-3 py-2 text-sm font-bold text-foreground" /></label>
                 </div>
-                <label className="block"><span className="text-[11px] font-bold text-muted-foreground">Konsep / sinopsis saya (Bahasa Indonesia)</span><textarea value={konsepSendiri} onChange={e => setKonsepSendiri(e.target.value)} disabled={loadingDracin || loadingOmniBatch} rows={3} placeholder="Tulis konsep Anda: siapa yang dihina, rahasia apa yang disembunyikan, balas dendamnya bagaimana. Dialog + narasi Bahasa Indonesia." className="mt-1 w-full bg-card border border-border rounded-lg px-3 py-2 text-sm text-foreground resize-y" /></label>
-                <label className="block"><span className="text-[11px] font-bold text-muted-foreground">Latar (EN, opsional)</span><input type="text" value={latarSendiri} onChange={e => setLatarSendiri(e.target.value)} disabled={loadingDracin || loadingOmniBatch} placeholder="Kosongkan untuk modern-day Indonesia, present day" className="mt-1 w-full bg-card border border-border rounded-lg px-3 py-2 text-sm text-foreground" /></label>
+                <label className="block"><span className="text-[11px] font-bold text-muted-foreground">Konsep / sinopsis saya (Bahasa Indonesia)</span><textarea value={konsepSendiri} maxLength={BATAS_INPUT_DRACIN.konsep} onChange={e => setKonsepSendiri(e.target.value)} disabled={loadingDracin || loadingOmniBatch} rows={3} placeholder="Tulis konsep Anda: siapa yang dihina, rahasia apa yang disembunyikan, balas dendamnya bagaimana. Dialog + narasi Bahasa Indonesia." className="mt-1 w-full bg-card border border-border rounded-lg px-3 py-2 text-sm text-foreground resize-y" /></label>
+                <label className="block"><span className="text-[11px] font-bold text-muted-foreground">Latar (EN, opsional)</span><input type="text" value={latarSendiri} maxLength={BATAS_INPUT_DRACIN.latar} onChange={e => setLatarSendiri(e.target.value)} disabled={loadingDracin || loadingOmniBatch} placeholder="Kosongkan untuk modern-day Indonesia, present day" className="mt-1 w-full bg-card border border-border rounded-lg px-3 py-2 text-sm text-foreground" /></label>
                 <div className="flex flex-wrap items-center gap-2">
                   <button type="button" onClick={buatJudulOtomatisDracin} disabled={loadingDracin || loadingOmniBatch} className="inline-flex touch-manipulation items-center gap-2 rounded-xl border border-indigo-200 bg-card hover:bg-primary/10 disabled:bg-secondary disabled:text-muted-foreground text-indigo-700 text-sm font-bold px-4 py-2.5">
                     {loadingDracin ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
@@ -2126,8 +2442,8 @@ export default function DracinPage() {
                 <div className="mt-3 rounded-xl border border-dashed border-primary/50 bg-primary/10 p-3 space-y-2">
                   <p className="text-xs font-bold text-indigo-800">Atau tambah tokoh dengan nama Anda sendiri</p>
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                    <label className="block"><span className="text-[11px] font-bold text-muted-foreground">Nama tokoh</span><input type="text" value={namaTokohManual} onChange={e => setNamaTokohManual(e.target.value)} disabled={loadingDracin || loadingOmniBatch || mergingBatch || dracinTokoh.length >= 3} placeholder="mis. Sari" className="mt-1 w-full bg-card border border-border rounded-lg px-3 py-2 text-sm font-bold text-foreground" /></label>
-                    <label className="block"><span className="text-[11px] font-bold text-muted-foreground">Perannya</span><input type="text" value={peranTokohManual} onChange={e => setPeranTokohManual(e.target.value)} disabled={loadingDracin || loadingOmniBatch || mergingBatch || dracinTokoh.length >= 3} placeholder="mis. Gadis desa yang berani" className="mt-1 w-full bg-card border border-border rounded-lg px-3 py-2 text-sm text-foreground" /></label>
+                    <label className="block"><span className="text-[11px] font-bold text-muted-foreground">Nama tokoh</span><input type="text" value={namaTokohManual} maxLength={BATAS_INPUT_DRACIN.namaTokoh} onChange={e => setNamaTokohManual(e.target.value)} disabled={loadingDracin || loadingOmniBatch || mergingBatch || dracinTokoh.length >= 3} placeholder="mis. Sari" className="mt-1 w-full bg-card border border-border rounded-lg px-3 py-2 text-sm font-bold text-foreground" /></label>
+                    <label className="block"><span className="text-[11px] font-bold text-muted-foreground">Perannya</span><input type="text" value={peranTokohManual} maxLength={BATAS_INPUT_DRACIN.peranTokoh} onChange={e => setPeranTokohManual(e.target.value)} disabled={loadingDracin || loadingOmniBatch || mergingBatch || dracinTokoh.length >= 3} placeholder="mis. Gadis desa yang berani" className="mt-1 w-full bg-card border border-border rounded-lg px-3 py-2 text-sm text-foreground" /></label>
                   </div>
                   <button type="button" onClick={tambahTokohManualDracin} disabled={!namaTokohManual.trim() || dracinTokoh.length >= 3 || loadingDracin || loadingOmniBatch || mergingBatch} className="inline-flex touch-manipulation items-center gap-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:bg-secondary disabled:text-muted-foreground text-white text-sm font-bold px-4 py-2.5">Tambah tokoh sendiri{dracinTokoh.length >= 3 ? ' (maks 3)' : ''}</button>
                   {errorDekatDracin('tokohManual')}
@@ -2143,15 +2459,15 @@ export default function DracinPage() {
                         <button type="button" onClick={() => hapusTokohDracin(tokoh.id)} disabled={loadingDracin || loadingOmniBatch || mergingBatch} className="touch-manipulation shrink-0 rounded-lg border border-rose-200 bg-card px-2.5 py-1.5 text-[11px] font-bold text-rose-600 hover:bg-rose-50 disabled:opacity-50">Hapus tokoh</button>
                       </div>
                       <div className="grid grid-cols-1 gap-2">
-                        <label className="block"><span className="text-[11px] font-bold text-muted-foreground">Nama</span><input type="text" value={tokoh.nama} onChange={e => ubahTokohDracin(tokoh.id, { nama: e.target.value })} disabled={loadingDracin || loadingOmniBatch || mergingBatch} className="mt-1 w-full bg-card border border-border rounded-lg px-3 py-2 text-sm font-bold text-foreground" /></label>
+                        <label className="block"><span className="text-[11px] font-bold text-muted-foreground">Nama</span><input type="text" value={tokoh.nama} maxLength={BATAS_INPUT_DRACIN.namaTokoh} onChange={e => ubahTokohDracin(tokoh.id, { nama: e.target.value })} disabled={loadingDracin || loadingOmniBatch || mergingBatch} className="mt-1 w-full bg-card border border-border rounded-lg px-3 py-2 text-sm font-bold text-foreground" /></label>
                       </div>
                       <div className="grid grid-cols-2 gap-2">
-                        <label className="block"><span className="text-[11px] font-bold text-muted-foreground">Peran</span><input type="text" value={tokoh.peran} onChange={e => ubahTokohDracin(tokoh.id, { peran: e.target.value })} disabled={loadingDracin || loadingOmniBatch || mergingBatch} className="mt-1 w-full bg-card border border-border rounded-lg px-3 py-2 text-sm text-foreground" /></label>
-                        <label className="block"><span className="text-[11px] font-bold text-muted-foreground">Umur</span><input type="number" min={1} max={99} value={tokoh.umur || ''} onChange={e => ubahTokohDracin(tokoh.id, { umur: Number(e.target.value) || 0 })} disabled={loadingDracin || loadingOmniBatch || mergingBatch} className="mt-1 w-full bg-card border border-border rounded-lg px-3 py-2 text-sm text-foreground" /></label>
+                        <label className="block"><span className="text-[11px] font-bold text-muted-foreground">Peran</span><input type="text" value={tokoh.peran} maxLength={BATAS_INPUT_DRACIN.peranTokoh} onChange={e => ubahTokohDracin(tokoh.id, { peran: e.target.value })} disabled={loadingDracin || loadingOmniBatch || mergingBatch} className="mt-1 w-full bg-card border border-border rounded-lg px-3 py-2 text-sm text-foreground" /></label>
+                        <label className="block"><span className="text-[11px] font-bold text-muted-foreground">Umur</span><input type="number" min={1} max={99} maxLength={2} value={tokoh.umur || ''} onChange={e => ubahTokohDracin(tokoh.id, { umur: Number(e.target.value) || 0 })} disabled={loadingDracin || loadingOmniBatch || mergingBatch} className="mt-1 w-full bg-card border border-border rounded-lg px-3 py-2 text-sm text-foreground" /></label>
                       </div>
-                      <label className="block"><span className="text-[11px] font-bold text-muted-foreground">Sifat (pisah dengan koma)</span><input type="text" value={tokoh.sifat.join(', ')} onChange={e => ubahTokohDracin(tokoh.id, { sifat: e.target.value.split(',').map(s => s.trim()).filter(Boolean) })} disabled={loadingDracin || loadingOmniBatch || mergingBatch} className="mt-1 w-full bg-card border border-border rounded-lg px-3 py-2 text-sm text-foreground" /></label>
-                      <label className="block"><span className="text-[11px] font-bold text-muted-foreground">Penampilan (EN, untuk image generator)</span><textarea value={tokoh.penampilanEn} onChange={e => ubahTokohDracin(tokoh.id, { penampilanEn: e.target.value })} disabled={loadingDracin || loadingOmniBatch || mergingBatch} className="mt-1 w-full bg-card border border-border rounded-lg px-3 py-2 text-xs text-foreground resize-y min-h-[64px]" /></label>
-                      <label className="block"><span className="text-[11px] font-bold text-muted-foreground">Outfit (EN, untuk image generator)</span><textarea value={tokoh.outfitEn} onChange={e => ubahTokohDracin(tokoh.id, { outfitEn: e.target.value })} disabled={loadingDracin || loadingOmniBatch || mergingBatch} className="mt-1 w-full bg-card border border-border rounded-lg px-3 py-2 text-xs text-foreground resize-y min-h-[64px]" /></label>
+                      <label className="block"><span className="text-[11px] font-bold text-muted-foreground">Sifat (pisah dengan koma)</span><input type="text" value={tokoh.sifat.join(', ')} maxLength={BATAS_INPUT_DRACIN.sifatTokoh} onChange={e => ubahTokohDracin(tokoh.id, { sifat: e.target.value.split(',').map(s => s.trim()).filter(Boolean) })} disabled={loadingDracin || loadingOmniBatch || mergingBatch} className="mt-1 w-full bg-card border border-border rounded-lg px-3 py-2 text-sm text-foreground" /></label>
+                      <label className="block"><span className="text-[11px] font-bold text-muted-foreground">Penampilan (EN, untuk image generator)</span><textarea value={tokoh.penampilanEn} maxLength={BATAS_INPUT_DRACIN.penampilanTokoh} onChange={e => ubahTokohDracin(tokoh.id, { penampilanEn: e.target.value })} disabled={loadingDracin || loadingOmniBatch || mergingBatch} className="mt-1 w-full bg-card border border-border rounded-lg px-3 py-2 text-xs text-foreground resize-y min-h-[64px]" /></label>
+                      <label className="block"><span className="text-[11px] font-bold text-muted-foreground">Outfit (EN, untuk image generator)</span><textarea value={tokoh.outfitEn} maxLength={BATAS_INPUT_DRACIN.outfitTokoh} onChange={e => ubahTokohDracin(tokoh.id, { outfitEn: e.target.value })} disabled={loadingDracin || loadingOmniBatch || mergingBatch} className="mt-1 w-full bg-card border border-border rounded-lg px-3 py-2 text-xs text-foreground resize-y min-h-[64px]" /></label>
                     </div>
                   ))}
                 </div>
@@ -2160,10 +2476,13 @@ export default function DracinPage() {
             {/* Langkah 4 — Rencana episode */}
             <div>
               <span className="block text-xs font-bold text-muted-foreground mb-2 uppercase tracking-wider">Langkah 4 · Rencana Episode & Prompt Video (arc 6 scene)</span>
-              <button type="button" onClick={buatSceneDracin} disabled={!dracinCerita || !dracinTokoh.length || loadingDracin || loadingOmniBatch || mergingBatch} className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:bg-secondary disabled:text-muted-foreground text-white text-sm font-bold px-4 py-2.5">
+              <button type="button" onClick={buatSceneDracin} disabled={!dracinCerita || dracinTokoh.length < 2 || loadingDracin || loadingOmniBatch || mergingBatch} className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:bg-secondary disabled:text-muted-foreground text-white text-sm font-bold px-4 py-2.5">
                 {loadingDracin ? <Loader2 className="w-4 h-4 animate-spin" /> : <List className="w-4 h-4" />}
                 {loadingDracin ? (dracinStatus || 'Menyusun…') : dracinScenes.length ? 'Buat ulang rencana & prompt 6 scene' : 'Buat rencana episode & prompt 6 scene'}
               </button>
+              {dracinCerita && dracinTokoh.length < 2 && (
+                <p role="alert" className="mt-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs font-bold text-amber-800">Langkah 4 terkunci: butuh minimal 2 tokoh untuk drama konfrontasi — sekarang baru {dracinTokoh.length} tokoh. Tambah/buat tokoh lagi di Langkah 3 dulu.</p>
+              )}
               {dracinPromptError && !loadingDracin && (
                 <p role="alert" className="mt-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs font-medium text-rose-700 break-words">{dracinPromptError}</p>
               )}
@@ -2204,10 +2523,16 @@ export default function DracinPage() {
                       <div key={scene.no} className="rounded-xl border border-border bg-surface p-3">
                         <p className="text-sm font-extrabold text-foreground">Scene {scene.no} · {scene.purpose}</p>
                         <p className="text-[11px] font-bold text-indigo-600 mt-0.5">Lokasi: {lokasi?.nama || scene.locationId}</p>
-                        <p className="text-xs text-muted-foreground mt-1 leading-relaxed">{gantiPlaceholderTokoh(scene.beat, dracinTokoh)}</p>
+                        <label className="block mt-2"><span className="text-[11px] font-bold text-muted-foreground">Beat / prompt scene (bisa diedit sebelum bayar)</span>
+                          <textarea value={scene.beat} maxLength={BATAS_INPUT_DRACIN.beatScene} disabled={loadingDracin || loadingOmniBatch || mergingBatch}
+                            onChange={e => ubahSceneDracin(scene.no, { beat: e.target.value })}
+                            className="mt-1 w-full bg-card border border-border rounded-lg px-3 py-2 text-xs text-foreground resize-y min-h-[56px]" /></label>
                         {(scene.emosi || scene.aksi || scene.turn) && <p className="text-[11px] text-indigo-700 mt-1 leading-relaxed">Emosi: {gantiPlaceholderTokoh(scene.emosi || '', dracinTokoh)} · Aksi: {gantiPlaceholderTokoh(scene.aksi || '', dracinTokoh)} · Turn: {gantiPlaceholderTokoh(scene.turn || '', dracinTokoh)}</p>}
                         {(scene.narasi || []).map((n, i) => (
-                          <p key={`n${i}`} className="text-xs mt-1 leading-relaxed"><span className="font-bold text-amber-700">Narator</span> <span className="font-mono text-muted-foreground">({n.start}–{n.end} dtk)</span>: <span className="text-foreground italic">“{gantiPlaceholderTokoh(n.text, dracinTokoh)}”</span></p>
+                          <label key={`n${i}`} className="block mt-2"><span className="text-[11px] font-bold text-amber-700">Narator ({n.start}–{n.end} dtk) — bisa diedit</span>
+                            <textarea value={n.text} maxLength={BATAS_INPUT_DRACIN.narasiScene} disabled={loadingDracin || loadingOmniBatch || mergingBatch}
+                              onChange={e => ubahSceneDracin(scene.no, { narasi: (scene.narasi || []).map((x, j) => (j === i ? { ...x, text: e.target.value } : x)) })}
+                              className="mt-1 w-full bg-card border border-border rounded-lg px-3 py-2 text-xs text-foreground resize-y" /></label>
                         ))}
                         <div className="mt-2 space-y-1">
                           {scene.beats.map((b, i) => (
@@ -2219,7 +2544,10 @@ export default function DracinPage() {
                             {scene.lines.map((l, i) => {
                               const pembicara = dracinTokoh.find((t) => t.id === l.who);
                               return (
-                                <p key={i} className="text-xs leading-relaxed"><span className="font-bold text-indigo-700">{pembicara ? pembicara.nama : l.who}</span> <span className="font-mono text-muted-foreground">({l.start}–{l.end} dtk)</span>: <span className="text-foreground">“{gantiPlaceholderTokoh(l.text, dracinTokoh)}”</span></p>
+                                <label key={i} className="block"><span className="text-[11px] font-bold text-indigo-700">Dialog {pembicara ? pembicara.nama : l.who} ({l.start}–{l.end} dtk) — bisa diedit sebelum bayar</span>
+                                  <textarea value={l.text} maxLength={BATAS_INPUT_DRACIN.dialogScene} disabled={loadingDracin || loadingOmniBatch || mergingBatch}
+                                    onChange={e => ubahSceneDracin(scene.no, { lines: scene.lines.map((x, j) => (j === i ? { ...x, text: e.target.value } : x)) })}
+                                    className="mt-1 w-full bg-card border border-border rounded-lg px-3 py-2 text-xs text-foreground resize-y" /></label>
                               );
                             })}
                           </div>
@@ -2231,6 +2559,14 @@ export default function DracinPage() {
                 </div>
               )}
             </div>
+            {captionPostingDracin && dracinScenes.length > 0 && (
+              <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3">
+                <p className="text-sm font-extrabold text-emerald-900">Caption + hashtag siap posting</p>
+                <textarea readOnly value={captionPostingDracin} rows={7} aria-label="Caption dan hashtag siap posting"
+                  className="mt-2 w-full bg-card border border-emerald-200 rounded-lg px-3 py-2 text-xs text-foreground resize-y" />
+                <div className="mt-2"><CopyButton text={captionPostingDracin} label="Salin caption + hashtag" className="inline-flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs px-4 py-2 rounded-xl" /></div>
+              </div>
+            )}
             {/* Langkah 5b — Pengaturan + foto referensi */}
             <div>
               <span className="block text-xs font-bold text-muted-foreground mb-2 uppercase tracking-wider">Langkah 5 · Character Sheet & Foto Referensi — Pengaturan</span>
@@ -2449,6 +2785,9 @@ export default function DracinPage() {
                 {b.status === 'done' && (
                   <button type="button" onClick={() => void finishingUlangScenes([i])} disabled={loadingOmniBatch || mergingBatch} className="text-xs font-bold text-amber-700 hover:text-amber-900 disabled:opacity-50 shrink-0">Finishing ulang watermark</button>
                 )}
+                {b.status === 'done' && (
+                  <button type="button" onClick={() => void generateLagiSceneDracin(i)} disabled={loadingOmniBatch || mergingBatch} className="text-xs font-bold text-indigo-700 hover:text-indigo-900 disabled:opacity-50 shrink-0">Generate Lagi · {gratisEpisodeDracin ? labelGratisDracin : formatRupiahDracin(hargaSatuanDracin)}</button>
+                )}
               </div>
             ))}
           </div>
@@ -2552,7 +2891,7 @@ export default function DracinPage() {
             )}
             {!pengaturanDikunci && <p className="-mt-2 mb-4 text-[11px] text-muted-foreground leading-relaxed">Kunci Gemini dikelola di <b>Admin → System Settings → AI Studio (Gemini)</b> — bukan di halaman ini. Halaman ini hanya memilih model.</p>}
             <form onSubmit={saveAiModel} className="space-y-4">
-              <div><label htmlFor="gemini-model" className="block text-sm font-bold text-foreground mb-2">Model Gemini</label><input id="gemini-model" type="text" value={aiModel} onChange={e => setAiModel(e.target.value)} disabled={pengaturanDikunci} placeholder="gemini-3.1-flash-lite" className="w-full border border-border rounded-xl px-4 py-3 text-foreground focus:outline-none focus:ring-4 focus:ring-indigo-100 focus:border-primary/60 disabled:bg-secondary disabled:text-muted-foreground disabled:cursor-not-allowed" />{pengaturanDikunci && <p className="text-xs text-amber-700 mt-2 flex items-center gap-1"><Lock className="w-3.5 h-3.5" /> Model dikunci oleh admin: member tidak bisa mengubahnya.</p>}</div>
+              <div><label htmlFor="gemini-model" className="block text-sm font-bold text-foreground mb-2">Model Gemini</label><input id="gemini-model" type="text" value={aiModel} maxLength={BATAS_INPUT_DRACIN.modelGemini} onChange={e => setAiModel(e.target.value)} disabled={pengaturanDikunci} placeholder="gemini-3.1-flash-lite" className="w-full border border-border rounded-xl px-4 py-3 text-foreground focus:outline-none focus:ring-4 focus:ring-indigo-100 focus:border-primary/60 disabled:bg-secondary disabled:text-muted-foreground disabled:cursor-not-allowed" />{pengaturanDikunci && <p className="text-xs text-amber-700 mt-2 flex items-center gap-1"><Lock className="w-3.5 h-3.5" /> Model dikunci oleh admin: member tidak bisa mengubahnya.</p>}</div>
               <div className="rounded-xl bg-primary/10 border border-indigo-100 p-4 text-xs text-indigo-800 leading-relaxed">Prompt dan file yang Anda proses dikirim lewat relay server ke Google Gemini (kunci milik server, kuota dihitung per member per hari). Video dibuat oleh ARKX Nxbot memakai saldo ARKX Nxbot Anda.</div>
               <div className="flex flex-wrap gap-3 pt-2"><button type="submit" className="flex-1 px-4 py-3 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl">Simpan model</button><button type="button" onClick={() => setAiSettingsOpen(false)} className="px-4 py-3 border border-border rounded-xl text-muted-foreground hover:bg-surface font-semibold">Tutup</button></div>
             </form>

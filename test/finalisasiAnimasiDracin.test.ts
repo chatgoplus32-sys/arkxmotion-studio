@@ -53,7 +53,7 @@ test('jalur scene: satu lintasan cleaning, semua tahap finalisasi berbatas, gerb
   // Unduh hasil lewat budget unduh sendiri, bukan deadline cleaning;
   // file final lama timeout percobaan unduh, musik tetap 15 detik.
   assert.match(src, /videoBuf = await unduhHasilScene\(\{/)
-  assert.match(src, /ambilBuffer\(finalLama, UNDUH_HASIL_SCENE_PERCOBAAN_TIMEOUT_MS\)/)
+  assert.match(src, /ambilBufferInternal\(finalLama, UNDUH_HASIL_SCENE_PERCOBAAN_TIMEOUT_MS\)/)
   assert.match(src, /ambilBuffer\(input\.musicUrl, UNDUH_SCENE_TIMEOUT_MS\)/)
   // Clock finalisasi mulai sesudah unduh selesai.
   assert.ok(

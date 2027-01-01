@@ -46,6 +46,7 @@ export interface GeminiRelayOptions {
   onUsed?: () => void;
   onNeedAiSettings?: () => void;
   mediaData?: { mimeType: string; data: string };
+  signal?: AbortSignal;
 }
 
 // Panggilan Gemini lewat relay server (/api/public/studio-ai) — kuncinya disimpan
@@ -97,7 +98,7 @@ export async function callGeminiRelay(prompt: string, systemInstruction: string,
             },
           }),
           // Batas per percobaan: model yang macet tidak boleh menggantung halaman.
-          signal: AbortSignal.timeout(40000),
+          signal: opts.signal ? AbortSignal.any([opts.signal, AbortSignal.timeout(40000)]) : AbortSignal.timeout(40000),
         });
 
         if (res.ok) {
@@ -140,6 +141,8 @@ export async function callGeminiRelay(prompt: string, systemInstruction: string,
         }
         break; // 4xx lain (key/izin/skema) → coba model berikutnya
       } catch (error: any) {
+        // Batal oleh user: berhenti total, jangan coba model berikutnya.
+        if (opts.signal?.aborted) throw error;
         if (error?.name === 'TimeoutError') {
           pesanTerakhir = `Model ${model} tidak menjawab dalam 40 detik.`;
           break;
