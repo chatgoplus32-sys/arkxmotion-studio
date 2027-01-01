@@ -15,9 +15,13 @@ import { getLicenseState } from '../lib/license.js'
 import { antrekanFinishingUlangScene, antrekanMergeBatch, antrekanUlangSceneBatch, batchAktifUntukMode, kickAnimasiBatch, type AnimasiInput } from '../lib/animasiWorker.js'
 import { ALLOWED_VOICES, DELIVERY } from '../lib/geminiTts.js'
 import { SHORTS_SUB_COLORS } from '../lib/shortsWorker.js'
+import { cekSaldoUntukGenerate } from './nexabotWallet.js'
 
 const router = Router()
-const MAKS_SCENE = 12
+const JUMLAH_SCENE_SAH = [3, 4, 6]
+const DURASI_SCENE = 15
+const MAKS_KARAKTER_VOICEOVER = 250
+const MAKS_KATA_VOICEOVER = 33
 
 /** Gerbang Pro server (halaman ARKX Animasi juga di belakang ProRoute).
  *  Tanpa ini, akun free bisa memanggil API langsung dan melewati halaman. */
@@ -102,18 +106,37 @@ router.post('/batches', authenticateToken, requireProAnimasi, (req: AuthRequest,
     // tidak memblokir Animasi (lane kosong harus terisi, bukan menunggu).
     if (batchAktifUntukMode(userId, 'animasi')) return res.status(429).json({ error: 'Masih ada batch ARKX Animasi yang sedang diproses — tunggu selesai atau hentikan dulu.' })
 
+    // Batas server = batas UI (P0): scene hanya 3/4/6, durasi terkunci
+    // 15 detik/scene (Omni Lama tetap 10 detik di upstream), voiceover
+    // maks 250 karakter/33 kata. API langsung tidak bisa membuat
+    // 12 scene x 60 detik seharga flat per scene.
     const scenesRaw = Array.isArray(req.body?.scenes) ? req.body.scenes : []
-    if (!scenesRaw.length || scenesRaw.length > MAKS_SCENE) {
-      return res.status(400).json({ error: `Jumlah scene harus 1–${MAKS_SCENE}` })
+    if (!JUMLAH_SCENE_SAH.includes(scenesRaw.length)) {
+      return res.status(400).json({ error: `Jumlah scene harus 3, 4, atau 6 (diterima ${scenesRaw.length}).` })
     }
-    const scenes = scenesRaw.map((x: any, i: number) => ({
-      scene: Number(x?.scene) || i + 1,
-      role: teks(x?.role, 40) || (i === 0 ? 'Hook' : 'Scene'),
-      voiceover: teks(x?.voiceover, 2500),
-      video_prompt: teks(x?.video_prompt, 4000),
-    }))
-    if (scenes.some((x) => !x.video_prompt)) {
-      return res.status(400).json({ error: 'Prompt video tiap scene wajib diisi' })
+    if (req.body?.duration != null && Number(req.body.duration) !== DURASI_SCENE) {
+      return res.status(400).json({ error: `Durasi tiap scene terkunci ${DURASI_SCENE} detik.` })
+    }
+    const scenes: Array<{ scene: number; role: string; voiceover: string; video_prompt: string }> = []
+    for (let i = 0; i < scenesRaw.length; i++) {
+      const x = scenesRaw[i]
+      const voiceover = typeof x?.voiceover === 'string' ? x.voiceover.trim() : ''
+      if (!voiceover) return res.status(400).json({ error: `Voiceover scene ${i + 1} wajib diisi.` })
+      if (voiceover.length > MAKS_KARAKTER_VOICEOVER) {
+        return res.status(400).json({ error: `Voiceover scene ${i + 1} terlalu panjang (${voiceover.length} karakter, maks ${MAKS_KARAKTER_VOICEOVER}).` })
+      }
+      const kata = voiceover.split(/\s+/).filter(Boolean).length
+      if (kata > MAKS_KATA_VOICEOVER) {
+        return res.status(400).json({ error: `Voiceover scene ${i + 1} ${kata} kata — maks ${MAKS_KATA_VOICEOVER} kata agar pas dibacakan.` })
+      }
+      const videoPrompt = teks(x?.video_prompt, 4000)
+      if (!videoPrompt) return res.status(400).json({ error: `Prompt video scene ${i + 1} wajib diisi.` })
+      scenes.push({
+        scene: Number(x?.scene) || i + 1,
+        role: teks(x?.role, 40) || (i === 0 ? 'Hook' : 'Scene'),
+        voiceover,
+        video_prompt: videoPrompt,
+      })
     }
 
     const useFixedVoice = req.body?.useFixedVoice === true
@@ -140,7 +163,20 @@ router.post('/batches', authenticateToken, requireProAnimasi, (req: AuthRequest,
       musicUrl: urlHttps(req.body?.musicUrl),
       musicVolume: Math.min(0.4, Math.max(0.05, Number(req.body?.musicVolume) || 0.16)),
       karakterUrl: urlHttps(req.body?.karakterUrl),
-      duration: Math.min(60, Math.max(5, Math.floor(Number(req.body?.duration) || 15))),
+      duration: DURASI_SCENE,
+      musicDiGabungan: true,
+    }
+
+    // Cek saldo total di muka (N scene x Rp150; admin/Unlimited/Booster
+    // gratis sesuai logika potong per scene worker) — batch tidak dibuat
+    // lalu mati di tengah karena saldo hanya cukup sebagian scene.
+    const barisUser = db.prepare('SELECT role FROM users WHERE id = ?').get(userId) as { role: string } | undefined
+    const cekSaldo = cekSaldoUntukGenerate(userId, input.karakterUrl ? 'i2v' : 't2v', scenes.length, {
+      admin: barisUser?.role === 'admin',
+      label: `${scenes.length} scene ARKX Animasi`,
+    })
+    if (!cekSaldo.ok) {
+      return res.status(402).json({ error: cekSaldo.error, balance: cekSaldo.balance, required: cekSaldo.required })
     }
 
     const buat = db.transaction(() => {

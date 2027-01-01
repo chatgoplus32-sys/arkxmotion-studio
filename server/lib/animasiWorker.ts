@@ -47,14 +47,15 @@ import {
   fetchNexabotOmniStatusSession,
   nexabotOmniSessionAvailability,
   submitNexabotOmniSession,
+  validateNexabotPayload,
   validateOmniFlashPayload,
 } from './arkxNexabot.js'
 import { serverCookieEligible } from './nexabotAccounts.js'
 import { nexabotSessionParallelism } from './nexabotQueueSettings.js'
 import { storeMedia, DISK_FILE_BASE, R2_OBJECT_BASE, UPLOAD_DIR, getR2Client, r2BucketName } from './mediaStorage.js'
-import { gabungVideo, gabungVideoDracin, tempelSuaraVideo } from './ffmpegServer.js'
+import { durasiWavDetik, gabungVideo, gabungVideoDracin, rencanaSuaraScene, tempelSuaraVideo } from './ffmpegServer.js'
 import { ALLOWED_VOICES, DELIVERY, MAX_TEXT_CHARS, TTS_MODEL, mintaGeminiTts, wavDariJawabanTts } from './geminiTts.js'
-import { recordStudioUsage, studioGeminiKey } from './studioAi.js'
+import { finalizeStudioUsage, pesanBatasStudioAi, reserveStudioUsage, studioGeminiKey } from './studioAi.js'
 import { buatAss } from './shortsWorker.js'
 import { cleanVideoWatermark, peringatanWatermarkBelumBersih } from './watermarkCleaner.js'
 import { isAdminUser } from './nexabotChargeTicket.js'
@@ -344,6 +345,9 @@ export interface AnimasiInput {
   musicVolume: number
   karakterUrl: string
   duration: number
+  /** Musik dipasang sekali di hasil gabungan (batch baru); batch lama
+   *  tanpa flag ini tetap musik per scene seperti sebelumnya. */
+  musicDiGabungan?: boolean
   /** Drama Cina: konsistensi karakter selalu ditambahkan di prompt; tanpa TTS/subtitle. */
   mode?: 'animasi' | 'dracin'
   /** Snapshot episode dracin (cerita/tokoh/lokasi/rencana/scenes) supaya
@@ -474,7 +478,10 @@ function bacaInput(batch: BatchRow): AnimasiInput {
     musicUrl: String(raw.musicUrl || ''),
     musicVolume: Math.min(0.4, Math.max(0.05, Number(raw.musicVolume) || 0.16)),
     karakterUrl: String(raw.karakterUrl || ''),
-    duration: Math.min(60, Math.max(5, Number(raw.duration) || 15)),
+    // Durasi scene terkunci 15 detik (Omni Lama 10 detik di upstream);
+    // batch lama berdurasi lain tidak lagi bisa menyelundup lewat input.
+    duration: 15,
+    musicDiGabungan: raw.musicDiGabungan === true,
     mode: raw.mode === 'dracin' ? 'dracin' : 'animasi',
     mediaByScene: Array.isArray(raw.mediaByScene) ? raw.mediaByScene : undefined,
   }
@@ -914,13 +921,26 @@ async function ambilBufferInternal(url: string, timeoutMs: number = 180_000): Pr
 async function buatVoiceover(userId: number, text: string, voice: string, delivery: string): Promise<Buffer> {
   const apiKey = studioGeminiKey()
   if (!apiKey) throw new Error('TTS belum dikonfigurasi admin (kunci Gemini AI Studio kosong)')
+  // Gerbang kuota harian yang sama dengan relay Gemini: reservasi atomik
+  // SEBELUM upstream (admin bebas cap, tetap tercatat). Dulu worker hanya
+  // mencatat pemakaian, jadi batch berulang memakai TTS tanpa batas.
+  const reservasi = reserveStudioUsage(userId, TTS_MODEL, 'tts')
+  if (reservasi.ok === false) {
+    throw new Error(`${pesanBatasStudioAi(reservasi.terpakai, reservasi.batas, reservasi.resetAt)} Voice-over scene ini dilewati hari ini.`)
+  }
   const mulai = Date.now()
-  const res = await cobaUlang(3, async () => {
-    const r = await mintaGeminiTts(apiKey, { text: text.slice(0, MAX_TEXT_CHARS), voice, delivery })
-    if (r.status === 429 || r.status === 503) throw new Error(`TTS sibuk (HTTP ${r.status})`)
-    return r
-  })
-  recordStudioUsage(userId, TTS_MODEL, 'tts', res.status, Date.now() - mulai)
+  let res: globalThis.Response
+  try {
+    res = await cobaUlang(3, async () => {
+      const r = await mintaGeminiTts(apiKey, { text: text.slice(0, MAX_TEXT_CHARS), voice, delivery })
+      if (r.status === 429 || r.status === 503) throw new Error(`TTS sibuk (HTTP ${r.status})`)
+      return r
+    })
+  } catch (e) {
+    finalizeStudioUsage(reservasi.id, TTS_MODEL, 0, Date.now() - mulai)
+    throw e
+  }
+  finalizeStudioUsage(reservasi.id, TTS_MODEL, res.status, Date.now() - mulai)
   if (!res.ok) throw new Error(`TTS gagal (HTTP ${res.status})`)
   const wav = wavDariJawabanTts(await res.json().catch(() => null))
   if (!wav) throw new Error('TTS tidak mengembalikan audio WAV')
@@ -1044,16 +1064,31 @@ async function prosesScene(
       if (adaMediaKarakter && input.mode === 'dracin' && !/REFERENCE IMAGES|Keep each character/i.test(prompt)) {
         prompt += '\n\nCONTINUITY LOCK: keep every character\'s face, hairstyle, body and outfit identical to their character-sheet reference image in every frame and every scene, unless the story explicitly plans a costume change. All characters are Indonesian. NO burned-in text, timecode, timestamp, name labels, lower thirds, HUD, fps counter, camera overlay or watermark anywhere in frame.'
       }
-      const validasi = validateOmniFlashPayload({
-        mode: adaMediaKarakter ? 'i2v' : 't2v',
-        prompt,
-        aspect_ratio: input.aspectRatio,
-        // Drama Cina submit 1080 (finishing merge juga 1080); mode animasi lain tetap 720.
-        resolution: input.mode === 'dracin' ? 1080 : 720,
-        duration: input.duration,
-        ...(adaMediaKarakter ? { media: mediaKarakter } : {}),
-        ...(!adaMediaKarakter && input.model === 'omni_lama' ? { model: 'omni_lama' } : {}),
-      }, input.mode === 'dracin' ? { maksPrompt: MAKS_PROMPT_PAYLOAD_DRACIN } : {})
+      // Omni Lama diteruskan sebagai model sungguhan (validateNexabotPayload
+      // 'omni_lama' -> _upstreamModel): mode t2v/sfv saja, durasi tetap
+      // 10 detik di upstream. Dulu field model dibuang validateOmniFlash
+      // sehingga pilihan Omni Lama selalu jadi Omni Flash 15 detik.
+      const pakaiOmniLama = input.mode !== 'dracin' && input.model === 'omni_lama'
+      const hasilValidasi = pakaiOmniLama
+        ? validateNexabotPayload('omni_lama', {
+            mode: adaMediaKarakter ? 'sfv' : 't2v',
+            prompt,
+            aspect_ratio: input.aspectRatio,
+            resolution: 720,
+            ...(adaMediaKarakter ? { media: mediaKarakter.slice(0, 1) } : {}),
+          })
+        : validateOmniFlashPayload({
+            mode: adaMediaKarakter ? 'i2v' : 't2v',
+            prompt,
+            aspect_ratio: input.aspectRatio,
+            // Drama Cina submit 1080 (finishing merge juga 1080); mode animasi lain tetap 720.
+            resolution: input.mode === 'dracin' ? 1080 : 720,
+            duration: input.duration,
+            ...(adaMediaKarakter ? { media: mediaKarakter } : {}),
+          }, input.mode === 'dracin' ? { maksPrompt: MAKS_PROMPT_PAYLOAD_DRACIN } : {})
+      const validasi = hasilValidasi.ok === true
+        ? { ok: true as const, payload: 'value' in hasilValidasi ? hasilValidasi.value.payload : hasilValidasi.payload }
+        : hasilValidasi
       if (validasi.ok === false) {
         refund(usageId)
         throw new Error(validasi.error)
@@ -1407,17 +1442,25 @@ async function prosesScene(
     let akhirBuf = videoBuf
     if (input.mode !== 'dracin' && input.useFixedVoice && input.scenes[scene.idx]?.voiceover) {
       const wav = await denganBatasFinalisasi(buatVoiceover(batch.user_id, input.scenes[scene.idx].voiceover, input.voice, input.delivery), 'voice-over')
+      // Timing subtitle mengikuti durasi TTS ASLI (sesudah rencana
+      // atempo), bukan diratakan ke seluruh durasi scene.
+      const durasiSceneEfektif = input.model === 'omni_lama' ? 10 : input.duration
+      const rencana = rencanaSuaraScene(durasiSceneEfektif, durasiWavDetik(wav))
       let assText: string | undefined
       if (input.subtitle && input.subStyle !== 'none') {
         assText = buatAss(
-          [{ narration: input.scenes[scene.idx].voiceover, seconds: input.duration }],
+          [{ narration: input.scenes[scene.idx].voiceover, seconds: Math.max(1, rencana.durasiSuara || durasiSceneEfektif) }],
           input.subStyle,
           input.subPosition,
+          { aspectRatio: input.aspectRatio, subColor: input.subColor },
         )
       }
+      // Batch baru: musik dipasang sekali di gabungan. Batch lama tanpa
+      // flag tetap per scene, tetapi kegagalan unduh TIDAK ditelan diam.
       let music: Buffer | undefined
-      if (input.musicUrl) {
-        music = await denganBatasFinalisasi(ambilBuffer(input.musicUrl, UNDUH_SCENE_TIMEOUT_MS), 'unduh musik').catch(() => undefined)
+      if (input.musicUrl && !input.musicDiGabungan) {
+        music = await denganBatasFinalisasi(ambilBuffer(input.musicUrl, UNDUH_SCENE_TIMEOUT_MS), 'unduh musik')
+          .catch((e: any) => { throw new Error(`Musik latar gagal diunduh (${String(e?.message || e).slice(0, 120)}) — periksa file musik lalu Retry scene ini.`) })
       }
       akhirBuf = await denganBatasFinalisasi(tempelSuaraVideo(videoBuf, wav, { assText, music, musicVolume: input.musicVolume }), 'tempel suara')
     }
@@ -1481,6 +1524,24 @@ async function prosesScene(
         : pesanMentah.slice(0, 400)
     simpanScene(scene.id, { status: 'error', error: pesan })
   }
+}
+
+
+/**
+ * Gabung scene Animasi + musik latar SEKALI di hasil gabungan (kontinu
+ * antar-scene, fade + ducking di ffmpegServer). Kegagalan unduh musik
+ * dilaporkan sebagai error gabungan yang bisa di-retry — bukan ditelan
+ * diam sampai user mengira musik terpasang.
+ */
+async function gabungAnimasiDenganMusik(buffers: Buffer[], input: AnimasiInput): Promise<Buffer> {
+  if (!input.musicUrl || !input.musicDiGabungan) return gabungVideo(buffers)
+  let music: Buffer
+  try {
+    music = await ambilBuffer(input.musicUrl, 60_000)
+  } catch (e: any) {
+    throw new Error(`Musik latar gagal diunduh untuk hasil gabungan (${String(e?.message || e).slice(0, 140)}) — scene tetap selesai, periksa file musik lalu tekan Gabungkan lagi.`)
+  }
+  return gabungVideo(buffers, { music, musicVolume: input.musicVolume })
 }
 
 /** Proses satu batch sampai selesai (semua scene + gabung). */
@@ -1611,7 +1672,7 @@ async function prosesBatch(batch: BatchRow): Promise<void> {
       // Dracin selalu finishing re-encode 1080 (satu scene pun); animasi lama tetap gabungVideo.
       const gabung = input.mode === 'dracin'
         ? await gabungVideoDracin(buffers, input.aspectRatio)
-        : buffers.length > 1 ? await gabungVideo(buffers) : buffers[0]
+        : await gabungAnimasiDenganMusik(buffers, input)
       mergedUrl = await cobaUlang(3, () => simpanVideo(gabung, 'animasi-batch-merged', (cdnUrl, key) => {
         db.prepare("UPDATE animasi_batch SET merged_url = ? WHERE id = ? AND merged_url LIKE '%' || ?")
           .run(cdnUrl, batch.id, key)
@@ -1735,7 +1796,7 @@ export async function gabungBatchSelesai(batchId: number): Promise<string> {
   const input = bacaInput({ input_json: batchRow?.input_json ?? '{}' } as BatchRow)
   const gabung = input.mode === 'dracin'
     ? await gabungVideoDracin(buffers, input.aspectRatio)
-    : await gabungVideo(buffers)
+    : await gabungAnimasiDenganMusik(buffers, input)
   const mergedUrl = await simpanVideo(gabung, 'animasi-batch-merged', (cdnUrl, key) => {
     db.prepare("UPDATE animasi_batch SET merged_url = ? WHERE id = ? AND merged_url LIKE '%' || ?")
       .run(cdnUrl, batchId, key)

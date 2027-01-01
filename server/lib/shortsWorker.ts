@@ -125,6 +125,7 @@ export function buatAss(
   scenes: { narration: string; seconds: number }[],
   style = 'karaoke',
   position = 'bottom',
+  opts: { aspectRatio?: string; subColor?: string } = {},
 ): string {
   if (style === 'none') return ''
   const align = position === 'top' ? 8 : position === 'middle' ? 5 : 2
@@ -137,9 +138,19 @@ export function buatAss(
     neon: { size: 36, bold: 1, primary: '&H00FFFF00', secondary: '&H00FFFF00', outline: 3, shadow: 3, border: 1, back: '&H80000000' },
     classic: { size: 26, bold: 0, primary: '&H00FFFFFF', secondary: '&H00FFFFFF', outline: 2, shadow: 1, border: 1, back: '&H80000000' },
   }
-  const st = preset[style] || preset.karaoke
+  const st = { ...(preset[style] || preset.karaoke) }
+  // Warna pilihan user (#RRGGBB -> ASS &H00BBGGRR) menimpa warna utama preset.
+  const warna = /^#([0-9a-f]{6})$/i.exec(String(opts.subColor || ''))
+  if (warna) {
+    const hex = warna[1]
+    st.primary = `&H00${hex.slice(4, 6)}${hex.slice(2, 4)}${hex.slice(0, 2)}`.toUpperCase()
+  }
+  // Kanvas mengikuti rasio video: 16:9 landscape, selain itu portrait.
+  const landscape = opts.aspectRatio === '16:9'
+  const playResX = landscape ? 1280 : 720
+  const playResY = landscape ? 720 : 1280
   const header = [
-    '[Script Info]', 'ScriptType: v4.00+', 'WrapStyle: 1', 'ScaledBorderAndShadow: yes', 'PlayResX: 720', 'PlayResY: 1280', '',
+    '[Script Info]', 'ScriptType: v4.00+', 'WrapStyle: 1', 'ScaledBorderAndShadow: yes', `PlayResX: ${playResX}`, `PlayResY: ${playResY}`, '',
     '[V4+ Styles]',
     'Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding',
     `Style: Default,DejaVu Sans,${st.size},${st.primary},${st.secondary},&H00000000,${st.back},${st.bold},0,0,0,100,100,0,0,${st.border},${st.outline},${st.shadow},${align},24,24,${marginV},1`, '',
