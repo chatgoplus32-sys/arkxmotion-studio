@@ -8,6 +8,7 @@ import App from './App.tsx'
 // with fresh blob URLs by loading video data from IndexedDB.
 import { restoreIdbVideos, getActiveTasks } from '@/lib/backgroundTasks'
 import { startGenerationJobRecovery } from '@/lib/jobTracking'
+import { startPendingSeaviRefundFlush } from '@/lib/seaviWallet'
 import { initTelegramWebApp } from '@/lib/telegramWebApp'
 
 // Mini App Telegram: siapkan viewport. initData disimpan untuk login Telegram
@@ -42,6 +43,9 @@ restoreIdbVideos().then(() => {
   // Lanjutkan job ARKX Nxbot/ARKX PSbot yang tertinggal dari sesi sebelumnya (tab
   // ditutup saat generate). Hasilnya masuk ke panel generasi & galeri.
   void startGenerationJobRecovery()
+  // Refund token Seavi yang gagal karena jaringan member putus: coba lagi
+  // antreannya sekarang dan setiap koneksi kembali online.
+  startPendingSeaviRefundFlush()
   if ('serviceWorker' in navigator) {
     window.addEventListener('load', () => {
       navigator.serviceWorker

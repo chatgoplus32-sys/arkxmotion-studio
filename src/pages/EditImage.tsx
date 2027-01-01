@@ -1302,7 +1302,9 @@ export default function EditImagePage() {
           addLog(`   💰 Saldo: ${bal.balance} token`, 'debug')
         }
         addLog(`[2/3] 🚀 Submit ${seaviSpec.label}...`, 'info')
-        return await generateSeaviImage(apiKey, payload, seaviUsageId)
+        return await generateSeaviImage(apiKey, payload, seaviUsageId, {
+          onLog: (msg, level) => addLog(msg, level as any),
+        })
       },
       {
         // Tanpa API key sendiri: member yang sudah top up memakai kunci server.
@@ -1350,7 +1352,10 @@ export default function EditImagePage() {
     } catch (err: any) {
       if (seaviBatchId && authToken && !seaviIsAdmin) {
         addLog(`💸 Refund ${seaviSpec.tokens} token...`, 'warn')
-        const refunded = await refundSeaviWallet(authToken, { batch_id: seaviBatchId })
+        const refunded = await refundSeaviWallet(authToken, {
+          batch_id: seaviBatchId,
+          onLog: (msg, level) => addLog(msg, level as any),
+        })
         if (refunded != null) {
           setSeaviTokens(refunded)
           addLog(`✅ Refund berhasil ✓ sisa ${refunded} token`, 'success')

@@ -563,6 +563,50 @@ export function buildSeaviPayload(spec: SeaviModelSpec, media: SeaviPayloadInput
 export interface SeaviLogOpts {
   onLog?: (msg: string, level?: string) => void
   onStatus?: (text: string, pct: number) => void
+  /** Interval polling (ms). Default video 5 dtk / image 4 dtk; tes memakai nilai kecil. */
+  pollIntervalMs?: number
+  /** Batas jumlah polling. Default video 150 / image 120. */
+  maxPolls?: number
+}
+
+/**
+ * Satu kali cek status job. Error jaringan (koneksi member putus sesaat,
+ * tab di-background, "Failed to fetch") BUKAN kegagalan job — job tetap
+ * jalan di server upstream. Kembalikan null supaya pemanggil mencoba lagi
+ * pada putaran berikutnya, sama seperti error HTTP/respons tidak valid.
+ * Tanpa ini, satu kedipan jaringan menyatakan job yang sudah dibuat gagal
+ * total (kasus member Motion Control 1 Jan 2027).
+ */
+async function fetchSeaviJobStatus(
+  apiKey: string,
+  id: string,
+  attempt: number,
+  onLog?: SeaviLogOpts['onLog'],
+): Promise<any | null> {
+  let res: Response
+  try {
+    res = await fetch(`${SEAVI_PROXY}?path=generate/${encodeURIComponent(id)}/status`, {
+      headers: relayAuthHeaders(apiKey),
+    })
+  } catch (e: any) {
+    onLog?.(
+      `Poll #${attempt}: koneksi putus (${e?.message || 'Failed to fetch'}) — job tetap jalan di server, dicoba ulang...`,
+      'warn',
+    )
+    return null
+  }
+  if (!res.ok) {
+    onLog?.(`Poll #${attempt}: HTTP ${res.status} (dicoba ulang...)`, 'warn')
+    return null
+  }
+  const j = await res.json().catch(() => null)
+  if (!j) onLog?.(`Poll #${attempt}: respons tidak valid (dicoba ulang...)`, 'warn')
+  return j
+}
+
+/** Jeda polling berikutnya: interval dasar, memanjang saat gagal beruntun (maks 3x). */
+function pollDelayMs(baseMs: number, consecutiveFailures: number): number {
+  return baseMs * Math.min(3, 1 + consecutiveFailures)
 }
 
 /** Cek saldo kunci (token tersisa). */
@@ -594,19 +638,22 @@ export async function generateSeaviImage(
   apiKey: string,
   payload: { model: string; input: Record<string, unknown>; params: Record<string, unknown> },
   chargeId?: number | null,
+  opts: SeaviLogOpts = {},
 ): Promise<string> {
   const id = await submitSeaviGeneration(apiKey, payload, chargeId)
   // Pasangkan potongan yang menunggu ke jobId ini (jaring tab-mati P1-1).
   pairPendingCharge('seavi', id)
-  const maxPolls = 120 // 4s x 120 = 8 menit (image jauh lebih cepat dari video)
+  const maxPolls = opts.maxPolls ?? 120 // 4s x 120 = 8 menit (image jauh lebih cepat dari video)
+  const intervalMs = opts.pollIntervalMs ?? 4000
+  let gagalBeruntun = 0
   for (let i = 0; i < maxPolls; i++) {
-    if (i > 0) await new Promise((r) => setTimeout(r, 4000))
-    const res = await fetch(`${SEAVI_PROXY}?path=generate/${encodeURIComponent(id)}/status`, {
-      headers: relayAuthHeaders(apiKey),
-    })
-    if (!res.ok) continue
-    const j = await res.json().catch(() => null)
-    if (!j) continue
+    if (i > 0) await new Promise((r) => setTimeout(r, pollDelayMs(intervalMs, gagalBeruntun)))
+    const j = await fetchSeaviJobStatus(apiKey, id, i + 1, opts.onLog)
+    if (!j) {
+      gagalBeruntun++
+      continue
+    }
+    gagalBeruntun = 0
     const status = String(j.status || '').toLowerCase()
     if (status === 'completed') {
       const url = j.result?.url
@@ -678,21 +725,17 @@ const SEAVI_TERMINAL = new Set(['completed', 'failed', 'cancelled'])
 /** Poll /generate/{id}/status sampai selesai. Hasil gagal upstream = refund otomatis (di sisi ARKX SV labs). */
 export async function pollSeaviStatus(apiKey: string, id: string, opts: SeaviLogOpts = {}): Promise<SeaviPollResult> {
   const { onLog, onStatus } = opts
-  const maxPolls = 150 // 5s × 150 = 12.5 menit
+  const maxPolls = opts.maxPolls ?? 150 // 5s × 150 = 12.5 menit
+  const intervalMs = opts.pollIntervalMs ?? 5000
+  let gagalBeruntun = 0
   for (let i = 0; i < maxPolls; i++) {
-    if (i > 0) await new Promise((r) => setTimeout(r, 5000))
-    const res = await fetch(`${SEAVI_PROXY}?path=generate/${encodeURIComponent(id)}/status`, {
-      headers: relayAuthHeaders(apiKey),
-    })
-    if (!res.ok) {
-      onLog?.(`Poll #${i + 1}: HTTP ${res.status} (dicoba ulang...)`, 'warn')
-      continue
-    }
-    const j = await res.json().catch(() => null)
+    if (i > 0) await new Promise((r) => setTimeout(r, pollDelayMs(intervalMs, gagalBeruntun)))
+    const j = await fetchSeaviJobStatus(apiKey, id, i + 1, onLog)
     if (!j) {
-      onLog?.(`Poll #${i + 1}: respons tidak valid (dicoba ulang...)`, 'warn')
+      gagalBeruntun++
       continue
     }
+    gagalBeruntun = 0
     const status = String(j.status || '').toLowerCase()
     const progress = typeof j.progress === 'number' ? j.progress : 0
     if (status === 'completed') {
