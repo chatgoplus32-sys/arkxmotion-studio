@@ -42,9 +42,9 @@ const spec = (input: Omit<DirghiModelSpec, 'aspects'> & { aspects?: string[] }):
 })
 
 export const DIRGHI_MODELS: Record<string, DirghiModelSpec> = {
-  dirghi_motion: spec({ id: 'dirghi_motion', label: 'Dirghi Motion Ultra HD · 1080p · 30 dtk', category: 'motion', credits: 3, price: 1500, resolution: '1080p', durationLabel: '30 dtk', promptMax: 2500, modes: [motionMode] }),
-  dirghi_motion_v2: spec({ id: 'dirghi_motion_v2', label: 'Dirghi Motion V2 (SCAIL-2) · 1080p · 30 dtk', category: 'motion', credits: 3, price: 1500, resolution: '1080p', durationLabel: '30 dtk', promptMax: 2500, modes: [motionMode] }),
-  kling_mc_hd_1080p: spec({ id: 'kling_mc_hd_1080p', label: 'Motion Control HD+ · 1080p · 30 dtk', category: 'motion', credits: 3, price: 1500, resolution: '1080p', durationLabel: '30 dtk', promptMax: 2500, modes: [motionMode] }),
+  dirghi_motion: spec({ id: 'dirghi_motion', label: 'Dirghi Motion Ultra HD · 1080p · 30 dtk', category: 'motion', credits: 3, price: 3000, resolution: '1080p', durationLabel: '30 dtk', promptMax: 2500, modes: [motionMode] }),
+  dirghi_motion_v2: spec({ id: 'dirghi_motion_v2', label: 'Dirghi Motion V2 (SCAIL-2) · 1080p · 30 dtk', category: 'motion', credits: 3, price: 3000, resolution: '1080p', durationLabel: '30 dtk', promptMax: 2500, modes: [motionMode] }),
+  kling_mc_hd_1080p: spec({ id: 'kling_mc_hd_1080p', label: 'Motion Control HD+ · 1080p · 30 dtk', category: 'motion', credits: 3, price: 3000, resolution: '1080p', durationLabel: '30 dtk', promptMax: 2500, modes: [motionMode] }),
   // Disembunyikan 1 Jan 2027 (cek portal Dirghi): MiniMax H3
   // 480p/768p/1080p offline, LipSync v2 + Kling 4.0 R2V hilang dari
   // daftar portal — tidak ada di katalog ini, sama seperti model

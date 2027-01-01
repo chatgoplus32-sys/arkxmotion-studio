@@ -165,7 +165,7 @@ export default function DirghiTopupPage() {
         eyebrow="ARKX Drghi"
         title="Top Up"
         highlight="Saldo"
-        desc="Isi saldo Rupiah khusus ARKX Drghi. Motion Control Rp1.500/generate; model lain mengikuti tarif kredit provider × Rp1.000."
+        desc="Isi saldo Rupiah khusus ARKX Drghi. Motion Control Rp3.000/generate (3 kredit); model lain mengikuti tarif kredit provider × Rp1.000."
       />
 
       {/* Balance */}
@@ -180,7 +180,7 @@ export default function DirghiTopupPage() {
           </div>
         </div>
         <div className="mt-3 grid grid-cols-2 gap-2 text-[11px] text-muted-foreground">
-          <div>Tarif: <b className="text-foreground">Rp1.500–Rp2.500/generate</b></div>
+          <div>Tarif: <b className="text-foreground">Rp2.500–Rp3.000/generate</b></div>
           <div>Berlaku: <b className="text-foreground">14 model Ready ARKX Drghi</b></div>
         </div>
         <div className="mt-3 text-[11px] leading-relaxed">
