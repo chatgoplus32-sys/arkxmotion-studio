@@ -37,6 +37,7 @@ import {
   Type,
 } from '@/lib/geminiRelay';
 import { CopyButton } from '@/components/CopyButton';
+import { GAYA_ANIMASI, arahanGayaAnimasi, tempelArahanGaya } from '@/lib/gayaAnimasi';
 import './health-anim.css';
 import { useAuthStore } from '@/stores/authStore';
 import { Lightbulb, FileText, Image as ImageIcon, Sparkles, Loader2, Check, Copy, X, ArrowRight, ArrowLeft, PlayCircle, List, Trash2, AlertCircle, Video, ScanSearch, Upload, ShoppingBag, Plus, Zap, ImagePlay, KeyRound, Lock } from 'lucide-react';
@@ -1145,6 +1146,7 @@ Produk: ${affiliateProductDesc || 'produk kesehatan'}`;
       const prompt = `Buat rencana ${omniSceneCount} scene untuk video kesehatan edukatif berdurasi 15 detik per scene.
 Topik / ide: ${omniIdea.trim()}
 Gaya visual: ${globalPromptStyle}
+Arahan gaya wajib: ${arahanGayaAnimasi(globalPromptStyle)}
 Teknik hook untuk scene 1: ${omniHookTechnique}
 Rasio video target: ${omniAspectRatio}
 
@@ -1187,7 +1189,7 @@ ATURAN MUTLAK:
           role: String(scene?.role || (index === 0 ? 'Hook' : index === omniSceneCount - 1 ? 'CTA' : 'Penjelasan')),
           voiceover: vo,
           visual: String(scene?.visual || ''),
-          video_prompt: susunPromptVideoOmni(String(scene?.video_prompt || ''), vo)
+          video_prompt: susunPromptVideoOmni(tempelArahanGaya(String(scene?.video_prompt || ''), globalPromptStyle), vo)
         };
       }));
       setOmniScenesSource('topik');
@@ -1217,14 +1219,12 @@ ATURAN MUTLAK:
   // hanya aturan gerakannya. Hal yang butuh kode React (spring() sungguhan,
   // komponen, render frame) tidak bisa diterjemahkan ke prompt dan tidak
   // dipaksakan.
-  const REMOTION_MOTION_DIRECTION = 'Motion graphics direction in the style of Remotion: springy eased entrances, never linear motion; every element enters with fade, rise and slight scale together; elements stagger in one by one a few frames apart; kinetic typography with word-by-word caption reveal synced to the narration; slow Ken Burns zoom and pan on any still image; layered depth over a soft background mesh; unified color grade plus subtle film grain and vignette on top; smooth pacing at 30 frames per second.';
   // Gaya "Sinematik Realistis": tampilan film live-action sinematik —
   // lighting dramatis, shallow depth of field, gerakan kamera halus seperti
   // film pendek. Beda dari "Dokumenter Sinematik" (dokumenter faktual /
   // observasional) dan dari "Realistic 3D" (render 3D realistis, bukan
   // live-action). Diteruskan ke prompt AI dan ditempel deterministik ke
   // video_prompt bila dipilih, mengikuti pola gaya Remotion di atas.
-  const SINEMATIK_REALISTIS_DIRECTION = 'Live-action cinematic film look, not 3D animation and not documentary: real actors and real locations shot like a short film scene, dramatic cinematic lighting with motivated practicals and soft shadows, shallow depth of field with creamy bokeh, smooth slow dolly and gentle pan camera movement, filmic color grade with natural skin tones, subtle film grain on top; grounded, realistic, emotionally warm.';
   // ============================================================================
   const generateOmniScenesFromNarasi = async () => {
     const narasi = omniNarasi.trim();
@@ -1248,8 +1248,7 @@ ATURAN MUTLAK:
 Narasi (tema bebas — bisa proses, tutorial, cerita, edukasi, atau kesehatan):
 ${narasi}
 Gaya animasi yang dipilih: ${globalPromptStyle}
-${globalPromptStyle === 'Remotion Motion Graphics' ? `Arahan motion untuk gaya Remotion: ${REMOTION_MOTION_DIRECTION}` : ''}
-${globalPromptStyle === 'Sinematik Realistis' ? `Arahan gaya untuk Sinematik Realistis: ${SINEMATIK_REALISTIS_DIRECTION}` : ''}
+Arahan gaya wajib: ${arahanGayaAnimasi(globalPromptStyle)}
 Teknik hook untuk scene 1: ${omniHookTechnique}
 Rasio video target: ${omniAspectRatio}
 
@@ -1301,13 +1300,7 @@ ATURAN MUTLAK:
         // Gaya Remotion: arahan motion-design selalu ditempel ke video_prompt,
         // walau Gemini sudah menyebutkannya sebagian — duplikasi dihindari
         // karena prompt AI juga menerima arahan yang sama.
-        let vp = pastikanGaya(String(scene?.video_prompt || ''));
-        if (globalPromptStyle === 'Remotion Motion Graphics' && !vp.includes('springy eased entrances')) {
-          vp = `${vp}\n${REMOTION_MOTION_DIRECTION}`;
-        }
-        if (globalPromptStyle === 'Sinematik Realistis' && !vp.includes('shallow depth of field')) {
-          vp = `${vp}\n${SINEMATIK_REALISTIS_DIRECTION}`;
-        }
+        const vp = tempelArahanGaya(pastikanGaya(String(scene?.video_prompt || '')), globalPromptStyle);
         return {
           scene: Number(scene?.scene) || index + 1,
           role: String(scene?.role || (index === 0 ? 'Hook' : index === omniSceneCount - 1 ? 'Penutup' : 'Langkah')),
@@ -1779,26 +1772,7 @@ ATURAN MUTLAK:
                     <div>
                       <label htmlFor="omni-style" className="block text-xs font-bold text-muted-foreground mb-2 uppercase tracking-wider">Gaya Animasi</label>
                       <select id="omni-style" value={globalPromptStyle} onChange={e => setGlobalPromptStyle(e.target.value)} disabled={loadingOmni || loadingOmniBatch || mergingBatch} className="w-full bg-background border border-border rounded-xl px-4 py-3.5 text-foreground font-bold focus:outline-none focus:ring-4 focus:ring-primary/20 focus:border-primary cursor-pointer">
-                        <option value="Microscopic 3D Pixar-style">Microscopic 3D Pixar-style</option>
-                        <option value="TikSehat">TikSehat</option>
-                        <option value="Sehat30Hari">Sehat30Hari</option>
-                        <option value="SiKawanSehat">SiKawanSehat</option>
-                         <option value="BodyTalk">BodyTalk</option>
-                         <option value="Pixar 3D Cartoon">Pixar 3D Cartoon</option>
-                         <option value="Claymorphism 3D">Claymorphism 3D</option>
-                         <option value="2D Flat Illustration">2D Flat Illustration</option>
-                         <option value="Whiteboard Animation">Whiteboard Animation</option>
-                         <option value="Watercolor Storybook">Watercolor Storybook</option>
-                         <option value="Isometric 3D">Isometric 3D</option>
-                         <option value="Comic Book Bold">Comic Book Bold</option>
-                         <option value="Anime Style">Anime Style</option>
-                         <option value="Realistic 3D">Realistic 3D</option>
-                         <option value="Dongeng 2D Storybook">Dongeng 2D Storybook · cerita &amp; dongeng</option>
-                         <option value="Motion Graphics Promo">Motion Graphics Promo · iklan &amp; promosi energik</option>
-                         <option value="Dokumenter Sinematik">Dokumenter Sinematik · realistis &amp; faktual</option>
-                         <option value="Sinematik Realistis">Sinematik Realistis · live-action film, lighting dramatis &amp; depth of field</option>
-                         <option value="Stop-Motion Clay">Stop-Motion Clay · gerak boneka tanah liat</option>
-                         <option value="Remotion Motion Graphics">Remotion Motion Graphics · motion design sinematik</option>
+                        {GAYA_ANIMASI.map((g) => <option key={g.value} value={g.value}>{g.label}</option>)}
                       </select>
                       <p className="text-[11px] text-muted-foreground/70 mt-1.5 leading-relaxed">Gaya ini diteruskan ke prompt video tiap scene — pilih yang paling cocok dengan ceritamu.</p>
                     </div>
@@ -2414,21 +2388,7 @@ ATURAN MUTLAK:
                           className="bg-card border border-border rounded-lg px-3 py-2 text-xs font-bold text-muted-foreground focus:outline-none focus:ring-2 focus:ring-indigo-500/20 shadow-sm appearance-none"
                           title="Pilih Visual Style"
                         >
-                          <option value="Microscopic 3D Pixar-style">Microscopic 3D Pixar-style</option>
-                          <option value="TikSehat">TikSehat</option>
-                          <option value="Sehat30Hari">Sehat30Hari</option>
-                          <option value="SiKawanSehat">SiKawanSehat</option>
-                         <option value="BodyTalk">BodyTalk</option>
-                         <option value="Pixar 3D Cartoon">Pixar 3D Cartoon</option>
-                         <option value="Claymorphism 3D">Claymorphism 3D</option>
-                         <option value="2D Flat Illustration">2D Flat Illustration</option>
-                         <option value="Whiteboard Animation">Whiteboard Animation</option>
-                         <option value="Watercolor Storybook">Watercolor Storybook</option>
-                         <option value="Isometric 3D">Isometric 3D</option>
-                         <option value="Comic Book Bold">Comic Book Bold</option>
-                         <option value="Anime Style">Anime Style</option>
-                         <option value="Realistic 3D">Realistic 3D</option>
-                         <option value="Sinematik Realistis">Sinematik Realistis</option>
+                          {GAYA_ANIMASI.map((g) => <option key={g.value} value={g.value}>{g.label}</option>)}
                         </select>
                         <button 
                           onClick={() => {

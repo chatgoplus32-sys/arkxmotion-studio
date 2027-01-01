@@ -7,6 +7,7 @@ import path from 'node:path'
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..')
 const PAGE = readFileSync(path.join(ROOT, 'src/pages/HealthAnimPage.tsx'), 'utf8')
 const DRACIN_PAGE = readFileSync(path.join(ROOT, 'src/pages/DracinPage.tsx'), 'utf8')
+const GAYA_LIB = readFileSync(path.join(ROOT, 'src/lib/gayaAnimasi.ts'), 'utf8')
 
 /**
  * Mode Narasi Bebas di ARKX Animasi (2026-12-05): tempel narasi apa
@@ -170,7 +171,7 @@ test('gaya animasi: default tetap Microscopic 3D Pixar-style', () => {
 
 test('gaya animasi: daftar berisi dongeng, promo, dokumenter, stop-motion, pixar', () => {
   for (const gaya of ['Dongeng 2D Storybook', 'Motion Graphics Promo', 'Dokumenter Sinematik', 'Stop-Motion Clay', 'Pixar 3D Cartoon']) {
-    assert.ok(PAGE.includes(`value="${gaya}"`), `gaya ${gaya} tidak ada di daftar`)
+    assert.ok(GAYA_LIB.includes(`value: '${gaya}'`), `gaya ${gaya} tidak ada di katalog`)
   }
 })
 
@@ -195,19 +196,19 @@ test('mode topik: perilaku lama tidak berubah', () => {
 // Remotion sungguhan (pipeline render server-side adalah pekerjaan terpisah
 // dan tidak dibangun di sini).
 test('gaya remotion: pilihan ada di daftar gaya', () => {
-  assert.ok(PAGE.includes('value="Remotion Motion Graphics"'), 'gaya Remotion tidak ada di daftar')
+  assert.ok(GAYA_LIB.includes("value: 'Remotion Motion Graphics'"), 'gaya Remotion tidak ada di katalog')
 })
 
 test('gaya remotion: aturan motion-design masuk ke video_prompt saat dipilih', () => {
   // Konstanta arahan (didefinisikan tepat sebelum fungsi mode narasi) harus
   // memuat aturan inti dari skill Remotion.
   for (const aturan of ['springy eased entrances', 'stagger in one by one', 'kinetic typography', 'word-by-word caption reveal', 'Ken Burns', 'film grain', 'vignette', '30 frames per second']) {
-    assert.ok(PAGE.includes(aturan), `aturan Remotion "${aturan}" tidak ditemukan di halaman`)
+    assert.ok(GAYA_LIB.includes(aturan), `aturan Remotion "${aturan}" tidak ditemukan di katalog gaya`)
   }
   // Arahan diteruskan ke prompt AI dan ditempel deterministik ke video_prompt.
-  assert.ok(NARASI_FN.includes('REMOTION_MOTION_DIRECTION'), 'konstanta arahan Remotion tidak dipakai')
-  assert.ok(NARASI_FN.includes("globalPromptStyle === 'Remotion Motion Graphics'"), 'arahan Remotion tidak dikondisikan ke gaya yang dipilih')
-  assert.ok(NARASI_FN.includes("!vp.includes('springy eased entrances')"), 'penempelan deterministik tidak menghindari duplikasi')
+  assert.ok(NARASI_FN.includes('arahanGayaAnimasi(globalPromptStyle)'), 'arahan gaya tidak diteruskan ke prompt AI')
+  assert.ok(NARASI_FN.includes('tempelArahanGaya(pastikanGaya'), 'arahan gaya tidak ditempel deterministik ke video_prompt')
+  assert.ok(GAYA_LIB.includes("includes('STRICT STYLE LOCK')"), 'penempelan deterministik tidak menghindari duplikasi')
 })
 
 test('gaya remotion: bukan render sungguhan — komentar batasan harus ada', () => {
@@ -227,29 +228,27 @@ test('mode narasi bebas: tombol video terkunci sebelum scene dibuat', () => {
 // dengan jelas dari "Dokumenter Sinematik" (dokumenter faktual) dan dari
 // "Realistic 3D" (render 3D realistis).
 test('gaya sinematik realistis: ada di daftar pemilih gaya', () => {
-  assert.ok(PAGE.includes('value="Sinematik Realistis"'), 'gaya Sinematik Realistis tidak ada di daftar')
-  assert.ok(PAGE.includes('Sinematik Realistis · live-action film'), 'label gaya harus membedakannya sebagai live-action film')
+  assert.ok(GAYA_LIB.includes("value: 'Sinematik Realistis'"), 'gaya Sinematik Realistis tidak ada di katalog')
+  assert.ok(GAYA_LIB.includes('Sinematik Realistis · live-action film'), 'label gaya harus membedakannya sebagai live-action film')
   // Default tetap Pixar-style; gaya baru tidak menggantikan gaya lama.
   assert.ok(PAGE.includes("useState('Microscopic 3D Pixar-style')"), 'default gaya berubah')
-  assert.ok(PAGE.includes('value="Dokumenter Sinematik"'), 'gaya Dokumenter Sinematik hilang')
-  assert.ok(PAGE.includes('value="Realistic 3D"'), 'gaya Realistic 3D hilang')
+  assert.ok(GAYA_LIB.includes("value: 'Dokumenter Sinematik'"), 'gaya Dokumenter Sinematik hilang')
+  assert.ok(GAYA_LIB.includes("value: 'Realistic 3D'"), 'gaya Realistic 3D hilang')
 })
 
 test('gaya sinematik realistis: deskripsi membedakan dari dokumenter dan 3D', () => {
   // Konstanta arahan gaya harus memuat penanda film live-action sinematik…
   for (const penanda of ['Live-action cinematic film look', 'dramatic cinematic lighting', 'shallow depth of field', 'creamy bokeh', 'slow dolly', 'filmic color grade', 'film grain']) {
-    assert.ok(PAGE.includes(penanda), `arahan Sinematik Realistis tidak menyebut "${penanda}"`)
+    assert.ok(GAYA_LIB.includes(penanda), `arahan Sinematik Realistis tidak menyebut "${penanda}"`)
   }
   // …dan menegaskan BUKAN animasi 3D dan BUKAN dokumenter.
-  assert.ok(PAGE.includes('not 3D animation and not documentary'), 'arahan harus menegaskan bukan animasi 3D dan bukan dokumenter')
+  assert.ok(GAYA_LIB.includes('not 3D animation and not documentary'), 'arahan harus menegaskan bukan animasi 3D dan bukan dokumenter')
 })
 
 test('gaya sinematik realistis: arahan masuk ke prompt AI dan video_prompt saat dipilih', () => {
-  assert.ok(PAGE.includes('SINEMATIK_REALISTIS_DIRECTION'), 'konstanta arahan Sinematik Realistis tidak ditemukan')
-  assert.ok(NARASI_FN.includes("globalPromptStyle === 'Sinematik Realistis'"), 'arahan tidak dikondisikan ke gaya yang dipilih')
-  assert.ok(NARASI_FN.includes('SINEMATIK_REALISTIS_DIRECTION'), 'konstanta arahan tidak dipakai di fungsi mode narasi')
-  // Penempelan deterministik ke video_prompt, dengan guard anti-duplikasi.
-  assert.ok(NARASI_FN.includes("!vp.includes('shallow depth of field')"), 'penempelan deterministik tidak menghindari duplikasi')
+  assert.ok(NARASI_FN.includes('arahanGayaAnimasi(globalPromptStyle)'), 'arahan gaya tidak diteruskan ke prompt AI')
+  assert.ok(NARASI_FN.includes('tempelArahanGaya(pastikanGaya'), 'arahan gaya tidak ditempel deterministik ke video_prompt')
+  assert.ok(GAYA_LIB.includes("includes('STRICT STYLE LOCK')"), 'penempelan deterministik tidak menghindari duplikasi')
 })
 
 // 15. Suara narator Narasi Bebas harus tetap dan natural. Tipe suara tidak
@@ -302,4 +301,17 @@ test('mode narasi bebas: musik latar dan caption hashtag tersedia', () => {
   assert.ok(PAGE.includes('Caption + Hashtag siap posting'), 'panel caption tidak ditemukan')
   assert.ok(PAGE.includes('buatCaptionHashtag'), 'handler caption tidak ditemukan')
   assert.ok(PAGE.includes('Salin caption'), 'tombol salin caption tidak ditemukan')
+})
+
+
+// 16. Gaya tren + arahan tegas untuk semua gaya (2027-01-01).
+test('gaya animasi: gaya tren baru ada dan semua gaya punya arahan tegas', () => {
+  for (const gaya of ['Chibi 3D Low-Poly', 'Voxel 3D', 'Papercraft Berlapis', 'Stickman Viral', 'Neon Cyberpunk', 'Retro VHS 90an', 'Anime Sinematik', 'Kawaii Pastel 3D', 'Diorama Miniatur', 'Wool Felt Craft']) {
+    assert.ok(GAYA_LIB.includes(`value: '${gaya}'`), `gaya tren ${gaya} tidak ada di katalog`)
+  }
+  const jumlah = (GAYA_LIB.match(/value: '/g) || []).length
+  assert.ok(jumlah >= 30, `katalog gaya harus >=30, dapat ${jumlah}`)
+  assert.ok(GAYA_LIB.includes('STRICT STYLE LOCK'), 'arahan gaya harus mengunci gaya')
+  assert.ok(PAGE.includes('GAYA_ANIMASI.map'), 'pemilih gaya harus membaca katalog bersama')
+  assert.ok(TOPIK_FN.includes('arahanGayaAnimasi(globalPromptStyle)'), 'mode Dari Topik harus ikut arahan gaya tegas')
 })
