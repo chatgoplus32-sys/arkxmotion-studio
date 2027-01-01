@@ -125,7 +125,7 @@ const PP_PROVIDERS: { id: PpProviderId; name: string; desc: string; unit: string
   { id: 'createpulse', name: 'CreatePulse', desc: 'Tarif per generate', unit: 'Rp' },
   { id: 'muse', name: 'MuseAI', desc: 'Tarif chat / gambar / video', unit: 'Rp' },
   { id: 'kie', name: 'Kie AI', desc: 'Tarif per generate: Motion Control (Kling 2.6/3.0 & Aa2gen) & Edit Gambar Seedream 5.0 (Pro/Flash/Lite)', unit: 'Rp' },
-  { id: 'dirghi', name: 'ARKX Drghi', desc: 'Motion Rp1.500 flat; non-Motion tarif kredit × Rp1.000', unit: 'Rp' },
+  { id: 'dirghi', name: 'ARKX Drghi', desc: 'Motion Rp3.000 flat; non-Motion tarif kredit × Rp1.000', unit: 'Rp' },
   { id: 'universeai', name: 'ARKX Studio', desc: 'Tarif per combo model|mode|durasi|resolusi', unit: 'Rp' },
   { id: 'sml', name: 'ARKX SML', desc: 'Tarif per model video (WAN 3.0, Seedance VIP, Happy WAN/Prime)', unit: 'Rp' },
 ]
