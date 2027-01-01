@@ -18,8 +18,16 @@
 //   6. setelah semua scene selesai, gabung via ffmpeg dan simpan hasil akhir.
 //
 // Refund:
-//   - gagal SEBELUM job dibuat (submit ditolak/ambigu, lane tenggat) →
-//     saldo scene direfund (autoRefundUsage, idempoten).
+//   - gagal SEBELUM job dibuat secara PASTI (submit ditolak eksplisit,
+//     lane tenggat) → saldo scene direfund (autoRefundUsage, idempoten).
+//   - submit AMBIGU (timeout/5xx/2xx tanpa job id: job mungkin sudah
+//     terbentuk di pool tanpa id) → saldo DITAHAN, scene error dengan
+//     penanda terstruktur [submit-ambigu:<epochMs>] di field error
+//     (tidak ada kolom bebas di animasi_batch_scene). Retry TIDAK boleh
+//     submit baru selama tenggat rekonsiliasi 30 menit (kredit pool
+//     bisa dobel); sesudah tenggat penyapu berkala merefund usage dan
+//     membuka kunci, baru submit baru boleh. Admin tanpa usage sama:
+//     terkunci selama tenggat, dibuka penyapu tanpa refund.
 //   - job upstream menyatakan gagal → Nxbot sendiri mengembalikan kredit akun
 //     server; wallet member ikut direfund.
 //   - timeout/belum jelas SETELAH job dibuat → TIDAK direfund; scene ditandai
@@ -50,7 +58,8 @@ import {
   validateNexabotPayload,
   validateOmniFlashPayload,
 } from './arkxNexabot.js'
-import { serverCookieEligible } from './nexabotAccounts.js'
+import { serverAccounts, serverCookieEligible } from './nexabotAccounts.js'
+import { recordSessionUsage } from './nexabotUpstreamUsage.js'
 import { nexabotSessionParallelism } from './nexabotQueueSettings.js'
 import { storeMedia, DISK_FILE_BASE, R2_OBJECT_BASE, UPLOAD_DIR, getR2Client, r2BucketName } from './mediaStorage.js'
 import { durasiWavDetik, gabungVideo, gabungVideoDracin, rencanaSuaraScene, tempelSuaraVideo } from './ffmpegServer.js'
@@ -61,7 +70,7 @@ import { cleanVideoWatermark, peringatanWatermarkBelumBersih } from './watermark
 import { isAdminUser } from './nexabotChargeTicket.js'
 import { amankanPromptAwalDracin, catatanRetrySafetyDracin, ditolakSafetyFilterDracin, lembutkanPromptSafetyDracin, MAKS_PROMPT_PAYLOAD_DRACIN, MAKS_RETRY_SAFETY_DRACIN, PESAN_SAFETY_FINAL_DRACIN } from '../../shared/dracinSafety.js'
 import { fetchAman } from './unduhAman.js'
-import { bersihkanEkorSceneDracin, teksDiharapkanDariVoiceoverDracin, verifikasiAudioSceneDracin } from './dracinVerifikasi.js'
+import { bersihkanEkorSceneDracin, hasilLolosTanpaBuktiVerifikasiDracin, teksDiharapkanDariVoiceoverDracin, verifikasiAudioSceneDracin } from './dracinVerifikasi.js'
 
 const APP_URL = (process.env.APP_URL || 'https://arkxmotion-studio.win').replace(/\/+$/, '')
 const TICK_MS = 5_000
@@ -125,7 +134,8 @@ const tidur = (ms: number) => new Promise<void>((r) => setTimeout(r, Math.max(0,
 
 /** Penolakan submit yang wajar dicoba ulang: mesin render menolak, sibuk,
  *  atau error jaringan sesaat. 'ambiguous' TIDAK boleh diulang di sini sebab
- *  job mungkin sudah terbentuk tanpa id — refund + gagal tetap jalurnya. */
+ *  job mungkin sudah terbentuk tanpa id — jalurnya tahan saldo + penanda
+ *  ambigu + tenggat rekonsiliasi (lihat header), BUKAN refund + submit baru. */
 function submitBisaDiulang(submit: any): boolean {
   if (!submit || submit.ok === true) return false
   if (submit.ambiguous === true) return false
@@ -515,6 +525,129 @@ function refund(usageId: number | null | undefined): void {
   if (usageId) autoRefundUsage('nexabot_usage', 'nexabot_balance', usageId)
 }
 
+// ─── Penanda ambigu/intent + plafon job otomatis + semaphore finalisasi ───
+//
+// animasi_batch_scene tidak punya kolom bebas (status/usage/job/video/
+// final/error/upaya_*/prompt_override/klaim_token/watermark_*/finishing),
+// dan skema di server/db.ts bukan milik perubahan ini. Penanda karena itu
+// terstruktur di AWAL field error: `[submit-ambigu:<epochMs>] pesan…`,
+// `[intent-submit:<epochMs>] …`, `[intent-potong:<epochMs>] …`.
+// Kolom khusus (mis. ambigu_pada INTEGER) tetap lebih bersih untuk
+// jangka panjang — dilaporkan sebagai usulan skema terpisah.
+export const TENGGAT_REKONSILIASI_AMBIGU_MS = 30 * 60 * 1000
+/** Usage 'used' animasi/dracin yang tidak dirujuk scene mana pun dan
+ *  lebih tua dari ini = yatim crash di jendela potong→simpan usage_id. */
+export const AMBANG_USAGE_YATIM_MS = 60 * 60 * 1000
+/** Plafon total job OTOMATIS per scene (submit pertama + retry safety +
+ *  retry dialog): safety maks 5 + dialog 1 + awal 1 dulu bisa 7 job. */
+export const MAKS_JOB_OTOMATIS_PER_SCENE = 6
+
+export type JenisPenandaScene = 'submit-ambigu' | 'intent-submit' | 'intent-potong'
+export interface PenandaScene { jenis: JenisPenandaScene; padaMs: number }
+
+export function buatPenandaScene(jenis: JenisPenandaScene, padaMs: number, pesan: string): string {
+  return `[${jenis}:${Math.trunc(padaMs)}] ${pesan}`
+}
+
+export function bacaPenandaScene(error: string | null | undefined): PenandaScene | null {
+  const m = /^\[(submit-ambigu|intent-submit|intent-potong):(\d{10,})\]/.exec(String(error || ''))
+  if (!m) return null
+  const padaMs = Number(m[2])
+  return Number.isFinite(padaMs) ? { jenis: m[1] as JenisPenandaScene, padaMs } : null
+}
+
+/** 'menunggu' = dalam tenggat rekonsiliasi, submit baru DILARANG. */
+export function statusPenandaScene(
+  error: string | null | undefined,
+  sekarangMs: number = Date.now(),
+): 'tidak-ada' | 'menunggu' | 'kedaluwarsa' {
+  const penanda = bacaPenandaScene(error)
+  if (!penanda) return 'tidak-ada'
+  return sekarangMs - penanda.padaMs >= TENGGAT_REKONSILIASI_AMBIGU_MS ? 'kedaluwarsa' : 'menunggu'
+}
+
+export function pesanAmbiguScene(padaMs: number, sebab: string, adaUsage: boolean): string {
+  return buatPenandaScene('submit-ambigu', padaMs,
+    `Submit scene belum terkonfirmasi (${sebab.slice(0, 160)}): job mungkin sudah terbentuk di ARKX Nxbot tanpa id tercatat, jadi ${adaUsage ? 'saldo ditahan (belum direfund)' : 'scene ditahan'} dan submit baru dilarang selama tenggat rekonsiliasi 30 menit agar kredit pool tidak dobel. Sesudah tenggat, ${adaUsage ? 'saldo direfund otomatis lalu' : ''} scene boleh diulang.`)
+}
+
+/** Job otomatis berikutnya (retry safety/dialog) masih dalam plafon? */
+export function bolehJobOtomatisBerikutnya(upayaSafety: number, upayaDialog: number): boolean {
+  return 1 + Math.max(0, upayaSafety) + Math.max(0, upayaDialog) < MAKS_JOB_OTOMATIS_PER_SCENE
+}
+
+/**
+ * Semaphore FIFO sederhana. Dipakai sebagai cap finalisasi GLOBAL
+ * antar-user/batch: cleaning watermark + verifikasi + ffmpeg + simpan
+ * adalah tahap CPU-berat; tanpa cap, banyak batch bersamaan (pekerja
+ * per batch pool+2) bisa menumpuk finalisasi sampai semua timeout.
+ * Pelepas idempoten: panggil berkali-kali = satu pelepasan.
+ */
+export function buatSemaphore(maks: number): {
+  ambil: () => Promise<() => void>
+  aktif: () => number
+  menunggu: () => number
+} {
+  const batas = Math.max(1, Math.trunc(maks) || 1)
+  let aktif = 0
+  const antre: Array<() => void> = []
+  const buatPelepas = (): (() => void) => {
+    let sudah = false
+    return () => {
+      if (sudah) return
+      sudah = true
+      const berikut = antre.shift()
+      if (berikut) berikut() // slot berpindah tangan, aktif tetap
+      else aktif = Math.max(0, aktif - 1)
+    }
+  }
+  return {
+    ambil: () => {
+      if (aktif < batas) {
+        aktif += 1
+        return Promise.resolve(buatPelepas())
+      }
+      return new Promise<() => void>((resolve) => {
+        antre.push(() => resolve(buatPelepas()))
+      })
+    },
+    aktif: () => aktif,
+    menunggu: () => antre.length,
+  }
+}
+
+export const MAKS_FINALISASI_GLOBAL = Math.min(8, Math.max(1,
+  Math.trunc(Number(process.env.ANIMASI_FINALISASI_MAKS)) || 3))
+const semaphoreFinalisasiGlobal = buatSemaphore(MAKS_FINALISASI_GLOBAL)
+
+/**
+ * Catat pemakaian upstream worker ke nexabot_upstream_usage (selama ini
+ * hanya relay/orchestrator yang mencatat; job worker Animasi/Dracin
+ * tidak terlihat di audit pool). Kredensial akun pembuat job hanya
+ * diteruskan ke recordSessionUsage yang menyimpan sidik jarinya —
+ * tidak pernah ditulis/di-log di sini. Akun tak dikenal (sudah keluar
+ * pool) = tidak dicatat, kembalikan false; pencatatan tidak pernah
+ * menjatuhkan scene.
+ */
+export function catatUsageUpstreamWorker(userId: number, accountId: string, statusCode: number): boolean {
+  try {
+    const akun = serverAccounts().find((a) => a.id === accountId)
+    const secret = akun?.cookie || akun?.apiKey || ''
+    if (!akun || !secret) return false
+    recordSessionUsage({
+      userId,
+      sessionId: accountId,
+      credentialKind: akun.cookie ? 'cookie' : 'api-key',
+      secret,
+      statusCode,
+      route: 'submit',
+    })
+    return true
+  } catch {
+    return false
+  }
+}
+
 /**
  * Klaim satu scene antre untuk diproses: queued → generating lewat UPDATE
  * bersyarat. Hanya pemenang klaim (changes = 1) yang boleh memproses;
@@ -595,14 +728,29 @@ export function tandaiSceneAntreStopped(batchId: number): void {
  *   worker memotong + submit seperti percobaan pertama.
  * - 'terkunci': usage 'used' tetapi job TIDAK tercatat (crash di tengah
  *   submit: job mungkin terbentuk tanpa id) atau baris usage hilang.
- *   Submit baru bisa menggandakan job upstream, jadi tetap admin.
+ *   Submit baru bisa menggandakan job upstream. Scene berpenanda
+ *   ambigu/intent terkunci HANYA selama tenggat rekonsiliasi 30 menit;
+ *   sesudahnya 'submit-baru' (pemanggil merefund usage yang masih
+ *   'used' lebih dulu — penyapu berkala biasanya sudah melakukannya).
+ *   Berlaku admin (tanpa usage) juga: yang dilindungi kredit pool.
  */
 export type RencanaRetryScene = 'rekonsiliasi' | 'submit-baru' | 'terkunci'
 
 export function rencanaRetryScene(
-  scene: { usage_id: number | null; upstream_job_id: string },
+  scene: { usage_id: number | null; upstream_job_id: string; error?: string },
   statusUsage: string | null | undefined,
+  sekarangMs: number = Date.now(),
 ): RencanaRetryScene {
+  if (!scene.upstream_job_id) {
+    const statusPenanda = statusPenandaScene(scene.error, sekarangMs)
+    if (statusPenanda === 'menunggu') return 'terkunci'
+    if (statusPenanda === 'kedaluwarsa') {
+      // Tenggat lewat: job yatim tidak ditemukan, refund + submit baru.
+      // Baris usage hilang tetap terkunci — uang member jangan ditebak.
+      if (scene.usage_id && statusUsage !== 'used' && statusUsage !== 'refunded') return 'terkunci'
+      return 'submit-baru'
+    }
+  }
   if (scene.usage_id) {
     if (statusUsage === 'used') return scene.upstream_job_id ? 'rekonsiliasi' : 'terkunci'
     if (statusUsage === 'refunded') return 'submit-baru'
@@ -628,14 +776,15 @@ export type HasilAntreUlangScene =
 export function antrekanUlangSceneBatch(
   batchId: number,
   idx: number,
-  opsi: { bolehSaatBatchJalan: boolean },
+  opsi: { bolehSaatBatchJalan: boolean; generateLagiBerbayar?: boolean },
 ): HasilAntreUlangScene {
   const jalankan = db.transaction((): HasilAntreUlangScene => {
     const batch = db.prepare('SELECT * FROM animasi_batch WHERE id = ?').get(batchId) as BatchRow | undefined
     if (!batch) return { ok: false, status: 404, error: 'Batch tidak ditemukan' }
     const scene = db.prepare('SELECT * FROM animasi_batch_scene WHERE batch_id = ? AND idx = ?').get(batchId, idx) as SceneRow | undefined
     if (!scene) return { ok: false, status: 404, error: 'Scene tidak ditemukan' }
-    if (scene.status === 'done' && scene.watermark_bersih === 1) {
+    const generateLagi = opsi.generateLagiBerbayar === true && scene.status === 'done' && scene.watermark_bersih === 1
+    if (scene.status === 'done' && scene.watermark_bersih === 1 && !generateLagi) {
       return { ok: false, status: 409, error: 'Scene ini sudah selesai — tidak perlu diulang.' }
     }
     // Scene done lama tanpa bukti bersih (final_url sebelum gerbang
@@ -653,13 +802,33 @@ export function antrekanUlangSceneBatch(
     const statusUsage = scene.usage_id
       ? (db.prepare('SELECT status FROM nexabot_usage WHERE id = ?').get(scene.usage_id) as { status: string } | undefined)?.status
       : undefined
-    const rencana = rencanaRetryScene(scene, statusUsage)
+    // Generate Lagi scene selesai = submit BARU berbayar; usage lama
+    // TIDAK direfund (video lama sudah terkirim) dan tidak direkonsiliasi.
+    const rencana = generateLagi ? 'submit-baru' as const : rencanaRetryScene(scene, statusUsage)
     if (rencana === 'terkunci') {
+      const penanda = bacaPenandaScene(scene.error)
+      if (penanda && !scene.upstream_job_id) {
+        const sisaMenit = Math.max(1, Math.ceil(
+          (penanda.padaMs + TENGGAT_REKONSILIASI_AMBIGU_MS - Date.now()) / 60_000,
+        ))
+        return {
+          ok: false,
+          status: 409,
+          error: `Submit scene ini belum terkonfirmasi dan job-nya mungkin sudah terbentuk tanpa id tercatat, jadi submit baru dilarang selama tenggat rekonsiliasi (sisa ±${sisaMenit} menit) agar tidak dobel. ${scene.usage_id ? 'Saldo ditahan dan akan direfund otomatis sesudah tenggat, lalu' : 'Sesudah tenggat'} scene boleh diulang.`,
+        }
+      }
       return {
         ok: false,
         status: 409,
         error: 'Saldo scene ini sudah terpotong tetapi job-nya tidak tercatat, jadi hasilnya belum bisa dipastikan tanpa risiko dobel — hubungi admin sebelum mengulang.',
       }
+    }
+    if (!generateLagi && rencana === 'submit-baru' && scene.usage_id && statusUsage === 'used') {
+      // Satu-satunya jalan submit-baru dengan usage masih 'used' adalah
+      // penanda ambigu yang tenggatnya lewat: refund DULU (idempoten,
+      // di transaksi yang sama) sebelum jejak usage dibersihkan di
+      // bawah, supaya uang member tidak hilang jadi usage yatim.
+      refund(scene.usage_id)
     }
     const ubahScene = rencana === 'rekonsiliasi'
       // Pertahankan usage_id/upstream_job_id/upstream_account_id/video_url:
@@ -747,6 +916,107 @@ export function antrekanFinishingUlangScene(
 }
 
 /**
+ * Penyapu usage yatim + kunci ambigu (dipanggil berkala dari tick
+ * worker, ter-throttle). Idempoten: refund lewat autoRefundUsage
+ * (usage 'used' sekali saja) dan pembaruan scene bersyarat keadaan
+ * yang sama, jadi sapuan ganda/race retry tidak menggandakan apa pun.
+ *
+ * 1. Scene error/stopped berpenanda ambigu/intent yang tenggat 30
+ *    menitnya lewat, atau scene error/stopped TANPA penanda tetapi
+ *    usage 'used' tanpa job dan sudah tua (legacy terkunci admin):
+ *    refund usage, pesan dibuka kunci — Retry berikutnya submit baru.
+ *    Admin tanpa usage: penanda dibersihkan saja.
+ * 2. Scene generating lease-basi tanpa job tetapi berusage/berpenanda
+ *    (crash di tengah submit, batch-nya mungkin final sehingga tidak
+ *    dipindai lagi): divonis error berpenanda ambigu (tenggat dari
+ *    penanda intent/heartbeat terakhir), BUKAN langsung refund —
+ *    job yatim mungkin masih jalan di pool.
+ * 3. Usage 'used' label animasi/dracin yang tidak dirujuk scene mana
+ *    pun dan lebih tua dari AMBANG_USAGE_YATIM_MS: yatim jendela
+ *    potong→simpan usage_id (crash di antaranya), direfund.
+ * Scene berjob tidak pernah disentuh: nasibnya rekonsiliasi job sama.
+ */
+export function sapuUsageYatimScene(sekarangMs: number = Date.now()): {
+  direfund: number
+  dibukaKunci: number
+  yatimDirefund: number
+} {
+  let direfund = 0
+  let dibukaKunci = 0
+  let yatimDirefund = 0
+  const kandidat = db.prepare(
+    `SELECT s.*, u.status AS status_usage
+     FROM animasi_batch_scene s
+     LEFT JOIN nexabot_usage u ON u.id = s.usage_id
+     WHERE s.upstream_job_id = ''
+       AND s.status IN ('error','stopped','generating')
+       AND (s.usage_id IS NOT NULL OR s.error LIKE '[submit-ambigu:%' OR s.error LIKE '[intent-%')
+     ORDER BY s.id LIMIT 200`,
+  ).all() as Array<SceneRow & { status_usage: string | null }>
+  for (const scene of kandidat) {
+    const penanda = bacaPenandaScene(scene.error)
+    const umurSceneMs = umurLeaseSceneMs(scene.updated_at, sekarangMs)
+    if (scene.status === 'generating') {
+      if (umurSceneMs < LEASE_SCENE_BASI_MS) continue // pemilik masih hidup
+      if (!scene.usage_id && !penanda) continue // resume normal tanpa jejak bayar/submit
+      const padaMs = penanda?.padaMs ?? (sekarangMs - umurSceneMs)
+      const hasil = db.prepare(
+        "UPDATE animasi_batch_scene SET status = 'error', error = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND status = 'generating' AND upstream_job_id = ''",
+      ).run(pesanAmbiguScene(padaMs, 'proses terputus sesudah submit dimulai', !!scene.usage_id), scene.id)
+      if (hasil.changes === 1) dibukaKunci += 1
+      continue
+    }
+    const kedaluwarsa = penanda
+      ? sekarangMs - penanda.padaMs >= TENGGAT_REKONSILIASI_AMBIGU_MS
+      : umurSceneMs >= TENGGAT_REKONSILIASI_AMBIGU_MS
+    if (!kedaluwarsa) continue
+    if (scene.usage_id && scene.status_usage === 'used') {
+      refund(scene.usage_id)
+      direfund += 1
+    } else if (scene.usage_id && scene.status_usage !== 'refunded') {
+      continue // baris usage hilang: jangan tebak uang member
+    }
+    const hasil = db.prepare(
+      "UPDATE animasi_batch_scene SET error = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND status IN ('error','stopped') AND upstream_job_id = '' AND error = ?",
+    ).run(
+      scene.usage_id
+        ? 'Submit scene sebelumnya tidak terkonfirmasi dan job yatimnya tidak ditemukan sesudah tenggat rekonsiliasi 30 menit — saldo scene ini sudah direfund otomatis, tekan Ulangi untuk generate ulang scene ini saja.'
+        : 'Submit scene sebelumnya tidak terkonfirmasi dan job yatimnya tidak ditemukan sesudah tenggat rekonsiliasi 30 menit — tekan Ulangi untuk generate ulang scene ini saja.',
+      scene.id,
+      scene.error,
+    )
+    if (hasil.changes === 1) dibukaKunci += 1
+  }
+  const batasYatim = new Date(sekarangMs - AMBANG_USAGE_YATIM_MS).toISOString().replace('T', ' ').slice(0, 19)
+  const yatim = db.prepare(
+    `SELECT id FROM nexabot_usage
+     WHERE status = 'used' AND batch_id IN ('animasi','dracin')
+       AND created_at <= ?
+       AND id NOT IN (SELECT usage_id FROM animasi_batch_scene WHERE usage_id IS NOT NULL)
+     ORDER BY id LIMIT 100`,
+  ).all(batasYatim) as Array<{ id: number }>
+  for (const baris of yatim) {
+    if (autoRefundUsage('nexabot_usage', 'nexabot_balance', baris.id).refunded === 1) yatimDirefund += 1
+  }
+  if (direfund || dibukaKunci || yatimDirefund) {
+    console.log(`[animasi-worker] penyapu usage yatim: refund ambigu=${direfund} kunci dibuka=${dibukaKunci} usage yatim direfund=${yatimDirefund}`)
+  }
+  return { direfund, dibukaKunci, yatimDirefund }
+}
+
+let sapuanTerakhirMs = 0
+function sapuUsageYatimBerkala(): void {
+  const sekarang = Date.now()
+  if (sekarang - sapuanTerakhirMs < 60_000) return
+  sapuanTerakhirMs = sekarang
+  try {
+    sapuUsageYatimScene(sekarang)
+  } catch (e: any) {
+    console.warn('[animasi-worker] penyapu usage yatim gagal:', String(e?.message || e).slice(0, 160))
+  }
+}
+
+/**
  * Finalisasi STOP satu batch: scene antre → stopped, scene generating
  * YATIM → error yang bisa di-retry, batch → stopped, dalam satu transaksi.
  * Prasyarat pemanggil: tidak ada run aktif yang sedang memproses scene
@@ -767,10 +1037,18 @@ export function finalisasiStopBatch(batchId: number): void {
     for (const scene of yatim) {
       // Lease segar = run lain masih memproses scene ini; jangan vonis.
       if (umurLeaseSceneMs(scene.updated_at) < LEASE_SCENE_BASI_MS) continue
+      const penandaYatim = bacaPenandaScene(scene.error)
       const pesan = scene.upstream_job_id
         ? 'Dihentikan operator; job sudah dibuat di ARKX Nxbot sehingga saldo belum direfund — tekan Retry untuk memeriksa/mengambil job yang sama tanpa potong saldo baru.'
-        : scene.usage_id
-          ? 'Dihentikan operator sesudah saldo terpotong tetapi job belum tercatat — hubungi admin sebelum mengulang agar tidak dobel.'
+        : scene.usage_id || penandaYatim
+          // Terpotong/berintent tanpa job tercatat = ambigu: tahan +
+          // tenggat rekonsiliasi, penyapu merefund sesudahnya — bukan
+          // terkunci hubungi-admin selamanya.
+          ? pesanAmbiguScene(
+              penandaYatim?.padaMs ?? (Date.now() - umurLeaseSceneMs(scene.updated_at)),
+              'dihentikan operator sesudah submit dimulai tetapi job belum tercatat',
+              !!scene.usage_id,
+            )
           : 'Dihentikan operator; job sebelumnya tidak bisa dilacak. Silakan Retry scene ini.'
       db.prepare("UPDATE animasi_batch_scene SET status = 'error', error = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND status = 'generating'")
         .run(pesan, scene.id)
@@ -989,6 +1267,16 @@ async function prosesScene(
   // pesan jelas, tombol Finishing ulang tetap tersedia.
   const finishingUlang = scene.finishing_ulang === 1 && !!scene.final_url
   const finalLama = scene.final_url || ''
+  // Slot cap finalisasi global (diambil sesudah unduh hasil); pelepas
+  // idempoten dipanggil di finally + sebelum rekursi dialog/safety
+  // supaya rekursi tidak memegang slot selama submit+poll berikutnya
+  // (deadlock cap) dan tidak ada jalur return yang membocorkan slot.
+  let lepasSlotFinalisasi: (() => void) | null = null
+  const lepaskanSlotFinalisasi = (): void => {
+    const lepas = lepasSlotFinalisasi
+    lepasSlotFinalisasi = null
+    lepas?.()
+  }
   const pulihkanFinishingUlang = (pesan: string): void => {
     simpanScene(scene.id, {
       // File lama hanya boleh diklaim bersih bila skor template-nya
@@ -1002,6 +1290,22 @@ async function prosesScene(
   }
 
   try {
+    // Penjaga ambigu di pintu masuk: scene tanpa job yang masih dalam
+    // tenggat rekonsiliasi TIDAK boleh submit baru lewat jalur mana pun
+    // (resume/rekursi/panggilan langsung), admin+member sama. Tenggat
+    // lewat: refund usage lama dulu, baru percobaan bersih di bawah.
+    if (!sudahPunyaJob && !finishingUlang) {
+      const statusPenandaAwal = statusPenandaScene(scene.error)
+      if (statusPenandaAwal === 'menunggu') {
+        simpanScene(scene.id, { status: 'error', error: scene.error })
+        return
+      }
+      if (statusPenandaAwal === 'kedaluwarsa' && usageId) {
+        refund(usageId)
+        usageId = null
+        simpanScene(scene.id, { usage_id: null, error: '' })
+      }
+    }
     if (batchBerhenti(batch.id)) {
       if (finishingUlang) {
         pulihkanFinishingUlang('batch dihentikan operator')
@@ -1040,10 +1344,16 @@ async function prosesScene(
     }
     if (!sudahPunyaJob) {
       if (!usageId && !admin) {
+        // Tulis-sebelum-aksi: intent potong tercatat SEBELUM saldo
+        // dipotong, usage_id disimpan seketika sesudahnya (sinkron,
+        // tanpa await di antara). Crash di jendela sempit itu
+        // meninggalkan penanda intent + usage yatim tak-terujuk yang
+        // direfund penyapu — bukan potongan hilang tanpa jejak.
+        simpanScene(scene.id, { error: buatPenandaScene('intent-potong', Date.now(), 'Memotong saldo scene…') })
         const potong = potongSaldoNexabotServer(batch.user_id, adaMediaKarakter ? 'i2v' : 't2v', input.mode === 'dracin' ? 'dracin' : 'animasi')
         if (potong.ok === false) throw new Error(potong.error)
         usageId = potong.hasil.usageId
-        simpanScene(scene.id, { usage_id: usageId })
+        simpanScene(scene.id, { usage_id: usageId, error: '' })
       }
       if (!admin) {
         const layak = serverCookieEligible(batch.user_id)
@@ -1094,6 +1404,11 @@ async function prosesScene(
         throw new Error(validasi.error)
       }
 
+      // Tulis-sebelum-aksi submit: intent + timestamp tercatat SEBELUM
+      // request pertama dikirim (admin juga, kredit pool yang
+      // dilindungi). Crash/submit ambigu sesudah titik ini terbaca
+      // sebagai ambigu bertenggat, bukan scene bebas submit ulang.
+      simpanScene(scene.id, { error: buatPenandaScene('intent-submit', Date.now(), 'Mengirim submit scene ke ARKX Nxbot…') })
       const tenggat = Date.now() + SUBMIT_TENGGAT_MS
       const MAKS_SUBMIT = 3
       let submit = await submitNexabotOmniSession(validasi.payload)
@@ -1121,14 +1436,32 @@ async function prosesScene(
         submit = await submitNexabotOmniSession(validasi.payload)
       }
       if (submit.ok === false) {
-        // Ambigu: job mungkin sudah terbentuk tanpa id; menahan uang lebih buruk.
+        if (submit.ambiguous === true) {
+          // AMBIGU (timeout/5xx/2xx tanpa job id): job mungkin sudah
+          // terbentuk di pool. JANGAN refund (retry submit baru =
+          // kredit pool dobel untuk satu potongan) dan JANGAN masuk
+          // retry safety. Tahan usage, tandai error rekonsiliasi
+          // bertenggat 30 menit; penyapu merefund + membuka kunci
+          // sesudahnya bila job yatim tidak ditemukan. Akun pembuat
+          // tidak diketahui pada respons ambigu, jadi pemakaian
+          // upstream cabang ini tidak bisa diatribusikan ke akun pool.
+          simpanScene(scene.id, {
+            status: 'error',
+            error: pesanAmbiguScene(Date.now(), `ARKX Nxbot: ${submit.error}`, !!usageId),
+          })
+          return
+        }
+        // Penolakan pasti sebelum job dibuat: refund seperti semula.
         refund(usageId)
         throw new Error(`ARKX Nxbot: ${submit.error}`)
       }
       jobId = submit.upstreamTaskId
       accountId = submit.accountId
-      simpanScene(scene.id, { upstream_job_id: jobId, upstream_account_id: accountId })
+      // job_id+account_id disimpan seketika (sinkron) sebelum poll/
+      // await apa pun; penanda intent dibersihkan.
+      simpanScene(scene.id, { upstream_job_id: jobId, upstream_account_id: accountId, error: '' })
       sudahPunyaJob = true
+      catatUsageUpstreamWorker(batch.user_id, accountId, 200)
     }
 
     // ── Poll (juga jalur resume setelah restart) ──
@@ -1318,7 +1651,16 @@ async function prosesScene(
       }
     }
 
-    // Clock finalisasi cleaning mulai SESUDAH buffer hasil di tangan.
+    // Cap finalisasi GLOBAL antar-user/batch (semaphore): cleaning +
+    // verifikasi + ffmpeg + simpan CPU-berat tidak menumpuk tanpa
+    // batas saat banyak batch selesai bersamaan. Clock deadline
+    // finalisasi mulai SESUDAH slot didapat + buffer di tangan, jadi
+    // antre slot tidak memakan budget cleaning scene ini.
+    lepasSlotFinalisasi = await semaphoreFinalisasiGlobal.ambil()
+    if (batchBerhenti(batch.id) && !finishingUlang) {
+      simpanScene(scene.id, { status: 'error', error: pesanBerhentiBerjob })
+      return
+    }
     const tMulaiFinalisasiScene = Date.now()
     const denganBatasFinalisasi = buatBatasFinalisasiScene(FINALISASI_SCENE_DEADLINE_MS, tMulaiFinalisasiScene)
 
@@ -1349,7 +1691,12 @@ async function prosesScene(
       : ''
     const janjiVerifikasiDialog = diharapkanDialog
       ? denganBatasFinalisasi(verifikasiAudioSceneDracin(videoBuf, batch.user_id, diharapkanDialog), 'verifikasi dialog')
-          .catch(() => ({ ok: true, transkrip: '', alasan: null } as Awaited<ReturnType<typeof verifikasiAudioSceneDracin>>))
+          // Timeout/gagal verifikasi = lolos TANPA bukti dengan alasan
+          // eksplisit — dulu dipetakan alasan:null persis seperti
+          // dialog terverifikasi cocok.
+          .catch((e: any) => hasilLolosTanpaBuktiVerifikasiDracin(
+            `verifikasi dialog tidak selesai (${String(e?.message || e).slice(0, 140)})`,
+          ))
       : null
     let bersihWatermark: Awaited<ReturnType<typeof cleanVideoWatermark>> | null = null
     let galatWatermark = ''
@@ -1416,7 +1763,8 @@ async function prosesScene(
           verifikasi.alasan = null
         }
       }
-      if (!verifikasi.ok && upayaDialog < 1 && !batchBerhenti(batch.id)) {
+      if (!verifikasi.ok && upayaDialog < 1 && bolehJobOtomatisBerikutnya(upayaSafety, upayaDialog) && !batchBerhenti(batch.id)) {
+        lepaskanSlotFinalisasi()
         refund(usageId)
         const promptKunci = `DIALOG LOCK (first rule, overrides everything): audio starts at second 0. Speak ONLY these exact Indonesian words, in order, one speaker at a time, no greeting, no added words, no repeated phrase, no gibberish tail, music ducked far below the voices: "${diharapkan}"\n\n${amankanPromptAwalDracin(input.scenes[scene.idx]?.video_prompt ?? '')}`
         simpanScene(scene.id, { status: 'generating', usage_id: null, upstream_job_id: '', upstream_account_id: '', upaya_dialog: upayaDialog + 1, prompt_override: promptKunci, error: `Dialog scene belum cocok (${verifikasi.alasan || 'transkrip menyimpang'}) — mengulang otomatis sekali dengan kunci dialog persis…` })
@@ -1430,9 +1778,12 @@ async function prosesScene(
         return
       }
       if (!verifikasi.ok) {
-        peringatanDialog = `Peringatan: dialog scene ini belum terverifikasi cocok (${verifikasi.alasan || 'transkrip menyimpang'}) sesudah satu pengulangan otomatis. Video tetap disimpan.`
+        peringatanDialog = `Peringatan: dialog scene ini belum terverifikasi cocok (${verifikasi.alasan || 'transkrip menyimpang'})${bolehJobOtomatisBerikutnya(upayaSafety, upayaDialog) ? ' sesudah satu pengulangan otomatis' : ` dan plafon ${MAKS_JOB_OTOMATIS_PER_SCENE} job otomatis per scene sudah tercapai`}. Video tetap disimpan.`
       } else if (verifikasi.alasan) {
+        // Lolos tanpa bukti (transkripsi gagal/timeout): dicatat di
+        // scene, bukan diklaim terverifikasi cocok.
         console.warn(`[dracin] scene ${scene.idx + 1} batch ${batch.id}: ${verifikasi.alasan}`)
+        peringatanDialog = `Catatan: dialog scene ini lolos tanpa bukti verifikasi (${verifikasi.alasan}). Video tetap disimpan.`
       }
     }
 
@@ -1501,16 +1852,19 @@ async function prosesScene(
     // pernah masuk jalur ini. Selama retry, status scene tetap
     // 'generating' dengan catatan retry (bukan error final) supaya UI
     // menampilkan scene sedang dicoba ulang otomatis.
-    if (!hasilSudahJadi && input.mode === 'dracin' && ditolakSafetyFilterDracin(pesanMentah) && upayaSafety < MAKS_RETRY_SAFETY_DRACIN && !batchBerhenti(batch.id)) {
+    if (!hasilSudahJadi && input.mode === 'dracin' && ditolakSafetyFilterDracin(pesanMentah) && upayaSafety < MAKS_RETRY_SAFETY_DRACIN && bolehJobOtomatisBerikutnya(upayaSafety, upayaDialog) && !batchBerhenti(batch.id)) {
+      lepaskanSlotFinalisasi()
       const promptAsli = promptOverrideTersimpan ?? amankanPromptAwalDracin(input.scenes[scene.idx]?.video_prompt ?? '')
       const promptLembut = lembutkanPromptSafetyDracin(promptAsli, (upayaSafety + 1) as 1 | 2 | 3 | 4 | 5)
-      simpanScene(scene.id, { status: 'generating', usage_id: null, upstream_job_id: '', upstream_account_id: '', upaya_safety: upayaSafety + 1, prompt_override: promptLembut, error: catatanRetrySafetyDracin(upayaSafety + 1) })
+      simpanScene(scene.id, { status: 'generating', usage_id: null, upstream_job_id: '', upstream_account_id: '', upaya_safety: upayaSafety + 1, upaya_dialog: upayaDialog, prompt_override: promptLembut, error: catatanRetrySafetyDracin(upayaSafety + 1) })
       await prosesScene(
         batch,
         { ...scene, usage_id: null, upstream_job_id: '', upstream_account_id: '' },
         input,
         admin,
-        { promptOverride: promptLembut, upayaSafety: upayaSafety + 1 },
+        // upayaDialog DITERUSKAN (dulu hilang di rekursi safety,
+        // sehingga plafon total job otomatis bisa dilampaui).
+        { promptOverride: promptLembut, upayaSafety: upayaSafety + 1, upayaDialog },
       )
       return
     }
@@ -1523,6 +1877,8 @@ async function prosesScene(
         ? PESAN_SAFETY_FINAL_DRACIN
         : pesanMentah.slice(0, 400)
     simpanScene(scene.id, { status: 'error', error: pesan })
+  } finally {
+    lepaskanSlotFinalisasi()
   }
 }
 
@@ -1583,11 +1939,21 @@ async function prosesBatch(batch: BatchRow): Promise<void> {
       // scene seperti ini divonis "tidak bisa dilacak setelah restart"
       // padahal tidak ada restart (live 2026-12-27 scene 1-4+6).
       if (!ambilAlihSceneGenerating(scene)) return 'milik-lain'
-      if (!scene.upstream_job_id && scene.usage_id) {
-        // Sudah terpotong tetapi job tidak tercatat dan pemilik lama
-        // benar-benar mati: ambigu (job mungkin terbentuk tanpa id),
-        // jangan submit ulang diam-diam — error rekonsiliasi/admin.
-        simpanScene(scene.id, { status: 'error', error: 'Job sebelumnya tidak bisa dilacak setelah restart. Saldo belum direfund — hubungi admin sebelum mengulang agar tidak dobel.' })
+      if (!scene.upstream_job_id && (scene.usage_id || bacaPenandaScene(scene.error))) {
+        // Sudah terpotong/berintent submit tetapi job tidak tercatat
+        // dan pemilik lama benar-benar mati: ambigu (job mungkin
+        // terbentuk tanpa id), jangan submit ulang diam-diam. Tahan
+        // saldo + penanda bertenggat; penyapu merefund + membuka
+        // kunci sesudah 30 menit. Admin berintent sama perlakuannya.
+        const penandaLama = bacaPenandaScene(scene.error)
+        simpanScene(scene.id, {
+          status: 'error',
+          error: pesanAmbiguScene(
+            penandaLama?.padaMs ?? (Date.now() - umurLeaseSceneMs(scene.updated_at)),
+            'proses terputus sesudah submit dimulai (restart)',
+            !!scene.usage_id,
+          ),
+        })
         return 'selesai'
       }
       // Tanpa job DAN tanpa usage (atau berjob untuk resume poll, atau
@@ -1755,6 +2121,7 @@ async function prosesMergeAntrean(): Promise<void> {
 }
 
 function jalankanTick(): void {
+  sapuUsageYatimBerkala()
   void prosesMergeAntrean().catch((e) => console.error('[animasi-worker] antre merge gagal:', e?.message || e))
   for (const batch of batchPerluDiproses()) {
     if (runsAktif.has(batch.id)) continue

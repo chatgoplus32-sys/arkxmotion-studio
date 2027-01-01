@@ -26,7 +26,9 @@ const workerSource = fs.readFileSync(path.join(__dirname, '..', 'server', 'lib',
 
 test('submit dracin resolution 1080, mode animasi lain tetap 720', () => {
   assert.match(workerSource, /resolution: input\.mode === 'dracin' \? 1080 : 720/)
-  assert.doesNotMatch(workerSource, /resolution: 720,/)
+  // 720 polos hanya cabang Omni Lama (mode != dracin); dracin selalu 1080.
+  assert.match(workerSource, /pakaiOmniLama = input\.mode !== 'dracin'/)
+  assert.equal((workerSource.match(/resolution: 720,/g) ?? []).length, 1)
 })
 
 test('merge otomatis worker + gabungBatchSelesai memakai finishing dracin; animasi lama tetap gabungVideo', () => {
@@ -35,8 +37,8 @@ test('merge otomatis worker + gabungBatchSelesai memakai finishing dracin; anima
   const cabang = workerSource.match(/input\.mode === 'dracin'\s*\n?\s*\? await gabungVideoDracin\(buffers, input\.aspectRatio\)/g) ?? []
   assert.equal(cabang.length, 2)
   // Jalur lama tidak hilang: animasi multi-scene tetap gabungVideo.
-  assert.match(workerSource, /buffers\.length > 1 \? await gabungVideo\(buffers\) : buffers\[0\]/)
-  assert.match(workerSource, /: await gabungVideo\(buffers\)/)
+  assert.match(workerSource, /: await gabungAnimasiDenganMusik\(buffers, input\)/)
+  assert.match(workerSource, /return gabungVideo\(buffers\)/)
 })
 
 test('dimensi finishing: 9:16 → 1080×1920, 16:9 → 1920×1080', () => {
@@ -155,12 +157,12 @@ test('watermark dracin: remover khusus Gemini, gagal = gerbang keras tanpa final
   assert.match(workerSource, /cleanVideoWatermark\(videoBuf, \{ bergerak: true, geminiKhusus: true \}\)/, 'Animasi + Drama Cina remover khusus Gemini')
   // Live 27Des hasil masih berwatermark: applied=false/tidak
   // terverifikasi tidak lagi jadi peringatan + simpan apa adanya.
-  assert.match(workerSource, /!bersihWatermark\.applied \|\| bersihWatermark\.terverifikasi !== true/)
+  assert.match(workerSource, /!bersihWatermark \|\| !bersihWatermark\.applied \|\| \(bersihWatermark\.terverifikasi !== true && !seamDiblur\)/)
   assert.match(workerSource, /video berwatermark tidak disimpan untuk diunduh/)
   assert.match(workerSource, /status: 'error',\s+final_url: '',/)
   assert.doesNotMatch(workerSource, /Video tetap disimpan apa adanya/)
   // Merge hanya dari final_url bersih (bukan video_url mentah upstream).
-  assert.match(workerSource, /buffers\.push\(await ambilBuffer\(x\.final_url\)\)/)
+  assert.match(workerSource, /ambilBufferInternal\(x\.final_url, 180_000\)/)
   assert.doesNotMatch(workerSource, /ambilBuffer\(x\.video_url\)/)
 })
 

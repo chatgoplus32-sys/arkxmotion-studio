@@ -29,6 +29,109 @@ const MAKS_MEDIA_PER_SCENE = 5
 
 const teks = (v: unknown, max: number): string => (typeof v === 'string' ? v.trim().slice(0, max) : '')
 
+/** Batas voiceover/dialog per scene; lebih = ditolak eksplisit, bukan dipotong diam-diam. */
+const MAKS_VOICEOVER = 2500
+
+/**
+ * Semua error route ini berbentuk { error, message } dengan message
+ * manusia yang bisa langsung ditampilkan UI (data.message). `error`
+ * dipertahankan sama persis untuk klien lama yang membaca data.error;
+ * untuk kode mesin (pro_required/license_expired) error = kode dan
+ * message = kalimat manusia, tidak pernah kode mentah saja.
+ */
+function gagal(res: Response, status: number, pesan: string, extra: Record<string, unknown> = {}) {
+  return res.status(status).json({ error: pesan, message: pesan, ...extra })
+}
+function gagalKode(res: Response, status: number, kode: string, pesan: string) {
+  return res.status(status).json({ error: kode, message: pesan })
+}
+
+/**
+ * Batch aktif LAIN milik user untuk mode ini (retry/finishing/merge
+ * batch lama tidak boleh jalan bersamaan episode lain yang sedang
+ * diproses — dulu cek satu-batch-aktif hanya di pembuatan, jadi
+ * retry batch lama bisa menumpuk lane + belanja di atas episode baru).
+ * Batch itu sendiri dikecualikan: retry scene di dalam batch yang
+ * sedang berjalan tetap sah. Merge batch lain yang sedang antre/jalan
+ * juga dihitung aktif (ffmpeg gabungan = kerja berat yang sama).
+ */
+function adaBatchAktifLain(userId: number, kecualiId: number): boolean {
+  const row = db.prepare(
+    `SELECT id FROM animasi_batch
+     WHERE user_id = ? AND id <> ?
+       AND json_extract(input_json, '$.mode') = 'dracin'
+       AND (status IN ('queued','running','stopping') OR merge_status IN ('queued','running'))
+     LIMIT 1`,
+  ).get(userId, kecualiId)
+  return !!row
+}
+const PESAN_BATCH_AKTIF_LAIN =
+  'Masih ada episode Drama Cina lain yang sedang diproses — tunggu selesai atau hentikan dulu sebelum mengulang/menggabung batch lama ini.'
+
+/** Tanda kutip dialog (lurus, lengkung, atau guillemet) berisi teks. */
+const POLA_KUTIPAN_DIALOG = /["“”«»][^"“”«»]{2,}["“”«»]/
+/** Label pembicara di awal baris/frasa: `Sari: ...` / `Narator: ...`. */
+const POLA_LABEL_PEMBICARA = /(^|[.!?…]\s+|\n)\s*[A-ZÀ-Þ][\p{L}'’.-]{1,30}(?:\s+[A-ZÀ-Þ][\p{L}'’.-]{1,30}){0,2}\s*:/u
+
+/**
+ * Scene ini scene dialog? Longgar tapi nyata: snapshot episode
+ * menyebut baris dialog (lines), atau prompt video memuat kutipan
+ * dialog / blok DIALOG eksplisit. Kata "dialog" lepas di prompt
+ * (mis. "dialog persis") TIDAK cukup — scene bisu/narasi sah tetap
+ * boleh voiceover kosong.
+ */
+function sceneDialogDracin(prompt: string, episodeScene: any): boolean {
+  if (Array.isArray(episodeScene?.lines) && episodeScene.lines.some((l: any) => String(l?.text || '').trim())) return true
+  if (POLA_KUTIPAN_DIALOG.test(prompt)) return true
+  if (/(^|\n)\s*(DIALOG|Dialog)\s*:/.test(prompt)) return true
+  return false
+}
+
+/** Voiceover memuat dialog yang terdeteksi: kutipan, label pembicara, atau nama tokoh snapshot. */
+function voiceoverAdaDialog(voiceover: string, namaTokoh: string[]): boolean {
+  if (POLA_KUTIPAN_DIALOG.test(voiceover)) return true
+  if (POLA_LABEL_PEMBICARA.test(voiceover)) return true
+  const rendah = voiceover.toLowerCase()
+  return namaTokoh.some((n) => n.length >= 2 && rendah.includes(n.toLowerCase()))
+}
+
+/**
+ * Penanda versi draft dari klien (P0-3): epoch ms (number / string
+ * angka) atau ISO string. Disimpan + dikembalikan apa adanya dalam
+ * bentuk ternormalisasi (epoch ms number, atau ISO string) supaya
+ * pemulihan bisa membandingkan draft lokal vs batch server dan tidak
+ * menimpa draft Part 2 yang lebih baru. Nilai rusak = diabaikan
+ * (field opsional, bukan alasan menolak batch berbayar).
+ */
+function normalisasiDraftUpdatedAt(v: unknown): number | string | undefined {
+  if (typeof v === 'number' && Number.isFinite(v) && v > 0) return Math.floor(v)
+  if (typeof v === 'string' && v.trim()) {
+    const s = v.trim().slice(0, 64)
+    if (/^\d+$/.test(s)) { const n = Number(s); return n > 0 ? n : undefined }
+    const t = Date.parse(s)
+    if (Number.isFinite(t)) return new Date(t).toISOString()
+  }
+  return undefined
+}
+
+/** Peta tokohId → URL https dari berbagai bentuk kiriman klien (record atau array pasangan). */
+function petaUrlTokoh(mentah: unknown): Record<string, string> {
+  const hasil: Record<string, string> = {}
+  const tambah = (id: unknown, nilai: unknown) => {
+    const tokohId = String(id ?? '')
+    if (!/^[A-Za-z0-9_-]{1,20}$/.test(tokohId) || hasil[tokohId]) return
+    // Nilai bisa URL string atau objek sheet {url, sidik} dari state halaman.
+    const url = urlSheetValid(typeof nilai === 'string' ? nilai : (nilai as any)?.url)
+    if (url) hasil[tokohId] = url
+  }
+  if (Array.isArray(mentah)) {
+    for (const item of mentah) if (item && typeof item === 'object') tambah((item as any).tokohId ?? (item as any).id, item)
+  } else if (mentah && typeof mentah === 'object') {
+    for (const [id, nilai] of Object.entries(mentah as Record<string, unknown>)) tambah(id, nilai)
+  }
+  return hasil
+}
+
 /** URL sheet valid: https, ada host, tanpa kredensial, maks 2000 karakter. */
 function urlSheetValid(v: unknown): string | null {
   if (typeof v !== 'string') return null
@@ -111,13 +214,13 @@ function normalisasiMediaByScene(
 
 function requireProDracin(req: AuthRequest, res: Response, next: any) {
   const uid = req.user?.id
-  if (!uid) return res.status(401).json({ error: 'Login dulu.' })
+  if (!uid) return gagal(res, 401, 'Login dulu untuk memakai Drama Cina.')
   const row = db.prepare('SELECT role, plan FROM users WHERE id = ?').get(uid) as { role: string; plan: string } | undefined
   const isPro = row?.role === 'admin' || row?.plan === 'pro'
-  if (!isPro) return res.status(403).json({ error: 'pro_required', message: 'Drama Cina hanya untuk member Pro.' })
+  if (!isPro) return gagalKode(res, 403, 'pro_required', 'Drama Cina hanya untuk member Pro. Upgrade dulu untuk membuat episode.')
   const lic = getLicenseState(uid)
   if (lic.kind === 'MONTHLY_LICENSE' && !lic.isActive) {
-    return res.status(403).json({ error: 'license_expired', message: 'Lisensi bulananmu sudah kedaluwarsa.' })
+    return gagalKode(res, 403, 'license_expired', 'Lisensi bulananmu sudah kedaluwarsa. Perpanjang lisensi untuk memakai Drama Cina lagi.')
   }
   next()
 }
@@ -150,6 +253,10 @@ function publik(row: any) {
     merged_perlu_verifikasi: !!row.merged_url && scenes.some((x) => x.finishing_ulang === 1 || (x.status === 'done' && x.final_url && x.watermark_bersih === 1 && !x.watermark_skor_pada) || (x.status === 'done' && x.final_url && x.watermark_bersih !== 1 && String(x.error || '').startsWith('Peringatan: watermark'))),
     created_at: row.created_at,
     updated_at: row.updated_at,
+    // Penanda versi draft saat batch dibuat (P0-3): klien membandingkan
+    // dengan draft lokalnya sebelum memulihkan snapshot, supaya draft
+    // Part 2 yang lebih baru tidak tertimpa snapshot batch lama.
+    draft_updated_at: (input as any)?.draft_updated_at ?? (input as any)?.episode?.draft_updated_at ?? null,
     input,
     scenes: scenes.map((x) => {
       const seamDiblur = x.watermark_bersih !== 1 && String(x.error || '').startsWith('Peringatan: watermark')
@@ -188,15 +295,22 @@ router.post('/batches', authenticateToken, requireProDracin, (req: AuthRequest, 
     const userId = req.user!.id
     // Satu episode Drama Cina aktif per user; batch ARKX Animasi yang
     // berjalan tidak memblokir Drama Cina (lane kosong harus terisi).
-    if (batchAktifUntukMode(userId, 'dracin')) return res.status(429).json({ error: 'Masih ada episode Drama Cina yang sedang diproses — tunggu selesai atau hentikan dulu.' })
+    if (batchAktifUntukMode(userId, 'dracin')) return gagal(res, 429, 'Masih ada episode Drama Cina yang sedang diproses — tunggu selesai atau hentikan dulu.')
 
     const scenesRaw = Array.isArray(req.body?.scenes) ? req.body.scenes : []
     if (scenesRaw.length !== JUMLAH_SCENE) {
-      return res.status(400).json({ error: `Drama Cina harus tepat ${JUMLAH_SCENE} scene per episode (diterima ${scenesRaw.length}).` })
+      return gagal(res, 400, `Drama Cina harus tepat ${JUMLAH_SCENE} scene per episode (diterima ${scenesRaw.length}).`)
     }
     if (Number(req.body?.duration) !== DURASI_SCENE) {
-      return res.status(400).json({ error: `Durasi tiap scene Drama Cina harus tepat ${DURASI_SCENE} detik.` })
+      return gagal(res, 400, `Durasi tiap scene Drama Cina harus tepat ${DURASI_SCENE} detik.`)
     }
+    // Snapshot episode (bila dikirim) jadi konteks validasi dialog:
+    // nama tokoh + baris dialog per scene. Bentuk rusak = abaikan
+    // konteksnya, validasi prompt/voiceover tetap jalan.
+    const epMentah = req.body?.episode && typeof req.body.episode === 'object' ? req.body.episode : null
+    const namaTokoh: string[] = Array.isArray(epMentah?.tokoh)
+      ? epMentah.tokoh.map((t: any) => String(t?.nama || '').trim()).filter(Boolean).slice(0, 20)
+      : []
     const scenes: AnimasiInput['scenes'] = []
     for (let i = 0; i < scenesRaw.length; i++) {
       const x = scenesRaw[i]
@@ -204,21 +318,39 @@ router.post('/batches', authenticateToken, requireProDracin, (req: AuthRequest, 
       // eksplisit supaya dialog/beat di ekor prompt tidak hilang diam-diam.
       const prompt = typeof x?.video_prompt === 'string' ? x.video_prompt : ''
       if (!prompt.trim()) {
-        return res.status(400).json({ error: `Prompt video scene ${i + 1} wajib diisi.` })
+        return gagal(res, 400, `Prompt video scene ${i + 1} wajib diisi.`)
       }
       if (prompt.length > MAKS_PROMPT) {
-        return res.status(400).json({ error: `Prompt video scene ${i + 1} terlalu panjang (${prompt.length} karakter, maks ${MAKS_PROMPT.toLocaleString('id-ID')}). Persingkat prompt scene itu lalu coba lagi.` })
+        return gagal(res, 400, `Prompt video scene ${i + 1} terlalu panjang (${prompt.length} karakter, maks ${MAKS_PROMPT.toLocaleString('id-ID')}). Persingkat prompt scene itu lalu coba lagi.`)
+      }
+      // Voiceover/dialog: tidak dipotong diam-diam (dulu slice 2500
+      // membuang ekor dialog tanpa jejak), scene dialog wajib punya
+      // voiceover, dan voiceover yang ada wajib memuat dialog yang
+      // terdeteksi (kutipan / label pembicara / nama tokoh) supaya
+      // scene berbayar tidak lahir bisu atau tanpa pembicara jelas.
+      const voiceover = typeof x?.voiceover === 'string' ? x.voiceover.trim() : ''
+      if (voiceover.length > MAKS_VOICEOVER) {
+        return gagal(res, 400, `Dialog/voiceover scene ${i + 1} terlalu panjang (${voiceover.length} karakter, maks ${MAKS_VOICEOVER.toLocaleString('id-ID')}). Persingkat dialog scene itu lalu coba lagi — dialog tidak dipotong otomatis.`)
+      }
+      const episodeScene = Array.isArray(epMentah?.scenes) ? epMentah.scenes[i] : undefined
+      if (sceneDialogDracin(prompt, episodeScene)) {
+        if (!voiceover) {
+          return gagal(res, 400, `Scene ${i + 1} adalah scene dialog tetapi dialog/voiceover-nya kosong. Isi dialog scene itu (mis. Sari: "…") lalu coba lagi.`)
+        }
+        if (!voiceoverAdaDialog(voiceover, namaTokoh)) {
+          return gagal(res, 400, `Dialog/voiceover scene ${i + 1} belum terdeteksi sebagai dialog: tulis dengan nama pembicara dan tanda kutip, mis. Sari: "Aku tidak akan menyerah."`)
+        }
       }
       scenes.push({
         scene: Number(x?.scene) || i + 1,
         role: teks(x?.role, 40) || (i === 0 ? 'Hook' : 'Scene'),
-        voiceover: teks(x?.voiceover, 2500),
+        voiceover,
         video_prompt: prompt,
       })
     }
 
     const media = normalisasiMediaByScene(req.body?.mediaByScene)
-    if (media.ok === false) return res.status(400).json({ error: media.error })
+    if (media.ok === false) return gagal(res, 400, media.error)
     const mediaByScene = media.mediaByScene
 
     // Cek saldo total di muka (6 scene × tarif otoritatif; admin/Unlimited/
@@ -230,12 +362,38 @@ router.post('/batches', authenticateToken, requireProDracin, (req: AuthRequest, 
       label: `${JUMLAH_SCENE} scene Drama Cina`,
     })
     if (!cekSaldo.ok) {
-      return res.status(402).json({ error: cekSaldo.error, balance: cekSaldo.balance, required: cekSaldo.required })
+      return gagal(res, 402, cekSaldo.error, { balance: cekSaldo.balance, required: cekSaldo.required })
     }
 
-    const input: AnimasiInput = {
+    const aspectRatio = req.body?.aspectRatio === '16:9' ? '16:9' : '9:16'
+    // Penanda versi draft klien (P0-3), opsional: top-level atau di
+    // dalam snapshot episode. Disimpan di input + snapshot dan
+    // dikembalikan publik() sebagai draft_updated_at.
+    const draftUpdatedAt = normalisasiDraftUpdatedAt(req.body?.draft_updated_at ?? epMentah?.draft_updated_at)
+    // Sheet + foto wajah untuk snapshot resume lintas perangkat.
+    // Klien boleh mengirimnya top-level atau di dalam episode dengan
+    // nama field halaman (sheetImages/dracinSheetImages,
+    // referensiWajah/dracinReferensiWajah/fotoWajah); hanya URL https
+    // per tokohId yang disimpan. Sheet yang tidak dikirim eksplisit
+    // diturunkan dari mediaByScene yang benar-benar terkirim, jadi
+    // snapshot lama dari klien lama pun pulih dengan sheet cast-nya.
+    const sheetDariMedia: Record<string, string> = {}
+    for (const perScene of mediaByScene) {
+      for (const m of perScene) if (!sheetDariMedia[m.tokohId]) sheetDariMedia[m.tokohId] = m.url
+    }
+    const sheetImages = {
+      ...sheetDariMedia,
+      ...petaUrlTokoh(req.body?.sheetImages ?? req.body?.sheets ?? req.body?.dracinSheetImages
+        ?? epMentah?.sheetImages ?? epMentah?.sheets ?? epMentah?.dracinSheetImages),
+    }
+    const fotoPerTokoh = petaUrlTokoh(req.body?.fotoPerTokoh ?? epMentah?.fotoPerTokoh)
+    const referensiWajah = petaUrlTokoh(
+      req.body?.referensiWajah ?? req.body?.dracinReferensiWajah ?? req.body?.fotoWajah
+      ?? epMentah?.referensiWajah ?? epMentah?.dracinReferensiWajah ?? epMentah?.fotoWajah,
+    )
+    const input: AnimasiInput & { draft_updated_at?: number | string } = {
       scenes,
-      aspectRatio: req.body?.aspectRatio === '16:9' ? '16:9' : '9:16',
+      aspectRatio,
       // Dikunci Omni Flash 1.2 — omni_lama lewat API tidak diterima untuk
       // Drama Cina, apa pun yang dikirim client.
       model: 'omni_flash',
@@ -252,14 +410,33 @@ router.post('/batches', authenticateToken, requireProDracin, (req: AuthRequest, 
       duration: DURASI_SCENE,
       mode: 'dracin',
       mediaByScene,
-      // Snapshot episode untuk pemulihan sesudah reload (batas ukuran
-      // supaya input_json tidak membengkak; snapshot rusak = abaikan).
+      ...(draftUpdatedAt !== undefined ? { draft_updated_at: draftUpdatedAt } : {}),
+      // Snapshot episode untuk pemulihan sesudah reload/pindah
+      // perangkat, dilengkapi server supaya utuh walau klien lama
+      // hanya mengirim cerita/tokoh/lokasi/rencana/scenes: rasio,
+      // sheet per tokoh, foto wajah per tokoh, media per scene, dan
+      // penanda versi draft selalu ikut. Batas ukuran supaya
+      // input_json tidak membengkak; snapshot yang kegedean tidak
+      // membuang semuanya — versi ringkas (rasio/sheet/foto/media/
+      // draft) tetap disimpan supaya resume tidak kosong total.
       episode: (() => {
+        const pelengkap = {
+          aspectRatio,
+          // Nama field halaman (rasio/sheets/fotoPerTokoh) ikut disimpan
+          // supaya pemulihan frontend membaca snapshot yang sama.
+          rasio: aspectRatio,
+          sheetImages,
+          sheets: sheetImages,
+          fotoPerTokoh,
+          referensiWajah,
+          mediaByScene,
+          ...(draftUpdatedAt !== undefined ? { draft_updated_at: draftUpdatedAt } : {}),
+        }
         try {
-          const ep = req.body?.episode
-          if (!ep || typeof ep !== 'object') return undefined
-          return JSON.stringify(ep).length <= 300_000 ? ep : undefined
-        } catch { return undefined }
+          if (!epMentah) return pelengkap
+          const utuh = { ...epMentah, ...pelengkap }
+          return JSON.stringify(utuh).length <= 300_000 ? utuh : pelengkap
+        } catch { return pelengkap }
       })(),
     }
 
@@ -274,7 +451,7 @@ router.post('/batches', authenticateToken, requireProDracin, (req: AuthRequest, 
     kickAnimasiBatch()
     res.status(201).json({ batch: publik(batchMilik(batchId, userId)) })
   } catch (e: any) {
-    res.status(500).json({ error: e?.message || 'Gagal membuat batch' })
+    gagal(res, 500, e?.message || 'Gagal membuat batch')
   }
 })
 
@@ -291,13 +468,13 @@ router.get('/batches', authenticateToken, requireProDracin, (req: AuthRequest, r
 
 router.get('/batches/:id', authenticateToken, requireProDracin, (req: AuthRequest, res: Response) => {
   const row = batchMilik(Number(req.params.id), req.user!.id)
-  if (!row) return res.status(404).json({ error: 'Batch tidak ditemukan' })
+  if (!row) return gagal(res, 404, 'Batch tidak ditemukan')
   res.json({ batch: publik(row) })
 })
 
 router.post('/batches/:id/stop', authenticateToken, requireProDracin, (req: AuthRequest, res: Response) => {
   const id = Number(req.params.id)
-  if (!batchMilik(id, req.user!.id)) return res.status(404).json({ error: 'Batch tidak ditemukan' })
+  if (!batchMilik(id, req.user!.id)) return gagal(res, 404, 'Batch tidak ditemukan')
   db.prepare("UPDATE animasi_batch SET status = 'stopping', updated_at = CURRENT_TIMESTAMP WHERE id = ? AND status IN ('queued','running')").run(id)
   kickAnimasiBatch()
   res.json({ batch: publik(batchMilik(id, req.user!.id)) })
@@ -309,16 +486,29 @@ router.post('/batches/:id/retry-scene', authenticateToken, requireProDracin, (re
     const id = Number(req.params.id)
     const idx = Number(req.body?.idx)
     const row = batchMilik(id, userId)
-    if (!row) return res.status(404).json({ error: 'Batch tidak ditemukan' })
+    if (!row) return gagal(res, 404, 'Batch tidak ditemukan')
+    // Satu batch aktif juga untuk retry batch lama (admin+member sama).
+    if (adaBatchAktifLain(userId, id)) return gagal(res, 429, PESAN_BATCH_AKTIF_LAIN)
     const scene = db.prepare('SELECT * FROM animasi_batch_scene WHERE batch_id = ? AND idx = ?').get(id, idx) as any
-    if (!scene) return res.status(404).json({ error: 'Scene tidak ditemukan' })
+    if (!scene) return gagal(res, 404, 'Scene tidak ditemukan')
     // Scene final (selesai/gagal) tidak mengunci retry: batch
     // selesai-sebagian (4/6, 5/6) dan batch yang baru saja diantrekan
     // ulang untuk scene gagal lain tetap membuka retry scene ini.
     // Worker memindai ulang antrean, scene selesai tidak ditagih ulang.
     const semuaStatus = (db.prepare('SELECT status FROM animasi_batch_scene WHERE batch_id = ?').all(id) as any[]).map((x) => x.status)
-    const keputusan = bolehRetrySceneDracin(row.status, scene.status, semuaStatus, scene.watermark_bersih === 1)
-    if (!keputusan.boleh) return res.status(409).json({ error: keputusan.alasan })
+    const generateLagi = req.body?.generate_lagi === true && scene.status === 'done' && scene.watermark_bersih === 1
+    const keputusan = bolehRetrySceneDracin(row.status, scene.status, semuaStatus, scene.watermark_bersih === 1, generateLagi)
+    if (!keputusan.boleh) return gagal(res, 409, keputusan.alasan)
+    if (generateLagi) {
+      // Generate Lagi berbayar 1 scene: cek saldo di muka (admin/
+      // Unlimited/Booster gratis, sama seperti buat batch).
+      const barisUser = db.prepare('SELECT role FROM users WHERE id = ?').get(userId) as { role: string } | undefined
+      const cekSaldo = cekSaldoUntukGenerate(userId, 'i2v', 1, {
+        admin: barisUser?.role === 'admin',
+        label: 'Generate Lagi 1 scene Drama Cina',
+      })
+      if (!cekSaldo.ok) return gagal(res, 402, cekSaldo.error, { balance: cekSaldo.balance, required: cekSaldo.required })
+    }
     // Antre ulang atomik + rencana uangnya:
     // - scene berbayar berjob (sukses tapi gagal unduh/simpan, timeout
     //   poll, stop sesudah job dibuat) → REKONSILIASI job yang sama,
@@ -328,12 +518,12 @@ router.post('/batches/:id/retry-scene', authenticateToken, requireProDracin, (re
     // - usage terpotong tanpa job tercatat → tetap terkunci admin.
     // Helper memeriksa ulang semua keadaan di dalam satu transaksi,
     // jadi retry ganda/stop/finalisasi worker tidak bisa menyela.
-    const antre = antrekanUlangSceneBatch(id, idx, { bolehSaatBatchJalan: true })
-    if (antre.ok === false) return res.status(antre.status).json({ error: antre.error })
+    const antre = antrekanUlangSceneBatch(id, idx, { bolehSaatBatchJalan: true, generateLagiBerbayar: generateLagi })
+    if (antre.ok === false) return gagal(res, antre.status, antre.error)
     kickAnimasiBatch()
     res.json({ batch: publik(batchMilik(id, userId)), retry_mode: antre.rencana })
   } catch (e: any) {
-    res.status(500).json({ error: e?.message || 'Gagal mengulang scene' })
+    gagal(res, 500, e?.message || 'Gagal mengulang scene')
   }
 })
 
@@ -342,16 +532,17 @@ router.post('/batches/:id/finishing-ulang', authenticateToken, requireProDracin,
     const userId = req.user!.id
     const id = Number(req.params.id)
     const idx = Number(req.body?.idx)
-    if (!batchMilik(id, userId)) return res.status(404).json({ error: 'Batch tidak ditemukan' })
+    if (!batchMilik(id, userId)) return gagal(res, 404, 'Batch tidak ditemukan')
+    if (adaBatchAktifLain(userId, id)) return gagal(res, 429, PESAN_BATCH_AKTIF_LAIN)
     // Finishing ulang scene done: unduh job asli + cleaner skor
     // template, tanpa potong saldo baru, member+admin sama. File lama
     // hanya diganti bila pengganti terverifikasi bersih.
     const antre = antrekanFinishingUlangScene(id, idx)
-    if (antre.ok === false) return res.status(antre.status).json({ error: antre.error })
+    if (antre.ok === false) return gagal(res, antre.status, antre.error)
     kickAnimasiBatch()
     res.json({ batch: publik(batchMilik(id, userId)), retry_mode: antre.rencana })
   } catch (e: any) {
-    res.status(500).json({ error: e?.message || 'Gagal finishing ulang scene' })
+    gagal(res, 500, e?.message || 'Gagal finishing ulang scene')
   }
 })
 
@@ -359,15 +550,16 @@ router.post('/batches/:id/merge', authenticateToken, requireProDracin, (req: Aut
   try {
     const id = Number(req.params.id)
     const row = batchMilik(id, req.user!.id)
-    if (!row) return res.status(404).json({ error: 'Batch tidak ditemukan' })
+    if (!row) return gagal(res, 404, 'Batch tidak ditemukan')
+    if (adaBatchAktifLain(req.user!.id, id)) return gagal(res, 429, PESAN_BATCH_AKTIF_LAIN)
     // Background: klik Gabung langsung kembali (202), worker yang menggabung,
     // klien polling GET batch. Dulu request menunggu ffmpeg selesai
     // dan timeout (insiden 28 Des 2026 18:21 WIB).
     const antre = antrekanMergeBatch(id)
-    if (antre.ok === false) return res.status(antre.status).json({ error: antre.error })
+    if (antre.ok === false) return gagal(res, antre.status, antre.error)
     res.status(202).json({ batch: publik(batchMilik(id, req.user!.id)), merge_status: antre.merge_status })
   } catch (e: any) {
-    res.status(400).json({ error: e?.message || 'Gagal menggabung scene' })
+    gagal(res, 400, e?.message || 'Gagal menggabung scene')
   }
 })
 

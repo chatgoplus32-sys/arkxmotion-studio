@@ -170,6 +170,27 @@ export interface HasilVerifikasiAudioSceneDracin {
 export interface DepsVerifikasiDracin {
   /** Pengganti transkripAudioAsliAffiliate untuk test. */
   transkripAudioAsli?: (video: Buffer, userId: number) => Promise<string>
+  /** Batas tunggu transkripsi; lewat = lolos tanpa bukti (bukan terverifikasi). */
+  timeoutMs?: number
+}
+
+/** Transkripsi sehat terukur puluhan detik; 90 detik cukup longgar tanpa
+ *  menahan finalisasi scene sampai batas kerasnya. */
+export const TIMEOUT_VERIFIKASI_DIALOG_DRACIN_MS = 90_000
+
+/**
+ * Hasil fail-open yang JUJUR: dialog lolos TANPA bukti, bukan
+ * terverifikasi cocok. alasan selalu terisi eksplisit (tidak pernah
+ * null) supaya pemanggil/UI/log tidak bisa membacanya sebagai bukti
+ * dialog cocok — dulu timeout finalisasi di worker dipetakan ke
+ * { ok: true, alasan: null } persis seperti terverifikasi.
+ */
+export function hasilLolosTanpaBuktiVerifikasiDracin(sebab: string): HasilVerifikasiAudioSceneDracin {
+  return {
+    ok: true,
+    transkrip: '',
+    alasan: `${String(sebab || 'verifikasi transkrip tidak selesai').slice(0, 200)} — dialog lolos tanpa bukti (tidak terverifikasi cocok)`,
+  }
 }
 
 /**
@@ -194,16 +215,33 @@ export async function verifikasiAudioSceneDracin(
     return { ok: false, transkrip: '', alasan: 'video scene kosong — dialog tidak bisa diverifikasi' }
   }
   let transkrip: string
+  const timeoutMs = deps.timeoutMs ?? TIMEOUT_VERIFIKASI_DIALOG_DRACIN_MS
+  let timer: ReturnType<typeof setTimeout> | undefined
   try {
     transkrip = String(
-      await (deps.transkripAudioAsli || transkripAudioAsliAffiliate)(video, userId) || '',
+      await Promise.race([
+        (deps.transkripAudioAsli || transkripAudioAsliAffiliate)(video, userId),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(
+            () => reject(new Error(`timeout sesudah ${Math.round(timeoutMs / 1000)} detik`)),
+            timeoutMs,
+          )
+          timer.unref?.()
+        }),
+      ]) || '',
     ).trim()
   } catch (e: any) {
-    return {
-      ok: true,
-      transkrip: '',
-      alasan: `verifikasi transkrip gagal (${String(e?.message || e).slice(0, 140)}) — dialog dianggap lolos tanpa bukti`,
-    }
+    // Gagal/timeout transkripsi BUKAN bukti dialog rusak (jangan retry
+    // scene berbayar), tetapi juga BUKAN bukti dialog cocok: alasan
+    // eksplisit lolos-tanpa-bukti, tidak pernah null/terverifikasi.
+    const pesan = String(e?.message || e).slice(0, 140)
+    return hasilLolosTanpaBuktiVerifikasiDracin(
+      pesan.startsWith('timeout')
+        ? `verifikasi transkrip ${pesan}`
+        : `verifikasi transkrip gagal (${pesan})`,
+    )
+  } finally {
+    if (timer) clearTimeout(timer)
   }
   const nilai = nilaiTranskripDracin(transkrip, diharapkan)
   return { ok: nilai.ok, transkrip, alasan: nilai.alasan }

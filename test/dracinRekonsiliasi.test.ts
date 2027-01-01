@@ -238,7 +238,10 @@ test('finalisasi stop menyembuhkan generating yatim (stop+restart) jadi error ya
   assert.equal(rows[0].usage_id, usageBerjob, 'jejak bayar yatim dipertahankan')
   assert.equal(rows[0].upstream_job_id, 'job-yatim')
   assert.match(rows[3].error, /Silakan Retry/)
-  assert.match(rows[4].error, /hubungi admin/)
+  // P0-1: terpotong tanpa job = ambigu bertenggat (tahan saldo, penyapu
+  // refund sesudah 30 menit), bukan lagi terkunci hubungi-admin.
+  assert.match(rows[4].error, /^\[submit-ambigu:\d+\]/)
+  assert.match(rows[4].error, /tenggat rekonsiliasi 30 menit/)
   // Scene yatim berjob sekarang benar-benar bisa di-retry (rekonsiliasi),
   // bukan ditolak "sedang dibuat" selamanya.
   const retry = antrekanUlangSceneBatch(batchId, 0, { bolehSaatBatchJalan: true })
