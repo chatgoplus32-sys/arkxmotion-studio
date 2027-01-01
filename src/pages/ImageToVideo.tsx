@@ -307,15 +307,21 @@ export default function ImageToVideoPage() {
   // ARKXVids 2.0: durasi slider 4–30 detik (default 10), bertahan antar mode
   // video dan hilang di mode Generate Image — seperti Premium Generator.
   const [nvDuration, setNvDuration] = useState<number>(ARKXVIDS_DURATION.default)
-  // Jalur Premium: ARKXVids 2.0 (default) dan Premium Beta. Seedance
+  // Jalur Premium: ARKXVids 2.0 (default), MiniMax H3 Premium di bawahnya,
+  // dan Premium Beta. Seedance
   // 2.5 Flash Premium dihapus 28 Des 2026 (sudah ada di Premium Beta).
-  const [premiumModel, setPremiumModel] = useState<'arkxvids' | 'beta'>('arkxvids')
+  const [premiumModel, setPremiumModel] = useState<'arkxvids' | 'beta' | 'minimax'>('arkxvids')
   // Pilihan terakhir tiap model premium (mode/rasio/kualitas) supaya ganti
   // model premium tidak mengacak pilihan member; prompt satu state bersama
   // dan tidak pernah dihapus saat ganti model/jalur.
-  const premiumModelTerakhirRef = useRef<'arkxvids' | 'beta'>('arkxvids')
+  const premiumModelTerakhirRef = useRef<'arkxvids' | 'beta' | 'minimax'>('arkxvids')
   const betaTerakhirRef = useRef<{ model: string; ratio: string; quality: string }>({
     model: '', ratio: '16:9', quality: '',
+  })
+  // MiniMax H3 Premium: rumahnya di grup premium di bawah ARKXVids 2.0
+  // (keputusan user 1 Jan 2027), bukan panel Omni jalur biasa.
+  const minimaxTerakhirRef = useRef<{ model: string; ratio: string; quality: string }>({
+    model: 'nb:minimaxh3_i2v', ratio: '16:9', quality: '',
   })
   const premiumBetaModels = PROVIDER_MODELS.nexabot.filter((m) => String(m.apiModel || '').startsWith('premiumbeta_'))
   const nvAttachRef = useRef<HTMLInputElement>(null)
@@ -1054,7 +1060,7 @@ export default function ImageToVideoPage() {
   // (mis. 0,2 cr Omni Lama): itu biaya akun server, bukan tagihan member. Tanpa
   // ini user membaca "Est. Cost 0.2 cr" padahal saldo rupiahnya tidak tersentuh.
   const nbCostLabel = provider === 'nexabot'
-    ? (isNbNexavids ? '0,5 Premium Credit (Rp500)' : nbFreeForCurrentMode ? 'Rp 0 · gratis' : `${displayCredits} cr`)
+    ? (isNbNexavids ? '0,5 Premium Credit (Rp500)' : nbApiModel.startsWith('minimax-h3_') ? '0,3 Premium Credit (Rp300)' : nbFreeForCurrentMode ? 'Rp 0 · gratis' : `${displayCredits} cr`)
     : null
 
   const providerKeyCount = keys[provider]?.length || 0
@@ -1473,6 +1479,29 @@ export default function ImageToVideoPage() {
     }
   }
 
+  // Lampiran MiniMax H3: t2v tanpa media, i2v maks 9 gambar. Kelebihan
+  // dipangkas DENGAN pemberitahuan, tidak hilang diam-diam.
+  const pangkasLampiranMiniMax = (value: string) => {
+    const maks = value === 'nb:minimaxh3_t2v' ? 0 : 9
+    const imgs = refFiles.filter((f) => f.type.startsWith('image/')).slice(0, maks)
+    if (imgs.length !== refFiles.length) {
+      setRefUrls(imgs.map((f) => refUrls[refFiles.indexOf(f)] || URL.createObjectURL(f)))
+      setRefFiles(imgs)
+      addToast(`Lampiran disesuaikan dengan MiniMax H3 (${imgs.length} gambar dipertahankan, sisanya dilepas)`, 'info')
+    }
+  }
+
+  const aktifkanMiniMaxH3 = () => {
+    const terakhir = minimaxTerakhirRef.current
+    const value = terakhir.model || 'nb:minimaxh3_i2v'
+    setModel(value)
+    setRatio(terakhir.ratio || '16:9')
+    const opt = (QUALITY_OPTIONS.nexabot[value] || []).find((q) => q.value === terakhir.quality)
+      || (QUALITY_OPTIONS.nexabot[value] || [])[0]
+    if (opt) setQuality(opt.value)
+    pangkasLampiranMiniMax(value)
+  }
+
   const pilihJalur = (tujuan: ArkxvidsJalur) => {
     if (tujuan === jalur) return
     if (tujuan === 'premium') {
@@ -1492,6 +1521,8 @@ export default function ImageToVideoPage() {
           || (QUALITY_OPTIONS.nexabot[value] || [])[0]
         if (opt) setQuality(opt.value)
         pangkasLampiranBeta(value)
+      } else if (modelPremiumTerakhir === 'minimax') {
+        aktifkanMiniMaxH3()
       } else {
         setModel(meta.modelValue)
         setRatio(nvMode === 'img' ? '1:1' : nvRatioTerakhirRef.current)
@@ -1500,14 +1531,15 @@ export default function ImageToVideoPage() {
       }
       addToast('Jalur Paket Premium — berbayar Premium Credit per generate, kecuali Paket Unlimited Premium NexaVids 2.0 aktif. Ikuti langkah 1–6 berurutan.', 'info')
     } else {
-      nvRatioTerakhirRef.current = ratio
+      if (premiumModel === 'minimax') minimaxTerakhirRef.current = { model, ratio, quality }
+      else if (premiumModel === 'arkxvids') nvRatioTerakhirRef.current = ratio
       const biasa = biasaTerakhirRef.current
       setJalur('biasa')
       setProvider(biasa.provider)
       // Model biasa terakhir dipulihkan; bila belum pernah memilih (atau
       // entah bagaimana menunjuk ARKXVids), kosongkan agar efek model
       // memilih model pertama provider itu — bukan ARKXVids.
-      setModel(arkxvidsIsModelValue(biasa.model) ? '' : biasa.model)
+      setModel(arkxvidsIsModelValue(biasa.model) || biasa.model.startsWith('nb:minimaxh3_') ? '' : biasa.model)
       setRatio(biasa.ratio)
       setQuality(biasa.quality)
       addToast(refFiles.length > 0
@@ -1520,7 +1552,12 @@ export default function ImageToVideoPage() {
   // untuk model biasa. (Bila value premium entah bagaimana masuk, arahkan
   // ke jalur Premium-nya, bukan diam-diam mencampur panel.)
   const handleSelectModel = (value: string) => {
-    if (arkxvidsIsModelValue(value)) {
+    if (arkxvidsIsModelValue(value) || value.startsWith('nb:minimaxh3_')) {
+      // Rumah ARKXVids + MiniMax H3 hanya di jalur Premium.
+      if (value.startsWith('nb:minimaxh3_')) {
+        minimaxTerakhirRef.current = { ...minimaxTerakhirRef.current, model: value }
+        premiumModelTerakhirRef.current = 'minimax'
+      }
       pilihJalur('premium')
       return
     }
@@ -1528,12 +1565,14 @@ export default function ImageToVideoPage() {
   }
 
 
-  const pilihModelPremium = (m: 'arkxvids' | 'beta') => {
+  const pilihModelPremium = (m: 'arkxvids' | 'beta' | 'minimax') => {
     if (m === premiumModel) return
     // Simpan pilihan model yang ditinggalkan, pulihkan pilihan terakhir
     // model tujuan. Prompt tidak disentuh (satu state bersama).
     if (premiumModel === 'beta') {
       betaTerakhirRef.current = { model, ratio, quality }
+    } else if (premiumModel === 'minimax') {
+      minimaxTerakhirRef.current = { model, ratio, quality }
     } else if (nvMode !== 'img') {
       nvRatioTerakhirRef.current = ratio
     }
@@ -1549,6 +1588,9 @@ export default function ImageToVideoPage() {
         || (QUALITY_OPTIONS.nexabot[value] || [])[0]
       if (opt) setQuality(opt.value)
       pangkasLampiranBeta(value)
+    } else if (m === 'minimax') {
+      aktifkanMiniMaxH3()
+      addToast('Model MiniMax H3 Premium dipilih — Rp300/generate. Pilih mode, atur durasi/resolusi dan lampiran di langkah berikutnya.', 'info')
     } else {
       const meta = arkxvidsModeMeta(nvMode)
       setModel(meta.modelValue)
@@ -1575,6 +1617,17 @@ export default function ImageToVideoPage() {
     // dipertahankan) dengan pemberitahuan, supaya tidak ada media terlarang
     // yang ikut terkirim dan tidak ada file hilang diam-diam.
     pangkasLampiranUntukMode(mode)
+  }
+
+  // Mode MiniMax H3 Premium: Video dari Teks (tanpa lampiran) atau
+  // Foto Jadi Video (1-9 gambar). Durasi/resolusi bertahan antar mode.
+  const pilihModeMiniMax = (value: 'nb:minimaxh3_t2v' | 'nb:minimaxh3_i2v') => {
+    if (value === model) return
+    setModel(value)
+    const opt = (QUALITY_OPTIONS.nexabot[value] || []).find((q) => q.value === quality)
+      || (QUALITY_OPTIONS.nexabot[value] || [])[0]
+    if (opt) setQuality(opt.value)
+    pangkasLampiranMiniMax(value)
   }
 
   // Satu pool lampiran tombol "+": gambar + video campur, dibatasi per jenis
@@ -1638,25 +1691,6 @@ export default function ImageToVideoPage() {
   const pilihOmniMode = (mode: OmniNxbotMode) => {
     if (mode === omniMode) return
     pilihOmniModelMode(omniModelId, mode)
-  }
-
-  // MiniMax H3 Premium (jalur web Premium Generator, Rp300 flat) bukan
-  // model Omni, jadi tidak ada di OMNI_NXBOT_MODELS. Tanpa kartu ini di
-  // langkah 3, member terjebak di panel Omni: picker umum disembunyikan
-  // selama model Omni aktif, sehingga MiniMax tidak pernah terjangkau.
-  // Memilihnya pindah ke alur umum (ModelPicker tampil, bisa balik ke
-  // Omni dari sana); lampiran dipangkas ke maks 9 gambar i2v.
-  const pilihMiniMaxH3 = () => {
-    const imgs = refFiles.filter((f) => f.type.startsWith('image/')).slice(0, 9)
-    if (imgs.length !== refFiles.length) {
-      setRefUrls(imgs.map((f) => refUrls[refFiles.indexOf(f)] || URL.createObjectURL(f)))
-      setRefFiles(imgs)
-      addToast(`Lampiran disesuaikan dengan MiniMax H3 (${imgs.length} gambar dipertahankan, sisanya dilepas)`, 'info')
-    }
-    setModel('nb:minimaxh3_i2v')
-    const opt = (QUALITY_OPTIONS.nexabot['nb:minimaxh3_i2v'] || [])[0]
-    if (opt) setQuality(opt.value)
-    addToast('Model MiniMax H3 Premium dipilih — Rp300/generate. Atur durasi/resolusi dan lampiran di langkah berikutnya.', 'info')
   }
 
   // Satu pool lampiran Omni: gambar + video dibatasi per jenis sesuai
@@ -5445,7 +5479,7 @@ export default function ImageToVideoPage() {
         eyebrow="Buat Video"
         title="Gambar Jadi"
         highlight="Video"
-        desc={`Ubah foto/gambar menjadi video, atau buat video dari tulisan saja. Pertama pilih jalurnya di bawah — Model Video Biasa atau Paket Premium (ARKXVids 2.0${PREMIUM_BETA_DITAMPILKAN ? ' / Premium Beta' : ''}) — lalu ikuti langkahnya dari atas ke bawah.`}
+        desc={`Ubah foto/gambar menjadi video, atau buat video dari tulisan saja. Pertama pilih jalurnya di bawah — Model Video Biasa atau Paket Premium (ARKXVids 2.0 / MiniMax H3${PREMIUM_BETA_DITAMPILKAN ? ' / Premium Beta' : ''}) — lalu ikuti langkahnya dari atas ke bawah.`}
       />
 
       {isPremiumJalur ? (
@@ -5650,10 +5684,10 @@ export default function ImageToVideoPage() {
                   <span className="text-base font-bold">Paket Premium</span>
                 </span>
                 <span className="mt-1 block text-xs leading-relaxed text-muted-foreground">
-                  ARKXVids 2.0 (video &amp; gambar, 5 mode, s/d 30 detik){PREMIUM_BETA_DITAMPILKAN ? ' dan Premium Beta (54 model, semua mode)' : ''}.
+                  ARKXVids 2.0 (video &amp; gambar, 5 mode, s/d 30 detik) dan MiniMax H3 Premium (teks / 1–9 gambar, 5–15 detik){PREMIUM_BETA_DITAMPILKAN ? ' dan Premium Beta (54 model, semua mode)' : ''}.
                 </span>
                 <span className="mt-1.5 block text-xs font-semibold text-foreground">
-                  {PREMIUM_BETA_DITAMPILKAN ? '0,5–1 Premium Credit per generate (ARKXVids Rp500 · Premium Beta Rp1.000)' : '0,5 Premium Credit per generate (ARKXVids Rp500)'} — <span className="text-amber-600 dark:text-amber-300">bukan Paket Unlimited</span>
+                  {PREMIUM_BETA_DITAMPILKAN ? '0,3–1 Premium Credit per generate (MiniMax H3 Rp300 · ARKXVids Rp500 · Premium Beta Rp1.000)' : '0,3–0,5 Premium Credit per generate (MiniMax H3 Rp300 · ARKXVids Rp500)'} — <span className="text-amber-600 dark:text-amber-300">bukan Paket Unlimited</span>
                 </span>
                 {nbWallet && (
                   <span className="mt-1 block text-[11px] text-muted-foreground">
@@ -5676,7 +5710,7 @@ export default function ImageToVideoPage() {
         </div>
         <p className="mt-3 text-[11px] leading-relaxed text-muted-foreground">
           Bingung? Kalau baru pertama kali, pakai <b className="text-foreground">Model Video Biasa</b> dulu.
-          Jalur <b className="text-foreground">Premium</b> berisi ARKXVids 2.0{PREMIUM_BETA_DITAMPILKAN ? ' dan Premium Beta' : ''}, selalu berbayar
+          Jalur <b className="text-foreground">Premium</b> berisi ARKXVids 2.0 dan MiniMax H3 Premium{PREMIUM_BETA_DITAMPILKAN ? ' dan Premium Beta' : ''}, selalu berbayar
           Premium Credit (atau saldo Rupiah) per generate — tidak gratis oleh Paket Unlimited.
         </p>
       </Section>
@@ -6058,7 +6092,7 @@ export default function ImageToVideoPage() {
       </Section>
       )}
 
-      {/* ── Jalur Premium: pilih model premium (ARKXVids 2.0 / Premium Beta) ── */}
+      {/* ── Jalur Premium: pilih model premium (ARKXVids 2.0, MiniMax H3 di bawahnya, Premium Beta) ── */}
       {isPremiumJalur && (
         <Section
           title="◆ 1 · Pilih Model Premium"
@@ -6067,6 +6101,7 @@ export default function ImageToVideoPage() {
           <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2" role="group" aria-label="Pilih model premium">
             {([
               { id: 'arkxvids', nama: 'ARKXVids 2.0', ket: '5 mode · 0,5 Premium Credit (Rp500)/generate', ikon: '🎬' },
+              { id: 'minimax', nama: 'MiniMax H3 Premium', ket: 'Dari teks atau 1–9 gambar · 5–15 detik · 480p/720p · 0,3 Premium Credit (Rp300)/generate', ikon: '🎞️' },
               // Premium Beta disembunyikan 30 Des 2026 (flag di constants).
               ...(PREMIUM_BETA_DITAMPILKAN
                 ? [{ id: 'beta', nama: 'Premium Beta', ket: '54 model Beta · semua mode · 1 Premium Credit (Rp1.000)/generate', ikon: '🧪' } as const]
@@ -6104,7 +6139,9 @@ export default function ImageToVideoPage() {
         <div className="-mt-2 mb-4 flex flex-wrap items-center gap-2">
           <span className="rounded-full border border-amber-400/50 bg-amber-400/15 px-2 py-0.5 text-[11px] font-bold tracking-wide text-amber-600 dark:text-amber-300">PAKET PREMIUM</span>
           <span className="rounded-full border border-border bg-background/60 px-2 py-0.5 text-[11px] text-muted-foreground">
-            💎 Premium Credit: <b className="text-foreground">{user?.role === 'admin' ? 'admin — tanpa potongan saldo' : premiumCreditStatusLabel(nbWallet)}</b> · saldo Rupiah {formatRp(nvSaldoRupiah)}{nvPaketAktif ? ` · ♾️ ${nexavidsPackageStatusLabel(nbWallet)}` : ' · Unlimited Premium NexaVids 2.0 Rp15.000/hari di Top Up jalur Premium'}
+            {premiumModel === 'minimax'
+              ? <>🎞️ MiniMax H3 Premium: <b className="text-foreground">{user?.role === 'admin' ? 'admin — tanpa potongan saldo' : 'Rp300/generate dari saldo ARKX Nxbot'}</b> · saldo Rupiah {formatRp(nvSaldoRupiah)}</>
+              : <>💎 Premium Credit: <b className="text-foreground">{user?.role === 'admin' ? 'admin — tanpa potongan saldo' : premiumCreditStatusLabel(nbWallet)}</b> · saldo Rupiah {formatRp(nvSaldoRupiah)}{nvPaketAktif ? ` · ♾️ ${nexavidsPackageStatusLabel(nbWallet)}` : ' · Unlimited Premium NexaVids 2.0 Rp15.000/hari di Top Up jalur Premium'}</>}
           </span>
           <button
             type="button"
@@ -6138,6 +6175,52 @@ export default function ImageToVideoPage() {
               priceLabel: 'Rp1.000',
             }))}
           />
+        </Section>
+      )}
+
+      {/* ── Jalur Premium: panel MiniMax H3 (di bawah ARKXVids) ── */}
+      {isPremiumJalur && premiumModel === 'minimax' && (
+        <Section
+          id="minimax-h3-premium"
+          title="◆ 2 · Pilih mau buat apa"
+          sub="MiniMax H3 Premium — ketuk satu kartu mode. Setelah itu lampirkan gambar bila modenya butuh, atur rasio/durasi/resolusi dan tulis prompt, lalu periksa biaya. Biaya flat Rp300 berapa pun durasinya."
+        >
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2" role="group" aria-label="Pilih mode MiniMax H3 Premium">
+            {([
+              { value: 'nb:minimaxh3_t2v', nama: 'Video dari Teks', label: 'Text to Video', ket: 'Tanpa lampiran — cukup tulis prompt.', ikon: '✍️' },
+              { value: 'nb:minimaxh3_i2v', nama: 'Foto Jadi Video', label: 'Image to Video (1–9 gambar)', ket: 'Butuh 1–9 gambar referensi.', ikon: '🧩' },
+            ] as const).map((m) => {
+              const aktif = model === m.value
+              return (
+                <button
+                  key={m.value}
+                  type="button"
+                  onClick={() => pilihModeMiniMax(m.value)}
+                  aria-pressed={aktif}
+                  className={`flex min-h-[104px] flex-col rounded-2xl border-2 p-3.5 text-left transition-all ${
+                    aktif ? 'border-amber-400 bg-amber-400/10 shadow-sm' : 'border-border bg-card/30 hover:-translate-y-0.5 hover:border-amber-400/50 hover:bg-card/60'
+                  }`}
+                >
+                  <span className="flex items-start gap-2">
+                    <span aria-hidden="true" className="text-2xl leading-none">{m.ikon}</span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-sm font-bold leading-snug">{m.nama}</span>
+                      <span className="block text-[10px] text-muted-foreground">{m.label}</span>
+                    </span>
+                    {aktif && (
+                      <span className="grid h-5 w-5 shrink-0 place-items-center rounded-full bg-amber-400 text-black" title="Mode sedang dipakai">
+                        <Check className="h-3 w-3" />
+                      </span>
+                    )}
+                  </span>
+                  <span className="mt-2 block text-[11px] leading-relaxed text-muted-foreground">{m.ket} Durasi 5–15 detik, 480p/720p.</span>
+                  <span className={`mt-auto pt-2 text-[11px] font-semibold ${aktif ? 'text-foreground' : 'text-muted-foreground'}`}>
+                    {aktif ? '✓ Mode ini yang dipakai · ' : ''}Biaya <b className="text-foreground">Rp300</b> per generate
+                  </span>
+                </button>
+              )
+            })}
+          </div>
         </Section>
       )}
 
@@ -6290,7 +6373,7 @@ export default function ImageToVideoPage() {
         <div id="omni-nxbot" className="space-y-4">
           <Section
             title="3 · Pilih Model AI"
-            sub="Ketuk model yang mau dipakai. Omni Flash 1.2 adalah model utama; Omni Lama varian lama yang lebih murah; MiniMax H3 Premium dari Premium Generator."
+            sub="Ketuk model yang mau dipakai. Omni Flash 1.2 adalah model utama; Omni Lama varian lama yang lebih murah."
           >
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2" role="group" aria-label="Pilih model AI ARKX Nxbot">
               {OMNI_NXBOT_MODELS.map((m) => {
@@ -6333,31 +6416,6 @@ export default function ImageToVideoPage() {
                   </button>
                 )
               })}
-              {/* MiniMax H3 Premium: bukan model Omni, tapi harus terjangkau
-                  dari langkah ini juga (picker umum sembunyi saat Omni aktif). */}
-              <button
-                type="button"
-                aria-pressed={false}
-                onClick={pilihMiniMaxH3}
-                className="flex min-h-[104px] flex-col rounded-2xl border-2 border-border bg-card/30 p-4 text-left transition-all hover:-translate-y-0.5 hover:border-primary/40 hover:bg-card/60"
-              >
-                <span className="flex items-start gap-3">
-                  <span aria-hidden="true" className="grid h-11 w-11 shrink-0 place-items-center rounded-xl border border-border bg-background/60 text-2xl">🎞️</span>
-                  <span className="min-w-0 flex-1">
-                    <span className="flex flex-wrap items-center gap-1.5">
-                      <span className="text-base font-bold">MiniMax H3 Premium</span>
-                      <span className="rounded-full border border-amber-500/40 bg-amber-500/10 px-1.5 py-0.5 text-[9px] font-semibold text-amber-600 dark:text-amber-400">Premium</span>
-                    </span>
-                    <span className="mt-1 block text-xs leading-relaxed text-muted-foreground">Dari teks atau 1–9 gambar, durasi 5–15 detik, 480p/720p.</span>
-                    <span className="mt-1 block text-[11px] text-muted-foreground">
-                      Biaya: <b className="text-foreground">Rp300</b> per generate
-                    </span>
-                  </span>
-                </span>
-                <span className="mt-3 inline-flex w-fit items-center gap-1 rounded-full border border-border px-2 py-0.5 text-[11px] font-semibold text-muted-foreground">
-                  Ketuk untuk pakai model ini
-                </span>
-              </button>
             </div>
           </Section>
 
@@ -10068,9 +10126,10 @@ export default function ImageToVideoPage() {
               </Section>
             ) : isNb ? (
               /* ARKX Nxbot: input mengikuti 4 jenis video-generator */
-              <Section title={(isNbT2V || nbApiModel === 'veo_t2v' || nbApiModel === 'nexavids_t2v' || nbApiModel === 'happywan_t2v' || isNbPremiumWebT2V || (isNbPremiumBeta && nbBetaMode === 't2v')) ? '3 · Tanpa Unggahan — Text to Video' : isNbPremiumBeta ? `3 · Unggah Media — ${nbBetaModeLabel}` : '3 · Unggah Foto/Video'} sub={
+              <Section title={nbApiModel.startsWith('minimax-h3_') ? (nbApiModel === 'minimax-h3_t2v' ? '◆ 4 · Tanpa lampiran — Video dari Teks' : '◆ 4 · Lampirkan gambar') : (isNbT2V || nbApiModel === 'veo_t2v' || nbApiModel === 'nexavids_t2v' || nbApiModel === 'happywan_t2v' || isNbPremiumWebT2V || (isNbPremiumBeta && nbBetaMode === 't2v')) ? '3 · Tanpa Unggahan — Text to Video' : isNbPremiumBeta ? `3 · Unggah Media — ${nbBetaModeLabel}` : '3 · Unggah Foto/Video'} sub={
                 isNbKlingMotion ? 'Kling Motion Control 3.0 — 1 gambar karakter + 1 video gerakan (3-30 dtk)'
                 : isNbPremiumBeta ? `${currentModel?.label || 'Premium Beta'} — ${nbBetaModeLabel}${nbBetaMode === 't2v' ? ' · tanpa input media' : ` · ${nbBetaSlotLabel}`}`
+                : nbApiModel.startsWith('minimax-h3_') ? (nbApiModel === 'minimax-h3_i2v' ? 'MiniMax H3 Premium — Foto Jadi Video, 1–9 gambar referensi' : 'MiniMax H3 Premium — Video dari Teks, tanpa input media')
                 : isNbPremiumWeb ? (nbApiModel.endsWith('_i2v') ? 'Image to Video Premium — 1-2 gambar (frame awal + akhir)'
                   : nbApiModel.endsWith('_r2v') ? `Reference to Video Premium — gambar/video referensi (maks total ${nbApiModel === 'happywan45_r2v' ? 20 : 10} lampiran)`
                   : 'Text to Video Premium — tanpa input media')
@@ -10350,8 +10409,10 @@ export default function ImageToVideoPage() {
               <Section
                 title={isPremiumJalur ? '◆ 5 · Tulis prompt' : '4 · Pilih Model, Tulis Prompt & Buat Video'}
                 sub={isPremiumJalur
-                  ? 'Satu kotak prompt saja untuk ARKXVids — inilah yang dikirim saat Generate. Sebut lampiran dengan @Image1 / @Video1 sesuai nomornya, lalu periksa ringkasan biaya di langkah 6 di bawah.'
-                  : 'Pilih cara buat video, ketuk kartu model yang kamu mau (harga terlihat di kartunya), tulis prompt, lalu klik Buat Video. ARKXVids 2.0 Premium tidak ada di daftar ini — pakai kartu jalur Premium di langkah 1.'}
+                  ? premiumModel === 'minimax'
+                    ? 'Satu kotak prompt saja untuk MiniMax H3 Premium — inilah yang dikirim saat Generate. Atur rasio dan durasi/resolusi di Pengaturan tambahan, lalu periksa ringkasan biaya di bawah (flat Rp300).'
+                    : 'Satu kotak prompt saja untuk ARKXVids — inilah yang dikirim saat Generate. Sebut lampiran dengan @Image1 / @Video1 sesuai nomornya, lalu periksa ringkasan biaya di langkah 6 di bawah.'
+                  : 'Pilih cara buat video, ketuk kartu model yang kamu mau (harga terlihat di kartunya), tulis prompt, lalu klik Buat Video. ARKXVids 2.0 dan MiniMax H3 Premium tidak ada di daftar ini — pakai kartu jalur Premium di langkah 1.'}
               >
                 {!isPremiumJalur && (
                 <ModelPicker
@@ -10360,9 +10421,10 @@ export default function ImageToVideoPage() {
                   selectedValue={model}
                   onSelect={handleSelectModel}
                   models={(provider === 'nexabot'
-                    // Jalur biasa: entri ARKXVids (nexavids_*) dikeluarkan
-                    // seluruhnya — rumahnya hanya di jalur Premium.
-                    ? models.filter((m) => !String(m.apiModel || '').startsWith('nexavids_'))
+                    // Jalur biasa: entri ARKXVids (nexavids_*) dan MiniMax H3
+                    // (minimax-h3_*) dikeluarkan seluruhnya — rumahnya hanya
+                    // di jalur Premium, MiniMax di bawah ARKXVids.
+                    ? models.filter((m) => !String(m.apiModel || '').startsWith('nexavids_') && !String(m.apiModel || '').startsWith('minimax-h3_'))
                     : models
                   ).map((m) => ({
                     value: m.value,

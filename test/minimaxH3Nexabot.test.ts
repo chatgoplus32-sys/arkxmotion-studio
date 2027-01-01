@@ -82,18 +82,22 @@ test('MiniMax H3 akses premium: saldo 0,3 cukup untuk biaya 0,3, tidak untuk 1,5
   assert.equal(parsePremiumAccess(data).state, 'tidak-aktif')
 })
 
-test('MiniMax H3 terjangkau dari panel Omni: kartu di langkah Pilih Model AI', () => {
-  // Regresi live 1 Jan 2027: model default Nxbot = Omni, panel khusus
-  // Omni hanya menampilkan Omni Flash 1.2 + Omni Lama dan picker umum
-  // disembunyikan selama Omni aktif — MiniMax di katalog tidak pernah
-  // terjangkau. Kartu MiniMax harus ada di langkah 3 panel Omni dan
-  // memilihnya harus pindah ke value katalog MiniMax i2v.
+test('MiniMax H3 di grup premium di bawah ARKXVids, bukan panel Omni', () => {
+  // Keputusan user 1 Jan 2027: tempat MiniMax barengan saat pilih premium
+  // di bawah ARKXVids, jangan di panel Omni. Panel Omni kembali 2 kartu
+  // (Omni Flash 1.2 + Omni Lama) dan picker jalur biasa tidak berisi
+  // MiniMax — rumahnya hanya grup premium.
   const page = readFileSync(new URL('../src/pages/ImageToVideo.tsx', import.meta.url), 'utf8')
+  const premiumSection = page.slice(page.indexOf('◆ 1 · Pilih Model Premium'), page.indexOf('id="minimax-h3-premium"'))
+  const idxArkxvids = premiumSection.indexOf("nama: 'ARKXVids 2.0'")
+  const idxMiniMax = premiumSection.indexOf("nama: 'MiniMax H3 Premium'")
+  assert.ok(idxArkxvids >= 0 && idxMiniMax > idxArkxvids, 'kartu MiniMax di bawah ARKXVids di grup premium')
+  assert.ok(premiumSection.includes('Rp300'), 'harga Rp300 tampil di kartu premium')
+  assert.ok(page.includes("premiumModel === 'minimax'"), 'panel mode MiniMax hidup di jalur premium')
+  assert.ok(page.includes("setModel('nb:minimaxh3_i2v')") || page.includes("'nb:minimaxh3_i2v'"), 'handler pindah ke model MiniMax i2v')
   const omniSection = page.slice(page.indexOf('id="omni-nxbot"'), page.indexOf('4 · Pilih mau buat apa'))
-  assert.ok(omniSection.includes('MiniMax H3 Premium'), 'kartu MiniMax tampil di langkah Pilih Model AI')
-  assert.ok(omniSection.includes('Rp300'), 'harga Rp300 tampil di kartu')
-  assert.ok(omniSection.includes('onClick={pilihMiniMaxH3}'), 'kartu memilih MiniMax')
-  assert.ok(page.includes("setModel('nb:minimaxh3_i2v')"), 'handler pindah ke model MiniMax i2v')
+  assert.ok(!omniSection.includes('MiniMax H3 Premium'), 'panel Omni tidak lagi berisi MiniMax')
+  assert.ok(page.includes("startsWith('minimax-h3_')"), 'picker jalur biasa mengeluarkan MiniMax')
   // Tanpa gate role: kartu tidak dibungkus syarat admin.
-  assert.ok(!/role === 'admin'[^}]*pilihMiniMaxH3/.test(page), 'admin+member sama')
+  assert.ok(!/role === 'admin'[^}]*minimax/.test(page), 'admin+member sama')
 })
