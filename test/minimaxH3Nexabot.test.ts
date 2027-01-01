@@ -3,6 +3,7 @@
 // Member ditagih Rp300 saldo Nxbot (unit lot 0), tidak gratis paket.
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import {
   NEXABOT_MODEL_PRICES,
   isPremiumCreditModelName,
@@ -79,4 +80,20 @@ test('MiniMax H3 akses premium: saldo 0,3 cukup untuk biaya 0,3, tidak untuk 1,5
   const data = { ok: true, access: { premiumBalance: 0.3, premiumActive: true } }
   assert.equal(parsePremiumAccess(data, { biaya: 0.3 }).state, 'aktif')
   assert.equal(parsePremiumAccess(data).state, 'tidak-aktif')
+})
+
+test('MiniMax H3 terjangkau dari panel Omni: kartu di langkah Pilih Model AI', () => {
+  // Regresi live 1 Jan 2027: model default Nxbot = Omni, panel khusus
+  // Omni hanya menampilkan Omni Flash 1.2 + Omni Lama dan picker umum
+  // disembunyikan selama Omni aktif — MiniMax di katalog tidak pernah
+  // terjangkau. Kartu MiniMax harus ada di langkah 3 panel Omni dan
+  // memilihnya harus pindah ke value katalog MiniMax i2v.
+  const page = readFileSync(new URL('../src/pages/ImageToVideo.tsx', import.meta.url), 'utf8')
+  const omniSection = page.slice(page.indexOf('id="omni-nxbot"'), page.indexOf('4 · Pilih mau buat apa'))
+  assert.ok(omniSection.includes('MiniMax H3 Premium'), 'kartu MiniMax tampil di langkah Pilih Model AI')
+  assert.ok(omniSection.includes('Rp300'), 'harga Rp300 tampil di kartu')
+  assert.ok(omniSection.includes('onClick={pilihMiniMaxH3}'), 'kartu memilih MiniMax')
+  assert.ok(page.includes("setModel('nb:minimaxh3_i2v')"), 'handler pindah ke model MiniMax i2v')
+  // Tanpa gate role: kartu tidak dibungkus syarat admin.
+  assert.ok(!/role === 'admin'[^}]*pilihMiniMaxH3/.test(page), 'admin+member sama')
 })
