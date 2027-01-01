@@ -68,6 +68,7 @@ import {
   mullerUxRatioHint, mullerUxRatioLabel, mullerUxValidate, type MullerFilterId,
 } from '@/lib/mullerUx'
 import { useCreatepulsePricing, cpModelPrice } from '@/lib/createpulsePricing'
+import { CREATEPULSE_ENABLED } from '@/lib/featureFlags'
 import { isServerKey, SERVER_KEY } from '@/lib/providerServerKey'
 import { useProviderPricing, overrideFor, isUniverseAiComboDisabledClient, universeAiEffectivePrice } from '@/lib/effectivePricing'
 import { formatRp } from '@/lib/payment'
@@ -118,11 +119,12 @@ import {
 // voice resmi ARKX Nxbot (GET /api/v1/modes → voices).
 const NEXABOT_DEFAULT_VOICE = 'Achernar'
 
-// Provider yang tampil di halaman Image to Video. CreatePulse Muse 2.0
-// sementara KHUSUS ADMIN — member tidak melihat kartunya sama sekali.
+// Provider yang tampil di halaman Image to Video. CreatePulse DITUTUP
+// sementara (CREATEPULSE_ENABLED=false, 1 Jan 2027) — kartunya hilang
+// untuk admin+member. Bila dibuka lagi, Muse 2.0 khusus admin saja.
 const I2V_PROVIDER_IDS: ProviderId[] = ['nexabot', 'seavi', 'posbot', 'dirghi', 'universeai', 'muller']
 const i2vProviderIds = (role?: string): ProviderId[] =>
-  role === 'admin' ? [...I2V_PROVIDER_IDS, 'createpulse'] : I2V_PROVIDER_IDS
+  CREATEPULSE_ENABLED && role === 'admin' ? [...I2V_PROVIDER_IDS, 'createpulse'] : I2V_PROVIDER_IDS
 
 // Bahasa sehari-hari untuk pemilih provider — hindari istilah model/keys mentah.
 const I2V_PROVIDER_HINTS: Partial<Record<ProviderId, { tagline: string; recommended?: boolean }>> = {

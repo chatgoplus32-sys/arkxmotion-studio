@@ -9,6 +9,9 @@ import { validateCreatepulseSubmitParams } from '../../shared/relayParamBinding.
 // bisa berbeda perilaku (dulu keduanya membaca body dengan json().catch(() =>
 // ({})), sehingga 502 gateway createpulse.online selalu jadi "unknown").
 const CP_API = 'https://createpulse.online/api'
+// Cermin CREATEPULSE_ENABLED di server/lib/featureFlags.ts +
+// src/lib/featureFlags.ts — ditutup sementara 1 Jan 2027.
+const CREATEPULSE_ENABLED = false
 const ADMIN_CP_KEY = process.env.CREATEPULSE_API_KEY || ''
 
 const FETCH_TIMEOUT_MS = 30000
@@ -35,10 +38,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       role = String((jwt.verify(auth.slice(7), secret) as any)?.role || '')
     }
   } catch { role = '' }
+  const action = (req.query.action || req.body?.action || 'generate') as string
+  if (!CREATEPULSE_ENABLED && action === 'generate') {
+    return res.status(503).json({ error: 'Provider CreatePulse sedang ditutup sementara.', code: 'CREATEPULSE_DISABLED' })
+  }
   if (role !== 'admin') return res.status(403).json({ error: 'CreatePulse Muse 2.0 sementara khusus admin.' })
 
   const apiKey = req.headers['x-api-key'] || ADMIN_CP_KEY
-  const action = (req.query.action || req.body?.action || 'generate') as string
 
   try {
     if (action === 'generate' && req.method === 'POST') {

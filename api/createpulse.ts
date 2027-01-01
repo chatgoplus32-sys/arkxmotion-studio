@@ -3,6 +3,10 @@ import jwt from 'jsonwebtoken'
 import { neon } from '@neondatabase/serverless'
 import { CREATEPULSE_MIN_TOPUP, getCreatepulseCharge } from '../shared/pricing.js'
 
+// Cermin CREATEPULSE_ENABLED di server/lib/featureFlags.ts +
+// src/lib/featureFlags.ts — ditutup sementara 1 Jan 2027.
+const CREATEPULSE_ENABLED = false
+
 function getSql() {
   const url = process.env.DATABASE_URL
   if (!url) throw new Error('DATABASE_URL is not set')
@@ -69,6 +73,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     // POST deduct
     if (sub === 'deduct' || url.includes('/deduct')) {
+      if (!CREATEPULSE_ENABLED) return res.status(503).json({ error: 'Provider CreatePulse sedang ditutup sementara.', code: 'CREATEPULSE_DISABLED' })
       if (user.role !== 'admin') return res.status(403).json({ error: 'CreatePulse Muse 2.0 sementara khusus admin.' })
       const { model, batch_id, duration } = req.body || {}
       if (model !== 'muse-2.0' || ![10, 20, 30].includes(Number(duration ?? 10))) {

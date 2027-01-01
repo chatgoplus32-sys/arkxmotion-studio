@@ -8,6 +8,7 @@ import { canClientRefund } from '../lib/refundGuard.js'
 import { createVelianpayPayment } from '../lib/velianpay.js'
 import { catatReservasiPromo, promoResponse, siapkanPromoTopup } from '../lib/promoTopup.js'
 import { walletUserIdFor } from '../lib/effectiveWallet.js'
+import { CREATEPULSE_ENABLED } from '../lib/featureFlags.js'
 
 const router = Router()
 
@@ -92,6 +93,11 @@ router.post('/deduct', authenticateToken, (req: AuthRequest, res: Response) => {
     if (!userId) return res.status(401).json({ error: 'Unauthorized' })
     const walletUserId = walletUserIdFor(userId)
 
+    // CreatePulse ditutup sementara: tidak ada potong saldo untuk generate
+    // baru. Saldo/top-up/refund lama tidak disentuh.
+    if (!CREATEPULSE_ENABLED) {
+      return res.status(503).json({ error: 'Provider CreatePulse sedang ditutup sementara.', code: 'CREATEPULSE_DISABLED' })
+    }
     // Sementara CreatePulse Muse 2.0 khusus admin — member ditolak.
     if (req.user?.role !== 'admin') {
       return res.status(403).json({ error: 'CreatePulse Muse 2.0 sementara khusus admin.' })
