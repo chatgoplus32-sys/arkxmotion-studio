@@ -19,7 +19,7 @@ import { getGalleri5AuthHeaders, submitGalleri5MotionControl, pollGalleri5Motion
 import { getMagnificApiKey, submitMagnificMotion, pollMagnificMotion, type MagnificMotionModel } from '@/lib/magnific'
 import { EMIX_KIE_MODELS, EMIX_KIE_CONSISTENCY_PROMPT, emixKieRequiredCredits, submitEmixKieTask, pollEmixKieTask, uploadFileToKie } from '@/lib/emixKie'
 import { patchMp4DurationTo3s } from '@/lib/motionMvhd'
-import { getSeaviSpec, generateWithSeavi, buildSeaviPayload } from '@/lib/seavi'
+import { getSeaviSpec, generateWithSeavi, buildSeaviPayload, validateSeaviReferenceVideoDuration } from '@/lib/seavi'
 import { fetchSeaviWallet, chargeSeaviWallet, refundSeaviWallet } from '@/lib/seaviWallet'
 import { getPosbotSpec, generateWithPosbot, buildPosbotPayload, formatPosbotRupiah } from '@/lib/posbot'
 import { useProviderPricing, overrideFor, isUniverseAiComboDisabledClient, universeAiEffectivePrice } from '@/lib/effectivePricing'
@@ -1428,6 +1428,15 @@ export default function MotionPage() {
       if (provider === 'seavi') {
         const spec = getSeaviSpec(modelKey.replace(/^sv:/, ''))
         if (!spec) throw new Error('Model ARKX SV labs tidak dikenal')
+
+        // Batas durasi video referensi per model (S19 maks 15 dtk, S10 maks
+        // 30 dtk) dicek SEBELUM upload & potong token — berlaku admin dan
+        // member sama. Melewati batas = gagal generik di upstream.
+        for (const slot of filledSlots) {
+          if (slot.video) {
+            validateSeaviReferenceVideoDuration(spec, await getVideoDurationFromFile(slot.video).catch(() => 0))
+          }
+        }
 
         // Upload semua slot sekali — rotasi kunci tidak perlu mengulang upload.
         const prepared: Array<{ slot: Slot; n: number; imageUrl: string; videoUrl: string }> = []

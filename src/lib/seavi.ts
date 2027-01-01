@@ -51,12 +51,16 @@ export interface SeaviModelSpec {
   videoOptional?: boolean
   audio?: boolean
   durations?: number[]
+  /** Motion Control: batas durasi video referensi upstream
+   *  (`max_reference_video_duration` di GET /v1/models, dicek 1 Jan 2027:
+   *  S19 = 15 dtk, S10 = 30 dtk). Divalidasi sebelum upload/potong token. */
+  maxReferenceVideoDuration?: number
   aspects?: string[] // kosong = parameter aspect_ratio tidak ada di model ini
   promptMax?: number
   promptRequired?: boolean
 }
 
-const mc = (id: string, label: string, tokens: number, promptMax: number): SeaviModelSpec => ({
+const mc = (id: string, label: string, tokens: number, promptMax: number, maxReferenceVideoDuration: number): SeaviModelSpec => ({
   id,
   label,
   category: 'motion_control',
@@ -68,6 +72,7 @@ const mc = (id: string, label: string, tokens: number, promptMax: number): Seavi
   videoMode: 'single',
   videoMax: 1,
   durations: [],
+  maxReferenceVideoDuration,
   aspects: [], // MC: tanpa aspect_ratio
   promptMax,
   promptRequired: false,
@@ -91,9 +96,9 @@ const i2v = (id: string, label: string, tokens: number, durations: number[], asp
 
 export const SEAVI_MODELS: Record<string, SeaviModelSpec> = {
   // ── Motion Control (gambar + video referensi) ──
-  motion_control_v3_server10_30dtk: mc('motion_control_v3_server10_30dtk', 'Motion Control V3 · Server 10 (30 dtk)', 2, 0),
+  motion_control_v3_server10_30dtk: mc('motion_control_v3_server10_30dtk', 'Motion Control V3 · Server 10 (30 dtk)', 2, 0, 30),
   // Server 23 MC tidak ada lagi di /v1/models 22 Nov; yang ada versi Server 19.
-  motion_control_v3_server19_15dtk: mc('motion_control_v3_server19_15dtk', 'Motion Control V3 · Server 19 (15 dtk)', 1, 0),
+  motion_control_v3_server19_15dtk: mc('motion_control_v3_server19_15dtk', 'Motion Control V3 · Server 19 (15 dtk)', 1, 0, 15),
 
   // ── Video generation: image to video ──
   kling3_server10: i2v('kling3_server10', 'Kling 3 · Server 10', 1, [6, 10], ['9:16', '16:9']),
@@ -435,6 +440,26 @@ export function seaviDurationOptions(spec: SeaviModelSpec): Array<{ value: strin
     duration: d,
     cr: spec.tokens,
   }))
+}
+
+/**
+ * Video referensi Motion Control yang melewati batas model akan gagal di
+ * upstream (GENERATION_FAILED generik) sesudah token terpotong — tolak di
+ * sini, sebelum upload & potong token, dengan pesan yang bisa ditindak.
+ * Toleransi 0,5 dtk untuk pembulatan metadata kontainer. Durasi tak
+ * terbaca (0/NaN) tidak ditolak: upstream yang memutuskan.
+ */
+export function validateSeaviReferenceVideoDuration(spec: SeaviModelSpec, durationSec: number): void {
+  const maks = spec.maxReferenceVideoDuration
+  if (!maks || !Number.isFinite(durationSec) || durationSec <= 0) return
+  if (durationSec > maks + 0.5) {
+    throw new Error(
+      `Video referensi ${Math.round(durationSec)} detik melewati batas ${spec.label} (maks ${maks} detik). ` +
+      (maks < 30
+        ? 'Potong videonya, atau pilih Motion Control V3 · Server 10 (30 dtk). Token belum dipotong.'
+        : 'Potong videonya dulu. Token belum dipotong.'),
+    )
+  }
 }
 
 export interface SeaviPayloadInput {

@@ -297,11 +297,16 @@ export function noteChargeTicketJob(provider: ServerKeyProvider, usageId: number
  * Job yang tercatat di tiket ini sudah gagal final (dikonfirmasi status
  * upstream) → kembalikan saldo sekarang, jangan menunggu sweeper.
  * Idempoten: baris usage hanya bisa `used` sekali.
+ *
+ * Hanya tiket 1-job: tiket multi-job hanya menyimpan `last_job_id`
+ * terakhir, jadi refund penuh bisa mengembalikan job lain yang sukses
+ * (aturan yang sama dengan sweeper). Multi-job tetap jalur manual/admin.
  */
 export function refundChargeTicketForJob(provider: ServerKeyProvider, jobId: string): AutoRefundHasil {
   const spec = PROVIDER_SPECS[provider]
   const row = db
-    .prepare('SELECT usage_id FROM provider_charge_ticket WHERE provider = ? AND last_job_id = ? ORDER BY updated_at DESC LIMIT 1')
-    .get(provider, jobId) as { usage_id: number } | undefined
-  return autoRefundUsage(spec.usageTable, spec.balanceTable, row?.usage_id)
+    .prepare('SELECT usage_id, max_jobs FROM provider_charge_ticket WHERE provider = ? AND last_job_id = ? ORDER BY updated_at DESC LIMIT 1')
+    .get(provider, jobId) as { usage_id: number; max_jobs: number } | undefined
+  if (!row || row.max_jobs !== 1) return { refunded: 0, amount: 0 }
+  return autoRefundUsage(spec.usageTable, spec.balanceTable, row.usage_id)
 }

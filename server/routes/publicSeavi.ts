@@ -1,7 +1,7 @@
 import { describeFetchError, fetchWithProviderRetry } from '../lib/fetchTimeout.js'
 import { Router, Request, Response } from 'express'
 import { decideCredential, isConsumingRequest, jobIdFromRelayBody, relayUpstreamUrl, settleTicket, statusJobIdFromSubpath } from '../lib/providerRelay.js'
-import { canAccessProviderJob, pesanJobTidakDitemukan, recordProviderJobOwner } from '../lib/providerChargeTicket.js'
+import { canAccessProviderJob, pesanJobTidakDitemukan, recordProviderJobOwner, refundChargeTicketForJob } from '../lib/providerChargeTicket.js'
 import { validateSeaviSubmitParams } from '../../shared/relayParamBinding.js'
 import { normalizeSeaviUpstreamResponse } from '../../shared/seaviUpstreamError.js'
 import { userIdFromToken } from '../lib/appToken.js'
@@ -47,8 +47,9 @@ router.all('/', async (req: Request, res: Response) => {
   // Kunci member sendiri tidak diikat (upstream menegakkan kepemilikan akun).
   const appHeader = req.headers['x-app-token']
   const appUserId = userIdFromToken(Array.isArray(appHeader) ? appHeader[0] : appHeader)
+  const statusJobId = statusJobIdFromSubpath('seavi', subpath)
   if (keputusan.kind === 'server') {
-    const jobId = statusJobIdFromSubpath('seavi', subpath)
+    const jobId = statusJobId
     if (jobId && !canAccessProviderJob('seavi', jobId, appUserId, !!appUserId && isAdminUser(appUserId))) {
       return res.status(404).json({ ok: false, error: pesanJobTidakDitemukan('Job ARKX SV labs') })
     }
@@ -74,6 +75,24 @@ router.all('/', async (req: Request, res: Response) => {
     if (keputusan.kind === 'server') settleTicket('seavi', keputusan.usageId, r.status, text)
     if (keputusan.kind === 'server' && consuming && r.status >= 200 && r.status < 300) {
       recordProviderJobOwner('seavi', jobIdFromRelayBody(text), appUserId, keputusan.usageId)
+    }
+    // Job kunci server yang dipoll dan ternyata GAGAL final di upstream
+    // (mis. GENERATION_FAILED): kembalikan token member SEKARANG, jangan
+    // menunggu sweeper 2 jam+ dan jangan mengandalkan /refund klien (gate
+    // P0-10 memang menolak refund klien untuk job yang sudah dibuat).
+    // Idempoten — poll berikutnya / sweeper / /refund klien jadi no-op.
+    // Admin tidak punya usage (tidak dipotong), jadi ini no-op untuknya;
+    // jalur yang sama berlaku untuk semua role. Pola sama dengan relay Kie.
+    if (kunciServer && statusJobId && r.status >= 200 && r.status < 300) {
+      try {
+        const statusUpstream = String(JSON.parse(text)?.status || '').toLowerCase()
+        if (statusUpstream === 'failed' || statusUpstream === 'cancelled') {
+          const hasil = refundChargeTicketForJob('seavi', statusJobId)
+          if (hasil.refunded) {
+            console.warn(`[seavi-proxy] job ${statusJobId} gagal di upstream — token dikembalikan otomatis: ${hasil.amount}`)
+          }
+        }
+      } catch { /* body bukan JSON: bukan bukti gagal final, jangan refund */ }
     }
 
     if (kunciServer && (r.status === 401 || r.status === 403)) {

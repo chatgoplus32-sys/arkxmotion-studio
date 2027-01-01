@@ -155,7 +155,22 @@ router.post('/refund', authenticateToken, (req: AuthRequest, res: Response) => {
       ).get(walletUserId, model) as { id: number; cost: number } | undefined
     }
 
-    if (!usage) return res.status(404).json({ error: 'Usage not found' })
+    if (!usage) {
+      // Sudah direfund server (relay melihat status job gagal final, atau
+      // sweeper) → bukan error: kembalikan saldo terkini supaya UI bisa
+      // menampilkan token yang sudah kembali, bukan saldo basi. Idempoten,
+      // tidak mengkredit dua kali.
+      if (batch_id) {
+        const sudah = db.prepare(
+          "SELECT id FROM seavi_usage WHERE user_id = ? AND batch_id = ? AND status = 'refunded'"
+        ).get(walletUserId, batch_id) as { id: number } | undefined
+        if (sudah) {
+          const updated = db.prepare('SELECT balance FROM seavi_balance WHERE user_id = ?').get(walletUserId) as { balance: number } | undefined
+          return res.json({ balance: updated?.balance ?? 0, tokens: updated?.balance ?? 0, refunded: 0, already_refunded: true })
+        }
+      }
+      return res.status(404).json({ error: 'Usage not found' })
+    }
 
     // P0-10: tolak refund klien bila job sudah dibuat upstream (bukti tiket
     // relay). Refund tetap boleh untuk job yang tidak pernah dibuat / gagal

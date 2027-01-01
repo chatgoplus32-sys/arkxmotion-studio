@@ -251,7 +251,11 @@ test('HTTP seavi: refund ganda → hanya satu yang mengkredit', async () => {
   const r1 = await api('POST', '/api/seavi/refund', { token: userToken, body: refundBody('seavi', usage) })
   const r2 = await api('POST', '/api/seavi/refund', { token: userToken, body: refundBody('seavi', usage) })
   assert.equal(r1.status, 200)
-  assert.equal(r2.status, 404, `refund kedua harus 404, dapat ${r2.status}`)
+  // Refund kedua idempoten (200 already_refunded + saldo terkini) sejak
+  // relay me-refund job gagal final dari sisi server — UI harus bisa
+  // menampilkan token yang sudah kembali. Yang dikunci: tidak dobel kredit.
+  assert.equal(r2.status, 200, `refund kedua harus 200 idempoten, dapat ${r2.status}`)
+  assert.equal(r2.body.already_refunded, true)
   assert.equal(getBalance('seavi'), 1150, 'saldo hanya boleh dikredit sekali')
 })
 
