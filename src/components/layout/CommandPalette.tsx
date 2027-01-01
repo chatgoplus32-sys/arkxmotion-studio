@@ -12,7 +12,7 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import { trackCmdUse, topFrequent } from '@/lib/cmdUsage'
-import { AFFILIATE_AUTOMATION_ENABLED, AFFILIATE_V2_ENABLED, ANIMATION_GENERATOR_ENABLED, CLONE_VOICE_ENABLED } from '@/lib/featureFlags'
+import { AFFILIATE_AUTOMATION_ENABLED, ANIMATION_GENERATOR_ENABLED, CLONE_VOICE_ENABLED } from '@/lib/featureFlags'
 
 interface CmdItem {
   id: string
@@ -69,9 +69,6 @@ const COMMANDS: CmdItem[] = [
   { id: 'dracin', label: 'Drama Cina', keywords: ['dracin','drama cina','cina','drama'], route: '/generate/dracin', icon: Drama, group: 'Generate', proOnly: true },
   ...(AFFILIATE_AUTOMATION_ENABLED
     ? [{ id: 'affiliate-automation', label: 'ARKX Affiliate Automation', keywords: ['affiliate','produk','campaign','shopee','tokopedia','tiktok','video promosi'], route: '/generate/affiliate-automation', icon: Megaphone, group: 'Generate', proOnly: true }]
-    : []),
-  ...(AFFILIATE_V2_ENABLED
-    ? [{ id: 'affiliate-v2', label: 'Video Produk Massal V2', keywords: ['affiliate v2','produk massal','tiktok shop','shopee','keranjang kuning','keranjang oranye'], route: '/generate/affiliate-v2', icon: Megaphone, group: 'Generate', proOnly: true }]
     : []),
   { id: 'sml-studio', label: 'ARKX SML', keywords: ['sml','wan','seedance','foto','video','audio','referensi'], route: '/generate/sml', icon: Clapperboard, group: 'Generate' },
   { id: 'lip-sync', label: 'Lip Sync (ARKX Muller)', keywords: ['lipsync','lip sync','bibir','bicara','audio','muller','wajah'], route: '/generate/lip-sync', icon: Clapperboard, group: 'Generate' },

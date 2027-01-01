@@ -3,7 +3,7 @@
  * pencarian menu, dan shortcut dashboard agar label tidak drift.
  * Label Bahasa Indonesia awam; rute tidak berubah.
  */
-import { AFFILIATE_AUTOMATION_ENABLED, AFFILIATE_V2_ENABLED, ANIMATION_GENERATOR_ENABLED, CLONE_VOICE_ENABLED } from './featureFlags'
+import { AFFILIATE_AUTOMATION_ENABLED, ANIMATION_GENERATOR_ENABLED, CLONE_VOICE_ENABLED } from './featureFlags'
 
 export type NavGroupId = 'utama' | 'video' | 'gambar' | 'suara' | 'saldo' | 'lainnya' | 'lanjutan'
 
@@ -63,9 +63,6 @@ export const NAV_ITEMS: NavMenuItem[] = [
     : []),
   ...(AFFILIATE_AUTOMATION_ENABLED
     ? [{ label: 'Video Produk Massal', desc: 'Banyak video produk untuk jualan/afiliasi', href: '/generate/affiliate-automation', icon: 'Megaphone', group: 'video' as NavGroupId, pro: true, keywords: ['affiliate automation', 'produk', 'shopee', 'jualan', 'promosi'] }]
-    : []),
-  ...(AFFILIATE_V2_ENABLED
-    ? [{ label: 'Video Produk Massal V2', desc: 'Banyak video produk TikTok/Shopee dalam tiga langkah', href: '/generate/affiliate-v2', icon: 'Megaphone', group: 'video' as NavGroupId, pro: true, keywords: ['affiliate v2', 'produk massal', 'tiktok shop', 'shopee', 'keranjang kuning', 'keranjang oranye'] }]
     : []),
   { label: 'Tim AI', desc: 'Beberapa AI bekerja bersama untuk kontenmu', href: '/generate/multi-agent', icon: 'Users', group: 'video', pro: true, keywords: ['multi agent', 'multi-agent', 'maam'] },
   { label: 'Konten Otomatis', desc: 'Konten terjadwal, dibuat otomatis', href: '/generate/auto-content', icon: 'LayoutGrid', group: 'video', pro: true, keywords: ['auto content', 'jadwal', 'posting otomatis'] },

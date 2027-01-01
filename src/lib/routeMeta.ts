@@ -67,7 +67,6 @@ const LABELS: Record<string, [string, string, boolean?]> = {
   '/generate/animation-generator': ['Animation Generator', 'Buat Video'],
   '/generate/dracin': ['Drama Cina', 'Buat Video'],
   '/generate/affiliate-automation': ['Video Produk Massal', 'Buat Video'],
-  '/generate/affiliate-v2': ['Video Produk Massal V2', 'Buat Video'],
   '/generate/shorts': ['Video Pendek', 'Buat Video'],
   '/generate/sml': ['ARKX SML', 'Buat'],
   '/generate/lip-sync': ['Foto Bisa Bicara', 'Suara & Musik'],
