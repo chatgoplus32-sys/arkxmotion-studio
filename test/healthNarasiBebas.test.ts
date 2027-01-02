@@ -45,7 +45,8 @@ test('worker animasi: watermark dibersihkan & submit renderer ditolak diulang 3x
   assert.match(worker, /const MAKS_SUBMIT = 3/, 'batas retry submit harus 3 percobaan')
   assert.match(worker, /submitBisaDiulang\(submit\)/, 'penolakan mesin render harus masuk jalur retry')
   assert.match(worker, /ambiguous === true.*return false|ambiguous.*tidak boleh diulang/s, 'submit ambigu tidak boleh diulang (refund jalurnya)')
-  assert.match(worker, /cobaUlang\(3, async \(\) =>/, 'TTS 429/network harus diulang')
+  assert.ok(worker.includes('buatVoiceoverNexabot'), 'voice-over worker harus Natural TTS NexaBot')
+  assert.ok(!worker.includes('mintaGeminiTts'), 'voice-over tidak boleh lagi API Gemini')
 })
 
 test('relay universeai: no-store (anti 304) + notif telegram sekali per task', () => {
@@ -256,9 +257,10 @@ test('gaya sinematik realistis: arahan masuk ke prompt AI dan video_prompt saat 
 test('mode narasi bebas: satu suara natural yang sama untuk semua scene', () => {
   assert.ok(PAGE.includes('id="omni-narasi-voice"'), 'pemilih suara narator tetap tidak ditemukan')
   assert.ok(PAGE.includes('Suara Narator Tetap'), 'label suara narator tetap tidak ditemukan')
-  assert.ok(PAGE.includes('Satu suara natural ini dipakai untuk semua scene'), 'penjelasan konsistensi suara tidak ditemukan')
-  assert.ok(PAGE.includes("fetch('/api/tts'"), 'voice-over tetap tidak memakai endpoint TTS server')
-  assert.ok(PAGE.includes('delivery: omniDelivery'), 'delivery voice-over harus pilihan user')
+  assert.ok(PAGE.includes('Satu suara Natural TTS bawaan NexaBot ini dipakai untuk semua scene'), 'penjelasan konsistensi suara tidak ditemukan')
+  assert.ok(PAGE.includes("fetch('/api/animasi/voice-preview'"), 'preview suara harus endpoint Natural TTS NexaBot')
+  assert.ok(!PAGE.includes("fetch('/api/tts'"), 'UI Animasi tidak boleh memanggil TTS Gemini')
+  assert.ok(PAGE.includes('Natural TTS NexaBot'), 'label voice-over NexaBot tidak ditemukan')
   assert.ok(PAGE.includes("useFixedVoice: pakaiSuaraTetap"), 'batch harus menandai suara tetap ke worker server')
   const worker = readFileSync(path.join(ROOT, 'server/lib/animasiWorker.ts'), 'utf8')
   assert.ok(worker.includes('buatVoiceover(batch.user_id'), 'semua scene harus memakai voice yang dikunci saat batch')

@@ -58,10 +58,11 @@ test('P0 cek saldo total di muka + modal menampilkan total Rp450/600/900', () =>
   assert.ok(PAGE.includes('Total biaya'))
 })
 
-test('P0 TTS worker ikut gerbang kuota harian relay Gemini', () => {
-  assert.ok(WORKER.includes('reserveStudioUsage(userId, TTS_MODEL'))
-  assert.ok(WORKER.includes('pesanBatasStudioAi'))
-  assert.ok(!WORKER.includes('recordStudioUsage'), 'catat-saja tanpa gerbang harus hilang')
+test('P0 voice-over worker = Natural TTS NexaBot, bukan kuota Gemini', () => {
+  // Keputusan user 2027-01-02: VO dari provider NexaBot; script tetap Gemini.
+  assert.ok(WORKER.includes('buatVoiceoverNexabot'))
+  assert.ok(!WORKER.includes('geminiTts'), 'worker tidak boleh mengimpor Gemini TTS')
+  assert.ok(!WORKER.includes('reserveStudioUsage'), 'kuota harian Gemini tidak lagi gerbang VO')
 })
 
 test('P1 musik sekali di gabungan: fade + ducking + normalize=0, gagal unduh dilaporkan', () => {
@@ -98,16 +99,16 @@ test('P1 subtitle sinkron TTS asli + atempo/freeze, kanvas ASS ikut rasio + warn
   assert.ok(WORKER.includes('rencana.durasiSuara'), 'timing subtitle dari durasi TTS asli')
 })
 
-test('P1 batas foto sama 8MB + scene bisa diedit + delivery/gaya subtitle dibuka', () => {
+test('P1 batas foto sama 8MB + scene bisa diedit + gaya subtitle dibuka', () => {
   assert.ok(PAGE.includes('file.size > 8 * 1024 * 1024'))
   assert.ok(PAGE.includes("setAppError('Foto karakter maksimal 8MB.')"))
   assert.ok(WORKER.includes('MAKS_MEDIA_KARAKTER_BYTES = 8 * 1024 * 1024'))
   assert.ok(PAGE.includes('aria-label={`Voiceover scene ${scene.scene}`}'), 'voiceover scene harus bisa diedit')
   assert.ok(PAGE.includes('aria-label={`Prompt video scene ${scene.scene}`}'), 'prompt scene harus bisa diedit')
-  for (const id of ['omni-narasi-delivery', 'omni-sub-style', 'omni-sub-position', 'omni-sub-color']) {
+  for (const id of ['omni-sub-style', 'omni-sub-position', 'omni-sub-color']) {
     assert.ok(PAGE.includes(`id="${id}"`), `pemilih ${id} tidak ada`)
   }
-  assert.ok(PAGE.includes('delivery: omniDelivery'))
+  assert.ok(!PAGE.includes('omni-narasi-delivery'), 'delivery Gemini TTS dihapus (Natural TTS NexaBot tidak menerimanya)')
   assert.ok(PAGE.includes('subStyle: omniSubStyle'))
   assert.ok(PAGE.includes('subPosition: omniSubPosition'))
   assert.ok(PAGE.includes('subColor: omniSubColor'))

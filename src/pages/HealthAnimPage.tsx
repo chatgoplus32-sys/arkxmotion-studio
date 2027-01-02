@@ -147,12 +147,9 @@ const HealthAnimTool = () => {
     setOmniSubtitle(aktif);
     try { localStorage.setItem('arkxHealthNarasiSubtitle', aktif ? '1' : '0'); } catch {}
   };
-  // Gaya pembacaan narator + gaya/posisi/warna subtitle (server sudah
-  // mendukung; dulu terkunci natural/karaoke/bawah/kuning).
-  const [omniDelivery, setOmniDelivery] = useState(() => {
-    try { return localStorage.getItem('arkxHealthNarasiDelivery') || 'natural'; } catch { return 'natural'; }
-  });
-  const pilihOmniDelivery = (v: string) => { setOmniDelivery(v); try { localStorage.setItem('arkxHealthNarasiDelivery', v); } catch {} };
+  // Gaya/posisi/warna subtitle. Gaya pembacaan (delivery) Gemini TTS sudah
+  // tidak ada: voice-over memakai Natural TTS NexaBot yang tidak menerima
+  // delivery, jadi pemilihnya dihapus supaya tidak menjanjikan yang palsu.
   const [omniSubStyle, setOmniSubStyle] = useState(() => {
     try { return localStorage.getItem('arkxHealthNarasiSubStyle') || 'karaoke'; } catch { return 'karaoke'; }
   });
@@ -718,41 +715,31 @@ const HealthAnimTool = () => {
     susunPromptVideoOmni(prompt, potongVoiceoverOmni(voiceover));
 
   /**
-   * Buat voice-over Narasi Bebas dari endpoint TTS server yang sudah ada.
-   * Voice dan delivery selalu sama untuk semua scene; hasilnya di-cache agar
-   * retry scene tidak memanggil TTS lagi untuk teks yang sama.
+   * Contoh suara narator Narasi Bebas dari Natural TTS NexaBot (endpoint
+   * preview Animasi di server, teks contoh tetap di server). Voice-over
+   * scene sesungguhnya dibuat worker server lewat provider yang sama —
+   * bukan API Gemini. Hasil preview di-cache per voice.
    */
-  const buatVoiceoverNarasi = async (teks: string, voice: NarasiVoiceId): Promise<File> => {
-    const bersih = potongVoiceoverOmni(teks);
-    if (!bersih) throw new Error('Teks voiceover scene kosong.');
-    const kunciCache = `${voice}\n${omniDelivery}\n${bersih}`;
-    const tersimpan = narasiVoiceCacheRef.current.get(kunciCache);
+  const buatPreviewVoiceNarasi = async (voice: NarasiVoiceId): Promise<File> => {
+    const tersimpan = narasiVoiceCacheRef.current.get(voice);
     if (tersimpan) return tersimpan;
-
-    const respons = await fetch('/api/tts', {
+    if (!authToken) throw new Error('Login dulu untuk mendengar contoh suara.');
+    const respons = await fetch('/api/animasi/voice-preview', {
       method: 'POST',
-      credentials: 'include',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ text: bersih, voice, delivery: omniDelivery }),
+      headers: { Authorization: `Bearer ${authToken}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ voice }),
     });
     if (!respons.ok) {
       const data = await respons.json().catch(() => null);
-      const kode = String(data?.error || '');
       if (respons.status === 401) throw new Error('Sesi login berakhir. Login ulang lalu coba lagi.');
       if (respons.status === 403) throw new Error('Voice-over tetap hanya tersedia untuk member Pro/admin.');
-      if (respons.status === 429 || kode === 'tts_quota' || kode === 'rate_limited') {
-        throw new Error('Kuota voice-over sedang penuh. Tunggu sebentar lalu ulangi scene yang gagal.');
-      }
-      if (respons.status === 503 || kode === 'tts_not_configured') {
-        throw new Error('Kunci Gemini server untuk voice-over belum diisi admin.');
-      }
-      throw new Error('Voice-over tetap gagal dibuat. Coba lagi sebentar lagi.');
+      if (respons.status === 429) throw new Error('Preview suara terlalu sering. Tunggu sebentar lalu coba lagi.');
+      throw new Error(data?.message || data?.error || 'Preview suara NexaBot Natural TTS gagal dibuat. Coba lagi sebentar lagi.');
     }
-
     const blob = await respons.blob();
-    if (!blob.size) throw new Error('Voice-over tetap kosong.');
+    if (!blob.size) throw new Error('Preview suara NexaBot Natural TTS kosong.');
     const berkas = new File([blob], `narasi-${voice.toLowerCase()}.wav`, { type: blob.type || 'audio/wav' });
-    narasiVoiceCacheRef.current.set(kunciCache, berkas);
+    narasiVoiceCacheRef.current.set(voice, berkas);
     return berkas;
   };
 
@@ -762,10 +749,7 @@ const HealthAnimTool = () => {
     setLoadingPreviewVoice(true);
     setAppError('');
     try {
-      const berkas = await buatVoiceoverNarasi(
-        `Halo, ini contoh suara ${omniNarasiVoice}. Suara ini akan dipakai tetap untuk semua scene narasi kamu.`,
-        omniNarasiVoice,
-      );
+      const berkas = await buatPreviewVoiceNarasi(omniNarasiVoice);
       if (previewVoiceUrlRef.current) URL.revokeObjectURL(previewVoiceUrlRef.current);
       const url = URL.createObjectURL(berkas);
       previewVoiceUrlRef.current = url;
@@ -999,7 +983,6 @@ Aturan:
           model: omniBatchModel,
           useFixedVoice: pakaiSuaraTetap,
           voice: voiceBatch || '',
-          delivery: omniDelivery,
           subtitle: pakaiSuaraTetap && omniSubtitle,
           subStyle: omniSubStyle,
           subPosition: omniSubPosition,
@@ -1804,9 +1787,10 @@ ATURAN MUTLAK:
                   </div>
 
                   <div className="bg-background border border-border rounded-xl px-4 py-3 mb-6 flex flex-wrap gap-x-5 gap-y-2 text-xs text-muted-foreground">
-                    <span><strong className="text-foreground">Model:</strong> <code>ARKX Nxbot · Omni Flash 1.2</code></span>
-                    <span><strong className="text-foreground">API:</strong> Relay ARKX Nxbot (t2v)</span>
-                    <span><strong className="text-foreground">Output:</strong> MP4 · 720p · audio native</span>
+                    <span><strong className="text-foreground">Script:</strong> API Gemini</span>
+                    <span><strong className="text-foreground">Video:</strong> <code>ARKX Nxbot · Omni Flash 1.2</code></span>
+                    <span><strong className="text-foreground">Voice-over:</strong> {omniMode === 'narasi' ? 'Natural TTS NexaBot (suara narator tetap)' : 'suara bawaan Omni NexaBot'}</span>
+                    <span><strong className="text-foreground">Output:</strong> MP4 · 720p</span>
                   </div>
 
                   <>
@@ -1847,7 +1831,7 @@ ATURAN MUTLAK:
                         <span className="shrink-0 text-[11px] font-bold text-muted-foreground/70">{omniNarasi.length}/{MAKS_NARASI_BEBAS} karakter</span>
                       </div>
                       <div className="mt-4">
-                        <label htmlFor="omni-narasi-voice" className="block text-xs font-bold text-muted-foreground mb-2 uppercase tracking-wider">Suara Narator Tetap</label>
+                        <label htmlFor="omni-narasi-voice" className="block text-xs font-bold text-muted-foreground mb-2 uppercase tracking-wider">Suara Narator Tetap · Natural TTS NexaBot</label>
                         <select
                           id="omni-narasi-voice"
                           value={omniNarasiVoice}
@@ -1859,7 +1843,7 @@ ATURAN MUTLAK:
                             <option key={option.id} value={option.id}>{option.label} · natural</option>
                           ))}
                         </select>
-                        <p className="text-[11px] text-muted-foreground/70 mt-1.5 leading-relaxed">Satu suara natural ini dipakai untuk semua scene. Audio bawaan tiap video diganti agar tipe suaranya tidak berubah-ubah.</p>
+                        <p className="text-[11px] text-muted-foreground/70 mt-1.5 leading-relaxed">Satu suara Natural TTS bawaan NexaBot ini dipakai untuk semua scene (sama seperti menu Voice Over). Audio bawaan tiap video diganti agar tipe suaranya tidak berubah-ubah. Script dibuat API Gemini, video dan voice-over dari NexaBot.</p>
                         <div className="mt-3 flex flex-wrap items-center gap-3">
                           <button type="button" onClick={dengarPreviewVoice} disabled={loadingPreviewVoice || loadingOmni || loadingOmniBatch || mergingBatch} className="inline-flex items-center gap-2 rounded-xl border border-primary/30 bg-primary/10 px-4 py-2.5 text-sm font-bold text-primary hover:bg-primary/20 disabled:opacity-50">
                             {loadingPreviewVoice ? <Loader2 className="w-4 h-4 animate-spin" /> : <PlayCircle className="w-4 h-4" />}
@@ -1875,17 +1859,6 @@ ATURAN MUTLAK:
                           </span>
                         </label>
                         <div className="mt-4 grid gap-3 sm:grid-cols-2">
-                          <div>
-                            <label htmlFor="omni-narasi-delivery" className="block text-xs font-bold text-muted-foreground mb-2 uppercase tracking-wider">Gaya Pembacaan</label>
-                            <select id="omni-narasi-delivery" value={omniDelivery} onChange={e => pilihOmniDelivery(e.target.value)} disabled={loadingOmni || loadingOmniBatch || mergingBatch} className="w-full bg-background border border-border rounded-xl px-4 py-3 text-foreground font-bold focus:outline-none focus:ring-4 focus:ring-primary/20 focus:border-primary cursor-pointer">
-                              <option value="natural">Natural</option>
-                              <option value="warm">Hangat</option>
-                              <option value="energetic">Bersemangat</option>
-                              <option value="calm">Tenang</option>
-                              <option value="professional">Profesional</option>
-                              <option value="storytelling">Bercerita</option>
-                            </select>
-                          </div>
                           <div>
                             <label htmlFor="omni-sub-style" className="block text-xs font-bold text-muted-foreground mb-2 uppercase tracking-wider">Gaya Subtitle</label>
                             <select id="omni-sub-style" value={omniSubStyle} onChange={e => pilihOmniSubStyle(e.target.value)} disabled={!omniSubtitle || loadingOmni || loadingOmniBatch || mergingBatch} className="w-full bg-background border border-border rounded-xl px-4 py-3 text-foreground font-bold focus:outline-none focus:ring-4 focus:ring-primary/20 focus:border-primary cursor-pointer disabled:opacity-50">
@@ -2050,7 +2023,7 @@ ATURAN MUTLAK:
                     <div>
                       <h3 className="text-lg font-bold text-foreground flex items-center gap-2"><Check className="w-5 h-5 text-emerald-600" /> {omniScenes.length} scene siap — periksa & edit dulu sebelum buat video</h3>
                       <p className="text-xs text-muted-foreground mt-1">{omniScenesSource === 'narasi' ? 'Prompt video sengaja tanpa suara bawaan model; suara narator tetap ditambahkan otomatis saat video dibuat dari halaman ini.' : 'Copy narasi & prompt, lalu generate videonya di ARKX Studio dengan ARKX Nxbot.'}</p>
-                      <p className="text-xs text-muted-foreground mt-1">Gaya animasi: <strong className="text-foreground">{globalPromptStyle}</strong>{omniScenesSource === 'narasi' && omniTema ? <> · Tema terdeteksi: <strong className="text-foreground">{omniTema}</strong></> : null}{omniScenesSource === 'narasi' ? <> · Suara narator tetap: <strong className="text-foreground">{omniNarasiVoice} · {omniDelivery}</strong></> : null}</p>
+                      <p className="text-xs text-muted-foreground mt-1">Gaya animasi: <strong className="text-foreground">{globalPromptStyle}</strong>{omniScenesSource === 'narasi' && omniTema ? <> · Tema terdeteksi: <strong className="text-foreground">{omniTema}</strong></> : null}{omniScenesSource === 'narasi' ? <> · Suara narator tetap: <strong className="text-foreground">{omniNarasiVoice} · Natural TTS NexaBot</strong></> : null}</p>
                     </div>
                     <CopyButton
                       text={omniScenes.map(s2 => `Scene ${s2.scene} (${s2.role} · 15 detik)\nNarasi: ${s2.voiceover}\nVisual: ${s2.visual}\nVideo Prompt: ${s2.video_prompt}`).join('\n\n---\n\n')}
@@ -2183,10 +2156,10 @@ ATURAN MUTLAK:
                   <section role="dialog" aria-modal="true" aria-labelledby="omni-confirm-title" aria-describedby="omni-confirm-note" className="w-full max-w-lg bg-card border border-border rounded-2xl shadow-2xl p-6 sm:p-8 anim-zoom-in max-h-[90vh] overflow-y-auto">
                     <div className="flex items-start justify-between gap-4 mb-4"><h3 id="omni-confirm-title" className="text-xl font-bold text-foreground">Konfirmasi generasi video</h3><button onClick={() => setOmniConfirmOpen(false)} aria-label="Tutup konfirmasi" className="p-1 rounded-lg text-muted-foreground hover:bg-accent"><X className="w-5 h-5" /></button></div>
                     <p id="omni-confirm-note" className="text-sm text-muted-foreground leading-relaxed mb-5">{omniConfirmMode === 'batch'
-                      ? <>Anda akan membuat <strong>{omniScenes.length} video (1 video per scene, masing-masing {omniBatchModel === 'omni_lama' ? 10 : 15} detik)</strong> lewat ARKX Nxbot, lalu menggabungkannya otomatis jadi <strong>satu video {omniScenes.length * (omniBatchModel === 'omni_lama' ? 10 : 15)} detik</strong> via ffmpeg. Total biaya <strong>Rp{(omniScenes.length * 150).toLocaleString('id-ID')}</strong> ({omniScenes.length} scene × Rp150) dipotong dari <strong>saldo ARKX Nxbot</strong> Anda per scene (gratis bila paket Unlimited / admin) dan dikembalikan otomatis untuk scene yang gagal.{omniScenesSource === 'narasi' ? <> Voice-over memakai <strong>satu suara yang sama ({omniNarasiVoice} · {omniDelivery})</strong> untuk semua scene dan memakai kuota AI harian per scene; tidak ada potongan saldo ARKX Nxbot tambahan untuk suara.</> : null}</>
+                      ? <>Anda akan membuat <strong>{omniScenes.length} video (1 video per scene, masing-masing {omniBatchModel === 'omni_lama' ? 10 : 15} detik)</strong> lewat ARKX Nxbot, lalu menggabungkannya otomatis jadi <strong>satu video {omniScenes.length * (omniBatchModel === 'omni_lama' ? 10 : 15)} detik</strong> via ffmpeg. Total biaya <strong>Rp{(omniScenes.length * 150).toLocaleString('id-ID')}</strong> ({omniScenes.length} scene × Rp150) dipotong dari <strong>saldo ARKX Nxbot</strong> Anda per scene (gratis bila paket Unlimited / admin) dan dikembalikan otomatis untuk scene yang gagal.{omniScenesSource === 'narasi' ? <> Voice-over memakai <strong>satu suara Natural TTS NexaBot yang sama ({omniNarasiVoice})</strong> untuk semua scene, sudah termasuk harga scene — tidak ada potongan saldo tambahan dan tidak memakai kuota Gemini untuk suara. Script dari API Gemini, video dari Omni NexaBot.</> : null}</>
                       : <>Anda akan membuat <strong>satu video 15 detik</strong> lewat ARKX Nxbot. Biaya dipotong dari <strong>saldo ARKX Nxbot</strong> Anda (gratis bila paket Unlimited aktif) dan dikembalikan otomatis bila gagal.</>}
                     </p>
-                    <dl className="bg-background border border-border rounded-xl p-4 space-y-2 text-sm mb-5"><div className="flex justify-between gap-3"><dt className="text-muted-foreground">Model</dt><dd className="font-bold text-foreground text-xs">ARKX Nxbot · {omniConfirmMode === 'batch' && omniBatchModel === 'omni_lama' ? 'Omni Lama 10s' : 'Omni Flash 1.2'}</dd></div><div className="flex justify-between gap-3"><dt className="text-muted-foreground">Output</dt><dd className="font-bold text-foreground">{omniConfirmMode === 'batch' ? `${omniScenes.length} video · ${omniScenes.length * (omniBatchModel === 'omni_lama' ? 10 : 15)} detik (digabung jadi 1)` : '1 video · 15 detik'}</dd></div>{omniConfirmMode === 'batch' ? <div className="flex justify-between gap-3"><dt className="text-muted-foreground">Total biaya</dt><dd className="font-bold text-foreground">Rp{(omniScenes.length * 150).toLocaleString('id-ID')} ({omniScenes.length} × Rp150)</dd></div> : null}<div className="flex justify-between gap-3"><dt className="text-muted-foreground">Format</dt><dd className="font-bold text-foreground">{omniAspectRatio} · 720p</dd></div>{omniConfirmMode === 'batch' && omniScenesSource === 'narasi' ? <div className="flex justify-between gap-3"><dt className="text-muted-foreground">Suara narator</dt><dd className="font-bold text-foreground">{omniNarasiVoice} · {omniDelivery} · tetap</dd></div> : null}</dl>
+                    <dl className="bg-background border border-border rounded-xl p-4 space-y-2 text-sm mb-5"><div className="flex justify-between gap-3"><dt className="text-muted-foreground">Model</dt><dd className="font-bold text-foreground text-xs">ARKX Nxbot · {omniConfirmMode === 'batch' && omniBatchModel === 'omni_lama' ? 'Omni Lama 10s' : 'Omni Flash 1.2'}</dd></div><div className="flex justify-between gap-3"><dt className="text-muted-foreground">Output</dt><dd className="font-bold text-foreground">{omniConfirmMode === 'batch' ? `${omniScenes.length} video · ${omniScenes.length * (omniBatchModel === 'omni_lama' ? 10 : 15)} detik (digabung jadi 1)` : '1 video · 15 detik'}</dd></div>{omniConfirmMode === 'batch' ? <div className="flex justify-between gap-3"><dt className="text-muted-foreground">Total biaya</dt><dd className="font-bold text-foreground">Rp{(omniScenes.length * 150).toLocaleString('id-ID')} ({omniScenes.length} × Rp150)</dd></div> : null}<div className="flex justify-between gap-3"><dt className="text-muted-foreground">Format</dt><dd className="font-bold text-foreground">{omniAspectRatio} · 720p</dd></div>{omniConfirmMode === 'batch' && omniScenesSource === 'narasi' ? <div className="flex justify-between gap-3"><dt className="text-muted-foreground">Suara narator</dt><dd className="font-bold text-foreground">{omniNarasiVoice} · Natural TTS NexaBot · tetap</dd></div> : null}</dl>
                     <p className="text-xs text-muted-foreground leading-relaxed mb-6">Topik dikirim ke ARKX Nxbot memakai kunci server. Tidak ada permintaan sebelum Anda menekan tombol lanjut di bawah, dan submit tidak diulang otomatis setelah job terbentuk.</p>
                     <div className="flex flex-col sm:flex-row gap-3"><button onClick={() => setOmniConfirmOpen(false)} className="px-4 py-3 border border-border rounded-xl text-muted-foreground hover:bg-accent font-bold">Batal</button><button onClick={() => omniConfirmMode === 'batch' ? confirmOmniBatch() : confirmOmniFlash()} className="flex-1 px-4 py-3 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl">{omniConfirmMode === 'batch' ? `Lanjutkan · Buat ${omniScenes.length} Scene` : 'Lanjutkan · Buat 15 Detik'}</button></div>
                   </section>
