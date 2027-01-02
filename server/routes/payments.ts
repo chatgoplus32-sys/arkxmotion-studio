@@ -91,7 +91,9 @@ router.post('/check-now', authenticateToken, requireAdmin, async (_req: AuthRequ
     if (!bpReady && !emailReady) {
       return res.status(400).json({ error: 'Belum ada jalur verifikasi aktif — set PAYGATEME_API_KEY (gateway utama) atau PAYMENT_IMAP_* di .env server' })
     }
-    const velianpay = bpReady ? await pollVelianpayPayments() : null
+    // Tombol admin: lewati jadwal due adaptif, tetapi backoff gateway
+    // (429/5xx) tetap dihormati — hasilnya membawa backoff_until bila jeda.
+    const velianpay = bpReady ? await pollVelianpayPayments({ force: true }) : null
     const email = emailReady ? await checkPaymentEmailOnce() : null
     res.json({ ok: !email?.error, velianpay, email })
   } catch (error) {
@@ -285,9 +287,9 @@ router.post(
       // ditandai expired/failed oleh poller masih bisa ternyata lunas
       // (bayar mepet kedaluwarsa) dan admin harus bisa memverifikasinya.
       const checkout = db.prepare(
-        'SELECT id, order_id, payable_amount, base_amount, status FROM velianpay_payment WHERE ref_table = ? AND ref_id = ? ORDER BY id DESC LIMIT 1',
+        'SELECT id, order_id, payment_id, payable_amount, base_amount, status FROM velianpay_payment WHERE ref_table = ? AND ref_id = ? ORDER BY id DESC LIMIT 1',
       ).get(refTable, refId) as
-        | { id: number; order_id: string; payable_amount: number; base_amount: number; status: string }
+        | { id: number; order_id: string; payment_id: string; payable_amount: number; base_amount: number; status: string }
         | undefined
       if (!checkout) {
         return res.status(404).json({ error: 'Checkout QRIS tidak ditemukan' })
@@ -297,13 +299,18 @@ router.post(
         return res.status(503).json({ error: 'QRIS dinamis sedang tidak tersedia' })
       }
 
-      const d = await velianpayStatus(checkout.order_id)
+      const outcome = await velianpayStatus(checkout.order_id, checkout.payment_id)
+      const d = outcome.kind === 'ok' ? outcome.data : null
       const st = String(d?.status || '').toLowerCase()
       if (!isPaidStatus(d)) {
         return res.status(200).json({
           verified: false,
           status: st || 'unknown',
-          detail: 'Gateway belum melaporkan lunas — coba lagi nanti.',
+          detail: outcome.kind === 'rate_limited'
+            ? 'Gateway sedang rate-limited (429) — coba lagi sesudah jeda polling berakhir.'
+            : outcome.kind === 'error'
+              ? `Gateway tidak bisa ditanyakan (${outcome.message || 'error'}) — coba lagi nanti.`
+              : 'Gateway belum melaporkan lunas — coba lagi nanti.',
         })
       }
 

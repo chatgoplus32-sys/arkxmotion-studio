@@ -5,6 +5,7 @@ import db from '../db.js'
 import { markState, queueMaxWaitMs, type GlobalJob } from './nexabotGlobalQueue.js'
 import { laneKeyForCredential, routeNextJob } from './nexabotMultiSessionRouter.js'
 import { markNexabotJobFinished, touchNexabotJob } from '../../shared/nexabotProxy.js'
+import { ensureLaneRunning, finishLaneByJobId, heartbeatLaneByJobId } from './nexabotLaneClaim.js'
 import { runHealthChecks } from './nexabotSessionHealth.js'
 import { getSession, listSessions, markSessionSuccess, setHealth } from './nexabotSessionManager.js'
 import { lockForJob, recoverStaleLocks, releaseSessionLock, renewSessionLock } from './nexabotSessionLock.js'
@@ -167,6 +168,13 @@ export function recoverOrphanedJobs(now = Date.now()): number {
         : 'Worker berhenti sebelum submit selesai — status upstream belum diketahui' + (refunded ? ' (saldo dikembalikan)' : ''),
     })
     releaseJobLock(row.id)
+    // Job yatim divonis FAILED: bebaskan latch lane DB milik job ini saja.
+    // Boot/recovery TIDAK clear-all — klaim job lain yang masih hidup
+    // harus tetap menahan lane-nya melewati restart.
+    if (row.provider_job_id) {
+      finishLaneByJobId(row.provider_job_id)
+      markNexabotJobFinished(row.provider_job_id)
+    }
     notifyAdmin(
       'Job Nexabot yatim',
       `Job #${row.id} dipulihkan menjadi FAILED setelah worker berhenti.${refunded ? ' Saldo sudah dikembalikan.' : row.charge_usage_id ? ' Periksa tiket saldo sebelum refund manual.' : ''}`,
@@ -381,7 +389,10 @@ async function finalizeCompletedJob(
  */
 function lepasLaneLaluDispatch(jobId: number, providerJobId?: string | null): void {
   releaseJobLock(jobId)
-  if (providerJobId) markNexabotJobFinished(providerJobId)
+  if (providerJobId) {
+    finishLaneByJobId(providerJobId)
+    markNexabotJobFinished(providerJobId)
+  }
   void dispatchTick().catch((e) => console.error('[nexabot-orchestrator] dispatch seketika:', e))
 }
 
@@ -552,8 +563,12 @@ async function doPollInFlightJobs(): Promise<number> {
     const laneKey = laneKeyForCredential(session.authenticationType, session.secret, session.apiKey)
     try {
       const status = await adapter.pollStatus(row.provider_job_id, session.id)
-      // Job masih hidup → lane tetap dipegang (relay lama tidak boleh menyela).
-      if (laneKey) touchNexabotJob(row.provider_job_id)
+      // Job masih hidup → lane tetap dipegang (relay proses api tidak boleh
+      // menyela). Heartbeat DB di-throttle; baris yang hilang (restart /
+      // clear admin) diklaim ulang bila lane bebas.
+      if (laneKey) ensureLaneRunning(laneKey, row.provider_job_id, { ownerKind: 'orchestrator' })
+      else heartbeatLaneByJobId(row.provider_job_id)
+      touchNexabotJob(row.provider_job_id)
       const held = lockForJob(row.id)
       if (held?.lockToken) renewSessionLock(held.sessionId, held.lockToken, NEXABOT_ADAPTER_TIMEOUTS.poll + 60_000)
 

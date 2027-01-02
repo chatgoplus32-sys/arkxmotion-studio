@@ -16,6 +16,7 @@ import assert from 'node:assert/strict'
 import type { AddressInfo } from 'node:net'
 import express from 'express'
 import nexabotRoutes from '../server/routes/nexabot.js'
+import { clearAllLanes } from '../server/lib/nexabotLaneClaim.js'
 import {
   NEXABOT_JOB_LOCK,
   acquireNexabotSubmitSlot,
@@ -276,6 +277,7 @@ beforeEach(() => {
   bersamaan = 0
   puncak = 0
   resetNexabotLaneJobs()
+  clearAllLanes()
   process.env.NEXABOT_SUBMIT_CONCURRENCY = '1'
   process.env.NEXABOT_SUBMIT_QUEUE_MAX_WAIT_MS = '5000'
   process.env.NEXABOT_SUBMIT_RETRY_AFTER_S = '3'
@@ -311,6 +313,7 @@ after(async () => {
     delete process.env[k]
   }
   resetNexabotLaneJobs()
+  clearAllLanes()
   await new Promise((resolve) => server.close(resolve))
   bersihkanTempDb()
 })

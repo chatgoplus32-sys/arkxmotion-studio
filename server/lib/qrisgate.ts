@@ -148,7 +148,24 @@ function safeHttpUrl(raw: unknown): string {
   }
 }
 
-async function qrisgateRequest(path: string, init?: RequestInit): Promise<{ status: number; json: any }> {
+/**
+ * Header `Retry-After` → milidetik tunggu. Bentuk sahnya detik bulat atau
+ * tanggal HTTP; nilai tidak sah/absen → null (pemanggil memakai backoff
+ * eksponensialnya sendiri). Tanggal yang sudah lewat → 0.
+ */
+export function parseRetryAfterMs(header: string | null | undefined, nowMs = Date.now()): number | null {
+  const v = String(header ?? '').trim()
+  if (!v) return null
+  if (/^\d+$/.test(v)) return Number(v) * 1000
+  const t = Date.parse(v)
+  if (Number.isFinite(t)) return Math.max(0, t - nowMs)
+  return null
+}
+
+async function qrisgateRequest(
+  path: string,
+  init?: RequestInit,
+): Promise<{ status: number; json: any; retryAfterMs: number | null }> {
   const res = await fetch(`${baseUrl()}${path}`, {
     ...init,
     headers: {
@@ -161,7 +178,7 @@ async function qrisgateRequest(path: string, init?: RequestInit): Promise<{ stat
   const text = await res.text()
   let json: any = null
   try { json = JSON.parse(text) } catch { json = { raw: text.slice(0, 300) } }
-  return { status: res.status, json }
+  return { status: res.status, json, retryAfterMs: parseRetryAfterMs(res.headers.get('retry-after')) }
 }
 
 /**
@@ -253,22 +270,68 @@ export async function createQrisgatePayment(opts: {
   }
 }
 
+/**
+ * Hasil cek status gateway, terdiskriminasi supaya poller bisa membedakan
+ * "belum lunas" (ok + status pending) dari "gateway menolak/mati":
+ * 429 → `rate_limited` (poller berhenti + backoff menghormati Retry-After),
+ * 5xx/network → `error` transient (beruntun ≥3 → jeda), 4xx lain/konfigurasi
+ * kosong → `error` non-transient. Dulu semuanya null dan poller mengetuk
+ * gateway yang sedang rate-limit tiap 3 detik tanpa jeda.
+ */
+export type GatewayStatusResult =
+  | {
+      kind: 'ok'
+      data: {
+        status: string
+        paid?: boolean
+        paid_at?: string | null
+        pay_amount?: unknown
+        id?: string
+      }
+    }
+  | { kind: 'rate_limited'; httpStatus: 429; retryAfterMs: number | null }
+  | {
+      kind: 'error'
+      httpStatus: number | null
+      retryAfterMs: number | null
+      /** true = 5xx/network, layak dihitung ke streak jeda poller. */
+      transient: boolean
+      message?: string
+    }
+
 /** Status transaksi QRISGate untuk polling (bentuk disamakan velianpayStatus). */
-export async function qrisgateStatus(transactionId: string): Promise<any | null> {
-  if (!qrisgateReady()) return null
+export async function qrisgateStatus(transactionId: string): Promise<GatewayStatusResult> {
+  if (!qrisgateReady()) {
+    return { kind: 'error', httpStatus: null, retryAfterMs: null, transient: false, message: 'QRISGate tidak terkonfigurasi' }
+  }
   try {
-    const { status, json } = await qrisgateRequest(`/api/v1/transactions/${encodeURIComponent(transactionId)}`, { method: 'GET' })
-    if (status !== 200) return null
+    const { status, json, retryAfterMs } = await qrisgateRequest(
+      `/api/v1/transactions/${encodeURIComponent(transactionId)}`,
+      { method: 'GET' },
+    )
+    if (status === 429) return { kind: 'rate_limited', httpStatus: 429, retryAfterMs }
+    if (status !== 200) {
+      return {
+        kind: 'error', httpStatus: status, retryAfterMs,
+        transient: status >= 500, message: `QRISGate HTTP ${status}`,
+      }
+    }
     const d = json?.data || json
     const st = String(d?.status || '').trim().toLowerCase()
     return {
-      status: st === 'paid' ? 'paid' : st,
-      pay_amount: d?.total_amount ?? d?.paid_amount ?? d?.amount,
-      paid_at: st === 'paid' ? (d?.paid_at || new Date().toISOString()) : null,
-      id: d?.transaction_id || transactionId,
+      kind: 'ok',
+      data: {
+        status: st === 'paid' ? 'paid' : st,
+        pay_amount: d?.total_amount ?? d?.paid_amount ?? d?.amount,
+        paid_at: st === 'paid' ? (d?.paid_at || new Date().toISOString()) : null,
+        id: d?.transaction_id || transactionId,
+      },
     }
-  } catch {
-    return null
+  } catch (e: any) {
+    return {
+      kind: 'error', httpStatus: null, retryAfterMs: null, transient: true,
+      message: `QRISGate ${String(e?.message || e).slice(0, 160)}`,
+    }
   }
 }
 

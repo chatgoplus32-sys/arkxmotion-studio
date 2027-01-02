@@ -242,7 +242,9 @@ test('create QRISGate gagal: tercatat per order + alert admin ter-throttle', asy
 test('panel admin: webhook terakhir, poll terakhir, pending tertua, paid_late', async () => {
   seedUser(960006)
   const { refId, row } = await buatCheckout(960006, 90000)
-  db.prepare("UPDATE velianpay_payment SET created_at = datetime('now', '-2 hours') WHERE id = ?").run(row.id)
+  // Umur 2 jam + cek valid terakhir 11 menit lalu: jatuh tempo menurut
+  // jadwal due adaptif (bucket 2–24 jam = tiap 10 menit).
+  db.prepare("UPDATE velianpay_payment SET created_at = datetime('now', '-2 hours'), updated_at = datetime('now', '-11 minutes') WHERE id = ?").run(row.id)
 
   const poll = await pollVelianpayPayments()
   assert.ok(poll.checked >= 1)

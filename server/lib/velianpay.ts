@@ -13,7 +13,9 @@
  *   1. Server POST /v1/payments { reference, amount } ke PayGateMe
  *      → payment id, pay_amount (termasuk kode pembeda), QR/checkout.
  *   2. Baris pengajuan diselaraskan ke pay_amount; QR ditampilkan ke user.
- *   3. Deteksi lunas: polling GET /v1/payments/:id tiap 5 detik (utama),
+ *   3. Deteksi lunas: polling status dengan jadwal due adaptif per umur
+ *      checkout (3 detik saat baru lahir, melambat sampai 60 menit di umur
+ *      1–7 hari, berhenti >7 hari) + backoff saat gateway 429/5xx;
  *      webhook dashboard PayGateMe ke /api/public/velianpay/webhook hanya
  *      memicu poll (payload tidak dipercaya).
  *   4. `pollVelianpayPayments` meng-approve persis sekali (kredit saldo /
@@ -32,7 +34,12 @@
 import db from '../db.js'
 import QRCode from 'qrcode'
 import { approveTopupRef, logPaymentVerify, QRIS_TABLES } from './qrisPayment.js'
-import { createQrisgatePayment, qrisgateReady, qrisgateStatus, QRISGATE_ORDER_PREFIX } from './qrisgate.js'
+import {
+  createQrisgatePayment, qrisgateReady, qrisgateStatus, parseRetryAfterMs,
+  QRISGATE_ORDER_PREFIX, type GatewayStatusResult,
+} from './qrisgate.js'
+
+export type { GatewayStatusResult }
 
 const pgBaseUrl = () => (process.env.PAYGATEME_BASE_URL || 'https://payget.marilang.com').replace(/\/+$/, '')
 const pgApiKey = () => (process.env.PAYGATEME_API_KEY || '').trim()
@@ -119,7 +126,10 @@ export interface VelianpayPayment {
   qris_image: string
 }
 
-async function paygatemeRequest(path: string, init?: RequestInit): Promise<{ status: number; json: any }> {
+async function paygatemeRequest(
+  path: string,
+  init?: RequestInit,
+): Promise<{ status: number; json: any; retryAfterMs: number | null }> {
   const res = await fetch(`${pgBaseUrl()}${path}`, {
     ...init,
     headers: {
@@ -132,7 +142,7 @@ async function paygatemeRequest(path: string, init?: RequestInit): Promise<{ sta
   const text = await res.text()
   let json: any = null
   try { json = JSON.parse(text) } catch { json = { raw: text.slice(0, 300) } }
-  return { status: res.status, json }
+  return { status: res.status, json, retryAfterMs: parseRetryAfterMs(res.headers.get('retry-after')) }
 }
 
 /**
@@ -402,42 +412,71 @@ function alertCheckoutClosed(m: { ref_table: string; ref_id: number; payable_amo
   }
 }
 
-/** Status pembayaran dari API PayGateMe (sumber kebenaran — webhook hanya memicu).
+/** Status pembayaran dari API gateway (sumber kebenaran — webhook hanya memicu).
  *
- * Baris dengan `payment_id` adalah checkout PayGateMe. Baris tanpa
- * payment_id adalah checkout legacy VelianPay yang sudah mati: TIDAK
- * ditanyakan ke gateway mana pun (mengembalikan null) — pembayaran yang
- * telanjur masuk tetap bisa ter-approve lewat pencocok nominal
- * (Android ingest/paste mutasi) atau admin, karena amount_total-nya ada.
+ * Hasil terdiskriminasi ok/rate_limited/error (GatewayStatusResult) supaya
+ * poller bisa backoff saat 429/5xx alih-alih mengetuk terus. `paymentId`
+ * diteruskan pemanggil yang sudah memegang baris checkout (poller) supaya
+ * tidak ada query per baris; tanpa itu payment_id dicari dari order_id.
+ * String kosong eksplisit = baris legacy tanpa payment_id.
+ *
+ * Baris tanpa payment_id adalah checkout legacy VelianPay yang sudah mati:
+ * TIDAK ditanyakan ke gateway mana pun — pembayaran yang telanjur masuk
+ * tetap bisa ter-approve lewat pencocok nominal (Android ingest/paste
+ * mutasi) atau admin, karena amount_total-nya ada.
  */
-export async function velianpayStatus(reference: string): Promise<any | null> {
-  let row: { payment_id: string } | undefined
-  try {
-    row = db.prepare('SELECT payment_id FROM velianpay_payment WHERE order_id = ?').get(reference) as { payment_id: string } | undefined
-  } catch { /* tabel belum ada saat boot awal */ }
+export async function velianpayStatus(reference: string, paymentId?: string): Promise<GatewayStatusResult> {
+  let knownPaymentId = paymentId
+  if (knownPaymentId === undefined) {
+    let row: { payment_id: string } | undefined
+    try {
+      row = db.prepare('SELECT payment_id FROM velianpay_payment WHERE order_id = ?').get(reference) as { payment_id: string } | undefined
+    } catch { /* tabel belum ada saat boot awal */ }
+    // Baris tidak dikenal: reference sendiri dianggap payment id (jalur
+    // force-verify admin lama); baris dikenal tanpa payment_id = legacy.
+    knownPaymentId = row ? String(row.payment_id || '') : reference
+  }
+  const pid = String(knownPaymentId || '').trim()
   // Checkout QRISGate: status dari API QRISGate (bukan PayGateMe).
   if (reference.startsWith(QRISGATE_ORDER_PREFIX)) {
-    return row?.payment_id ? qrisgateStatus(row.payment_id) : null
+    return pid
+      ? qrisgateStatus(pid)
+      : { kind: 'error', httpStatus: null, retryAfterMs: null, transient: false, message: 'checkout QRISGate tanpa payment_id' }
   }
-  if (!paygatemeReady()) return null
-  if (row && !String(row.payment_id || '').trim()) return null
-  const paymentId = String(row?.payment_id || reference)
+  if (!paygatemeReady()) {
+    return { kind: 'error', httpStatus: null, retryAfterMs: null, transient: false, message: 'PayGateMe tidak terkonfigurasi' }
+  }
+  if (!pid) {
+    return { kind: 'error', httpStatus: null, retryAfterMs: null, transient: false, message: 'checkout legacy tanpa payment_id' }
+  }
   try {
-    const { status, json } = await paygatemeRequest(`/v1/payments/${encodeURIComponent(paymentId)}`, { method: 'GET' })
-    if (status !== 200) return null
+    const { status, json, retryAfterMs } = await paygatemeRequest(`/v1/payments/${encodeURIComponent(pid)}`, { method: 'GET' })
+    if (status === 429) return { kind: 'rate_limited', httpStatus: 429, retryAfterMs }
+    if (status !== 200) {
+      return {
+        kind: 'error', httpStatus: status, retryAfterMs,
+        transient: status >= 500, message: `PayGateMe HTTP ${status}`,
+      }
+    }
     const d = json?.data?.payment || json?.data?.transaction || json?.data || json?.payment || json
     const st = String(d?.status || d?.state || d?.payment_status || '').trim().toLowerCase()
     return {
-      status: st,
-      paid: d?.paid === true || d?.is_paid === true || undefined,
-      paid_at: PAID_STATUSES.has(st)
-        ? (d?.paid_at || d?.paidAt || d?.updated_at || new Date().toISOString())
-        : (d?.paid_at || d?.paidAt || null),
-      pay_amount: d?.pay_amount ?? d?.payable_amount ?? d?.final_amount ?? d?.paid_amount ?? d?.amount,
-      id: d?.id || d?.payment_id || paymentId,
+      kind: 'ok',
+      data: {
+        status: st,
+        paid: d?.paid === true || d?.is_paid === true || undefined,
+        paid_at: PAID_STATUSES.has(st)
+          ? (d?.paid_at || d?.paidAt || d?.updated_at || new Date().toISOString())
+          : (d?.paid_at || d?.paidAt || null),
+        pay_amount: d?.pay_amount ?? d?.payable_amount ?? d?.final_amount ?? d?.paid_amount ?? d?.amount,
+        id: d?.id || d?.payment_id || pid,
+      },
     }
-  } catch {
-    return null
+  } catch (e: any) {
+    return {
+      kind: 'error', httpStatus: null, retryAfterMs: null, transient: true,
+      message: `PayGateMe ${String(e?.message || e).slice(0, 160)}`,
+    }
   }
 }
 
@@ -487,7 +526,163 @@ export interface VelianpayPollResult {
   checked: number
   paid: number
   closed: number
+  /** Panggilan gateway gagal siklus ini (429 + error lain). */
+  errors: number
+  /** Siklus ini kena 429 dari gateway. */
+  rate_limited: boolean
+  /** ISO kapan jeda backoff berakhir; null bila tidak sedang backoff. */
+  backoff_until: string | null
 }
+
+const hasilPollKosong = (): VelianpayPollResult => ({
+  checked: 0, paid: 0, closed: 0, errors: 0, rate_limited: false, backoff_until: null,
+})
+
+// ── Jadwal due adaptif per umur checkout ────────────────────────────────────
+// Checkout baru hampir selalu dibayar dalam hitungan menit; mengetuk gateway
+// tiap 3 detik untuk checkout berumur berhari-hari hanya membuang kuota dan
+// mengundang 429. Interval cek (sejak cek valid terakhir, `updated_at`)
+// melambat mengikuti umur checkout; >7 hari berhenti total (jalur manual/
+// pencocok nominal tetap bisa meng-approve). Baris `paid_at` (lunas terbukti,
+// kredit belum selesai) TIDAK ikut jadwal: retry kredit tiap tick tanpa
+// panggilan gateway.
+export function intervalPollMsUntukUmur(ageMs: number): number | null {
+  if (!Number.isFinite(ageMs) || ageMs < 2 * 60_000) return 3_000
+  if (ageMs < 10 * 60_000) return 10_000
+  if (ageMs < 30 * 60_000) return 30_000
+  if (ageMs < 2 * 3_600_000) return 2 * 60_000
+  if (ageMs < 24 * 3_600_000) return 10 * 60_000
+  if (ageMs <= 7 * 24 * 3_600_000) return 60 * 60_000
+  return null
+}
+
+/** Waktu DB SQLite (`YYYY-MM-DD HH:MM:SS`, UTC) / ISO → epoch ms. */
+function parseWaktuDbMs(v: string | null | undefined): number {
+  const s = String(v ?? '').trim()
+  if (!s) return NaN
+  return Date.parse(s.includes('T') ? s : `${s.replace(' ', 'T')}Z`)
+}
+
+/**
+ * Apakah checkout jatuh tempo dicek sekarang. Belum pernah dicek
+ * (`updated_at` <= `created_at`, keadaan baris baru lahir) langsung due —
+ * cek pertama tidak menunggu satu interval. Cermin SQL-nya ada di query
+ * pollVelianpayPayments; keduanya harus berubah bersama.
+ */
+export function pollCheckoutDue(
+  createdAt: string | null | undefined,
+  updatedAt: string | null | undefined,
+  nowMs = Date.now(),
+): boolean {
+  const createdMs = parseWaktuDbMs(createdAt)
+  const updatedMs = parseWaktuDbMs(updatedAt)
+  if (!Number.isFinite(createdMs)) return true
+  const interval = intervalPollMsUntukUmur(nowMs - createdMs)
+  if (interval === null) return false
+  if (!Number.isFinite(updatedMs) || updatedMs <= createdMs) return true
+  return nowMs - updatedMs >= interval
+}
+
+// ── Backoff gateway (429 / 5xx-network beruntun) ────────────────────────────
+// State di memori proses poller: restart membersihkannya, dan itu aman —
+// siklus pertama setelah boot paling banter kena satu 429 lagi lalu backoff
+// terbentuk ulang. Selama backoff, baris gateway dilewati (tidak di-bump,
+// tetap due) tetapi retry kredit `paid_at` tetap jalan tiap tick; poll
+// terarah webhook boleh satu percobaan menembus backoff.
+let gatewayBackoffUntilMs = 0
+let rateLimitStreak = 0
+let transientErrorStreak = 0
+
+export function resetGatewayPollBackoffForTest(): void {
+  gatewayBackoffUntilMs = 0
+  rateLimitStreak = 0
+  transientErrorStreak = 0
+}
+
+function denganJitter(baseMs: number, capMs: number, random: () => number): number {
+  const jitter = Math.floor(random() * Math.min(5_000, baseMs * 0.2))
+  return Math.min(capMs, baseMs + jitter)
+}
+
+/**
+ * Jeda sesudah 429 ke-`streak`: eksponensial 15→30→60→120 detik (lanjut
+ * 240) cap 5 menit + jitter, dan tidak pernah lebih pendek dari
+ * Retry-After gateway (Retry-After di atas cap tetap dihormati).
+ */
+export function backoffRateLimitMs(
+  streak: number,
+  retryAfterMs?: number | null,
+  random: () => number = Math.random,
+): number {
+  const base = 15_000 * 2 ** Math.max(0, streak - 1)
+  return Math.max(retryAfterMs || 0, denganJitter(base, 5 * 60_000, random))
+}
+
+/**
+ * Jeda sesudah error transient (5xx/network) beruntun ≥3: eksponensial
+ * mulai 15 detik pada streak 3, cap 2 menit + jitter, menghormati
+ * Retry-After bila gateway mengirimnya.
+ */
+export function backoffErrorMs(
+  streak: number,
+  retryAfterMs?: number | null,
+  random: () => number = Math.random,
+): number {
+  const base = 15_000 * 2 ** Math.max(0, streak - 3)
+  return Math.max(retryAfterMs || 0, denganJitter(base, 2 * 60_000, random))
+}
+
+interface HasilGatewayTercatat {
+  /** Hentikan sisa panggilan gateway siklus ini. */
+  stopGateway: boolean
+  /** Backoff baru terbentuk/memanjang siklus ini (heartbeat dipaksa tulis). */
+  enteredBackoff: boolean
+}
+
+/**
+ * Catat satu hasil panggilan gateway ke state backoff + hasil siklus.
+ * Sukses (respons valid apa pun statusnya) me-reset streak dan backoff.
+ */
+function catatHasilGateway(
+  result: { errors: number; rate_limited: boolean },
+  outcome: GatewayStatusResult,
+  nowMs = Date.now(),
+): HasilGatewayTercatat {
+  if (outcome.kind === 'ok') {
+    rateLimitStreak = 0
+    transientErrorStreak = 0
+    gatewayBackoffUntilMs = 0
+    return { stopGateway: false, enteredBackoff: false }
+  }
+  result.errors++
+  if (outcome.kind === 'rate_limited') {
+    result.rate_limited = true
+    rateLimitStreak++
+    const sampai = nowMs + backoffRateLimitMs(rateLimitStreak, outcome.retryAfterMs)
+    const entered = sampai > gatewayBackoffUntilMs
+    gatewayBackoffUntilMs = Math.max(gatewayBackoffUntilMs, sampai)
+    console.warn(
+      `[velianpay] gateway rate-limited (429, streak ${rateLimitStreak}) — polling jeda sampai ${new Date(gatewayBackoffUntilMs).toISOString()}`,
+    )
+    return { stopGateway: true, enteredBackoff: entered }
+  }
+  if (outcome.transient) {
+    transientErrorStreak++
+    if (transientErrorStreak >= 3) {
+      const sampai = nowMs + backoffErrorMs(transientErrorStreak, outcome.retryAfterMs)
+      const entered = sampai > gatewayBackoffUntilMs
+      gatewayBackoffUntilMs = Math.max(gatewayBackoffUntilMs, sampai)
+      console.warn(
+        `[velianpay] gateway error transient beruntun ${transientErrorStreak} (${outcome.message || outcome.httpStatus || 'network'}) — polling jeda sampai ${new Date(gatewayBackoffUntilMs).toISOString()}`,
+      )
+      return { stopGateway: true, enteredBackoff: entered }
+    }
+  }
+  return { stopGateway: false, enteredBackoff: false }
+}
+
+const backoffUntilIso = (nowMs = Date.now()): string | null =>
+  gatewayBackoffUntilMs > nowMs ? new Date(gatewayBackoffUntilMs).toISOString() : null
 
 // ── Panel admin: webhook terakhir / poll terakhir / pending tertua ─────────
 // Admin harus bisa menjawab "gateway masih hidup?" tanpa membaca log server:
@@ -498,9 +693,15 @@ export interface VelianpayPollResult {
 const POLL_HEARTBEAT_KEY = 'payment_gateway_poll_last'
 let pollHeartbeatTerakhirMs = 0
 
-/** Catat siklus poll yang benar-benar jalan (maks 1 tulis DB / 30 detik). */
-export function catatPollTerakhir(result: VelianpayPollResult, now = Date.now()): void {
-  if (now - pollHeartbeatTerakhirMs < 30_000) return
+/**
+ * Catat siklus poll yang benar-benar jalan (maks 1 tulis DB / 30 detik).
+ * `force` menembus throttle — dipakai saat siklus masuk backoff, supaya
+ * panel admin langsung menunjukkan jeda/429 dan bukan heartbeat lama yang
+ * terlihat sehat. Isi heartbeat: checked/paid/closed + errors/
+ * rate_limited/backoff_until.
+ */
+export function catatPollTerakhir(result: VelianpayPollResult, now = Date.now(), force = false): void {
+  if (!force && now - pollHeartbeatTerakhirMs < 30_000) return
   pollHeartbeatTerakhirMs = now
   try {
     db.prepare(
@@ -518,6 +719,12 @@ export interface InfoPanelPembayaran {
   last_signature_invalid_at: string | null
   last_poll_at: string | null
   last_poll_detail: string | null
+  /** Error gateway pada siklus poll terakhir yang tercatat. */
+  last_poll_errors: number
+  /** Siklus poll terakhir kena 429. */
+  last_poll_rate_limited: boolean
+  /** ISO akhir jeda backoff poller; null bila tidak sedang backoff. */
+  last_poll_backoff_until: string | null
   oldest_pending: {
     order_id: string
     ref_table: string
@@ -543,12 +750,25 @@ export function infoPanelPembayaran(): InfoPanelPembayaran {
   const signatureInvalid = logTerakhir('webhook_signature_invalid')
   let lastPollAt: string | null = null
   let lastPollDetail: string | null = null
+  let lastPollErrors = 0
+  let lastPollRateLimited = false
+  // Backoff yang sedang berjalan di proses ini menang atas heartbeat lama;
+  // heartbeat jadi cadangan (mis. panel dibaca proses lain).
+  let lastPollBackoffUntil: string | null = backoffUntilIso()
   try {
     const row = db.prepare('SELECT value FROM app_settings WHERE key = ?').get(POLL_HEARTBEAT_KEY) as { value: string } | undefined
     const parsed = row ? JSON.parse(row.value) : null
     if (parsed?.at) {
       lastPollAt = String(parsed.at)
+      lastPollErrors = Number(parsed.errors) || 0
+      lastPollRateLimited = parsed.rate_limited === true
+      if (!lastPollBackoffUntil && parsed.backoff_until
+        && Date.parse(String(parsed.backoff_until)) > Date.now()) {
+        lastPollBackoffUntil = String(parsed.backoff_until)
+      }
       lastPollDetail = `${Number(parsed.checked) || 0} dicek · ${Number(parsed.paid) || 0} lunas · ${Number(parsed.closed) || 0} ditutup`
+        + (lastPollErrors > 0 ? ` · ${lastPollErrors} error` : '')
+        + (lastPollRateLimited ? ' · rate-limited' : '')
     }
   } catch { /* heartbeat belum ada / rusak: panel menampilkan belum ada poll */ }
   let oldestPending: InfoPanelPembayaran['oldest_pending'] = null
@@ -571,86 +791,171 @@ export function infoPanelPembayaran(): InfoPanelPembayaran {
     last_signature_invalid_at: signatureInvalid?.created_at ?? null,
     last_poll_at: lastPollAt,
     last_poll_detail: lastPollDetail,
+    last_poll_errors: lastPollErrors,
+    last_poll_rate_limited: lastPollRateLimited,
+    last_poll_backoff_until: lastPollBackoffUntil,
     oldest_pending: oldestPending,
     paid_late: paidLate,
   }
 }
 
-/** Sekali siklus: cek semua pembayaran PayGateMe yang masih pending. */
+/**
+ * Kolom checkout yang dibutuhkan poller — eksplisit, TANPA `qris_image`
+ * (base64 bisa puluhan KB per baris) dan `checkout_url`: menariknya tiap
+ * siklus untuk maks 25 baris adalah beban DB/heap murni tanpa guna.
+ */
+const KOLOM_POLL_CHECKOUT =
+  'id, order_id, payment_id, ref_table, ref_id, base_amount, payable_amount, paid_at, created_at, updated_at'
+
+interface BarisPollCheckout {
+  id: number
+  order_id: string
+  payment_id: string
+  ref_table: string
+  ref_id: number
+  base_amount: number
+  payable_amount: number
+  paid_at: string | null
+  created_at: string
+  updated_at: string
+}
+
+/**
+ * Klausa due SQL — cermin intervalPollMsUntukUmur/pollCheckoutDue (detik):
+ * umur <2mnt→3, 2–10mnt→10, 10–30mnt→30, 30mnt–2jam→120, 2–24jam→600,
+ * 1–7hari→3600, >7hari berhenti. Belum pernah dicek (updated_at <=
+ * created_at) langsung due.
+ */
+const KLAUSA_DUE_SQL = `(
+  COALESCE(updated_at, created_at) <= created_at
+  OR (julianday('now') - julianday(COALESCE(updated_at, created_at))) * 86400 >= CASE
+    WHEN (julianday('now') - julianday(created_at)) * 86400 < 120 THEN 3
+    WHEN (julianday('now') - julianday(created_at)) * 86400 < 600 THEN 10
+    WHEN (julianday('now') - julianday(created_at)) * 86400 < 1800 THEN 30
+    WHEN (julianday('now') - julianday(created_at)) * 86400 < 7200 THEN 120
+    WHEN (julianday('now') - julianday(created_at)) * 86400 < 86400 THEN 600
+    ELSE 3600
+  END
+)`
+
+/** Sekali siklus: cek pembayaran pending yang jatuh tempo (jadwal adaptif). */
 let pollBerjalan = 0
 
-export async function pollVelianpayPayments(opts?: { orderId?: string }): Promise<VelianpayPollResult> {
-  const result: VelianpayPollResult = { checked: 0, paid: 0, closed: 0 }
+export async function pollVelianpayPayments(
+  opts?: { orderId?: string; force?: boolean },
+): Promise<VelianpayPollResult> {
+  const result = hasilPollKosong()
+  result.backoff_until = backoffUntilIso()
   if (!velianpayReady()) return result
-  // Siklus 5 detik bisa tumpang tindih dengan siklus sebelumnya (25 baris ×
+  // Tick 3 detik bisa tumpang tindih dengan siklus sebelumnya (25 baris ×
   // timeout gateway) dan dengan poll yang dipicu webhook. Approve memang
   // idempoten, tapi tumpang tindih membuang kuota API dan memperlambat
   // deteksi baris lain — satu siklus saja yang jalan, kecuali poll terarah
   // dari webhook (satu order) yang selalu boleh menyela.
   if (pollBerjalan > 0 && !opts?.orderId) return result
   pollBerjalan++
+  let enteredBackoff = false
   try {
-  const rows = (opts?.orderId
-    ? db.prepare(
-        "SELECT * FROM velianpay_payment WHERE status = 'pending' AND order_id = ? LIMIT 1",
-      ).all(opts.orderId)
-    : db.prepare(
-        "SELECT * FROM velianpay_payment WHERE status = 'pending' AND (paid_at IS NOT NULL OR (COALESCE(payment_id, '') <> '' AND created_at >= datetime('now', '-7 days'))) ORDER BY updated_at ASC, id ASC LIMIT 25",
-      ).all()) as Array<{ id: number; order_id: string; ref_table: string; ref_id: number; payable_amount: number; base_amount: number; payment_id: string; paid_at: string | null }>
+    // Poll terarah webhook: satu order, tanpa jadwal due dan boleh satu
+    // percobaan menembus backoff. `force` (tombol admin "Cek Pembayaran
+    // Sekarang") melewati jadwal due tetapi TIDAK menembus backoff.
+    // Baris paid_at selalu di depan: retry kreditnya tanpa gateway dan
+    // tidak boleh tertahan antrean/backoff.
+    const rows = (opts?.orderId
+      ? db.prepare(
+          `SELECT ${KOLOM_POLL_CHECKOUT} FROM velianpay_payment WHERE status = 'pending' AND order_id = ? LIMIT 1`,
+        ).all(opts.orderId)
+      : db.prepare(
+          `SELECT ${KOLOM_POLL_CHECKOUT} FROM velianpay_payment
+            WHERE status = 'pending'
+              AND (paid_at IS NOT NULL
+                   OR (COALESCE(payment_id, '') <> ''
+                       AND created_at >= datetime('now', '-7 days')
+                       ${opts?.force ? '' : `AND ${KLAUSA_DUE_SQL}`}))
+            ORDER BY (paid_at IS NULL) ASC, updated_at ASC, id ASC LIMIT 25`,
+        ).all()) as BarisPollCheckout[]
 
-  for (const m of rows) {
-    result.checked++
-    const d = m.paid_at ? { status: 'paid' } : await velianpayStatus(m.order_id)
-    const st = String(d?.status || '').toLowerCase()
-    db.prepare('UPDATE velianpay_payment SET updated_at = CURRENT_TIMESTAMP WHERE id = ?').run(m.id)
-    if (!st) continue
-
-    if (isPaidStatus(d)) {
-      const nominal = m.paid_at ? (Number(m.payable_amount) || 0) : nominalLunasValid(m, d, m.order_id.startsWith(QRISGATE_ORDER_PREFIX) ? 'qrisgate' : 'velianpay')
-      if (nominal === null) continue
-      // Simpan bukti lunas sebelum kredit; kegagalan kredit tetap bisa direkonsiliasi tanpa memanggil provider lagi.
-      db.prepare('UPDATE velianpay_payment SET paid_at = COALESCE(paid_at, CURRENT_TIMESTAMP) WHERE id = ?').run(m.id)
-      try {
-        const dariQrisgate = m.order_id.startsWith(QRISGATE_ORDER_PREFIX)
-        const r = approveTopupRef(m.ref_table, m.ref_id, nominal, {
-          source: dariQrisgate ? 'qrisgate' : 'velianpay',
-          from: dariQrisgate ? 'qrisgate-api' : 'velianpay-api',
-          subject: m.order_id,
-        })
-        if (!['auto_approved', 'auto_activated', 'already_approved'].includes(r.action)) {
-          throw new Error(`${r.action}: ${r.detail}`)
-        }
-        const updated = db.prepare("UPDATE velianpay_payment SET status = 'paid', updated_at = CURRENT_TIMESTAMP WHERE id = ? AND status = 'pending'").run(m.id)
-        result.paid += updated.changes
-      } catch (e: any) {
-        // Error aslinya WAJIB tercatat: tanpa ini, kegagalan approval cuma
-        // terlihat sebagai approval_pending berulang tanpa sebab (kasus nyata
-        // topup Premium Credit 20 Des 2026 — pembayaran lunas berjam-jam
-        // tanpa kredit terbentuk dan log tidak menunjukkan alasannya).
-        console.error(
-          `[velianpay] approval gagal untuk ${m.ref_table} #${m.ref_id} (order ${m.order_id}):`,
-          String(e?.stack || e?.message || e).slice(0, 600),
-        )
-        logPaymentVerify({
-          source: m.order_id.startsWith(QRISGATE_ORDER_PREFIX) ? 'qrisgate' : 'velianpay', refTable: m.ref_table, refId: m.ref_id,
-          amount: Number(m.payable_amount) || 0, action: 'approval_pending',
-          detail: `Pembayaran lunas; kredit/aktivasi belum selesai (${String(e?.message || e).slice(0, 160)}). Periksa pengajuan; rekonsiliasi diulang otomatis.`,
-        })
+    let stopGateway = false
+    for (const m of rows) {
+      if (!m.paid_at) {
+        // 429/error beruntun siklus ini, atau backoff masih berjalan:
+        // sisa baris gateway dilewati tanpa bump (tetap due sesudah jeda).
+        // Baris paid_at tidak pernah kena aturan ini.
+        if (stopGateway) continue
+        if (!opts?.orderId && Date.now() < gatewayBackoffUntilMs) continue
       }
-    } else if (CLOSED_STATUSES.has(st)) {
-      // Normalisasi sinonim status tutup ke nilai yang dikenal skema.
-      const closedStatus = ['expired', 'failed', 'cancelled', 'canceled'].includes(st) ? st : 'expired'
-      db.prepare('UPDATE velianpay_payment SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?').run(closedStatus, m.id)
-      result.closed++
-      alertCheckoutClosed(m, st)
+      result.checked++
+
+      let d: { status: string; paid?: boolean; paid_at?: string | null; pay_amount?: unknown }
+      if (m.paid_at) {
+        d = { status: 'paid' }
+        // Bump sebagai penanda percobaan retry kredit: baris yang kreditnya
+        // terus gagal berotasi ke belakang antrean paid_at, bukan memblokir
+        // 25 slot selamanya. Jadwal due tidak berlaku untuk paid_at.
+        db.prepare('UPDATE velianpay_payment SET updated_at = CURRENT_TIMESTAMP WHERE id = ?').run(m.id)
+      } else {
+        const outcome = await velianpayStatus(m.order_id, m.payment_id)
+        const tercatat = catatHasilGateway(result, outcome)
+        enteredBackoff = enteredBackoff || tercatat.enteredBackoff
+        if (tercatat.stopGateway) stopGateway = true
+        // Bump updated_at HANYA baris yang benar-benar dicek dengan respons
+        // valid: baris error/429/dilewati tetap due untuk siklus berikut
+        // (sesudah backoff), bukan tertunda satu interval penuh.
+        if (outcome.kind !== 'ok') continue
+        db.prepare('UPDATE velianpay_payment SET updated_at = CURRENT_TIMESTAMP WHERE id = ?').run(m.id)
+        d = outcome.data
+      }
+      const st = String(d?.status || '').toLowerCase()
+      if (!st) continue
+
+      if (isPaidStatus(d)) {
+        const nominal = m.paid_at ? (Number(m.payable_amount) || 0) : nominalLunasValid(m, d, m.order_id.startsWith(QRISGATE_ORDER_PREFIX) ? 'qrisgate' : 'velianpay')
+        if (nominal === null) continue
+        // Simpan bukti lunas sebelum kredit; kegagalan kredit tetap bisa direkonsiliasi tanpa memanggil provider lagi.
+        db.prepare('UPDATE velianpay_payment SET paid_at = COALESCE(paid_at, CURRENT_TIMESTAMP) WHERE id = ?').run(m.id)
+        try {
+          const dariQrisgate = m.order_id.startsWith(QRISGATE_ORDER_PREFIX)
+          const r = approveTopupRef(m.ref_table, m.ref_id, nominal, {
+            source: dariQrisgate ? 'qrisgate' : 'velianpay',
+            from: dariQrisgate ? 'qrisgate-api' : 'velianpay-api',
+            subject: m.order_id,
+          })
+          if (!['auto_approved', 'auto_activated', 'already_approved'].includes(r.action)) {
+            throw new Error(`${r.action}: ${r.detail}`)
+          }
+          const updated = db.prepare("UPDATE velianpay_payment SET status = 'paid', updated_at = CURRENT_TIMESTAMP WHERE id = ? AND status = 'pending'").run(m.id)
+          result.paid += updated.changes
+        } catch (e: any) {
+          // Error aslinya WAJIB tercatat: tanpa ini, kegagalan approval cuma
+          // terlihat sebagai approval_pending berulang tanpa sebab (kasus nyata
+          // topup Premium Credit 20 Des 2026 — pembayaran lunas berjam-jam
+          // tanpa kredit terbentuk dan log tidak menunjukkan alasannya).
+          console.error(
+            `[velianpay] approval gagal untuk ${m.ref_table} #${m.ref_id} (order ${m.order_id}):`,
+            String(e?.stack || e?.message || e).slice(0, 600),
+          )
+          logPaymentVerify({
+            source: m.order_id.startsWith(QRISGATE_ORDER_PREFIX) ? 'qrisgate' : 'velianpay', refTable: m.ref_table, refId: m.ref_id,
+            amount: Number(m.payable_amount) || 0, action: 'approval_pending',
+            detail: `Pembayaran lunas; kredit/aktivasi belum selesai (${String(e?.message || e).slice(0, 160)}). Periksa pengajuan; rekonsiliasi diulang otomatis.`,
+          })
+        }
+      } else if (CLOSED_STATUSES.has(st)) {
+        // Normalisasi sinonim status tutup ke nilai yang dikenal skema.
+        const closedStatus = ['expired', 'failed', 'cancelled', 'canceled'].includes(st) ? st : 'expired'
+        db.prepare('UPDATE velianpay_payment SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?').run(closedStatus, m.id)
+        result.closed++
+        alertCheckoutClosed(m, st)
+      }
     }
-  }
-  return result
+    return result
   } finally {
     pollBerjalan--
+    result.backoff_until = backoffUntilIso()
     // Heartbeat panel admin: siklus ini benar-benar jalan (bukan return
-    // awal karena gateway mati / tumpang tindih).
-    catatPollTerakhir(result)
+    // awal karena gateway mati / tumpang tindih); dipaksa tulis saat masuk
+    // backoff supaya jeda/429 langsung terlihat admin.
+    catatPollTerakhir(result, Date.now(), enteredBackoff)
   }
 }
 
@@ -658,6 +963,9 @@ export interface VelianpayLateResult {
   checked: number
   late: number
   approved: number
+  errors: number
+  rate_limited: boolean
+  backoff_until: string | null
 }
 
 /**
@@ -667,83 +975,112 @@ export interface VelianpayLateResult {
  * member membayar mendekati kedaluwarsa (atau webhook/provider terlambat),
  * baris sudah ditandai `expired` dan pembayaran lunasnya tidak pernah dilihat
  * lagi — uang masuk, saldo tidak. Fungsi ini memeriksa ulang baris yang baru
- * expired (<= 72 jam): bila PayGateMe menyatakan lunas, pengajuan disetujui
+ * expired (<= 72 jam): bila gateway menyatakan lunas, pengajuan disetujui
  * otomatis; kalau pengajuannya sudah tidak pending, admin dinotifikasi untuk
  * rekonsiliasi manual dan barisnya ditandai `paid_late` (tidak hilang).
  *
- * Dijalankan terpisah dari poller 2 menit (tiap 30 menit) supaya tidak
- * menambah panggilan API untuk baris lama. Mengembalikan ringkasan.
+ * Dijalankan terpisah tiap 30 menit supaya tidak menambah panggilan API
+ * untuk baris lama; kadens 30 menit itulah jadwalnya (tanpa due per baris),
+ * tetapi backoff gateway tetap dihormati dan 429 menghentikan siklusnya.
+ * Mengembalikan ringkasan.
  */
 let latePollBerjalan = false
 
 export async function pollVelianpayLatePayments(): Promise<VelianpayLateResult> {
-  const result: VelianpayLateResult = { checked: 0, late: 0, approved: 0 }
-  if (!velianpayReady() || latePollBerjalan) return result
-  latePollBerjalan = true
-  try {
-  const rows = db.prepare(
-    `SELECT * FROM velianpay_payment
-      WHERE status IN ('expired', 'failed', 'cancelled', 'canceled')
-        AND COALESCE(payment_id, '') <> ''
-        AND created_at >= datetime('now', '-72 hours')
-      ORDER BY id DESC LIMIT 10`,
-  ).all() as Array<{ id: number; order_id: string; ref_table: string; ref_id: number; payable_amount: number; base_amount: number }>
-
-  for (const m of rows) {
-    result.checked++
-    const d = await velianpayStatus(m.order_id)
-    if (!isPaidStatus(d)) continue
-    const dariQrisgate = m.order_id.startsWith(QRISGATE_ORDER_PREFIX)
-    const amount = nominalLunasValid(m, d, dariQrisgate ? 'qrisgate' : 'velianpay')
-    if (amount === null) continue
-    result.late++
-    const r = approveTopupRef(m.ref_table, m.ref_id, amount, {
-      source: dariQrisgate ? 'qrisgate' : 'velianpay',
-      from: dariQrisgate ? 'qrisgate-late' : 'velianpay-late',
-      subject: m.order_id,
-    })
-    const ok = ['auto_approved', 'auto_activated', 'already_approved'].includes(r.action)
-    if (ok) result.approved++
-    db.prepare(
-      "UPDATE velianpay_payment SET status = ?, paid_at = COALESCE(paid_at, CURRENT_TIMESTAMP), updated_at = CURRENT_TIMESTAMP WHERE id = ?",
-    ).run(ok ? 'paid' : 'paid_late', m.id)
-    if (!ok) {
-      try {
-        db.prepare("INSERT INTO notifications (title, message, type, target) VALUES (?, ?, 'warning', 'admins')").run(
-          `Pembayaran ${dariQrisgate ? 'QRISGate' : 'PayGateMe'} lunas setelah checkout ditutup`,
-          `Order ${m.order_id} (${m.ref_table} #${m.ref_id}, Rp ${amount.toLocaleString('id-ID')}) LUNAS di ${dariQrisgate ? 'QRISGate' : 'PayGateMe'} tetapi pengajuannya tidak lagi pending (${r.action}: ${r.detail}). Ditandai paid_late — perlu rekonsiliasi manual.`,
-        )
-      } catch { /* notifikasi gagal tidak boleh menggagalkan poller */ }
-      logPaymentVerify({
-        source: dariQrisgate ? 'qrisgate' : 'velianpay', refTable: m.ref_table, refId: m.ref_id, amount,
-        action: 'late_paid_unreconciled', detail: `${r.action}: ${r.detail}`,
-      })
-    }
+  const result: VelianpayLateResult = {
+    checked: 0, late: 0, approved: 0, errors: 0, rate_limited: false,
+    backoff_until: backoffUntilIso(),
   }
-  return result
+  if (!velianpayReady() || latePollBerjalan) return result
+  // Sedang backoff: jangan ketuk gateway; siklus 30 menit berikutnya mencoba.
+  if (Date.now() < gatewayBackoffUntilMs) return result
+  latePollBerjalan = true
+  let enteredBackoff = false
+  try {
+    const rows = db.prepare(
+      `SELECT ${KOLOM_POLL_CHECKOUT} FROM velianpay_payment
+        WHERE status IN ('expired', 'failed', 'cancelled', 'canceled')
+          AND COALESCE(payment_id, '') <> ''
+          AND created_at >= datetime('now', '-72 hours')
+        ORDER BY id DESC LIMIT 10`,
+    ).all() as BarisPollCheckout[]
+
+    for (const m of rows) {
+      result.checked++
+      const outcome = await velianpayStatus(m.order_id, m.payment_id)
+      const tercatat = catatHasilGateway(result, outcome)
+      enteredBackoff = enteredBackoff || tercatat.enteredBackoff
+      if (outcome.kind !== 'ok') {
+        if (tercatat.stopGateway) break
+        continue
+      }
+      // Bump hanya sesudah respons valid, sama seperti poller utama.
+      db.prepare('UPDATE velianpay_payment SET updated_at = CURRENT_TIMESTAMP WHERE id = ?').run(m.id)
+      const d = outcome.data
+      if (!isPaidStatus(d)) continue
+      const dariQrisgate = m.order_id.startsWith(QRISGATE_ORDER_PREFIX)
+      const amount = nominalLunasValid(m, d, dariQrisgate ? 'qrisgate' : 'velianpay')
+      if (amount === null) continue
+      result.late++
+      const r = approveTopupRef(m.ref_table, m.ref_id, amount, {
+        source: dariQrisgate ? 'qrisgate' : 'velianpay',
+        from: dariQrisgate ? 'qrisgate-late' : 'velianpay-late',
+        subject: m.order_id,
+      })
+      const ok = ['auto_approved', 'auto_activated', 'already_approved'].includes(r.action)
+      if (ok) result.approved++
+      db.prepare(
+        "UPDATE velianpay_payment SET status = ?, paid_at = COALESCE(paid_at, CURRENT_TIMESTAMP), updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+      ).run(ok ? 'paid' : 'paid_late', m.id)
+      if (!ok) {
+        try {
+          db.prepare("INSERT INTO notifications (title, message, type, target) VALUES (?, ?, 'warning', 'admins')").run(
+            `Pembayaran ${dariQrisgate ? 'QRISGate' : 'PayGateMe'} lunas setelah checkout ditutup`,
+            `Order ${m.order_id} (${m.ref_table} #${m.ref_id}, Rp ${amount.toLocaleString('id-ID')}) LUNAS di ${dariQrisgate ? 'QRISGate' : 'PayGateMe'} tetapi pengajuannya tidak lagi pending (${r.action}: ${r.detail}). Ditandai paid_late — perlu rekonsiliasi manual.`,
+          )
+        } catch { /* notifikasi gagal tidak boleh menggagalkan poller */ }
+        logPaymentVerify({
+          source: dariQrisgate ? 'qrisgate' : 'velianpay', refTable: m.ref_table, refId: m.ref_id, amount,
+          action: 'late_paid_unreconciled', detail: `${r.action}: ${r.detail}`,
+        })
+      }
+    }
+    return result
   } finally {
     latePollBerjalan = false
+    result.backoff_until = backoffUntilIso()
+    // Heartbeat utama milik poller pending; siklus late hanya memaksa tulis
+    // saat ia yang memasukkan poller ke backoff, supaya panel tidak buta.
+    if (enteredBackoff) {
+      catatPollTerakhir(
+        {
+          checked: result.checked, paid: result.approved, closed: 0,
+          errors: result.errors, rate_limited: result.rate_limited,
+          backoff_until: result.backoff_until,
+        },
+        Date.now(),
+        true,
+      )
+    }
   }
 }
 
-/** Poller internal tiap 2 menit — dipanggil dari server/index.ts. */
+/** Poller internal — dipanggil dari server/index.ts. */
 export function startVelianpayPoller(): () => void {
   if (!velianpayReady()) {
     console.log('[paygateme] Poller nonaktif — set PAYGATEME_API_KEY di .env server (VelianPay sudah mati, tidak ada fallback gateway lain).')
     return () => {}
   }
-  // 5 detik untuk PayGateMe (10 detik sebelumnya): auto-approve terasa cepat setelah gateway
-  // mencatat lunas. (PayGateMe menyarankan 8–15 dtk; 5 dtk aman karena hanya baris pending yang dicek.) Murah karena poller hanya memeriksa baris pending
-  // (maks 25) dan berhenti total kalau tidak ada. Bisa diatur lewat env
-  // (batas bawah 5 detik; lebih cepat dari itu tidak berguna tanpa webhook
-  // karena API PayGateMe sendiri yang mencatat lunas).
-  // QRISGate: webhook = jalur utama (real-time); polling 3 detik sebagai
-  // jaring pengaman murah (endpoint status QRISGate ringan, maks 25 baris).
-  // PayGateMe-only tetap menghormati env dengan lantai 5 detik (saran gateway).
+  // Tick dasar 3 detik (QRISGate; webhook jalur utama, polling jaring
+  // pengaman) / 5 detik lantai env untuk PayGateMe-only (saran gateway
+  // 8–15 dtk). Tick BUKAN kadens per checkout: tiap siklus hanya baris
+  // yang jatuh tempo menurut jadwal due adaptif per umur yang ditanyakan
+  // ke gateway (maks 25), baris paid_at retry kredit tiap tick, dan
+  // backoff 429/5xx menjeda panggilan gateway tanpa menghentikan tick.
   const intervalMs = qrisgateReady()
     ? 3_000
     : Math.max(5_000, Number(process.env.PAYGATEME_POLL_MS) || 5_000)
-  console.log(`[velianpay] Poller aktif — cek payment pending tiap ${Math.round(intervalMs / 1000)} detik.`)
+  console.log(`[velianpay] Poller aktif — tick ${Math.round(intervalMs / 1000)} detik, jadwal due adaptif per umur checkout + backoff gateway.`)
   const timer = setInterval(() => {
     pollVelianpayPayments().catch((e) => console.warn('[velianpay] poll gagal:', e))
   }, intervalMs)

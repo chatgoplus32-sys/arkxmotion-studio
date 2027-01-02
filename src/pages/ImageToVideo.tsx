@@ -75,7 +75,7 @@ import { formatRp } from '@/lib/payment'
 import { useRunninghubPricing, rhModelPrice } from '@/lib/runninghubPricing'
 import { runNexabotJobWithSessionFallback } from './image-to-video/nexabotSessionFallback'
 import { runWithNexabotThrottleRetry, NexabotResultError, ensureNexabotResultCleaned } from '@/lib/nexabot'
-import { friendlyFetchErrorMessage } from '@/lib/nexabotRetry'
+import { formatPerkiraanAntrean, friendlyFetchErrorMessage } from '@/lib/nexabotRetry'
 import { nbMaxImages, nbValidateMedia, nbLampiranGantiGambar, nbLampiranPasangAudio, nbLampiranPasangVideo, nbLampiranHapusGambar, nbLampiranPangkasBeta, nbLampiranTambahGambar, nbLampiranTambahMedia, type NbLampiran } from '@/lib/nexabotMediaRules'
 import {
   ARKXVIDS_DURATION, ARKXVIDS_MEDIA_LIMITS, ARKXVIDS_MODES, ARKXVIDS_PROMPT_MAX,
@@ -4719,10 +4719,15 @@ export default function ImageToVideoPage() {
                       images: nexImages.length > 0 ? nexImages : undefined,
                       referenceVideos: nexRefVideos.length > 0 ? nexRefVideos : undefined,
                     }, auth, {
-                      onRetry: ({ attempt, delayMs, message }) => {
+                      onRetry: ({ attempt, delayMs, message, queuePosition, estimatedWaitSeconds }) => {
                         const detik = Math.ceil(delayMs / 1000)
                         addLog(`⏳ ${message} — submit premium jalur web diulang dalam ${detik}s (percobaan ${attempt})...`, 'warn', 'nexabot')
-                        setStatus((s) => ({ ...s, text: `Mengantre di Premium Generator — ${detik}s...`, pct: 15 }))
+                        // Antrean premium terlihat: posisi + perkiraan tunggu
+                        // dari server, bukan sekadar hitung mundur retry.
+                        const teksAntre = queuePosition
+                          ? `Mengantre — posisi ${queuePosition}, perkiraan ${formatPerkiraanAntrean(estimatedWaitSeconds ?? 0)}...`
+                          : `Mengantre di Premium Generator — ${detik}s...`
+                        setStatus((s) => ({ ...s, text: teksAntre, pct: 15 }))
                       },
                     })
                   : isHappywanModel

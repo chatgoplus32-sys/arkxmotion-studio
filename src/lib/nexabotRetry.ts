@@ -290,3 +290,68 @@ export function nexabotSubmit429Decision(params: {
       : `ARKX Nxbot: ${message}${sudahMenunggu ? ` (sudah menunggu ±${sudahMenunggu}s)` : ''}${anjuran}`,
   }
 }
+
+/** Info antrean premium-web dari body 429 relay kita (`queued: true`). */
+export interface NexabotPremiumQueueInfo {
+  /** Posisi 1-based (1 = giliran berikutnya). */
+  queuePosition: number
+  /** Jumlah generate di depan penunggu ini. */
+  ahead: number
+  /** Perkiraan detik sampai giliran submit (perkiraan, bukan janji). */
+  estimatedWaitSeconds: number
+  /** Anjuran jeda retry dari server (detik), sebelum jitter klien. */
+  retryAfterSeconds: number
+}
+
+/**
+ * Baca info antrean premium dari body 429 relay. null kalau body bukan
+ * 429 antrean kita (mis. rate-limit upstream) atau fieldnya tidak masuk
+ * akal — klien jatuh ke perilaku retry lama.
+ */
+export function parseNexabotPremiumQueue(errText: string | null | undefined): NexabotPremiumQueueInfo | null {
+  try {
+    const parsed = JSON.parse(String(errText || ''))
+    if (parsed?.queued !== true) return null
+    const queuePosition = Math.floor(Number(parsed.queue_position))
+    const ahead = Math.floor(Number(parsed.ahead))
+    const estimatedWaitSeconds = Math.round(Number(parsed.estimated_wait_seconds))
+    const retryAfterSeconds = Math.round(Number(parsed.retry_after_seconds))
+    if (!Number.isFinite(queuePosition) || queuePosition < 1) return null
+    return {
+      queuePosition,
+      ahead: Number.isFinite(ahead) && ahead >= 0 ? ahead : queuePosition - 1,
+      estimatedWaitSeconds: Number.isFinite(estimatedWaitSeconds) && estimatedWaitSeconds > 0
+        ? estimatedWaitSeconds
+        : 0,
+      retryAfterSeconds: Number.isFinite(retryAfterSeconds) && retryAfterSeconds > 0
+        ? retryAfterSeconds
+        : 30,
+    }
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Jeda retry antrean premium: anjuran server + jitter kecil 0–3 detik.
+ * Tanpa jitter semua penunggu retry pada detik yang sama (thundering
+ * herd) dan urutan heartbeat-nya bertabrakan; jitter hanya MENAMBAH
+ * supaya anjuran server tidak dilanggar, dan tetap jauh di bawah TTL
+ * penunggu server (120 detik) sehingga posisi tidak kedaluwarsa.
+ */
+export function nexabotPremiumQueueDelayMs(
+  retryAfterSeconds: number,
+  random: () => number = Math.random,
+): number {
+  const dasar = Number.isFinite(retryAfterSeconds) && retryAfterSeconds > 0
+    ? retryAfterSeconds * 1000
+    : 30_000
+  return Math.round(dasar + Math.min(1, Math.max(0, random())) * 3000)
+}
+
+/** Teks perkiraan tunggu antrean untuk UI: "±45 detik" / "±3 menit". */
+export function formatPerkiraanAntrean(detik: number): string {
+  if (!Number.isFinite(detik) || detik <= 0) return 'sebentar lagi'
+  if (detik < 90) return `±${Math.max(5, Math.round(detik))} detik`
+  return `±${Math.max(2, Math.round(detik / 60))} menit`
+}

@@ -24,6 +24,14 @@ import express from 'express'
 import jwt from 'jsonwebtoken'
 import { resetNexabotLaneJobs } from '../shared/nexabotProxy.js'
 
+// Latch lane sekarang otoritasnya DB (antar-proses): reset uji harus
+// membebaskan klaim DB juga, bukan hanya cermin in-memory.
+let laneClaim: typeof import('../server/lib/nexabotLaneClaim.js') | null = null
+function resetLaneUji() {
+  resetNexabotLaneJobs()
+  laneClaim?.clearAllLanes()
+}
+
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const ROOT = path.join(__dirname, '..')
 
@@ -82,7 +90,7 @@ function bacaSql<T = any>(sql: string, ...args: unknown[]): T[] {
 async function submit(headers: Record<string, string>) {
   // Kunci job per-lane proses-wide; file ini menguji kelayakan kunci induk,
   // bukan penjadwalan, jadi tiap submit mulai dari lane bersih.
-  resetNexabotLaneJobs()
+  resetLaneUji()
   const res = await fetch(`${base}/api/public/nexabot/submit`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...headers },
@@ -111,6 +119,7 @@ before(async () => {
   process.env.NEXABOT_MASTER_API_KEY = MASTER
 
   const relayRoutes = (await import('../server/routes/nexabot.js')).default
+  laneClaim = await import('../server/lib/nexabotLaneClaim.js')
   const walletRoutes = (await import('../server/routes/nexabotWallet.js')).default
   const tokenRoutes = (await import('../server/routes/tokens.js')).default
   const adminTokenRoutes = (await import('../server/routes/adminTokens.js')).default

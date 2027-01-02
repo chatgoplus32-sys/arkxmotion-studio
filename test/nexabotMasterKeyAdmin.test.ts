@@ -18,6 +18,14 @@ import express from 'express'
 import jwt from 'jsonwebtoken'
 import { resetNexabotLaneJobs } from '../shared/nexabotProxy.js'
 
+// Latch lane sekarang otoritasnya DB (antar-proses): reset uji harus
+// membebaskan klaim DB juga, bukan hanya cermin in-memory.
+let laneClaim: typeof import('../server/lib/nexabotLaneClaim.js') | null = null
+function resetLaneUji() {
+  resetNexabotLaneJobs()
+  laneClaim?.clearAllLanes()
+}
+
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 
 const DB_PATH = path.join(os.tmpdir(), `arkxmotion-nxb-admin-${process.pid}-${Date.now()}.db`)
@@ -91,7 +99,7 @@ function bacaSql<T = any>(sql: string, ...args: unknown[]): T[] {
 async function submit() {
   // Kunci job per-lane proses-wide; file ini menguji kunci dashboard, bukan
   // penjadwalan, jadi tiap submit mulai dari lane bersih.
-  resetNexabotLaneJobs()
+  resetLaneUji()
   // Setiap submit mensimulasikan /deduct: relay hanya mau memakai kredensial
   // server kalau tiket pembayarannya ada.
   const tiket = jalankanSql(
@@ -123,6 +131,7 @@ before(async () => {
   process.env.NEXABOT_BASE = `http://127.0.0.1:${(upstream.address() as AddressInfo).port}`
 
   const relayRoutes = (await import('../server/routes/nexabot.js')).default
+  laneClaim = await import('../server/lib/nexabotLaneClaim.js')
   const adminRoutes = (await import('../server/routes/admin.js')).default
 
   const app = express()

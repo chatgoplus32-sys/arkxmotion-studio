@@ -55,7 +55,8 @@ import {
   kandidatUniverseAi,
 } from '../routes/generationJobs.js'
 /** Deteksi "job sudah berhenti" yang sama dengan relay ARKX Nxbot — satu sumber kebenaran. */
-import { isNexabotJobFinishedText } from '../../shared/nexabotProxy.js'
+import { isNexabotJobFinishedText, markNexabotJobFinished, touchNexabotJob } from '../../shared/nexabotProxy.js'
+import { finishLaneByJobId, heartbeatLaneByJobId } from './nexabotLaneClaim.js'
 
 const NEXABOT_BASE = (process.env.NEXABOT_BASE || 'https://nexabot.id').replace(/\/+$/, '')
 const POSBOT_BASE = (process.env.POSBOT_BASE || 'https://api.posbot.web.id/api/v1').replace(/\/+$/, '')
@@ -328,6 +329,17 @@ export async function pollNexabotJob(
   jobId: string,
   fetchFn: typeof fetch = fetch,
 ): Promise<PollHasil> {
+  // Latch lane DB: terminal membebaskan lane untuk semua proses, berjalan
+  // meng-heartbeat-nya (worker ini memoll job relay sesudah tab ditutup).
+  const catatLane = (keadaan: PollKeadaan) => {
+    if (keadaan === 'selesai' || keadaan === 'gagal') {
+      finishLaneByJobId(jobId)
+      markNexabotJobFinished(jobId)
+    } else if (keadaan === 'berjalan') {
+      heartbeatLaneByJobId(jobId)
+      touchNexabotJob(jobId)
+    }
+  }
   const daftar = serverAccounts()
   if (daftar.length === 0) return { keadaan: 'tidak-tersedia' }
   let lihat404 = false
@@ -352,6 +364,7 @@ export async function pollNexabotJob(
           if (veo.ok) {
             const teksVeo = await veo.text().catch(() => '')
             const keadaanVeo = petakanStatusNexabot(teksVeo)
+            catatLane(keadaanVeo)
             if (keadaanVeo === 'gagal') return { keadaan: 'gagal', error: 'ARKX Nxbot Veo: status failed' }
             return { keadaan: keadaanVeo }
           }
@@ -371,12 +384,15 @@ export async function pollNexabotJob(
               const job = data?.job ?? data
               const st = String(job?.status || '').toLowerCase()
               if (['done', 'completed', 'success', 'succeeded'].includes(st)) {
+                catatLane('selesai')
                 const url = String(job?.video_url || job?.image_url || '').trim()
                 return { keadaan: 'selesai', resultUrl: url || null }
               }
               if (['failed', 'error', 'cancelled', 'canceled'].includes(st)) {
+                catatLane('gagal')
                 return { keadaan: 'gagal', error: `ARKX Nxbot NexaVids: ${String(job?.error || 'status failed')}` }
               }
+              catatLane('berjalan')
               return { keadaan: 'berjalan' }
             }
             if (nv.status === 401 || nv.status === 403) continue
@@ -392,6 +408,7 @@ export async function pollNexabotJob(
       if (!res.ok) return { keadaan: 'sementara' }
       const teks = await res.text().catch(() => '')
       const keadaan = petakanStatusNexabot(teks)
+      catatLane(keadaan)
       if (keadaan === 'gagal') {
         let status = 'gagal'
         try {

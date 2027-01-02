@@ -39,6 +39,7 @@ delete process.env.NEXABOT_MASTER_KEY_MODE
 // alih-alih file temp di bawah.
 const { default: nexabotRoutes } = await import('../server/routes/nexabot.js')
 const { default: db } = await import('../server/db.js')
+const laneClaim = await import('../server/lib/nexabotLaneClaim.js')
 
 const ADMIN_ID = 9101
 const KUNCI_UTAMA = 'kunci-utama-server-abc'
@@ -95,6 +96,7 @@ before(async () => {
 
 beforeEach(() => {
   resetNexabotLaneJobs()
+  laneClaim.clearAllLanes()
   panggilan = []
   antrean = []
   globalThis.fetch = (async (input: any, init?: any) => {

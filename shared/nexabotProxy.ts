@@ -671,6 +671,8 @@ export interface NexabotLaneBusy {
   busy: boolean
   /** `job` = job kita sendiri masih berjalan; `cooldown` = upstream baru menolak. */
   reason: 'job' | 'cooldown' | null
+  /** State latch DB bila diketahui (`reserved` = submit sedang dikirim). */
+  state?: 'reserved' | 'running' | 'cooldown'
   /** Anjuran menunggu untuk `Retry-After` (detik). */
   retryAfterSeconds: number
   jobId?: string
@@ -714,6 +716,36 @@ export function nexabotLaneBusy(laneKey: string, nowMs: number = Date.now()): Ne
     ? Math.min(config.maxBusyRetryAfterSeconds, Math.max(1, Math.ceil(sisa)))
     : config.busyRetryAfterSeconds
   return { busy: true, reason: 'job', retryAfterSeconds, jobId: job.jobId }
+}
+
+/**
+ * Sisa job yang sedang berjalan di lane (detik), TIDAK dibatasi cap
+ * Retry-After: `startedAt + est_seconds` upstream dikurangi sekarang.
+ * Dipakai estimasi antrean premium yang terlihat member — cap 90 detik
+ * Retry-After terlalu pendek untuk perkiraan tunggu yang jujur.
+ * `sisaDetik: null` = lane sibuk tapi durasinya tidak diketahui
+ * (upstream tidak memberi est_seconds / cooldown), pemanggil memakai
+ * median durasi model sebagai pendekatan.
+ */
+export function nexabotLaneSisaDetik(
+  laneKey: string,
+  nowMs: number = Date.now(),
+): { busy: boolean; sisaDetik: number | null } {
+  const sibuk = nexabotLaneBusy(laneKey, nowMs)
+  if (!sibuk.busy) return { busy: false, sisaDetik: 0 }
+  if (sibuk.reason === 'cooldown') {
+    const sampai = laneCooldowns.get(laneKey)
+    return {
+      busy: true,
+      sisaDetik: sampai != null ? Math.max(0, Math.ceil((sampai - nowMs) / 1000)) : null,
+    }
+  }
+  const job = laneJobs.get(laneKey)
+  if (!job || job.estMs == null) return { busy: true, sisaDetik: null }
+  return {
+    busy: true,
+    sisaDetik: Math.max(0, Math.ceil((job.startedAt + job.estMs - nowMs) / 1000)),
+  }
 }
 
 /**

@@ -240,6 +240,12 @@ export interface PremiumAccountCandidate<T extends PremiumPinAccount> {
   akses: PremiumAccessStatus
   /** Lane bebas & tidak direservasi submit lain. */
   laneBebas: boolean
+  /**
+   * Perkiraan sisa kesibukan lane (detik) untuk estimasi antrean premium:
+   * sisa job berjalan (startedAt+est) / kesibukan orchestrator. null =
+   * sibuk tapi durasi tidak diketahui (pemanggil memakai median model).
+   */
+  sisaSibukDetik?: number | null
   /** Cookie baru saja ditolak upstream (401/403) — jangan ditembak lagi. */
   cookieDitolak?: boolean
 }

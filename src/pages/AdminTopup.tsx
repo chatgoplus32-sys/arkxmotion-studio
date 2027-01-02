@@ -65,6 +65,9 @@ interface PaymentStatus {
     last_signature_invalid_at?: string | null
     last_poll_at?: string | null
     last_poll_detail?: string | null
+    last_poll_errors?: number
+    last_poll_rate_limited?: boolean
+    last_poll_backoff_until?: string | null
     oldest_pending?: {
       order_id: string
       ref_table: string
@@ -275,8 +278,13 @@ export default function AdminTopupPage() {
       if (res.ok) {
         const parts: string[] = []
         if (data.velianpay) parts.push(`Gateway: ${data.velianpay.checked ?? 0} dicek, ${data.velianpay.paid ?? 0} lunas`)
+        if (data.velianpay?.backoff_until) parts.push(`polling jeda (backoff) sampai ${formatWaktuPanel(data.velianpay.backoff_until)}`)
+        else if (data.velianpay?.errors) parts.push(`${data.velianpay.errors} error gateway`)
         if (data.email) parts.push(`Email: ${data.email.checked ?? 0} email, ${data.email.matched ?? 0} cocok`)
-        addToast(parts.join(' · ') || 'Cek selesai', data.email?.error ? 'error' : 'success')
+        addToast(
+          parts.join(' · ') || 'Cek selesai',
+          data.email?.error ? 'error' : data.velianpay?.backoff_until || data.velianpay?.errors ? 'warning' : 'success',
+        )
         fetchPayStatus()
         fetchTopups()
       } else {
@@ -714,6 +722,23 @@ export default function AdminTopupPage() {
                   </span>
                 )}
               </div>
+              {(() => {
+                const backoffUntil = payStatus.velianpay?.last_poll_backoff_until
+                const backoffAktif = !!backoffUntil && Date.parse(backoffUntil) > Date.now()
+                const errors = payStatus.velianpay?.last_poll_errors ?? 0
+                if (!backoffAktif && !payStatus.velianpay?.last_poll_rate_limited && errors === 0) return null
+                return (
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                    <span className="text-amber-400">
+                      ⚠️ Polling gateway
+                      {backoffAktif ? <> jeda (backoff) sampai <b>{formatWaktuPanel(backoffUntil)}</b></> : ''}
+                      {payStatus.velianpay?.last_poll_rate_limited ? ' · rate-limited (429)' : ''}
+                      {errors > 0 ? ` · ${errors} error pada poll terakhir` : ''}
+                      {' '}— deteksi lunas lewat polling tertunda, webhook tetap jalan.
+                    </span>
+                  </div>
+                )
+              })()}
             </div>
             <div className="text-[11px] flex flex-wrap items-center gap-x-3 gap-y-1">
               {payStatus.ready ? (

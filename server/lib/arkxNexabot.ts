@@ -20,7 +20,6 @@ import {
   markNexabotJobFinished,
   markNexabotJobRunning,
   markNexabotLaneCooldown,
-  nexabotLaneBusy,
   nexabotSubmitLaneKey,
   nexabotWebModelId,
   touchNexabotJob,
@@ -36,6 +35,20 @@ import {
 import { serverAccounts, type ServerAccount } from './nexabotAccounts.js'
 import { bersihkanTandaCookie, cookieSedangDitolak, tandaiCookieDitolak } from './nexabotCookieReject.js'
 import { getNexabotSubmitQueueConfig } from './nexabotQueueSettings.js'
+import {
+  cooldownLane,
+  ensureLaneRunning,
+  finishLaneByJobId,
+  heartbeatLaneByJobId,
+  holdLaneUnknown,
+  laneBusyDb,
+  laneLeaseMsForAction,
+  markLaneRunning,
+  releaseLane,
+  startLaneHeartbeat,
+  tryClaimLane,
+  type LaneClaim,
+} from './nexabotLaneClaim.js'
 import { isNexabotStockEmptyText, logNexabotAkunKosong, logNexabotKreditKosong, logNexabotSemuaSibuk } from './nexabotStock.js'
 import { normalizeOmniR2vPayload } from '../../shared/nexabotOmniR2v.js'
 import { omniExtendPromptOrDefault } from '../../shared/nexabotOmniExtend.js'
@@ -139,7 +152,7 @@ export function nexabotAvailability(kind: NexabotUpstreamKind = 'job', opts: { c
   }
   let retryAfter = Number.POSITIVE_INFINITY
   for (const candidate of list) {
-    const busy = nexabotLaneBusy(candidate.laneKey)
+    const busy = laneBusyDb(candidate)
     if (!busy.busy) return { ok: true }
     retryAfter = Math.min(retryAfter, busy.retryAfterSeconds)
   }
@@ -697,6 +710,7 @@ export function parseSubmitSuccess(
   kind: NexabotUpstreamKind,
   data: any,
   candidate: Candidate,
+  klaim?: LaneClaim | null,
 ): NexabotSubmitResult | null {
   if (kind === 'job' || kind === 'gpt_image') {
     const jobId = data?.job_id ?? data?.id ?? data?.task_id ?? data?.job?.id
@@ -723,9 +737,14 @@ export function parseSubmitSuccess(
       return null
     }
     const est = Number(data?.est_seconds ?? data?.job?.est_seconds)
-    markNexabotJobRunning(candidate.laneKey, String(jobId), {
-      estSeconds: Number.isFinite(est) && est > 0 ? est : null,
-    })
+    const estSeconds = Number.isFinite(est) && est > 0 ? est : null
+    // DB otoritas latch antar-proses; in-memory hanya cermin proses ini.
+    // Tanpa klaim (pemanggil lama/test) perilaku in-memory dipertahankan.
+    if (!klaim || markLaneRunning(klaim, String(jobId), { estSeconds })) {
+      markNexabotJobRunning(candidate.laneKey, String(jobId), { estSeconds })
+    } else {
+      console.warn(`[nexabot] klaim lane job ${String(jobId).slice(0, 16)} gagal CAS running — lease reservasi kedaluwarsa di tengah submit`)
+    }
     return { ok: true, upstreamTaskId: String(jobId), accountId: candidate.account.id, upstreamKind: kind }
   }
   if (kind === 'image_sync') {
@@ -820,9 +839,10 @@ export async function submitNexabotFeature(
       sawUnsupported = true
       continue
     }
-    if (nexabotLaneBusy(candidate.laneKey).busy) {
+    const sibukAwal = laneBusyDb(candidate)
+    if (sibukAwal.busy) {
       sawBusy = true
-      lastBusyRetry = Math.min(lastBusyRetry, nexabotLaneBusy(candidate.laneKey).retryAfterSeconds)
+      lastBusyRetry = Math.min(lastBusyRetry, sibukAwal.retryAfterSeconds)
       continue
     }
     const slot = await acquireNexabotSubmitSlot(candidate.laneKey, getNexabotSubmitQueueConfig())
@@ -830,10 +850,34 @@ export async function submitNexabotFeature(
       sawBusy = true
       continue
     }
+    // Klaim lane DB atomik SEBELUM submit: inilah arbiter antar-proses
+    // (api relay vs worker Animasi/Dracin/TTS/bulk/ARKX-API). Kalah klaim =
+    // kandidat ini sibuk, coba akun berikutnya — bukan menembak upstream.
+    // Lease > timeout aksi + buffer (image 300s, submit 180s) dan
+    // di-heartbeat selama submit berjalan.
+    const leaseMs = laneLeaseMsForAction(request.action)
+    let klaim: LaneClaim | null = null
+    let klaimBeres = false
+    let stopHeartbeat: (() => void) | null = null
     try {
-      if (nexabotLaneBusy(candidate.laneKey).busy) {
+      let hasilKlaim
+      try {
+        hasilKlaim = tryClaimLane(candidate, { ownerKind: 'arkx-nexabot', leaseMs })
+      } catch {
+        hasilKlaim = { ok: false as const, busy: laneBusyDb(candidate) }
+      }
+      if (!hasilKlaim.ok) {
         sawBusy = true
+        lastBusyRetry = Math.min(lastBusyRetry, hasilKlaim.busy.retryAfterSeconds || 15)
         continue
+      }
+      klaim = hasilKlaim.claim
+      stopHeartbeat = startLaneHeartbeat(klaim, leaseMs)
+      const tahanAmbigu = () => {
+        // Submit ambigu: tahan klaim running-unknown lease idle 2 menit,
+        // jangan bebaskan lane untuk submit berikutnya.
+        if (klaim) holdLaneUnknown(klaim)
+        klaimBeres = true
       }
       let response: Response
       let text: string
@@ -853,6 +897,7 @@ export async function submitNexabotFeature(
         // Timeout/koneksi putus sesudah request terkirim: job mungkin sudah
         // terbentuk di upstream. Ambiguous — jangan refund, jangan coba
         // kandidat lain (bisa dobel job), task tetap processing.
+        tahanAmbigu()
         return {
           ok: false, status: 502, code: 'SUBMIT_AMBIGUOUS', ambiguous: true,
           error: 'Submit ke mesin ARKX Nxbot belum terkonfirmasi (koneksi terputus). Task tetap diproses; saldo belum direfund dan akan direfund otomatis bila task tidak selesai.',
@@ -872,9 +917,16 @@ export async function submitNexabotFeature(
       }
       if (response.status >= 200 && response.status < 300 && data?.ok !== false) {
         if (candidate.kind === 'cookie') bersihkanTandaCookie(candidate.account.id, candidate.secret)
-        const parsed = parseSubmitSuccess(request.kind, data, candidate)
-        if (parsed) return parsed
+        const parsed = parseSubmitSuccess(request.kind, data, candidate, klaim)
+        if (parsed) {
+          // Job async: klaim sudah jadi running di parseSubmitSuccess.
+          // Hasil sinkron completed: tidak ada job yang menahan lane.
+          if (parsed.ok && parsed.completed) releaseLane(klaim)
+          klaimBeres = true
+          return parsed
+        }
         // 2xx tapi bentuk tak dikenal / tanpa id-hasil: mungkin diterima.
+        tahanAmbigu()
         return {
           ok: false, status: 502, code: 'SUBMIT_AMBIGUOUS', ambiguous: true,
           error: 'Respons mesin ARKX Nxbot tidak lengkap sehingga penerimaan submit belum terkonfirmasi. Task tetap diproses; saldo belum direfund dan akan direfund otomatis bila task tidak selesai.',
@@ -892,13 +944,16 @@ export async function submitNexabotFeature(
       }
       if (response.status >= 500 || response.status === 408) {
         // 5xx/408 bisa terjadi sesudah job dibuat: ambiguous, berhenti di sini.
+        tahanAmbigu()
         return {
           ok: false, status: 502, code: 'SUBMIT_AMBIGUOUS', ambiguous: true,
           error: 'Mesin ARKX Nxbot mengembalikan error server sehingga penerimaan submit belum terkonfirmasi. Task tetap diproses; saldo belum direfund dan akan direfund otomatis bila task tidak selesai.',
         }
       }
       if (response.status === 429 || isNexabotUpstreamBusyText(text)) {
+        cooldownLane(candidate, undefined, { token: klaim.token, ownerKind: 'arkx-nexabot' })
         markNexabotLaneCooldown(candidate.laneKey)
+        klaimBeres = true
         sawBusy = true
         continue
       }
@@ -918,6 +973,11 @@ export async function submitNexabotFeature(
       }
       continue
     } finally {
+      stopHeartbeat?.()
+      // Cabang yang belum settle = penolakan pasti sebelum job dibuat
+      // (402/stok, belum dikonfigurasi, 401/403, 4xx lain): bebaskan klaim
+      // supaya kandidat/proses berikutnya tidak tertahan reservasi yatim.
+      if (klaim && !klaimBeres) releaseLane(klaim)
       slot.release()
     }
   }
@@ -1069,7 +1129,7 @@ export async function fetchNexabotStatus(
     const job = data?.job ?? data
     const status = String(job?.status || data?.status || '').toLowerCase()
     if (['done', 'completed', 'success', 'succeeded'].includes(status)) {
-      markNexabotJobFinished(upstreamTaskId)
+      finishLaneByJobId(upstreamTaskId); markNexabotJobFinished(upstreamTaskId)
       const imageUrl = Array.isArray(job?.images) ? String(job.images[0]?.url || '') : ''
       const resultUrl = String(
         job?.download_url || job?.video_url || job?.result_url || job?.url || job?.output_url ||
@@ -1081,11 +1141,11 @@ export async function fetchNexabotStatus(
     // PROCESSING 17m53s): gagalkan sekarang, jangan ditahan menit-menitan.
     const teksGalat = String(job?.error || job?.message || job?.detail || data?.error || data?.message || '')
     if (teksGalat && isNexabotStockEmptyText(teksGalat)) {
-      markNexabotJobFinished(upstreamTaskId)
+      finishLaneByJobId(upstreamTaskId); markNexabotJobFinished(upstreamTaskId)
       return { state: 'failed', error: teksGalat.slice(0, 200) }
     }
     if (['failed', 'error', 'cancelled', 'canceled', 'completed_with_error', 'quota_exhausted', 'exhausted'].includes(status)) {
-      markNexabotJobFinished(upstreamTaskId)
+      finishLaneByJobId(upstreamTaskId); markNexabotJobFinished(upstreamTaskId)
       return {
         state: 'failed',
         error: safeUpstreamMessage(
@@ -1100,11 +1160,13 @@ export async function fetchNexabotStatus(
       catat(candidate, `poll status job HTTP ${response.status} tanpa field status`, response.status, false, true)
       continue
     }
+    ensureLaneRunning(candidate, upstreamTaskId, { ownerKind: 'arkx-nexabot' })
     touchNexabotJob(upstreamTaskId)
     return { state: 'processing' }
   }
   // Job mungkin tetap hidup walau status tidak terbaca: tahan lane-nya
   // supaya submit lain tidak menembak akun yang sama di tengah render.
+  heartbeatLaneByJobId(upstreamTaskId)
   touchNexabotJob(upstreamTaskId)
   const utama = sebab.find((x) => x.sendiri) ?? sebab[0]
   const jobHilang = !!utama?.hilang && !sebab.some((x) => x.sesaat)
@@ -1156,7 +1218,7 @@ export async function fetchNexabotDownload(
         },
       )
       if (response.ok) {
-        if (upstreamTaskId) markNexabotJobFinished(upstreamTaskId)
+        if (upstreamTaskId) { finishLaneByJobId(upstreamTaskId); markNexabotJobFinished(upstreamTaskId) }
         return response
       }
       opts.onHttpStatus?.(response.status)

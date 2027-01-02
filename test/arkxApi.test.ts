@@ -28,6 +28,7 @@ const { checkArkxRateLimit, hashArkxApiKey, reapStaleArkxApiTasks, refundArkxApi
   await import('../server/lib/arkxApi.js')
 const { QRIS_TABLES, approveTopupRef } = await import('../server/lib/qrisPayment.js')
 const adminTopupRoutes = (await import('../server/routes/adminTopup.js')).default
+const laneClaim = await import('../server/lib/nexabotLaneClaim.js')
 
 // Stub upstream: hanya host upstream.test yang dicegat, sisanya fetch asli
 // ke server test lokal.
@@ -1224,6 +1225,9 @@ test('submit ambiguous Dirghi/NexaBot: tetap processing tanpa refund, reaper ref
 })
 
 test('completed_with_error, sukses tanpa URL sesudah grace, status tak dikenal', async () => {
+  // Submit ambigu test sebelumnya menahan lane running-unknown 2 menit;
+  // di sini lease itu dianggap sudah lewat.
+  laneClaim.clearAllLanes()
   const balanceNow = async () => (await call('GET', '/api/v1/user/balance', { apiKey })).data.balance
 
   const beforeNb = await balanceNow()
