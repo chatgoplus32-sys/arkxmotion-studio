@@ -29,6 +29,19 @@ function recordNexabotJobOwner(jobId: string, userId: number, usageId: number): 
 export const CHARGE_TICKET_TTL_MS = 30 * 60 * 1000
 
 /**
+ * Perpanjangan TTL tiket selama mengantre premium-web: heartbeat retry
+ * klien (tiap ±30 detik) menyegarkan reservasi antrean, dan tiket yang
+ * umurnya melewati TTL tetap sah selama heartbeat-nya segar — member yang
+ * antre sah tidak boleh gagal 402 "kedaluwarsa" tepat saat gilirannya tiba.
+ * Batas keras total perpanjangan supaya tiket lama tidak hidup selamanya.
+ */
+export const CHARGE_TICKET_QUEUE_EXTEND_MAX_MS = 3 * 60 * 60 * 1000
+/** Heartbeat antrean dianggap segar selama ini (retry klien ±30 dtk + jitter). */
+export const CHARGE_TICKET_QUEUE_HEARTBEAT_MS = 180 * 1000
+/** Penanda route reservasi yang dibuat heartbeat antrean premium-web. */
+export const CHARGE_TICKET_QUEUE_ROUTE = 'premium-web-queue'
+
+/**
  * Reservasi yang lebih tua dari ini dianggap percobaan yang ditinggalkan:
  * klien tidak mengulang submit setelah 5xx/putus koneksi (hanya 429/throttle,
  * dan itu melepas reservasi). Menahannya lebih lama hanya menyisakan tiket
@@ -109,7 +122,13 @@ function modelTidakCocok(paidModel: string | null, expectedModel?: string | stri
  * Validasi + reservasi tiket. Aman dipanggil sebelum request ke upstream:
  * reservasi ini yang mencegah dua request bersamaan memakai tiket yang sama.
  */
-export function reserveChargeTicket(userId: number, rawUsageId: unknown, route: string, expectedModel?: string | string[] | null): TicketCheck {
+export function reserveChargeTicket(
+  userId: number,
+  rawUsageId: unknown,
+  route: string,
+  expectedModel?: string | string[] | null,
+  opts: { izinkanPerpanjangAntre?: boolean } = {},
+): TicketCheck {
   const usageId = typeof rawUsageId === 'string' ? Number(rawUsageId.trim()) : Number(rawUsageId)
   if (!Number.isInteger(usageId) || usageId <= 0) {
     return {
@@ -135,23 +154,34 @@ export function reserveChargeTicket(userId: number, rawUsageId: unknown, route: 
   if (usage.status !== 'used') {
     return { ok: false, reason: 'Tiket pembayaran sudah tidak berlaku (generate dibatalkan/direfund).' }
   }
-  if (usage.age_ms > CHARGE_TICKET_TTL_MS) {
-    return { ok: false, reason: 'Tiket pembayaran kedaluwarsa — muat ulang aplikasi lalu coba lagi.' }
-  }
   // Binding model/durasi/resolusi: varian bertarif beda terkode di nama
   // model tagih (happywan_15s, nexavids_*, premium *_mode, dst).
   const salahModel = modelTidakCocok(usage.model, expectedModel)
   if (salahModel) return { ok: false, reason: salahModel }
 
   const tiket = db
-    .prepare('SELECT state, updated_at FROM nexabot_charge_ticket WHERE usage_id = ?')
-    .get(usageId) as { state: string; updated_at: number } | undefined
+    .prepare('SELECT state, route, updated_at FROM nexabot_charge_ticket WHERE usage_id = ?')
+    .get(usageId) as { state: string; route: string; updated_at: number } | undefined
 
   if (tiket?.state === 'consumed') {
     return { ok: false, reason: 'Tiket pembayaran ini sudah dipakai untuk job lain.' }
   }
 
   const now = Date.now()
+  if (usage.age_ms > CHARGE_TICKET_TTL_MS) {
+    // Pengecualian antrean premium-web: tiket yang heartbeat antreannya
+    // segar (member benar-benar masih mengantre, bukan tiket lama yang
+    // dihidupkan lagi) tetap sah sampai batas perpanjangan total.
+    const heartbeatSegar =
+      opts.izinkanPerpanjangAntre === true
+      && tiket?.state === 'reserved'
+      && tiket.route === CHARGE_TICKET_QUEUE_ROUTE
+      && now - tiket.updated_at <= CHARGE_TICKET_QUEUE_HEARTBEAT_MS
+      && usage.age_ms <= CHARGE_TICKET_TTL_MS + CHARGE_TICKET_QUEUE_EXTEND_MAX_MS
+    if (!heartbeatSegar) {
+      return { ok: false, reason: 'Tiket pembayaran kedaluwarsa — muat ulang aplikasi lalu coba lagi.' }
+    }
+  }
   if (!tiket) {
     db.prepare(
       `INSERT INTO nexabot_charge_ticket (usage_id, user_id, route, state, created_at, updated_at)
@@ -174,6 +204,76 @@ export function reserveChargeTicket(userId: number, rawUsageId: unknown, route: 
   }
   // Percobaan ulang yang sah (mis. upstream membalas 429): perpanjang reservasi.
   db.prepare('UPDATE nexabot_charge_ticket SET updated_at = ?, route = ? WHERE usage_id = ?').run(now, route, usageId)
+  return { ok: true, usageId }
+}
+
+/**
+ * Heartbeat tiket selama mengantre premium-web: segarkan reservasi antrean
+ * supaya TTL tiket tidak habis di tengah antrean (lihat konstanta di atas).
+ *
+ * Tiket yang SUDAH kedaluwarsa sebelum pertama kali mengantre tidak
+ * dihidupkan lagi: perpanjangan hanya jalan bila tiket masih dalam TTL,
+ * atau heartbeat antrean sebelumnya masih segar. `paksaSetelah429` hanya
+ * untuk server sendiri sesudah relay menjawab 429 antrean/rate-limit pada
+ * percobaan yang tiketnya baru saja terverifikasi — reservasi dilepas oleh
+ * jalur 429, jadi heartbeat berikutnya tidak boleh gagal hanya karena itu.
+ */
+export function perpanjangTiketAntrePremium(
+  userId: number,
+  rawUsageId: unknown,
+  expectedModel?: string | string[] | null,
+  opts: { paksaSetelah429?: boolean } = {},
+): TicketCheck {
+  const usageId = typeof rawUsageId === 'string' ? Number(rawUsageId.trim()) : Number(rawUsageId)
+  if (!Number.isInteger(usageId) || usageId <= 0) {
+    return {
+      ok: false,
+      reason:
+        'Pembayaran generate ini belum terverifikasi server (tiket X-Nexabot-Charge tidak ada). ' +
+        'Muat ulang aplikasi lalu coba lagi.',
+    }
+  }
+  const usage = db.prepare(`
+    SELECT id, cost, status, model,
+           CAST((julianday('now') - julianday(created_at)) * 86400000 AS INTEGER) AS age_ms
+    FROM nexabot_usage
+    WHERE id = ? AND user_id = ?
+  `).get(usageId, userId) as UsageRow | undefined
+  if (!usage) return { ok: false, reason: 'Tiket pembayaran tidak ditemukan untuk akun ini.' }
+  if (usage.status !== 'used') {
+    return { ok: false, reason: 'Tiket pembayaran sudah tidak berlaku (generate dibatalkan/direfund).' }
+  }
+  const salahModel = modelTidakCocok(usage.model, expectedModel)
+  if (salahModel) return { ok: false, reason: salahModel }
+
+  const tiket = db
+    .prepare('SELECT state, route, updated_at FROM nexabot_charge_ticket WHERE usage_id = ?')
+    .get(usageId) as { state: string; route: string; updated_at: number } | undefined
+  if (tiket?.state === 'consumed') {
+    return { ok: false, reason: 'Tiket pembayaran ini sudah dipakai untuk job lain.' }
+  }
+
+  const now = Date.now()
+  if (usage.age_ms > CHARGE_TICKET_TTL_MS) {
+    const heartbeatSegar =
+      tiket?.state === 'reserved'
+      && tiket.route === CHARGE_TICKET_QUEUE_ROUTE
+      && now - tiket.updated_at <= CHARGE_TICKET_QUEUE_HEARTBEAT_MS
+    const bolehPerpanjang =
+      (heartbeatSegar || opts.paksaSetelah429 === true)
+      && usage.age_ms <= CHARGE_TICKET_TTL_MS + CHARGE_TICKET_QUEUE_EXTEND_MAX_MS
+    if (!bolehPerpanjang) {
+      return { ok: false, reason: 'Tiket pembayaran kedaluwarsa — muat ulang aplikasi lalu coba lagi.' }
+    }
+  }
+
+  db.prepare(
+    `INSERT INTO nexabot_charge_ticket (usage_id, user_id, route, state, created_at, updated_at)
+     VALUES (?, ?, ?, 'reserved', ?, ?)
+     ON CONFLICT(usage_id) DO UPDATE SET
+       route = excluded.route, updated_at = excluded.updated_at
+       WHERE nexabot_charge_ticket.state = 'reserved'`,
+  ).run(usageId, userId, CHARGE_TICKET_QUEUE_ROUTE, now, now)
   return { ok: true, usageId }
 }
 

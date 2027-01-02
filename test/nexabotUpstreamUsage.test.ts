@@ -25,6 +25,14 @@ import express from 'express'
 import jwt from 'jsonwebtoken'
 import { resetNexabotLaneJobs } from '../shared/nexabotProxy.js'
 
+// Latch lane sekarang otoritasnya DB (antar-proses): reset uji harus
+// membebaskan klaim DB juga, bukan hanya cermin in-memory.
+let laneClaim: typeof import('../server/lib/nexabotLaneClaim.js') | null = null
+function resetLaneUji() {
+  resetNexabotLaneJobs()
+  laneClaim?.clearAllLanes()
+}
+
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const ROOT = path.join(__dirname, '..')
 
@@ -81,7 +89,7 @@ const tokenUntuk = (payload: Record<string, unknown>) => jwt.sign(payload, JWT_S
 async function panggilRelay(jalur: string, opts: { headers?: Record<string, string>; method?: string; body?: unknown } = {}) {
   // Kunci job per-lane bersifat proses-wide; file ini menguji pencatatan
   // pemakaian upstream, jadi tiap panggilan mulai dari lane bersih.
-  resetNexabotLaneJobs()
+  resetLaneUji()
   const res = await fetch(`${base}${jalur}`, {
     method: opts.method || 'POST',
     headers: { 'Content-Type': 'application/json', ...(opts.headers || {}) },
@@ -122,6 +130,7 @@ before(async () => {
   process.env.NEXABOT_BASE = `http://127.0.0.1:${upstreamPort}`
 
   relayRoutes = (await import('../server/routes/nexabot.js')).default
+  laneClaim = await import('../server/lib/nexabotLaneClaim.js')
   walletRoutes = (await import('../server/routes/nexabotWallet.js')).default
 
   const app = express()

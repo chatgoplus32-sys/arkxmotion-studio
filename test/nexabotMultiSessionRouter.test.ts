@@ -22,6 +22,13 @@ const { SESSION_IDS, upsertSession, setHealth, setAvailability, listSessions, ge
 const lock = await import('../server/lib/nexabotSessionLock.js')
 const queue = await import('../server/lib/nexabotGlobalQueue.js')
 const router = await import('../server/lib/nexabotMultiSessionRouter.js')
+const laneClaim = await import('../server/lib/nexabotLaneClaim.js')
+
+/** Selesai job di test: bebaskan latch DB (otoritas) + cermin in-memory. */
+function selesaiLaneUji(providerJobId: string) {
+  laneClaim.finishLaneByJobId(providerJobId)
+  markNexabotJobFinished(providerJobId)
+}
 
 for (const [i, id] of SESSION_IDS.entries()) {
   upsertSession({ id, label: `S${i + 1}`, authenticationType: i === 2 ? 'api_key' : 'cookie', secret: `session=${id}; theme=dark`, apiKey: `key-${id}` })
@@ -54,6 +61,7 @@ async function freshState() {
   db.prepare("UPDATE nexabot_global_job SET queue_status = 'CANCELLED' WHERE queue_status = 'QUEUED'").run()
   db.prepare('UPDATE nexabot_session_lock SET lock_token = NULL, job_id = NULL, lease_until = NULL, heartbeat_at = NULL').run()
   clearNexabotLanes()
+  laneClaim.clearAllLanes()
 }
 
 test('session tanpa slot tidak menerima job', async () => {
@@ -180,7 +188,7 @@ test('round robin ketat 1→2→3→4, FIFO saat penuh, dan pool yang selesai la
     const job = db.prepare("SELECT id, provider_job_id FROM nexabot_global_job WHERE session_id = ? AND queue_status = 'PROCESSING' ORDER BY id DESC LIMIT 1").get(sessionId) as { id: number; provider_job_id: string }
     lock.releaseSessionLock(sessionId, lock.getSessionLock(sessionId)!.lockToken!)
     // Seperti worker sungguhan: job terminal juga melepas lane bersama.
-    if (job.provider_job_id) markNexabotJobFinished(job.provider_job_id)
+    if (job.provider_job_id) selesaiLaneUji(job.provider_job_id)
     queue.markState(job.id, 'COMPLETED')
     return job.id
   }
@@ -246,13 +254,16 @@ test('lane lock bersama relay lama: session yang dipakai relay dilewati', async 
   db.prepare('INSERT OR IGNORE INTO users (id, email, password, name, role, approved) VALUES (112, ?, ?, ?, ?, 1)').run('rr112@test.local', 'x', 'RR 112', 'user')
   db.prepare('INSERT OR IGNORE INTO nexabot_balance (user_id, balance) VALUES (112, 10000)').run()
 
+  const klaimRelay = laneClaim.tryClaimLane(laneKey, { ownerKind: 'relay' })
+  assert.equal(klaimRelay.ok, true)
+  if (klaimRelay.ok) laneClaim.markLaneRunning(klaimRelay.claim, 'job-relay-lama')
   markNexabotJobRunning(laneKey, 'job-relay-lama')
   respond = () => new Response('{"job_id":"up-shared"}', { status: 200 })
   const { jobId } = queue.enqueue({ userId: 112, model: 'omni_flash', idempotencyKey: 'shared-lane', payload: {} })
   assert.equal(await router.routeNextJob(), false, 'satu-satunya session sedang dipakai relay lama')
   assert.equal(queue.getJob(jobId)!.queueStatus, 'QUEUED')
 
-  markNexabotJobFinished('job-relay-lama')
+  selesaiLaneUji('job-relay-lama')
   assert.equal(await router.routeNextJob(), true)
   const job = queue.getJob(jobId)!
   assert.equal(job.sessionId, SESSION_IDS[0])
@@ -261,8 +272,7 @@ test('lane lock bersama relay lama: session yang dipakai relay dilewati', async 
 
   // Job terminal → lane dilepas untuk relay lama.
   db.prepare("UPDATE nexabot_global_job SET queue_status = 'CANCELLED' WHERE id = ?").run(jobId)
-  const { markNexabotJobFinished: finish } = await import('../shared/nexabotProxy.js')
-  finish(job.providerJobId)
+  selesaiLaneUji(job.providerJobId)
   for (const id of SESSION_IDS.slice(1)) setAvailability(id, true, false)
 })
 
@@ -372,7 +382,7 @@ test('Omni Flash 1.2 estafet: hanya sesi cookie, payload upstream tanpa model', 
   // Bersihkan job uji ini supaya tidak bocor ke test berikutnya (termasuk
   // pointer rotasi yang dimajukan submit estafet ini).
   lock.releaseSessionLock(job.sessionId!, lock.getSessionLock(job.sessionId!)!.lockToken!)
-  markNexabotJobFinished(job.providerJobId)
+  selesaiLaneUji(job.providerJobId)
   queue.markState(jobId, 'COMPLETED')
   if (pointerSebelum) {
     db.prepare(
@@ -441,7 +451,7 @@ test('satu member 5 job: 4 lane penuh paralel, ke-5 antre lalu langsung isi lane
   // Lane pertama selesai → job ke-5 langsung mengambil lane itu.
   const pertama = queue.getJob(jobIds[0])!
   lock.releaseSessionLock(pertama.sessionId!, lock.getSessionLock(pertama.sessionId!)!.lockToken!)
-  markNexabotJobFinished(pertama.providerJobId)
+  selesaiLaneUji(pertama.providerJobId)
   queue.markState(jobIds[0], 'COMPLETED')
   assert.equal(await router.routeNextJob(), true, 'job ke-5 langsung jalan begitu lane bebas')
   assert.equal(queue.getJob(jobIds[4])!.queueStatus, 'PROCESSING')
@@ -460,6 +470,7 @@ test('lane baru pulih dari cooldown ikut terisi: 4 job satu member di 4 lane', a
   const { nexabotSubmitLaneKey, markNexabotLaneCooldown } = await import('../shared/nexabotProxy.js')
   const sesi3 = getSession(SESSION_IDS[2])!
   const lane3 = nexabotSubmitLaneKey({ kind: 'api-key', source: 'master', secret: sesi3.apiKey })
+  laneClaim.cooldownLane(lane3, 30)
   markNexabotLaneCooldown(lane3, 30)
   assert.ok(router.sessionSkipReasons('omni_flash')[SESSION_IDS[2]]?.includes('cooldown'), 'alasan skip lane #3 terlihat')
   await new Promise((r) => setTimeout(r, 45))
@@ -480,7 +491,7 @@ test('lane baru pulih dari cooldown ikut terisi: 4 job satu member di 4 lane', a
   assert.equal(await router.routeNextJob(), false, 'job ke-5 antre saat semua lane sibuk')
   const pertama = queue.getJob(jobIds[0])!
   lock.releaseSessionLock(pertama.sessionId!, lock.getSessionLock(pertama.sessionId!)!.lockToken!)
-  markNexabotJobFinished(pertama.providerJobId)
+  selesaiLaneUji(pertama.providerJobId)
   queue.markState(jobIds[0], 'COMPLETED')
   assert.equal(await router.routeNextJob(), true, 'selesai-ganti: job ke-5 langsung isi lane bebas')
   assert.equal(queue.getJob(jobIds[4])!.sessionId, pertama.sessionId)
@@ -583,12 +594,11 @@ test('pool dinamis 7 akun: sync dari pool, 7 job 7 lane, job ke-8 selesai-ganti'
     assert.equal(await router.routeNextJob(), false, 'tidak ada lane kosong: tidak memaksa')
     // Selesai-ganti: bebaskan lane job pertama, job ke-8 langsung mengisi.
     const { releaseSessionLock, lockForJob } = await import('../server/lib/nexabotSessionLock.js')
-    const { markNexabotJobFinished } = await import('../shared/nexabotProxy.js')
     const bebas = queue.getJob(jobIds[0])!
     queue.markState(jobIds[0], 'COMPLETED')
     const held = lockForJob(jobIds[0])
     if (held?.lockToken) releaseSessionLock(held.sessionId, held.lockToken)
-    markNexabotJobFinished(bebas.providerJobId)
+    selesaiLaneUji(bebas.providerJobId)
     assert.equal(await router.routeNextJob(), true, 'job ke-8 selesai-ganti seketika')
     assert.equal(queue.getJob(jobIds[7])!.sessionId, bebas.sessionId)
   } finally {

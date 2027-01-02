@@ -26,6 +26,7 @@ const queue = await import('../server/lib/nexabotGlobalQueue.js')
 const lock = await import('../server/lib/nexabotSessionLock.js')
 const router = await import('../server/lib/nexabotMultiSessionRouter.js')
 const worker = await import('../server/lib/nexabotOrchestratorWorker.js')
+const laneClaim = await import('../server/lib/nexabotLaneClaim.js')
 const adminRoutes = (await import('../server/routes/nexabotSessionsAdmin.js')).default
 const activityRoutes = (await import('../server/routes/nexabotActivity.js')).default
 
@@ -320,6 +321,7 @@ test('selesai-ganti seketika: lane bebas langsung mengisi job antrean tanpa tick
   db.prepare("UPDATE nexabot_global_job SET queue_status = 'CANCELLED' WHERE queue_status IN ('QUEUED','ASSIGNED','SUBMITTING','PROCESSING')").run()
   db.prepare('UPDATE nexabot_session_lock SET lock_token = NULL, job_id = NULL, lease_until = NULL').run()
   clearNexabotLanes()
+  laneClaim.clearAllLanes()
   process.env.NEXABOT_ORCHESTRATOR_ENABLED = '1'
   let seq = 0
   upstream = (url?: string) => {

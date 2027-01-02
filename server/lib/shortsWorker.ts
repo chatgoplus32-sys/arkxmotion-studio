@@ -18,12 +18,24 @@ import {
   markNexabotJobFinished,
   markNexabotJobRunning,
   markNexabotLaneCooldown,
-  nexabotLaneBusy,
   nexabotSubmitLaneKey,
   touchNexabotJob,
 } from '../../shared/nexabotProxy.js'
 import { serverAccounts, type ServerAccount } from './nexabotAccounts.js'
 import { getNexabotSubmitQueueConfig } from './nexabotQueueSettings.js'
+import {
+  cooldownLane,
+  ensureLaneRunning,
+  finishLaneByJobId,
+  holdLaneUnknown,
+  laneBusyDb,
+  laneLeaseMsForAction,
+  markLaneRunning,
+  releaseLane,
+  startLaneHeartbeat,
+  tryClaimLane,
+  type LaneClaim,
+} from './nexabotLaneClaim.js'
 import { storeMedia, DISK_FILE_BASE } from './mediaStorage.js'
 import { autoRefundUsage } from './autoRefund.js'
 import { createNotification } from './notifications.js'
@@ -356,10 +368,26 @@ async function submitYtShort(
     let kreditHabis = false
     let authDitolak = false
     for (const kandidat of daftar) {
-      if (nexabotLaneBusy(kandidat.laneKey).busy) { sibuk = true; continue }
+      const kredensial = { kind: 'api-key', secret: kandidat.apiKey }
+      if (laneBusyDb(kredensial).busy) { sibuk = true; continue }
       const slot = await acquireNexabotSubmitSlot(kandidat.laneKey, getNexabotSubmitQueueConfig())
       if (!slot) { sibuk = true; continue }
+      // Klaim lane DB atomik sebelum submit (arbiter antar-proses melawan
+      // relay/orchestrator/Animasi di kredensial yang sama).
+      const leaseMs = laneLeaseMsForAction('submit')
+      let klaim: LaneClaim | null = null
+      let klaimBeres = false
+      let stopHeartbeat: (() => void) | null = null
       try {
+        let hasilKlaim
+        try {
+          hasilKlaim = tryClaimLane(kredensial, { ownerKind: 'shorts', leaseMs })
+        } catch {
+          hasilKlaim = { ok: false as const }
+        }
+        if (!hasilKlaim.ok) { sibuk = true; continue }
+        klaim = hasilKlaim.claim
+        stopHeartbeat = startLaneHeartbeat(klaim, leaseMs)
         const { response } = await fetchNexabotUpstream(`${NEXABOT_BASE()}/api/v1/yt-short`, {
           method: 'POST',
           headers: { 'x-api-key': kandidat.apiKey, 'Content-Type': 'application/json', Accept: 'application/json' },
@@ -370,21 +398,47 @@ async function submitYtShort(
         try { json = JSON.parse(text) } catch { /* body bukan JSON */ }
         const jobId = String(json?.job_id || json?.job?.id || '')
         if ((response.status === 202 || response.status === 200) && jobId) {
-          markNexabotJobRunning(kandidat.laneKey, jobId, { estSeconds: Number(json?.est_seconds) || null })
+          const estSeconds = Number(json?.est_seconds) || null
+          if (!markLaneRunning(klaim, jobId, { estSeconds })) {
+            console.warn(`[shorts] klaim lane job ${jobId.slice(0, 16)} gagal CAS running — lease reservasi kedaluwarsa di tengah submit`)
+          }
+          klaimBeres = true
+          markNexabotJobRunning(kandidat.laneKey, jobId, { estSeconds })
           return { jobId, kandidat }
         }
-        if (response.status === 429) { markNexabotLaneCooldown(kandidat.laneKey); sibuk = true; continue }
+        if (response.status === 429) {
+          cooldownLane(kredensial, undefined, { token: klaim.token, ownerKind: 'shorts' })
+          klaimBeres = true
+          markNexabotLaneCooldown(kandidat.laneKey)
+          sibuk = true
+          continue
+        }
         if (response.status === 402) { kreditHabis = true; continue }
         if (response.status === 401 || response.status === 403) { authDitolak = true; continue }
+        if (response.status >= 500 || response.status === 408 || response.status === 200 || response.status === 202) {
+          // Respons hilang/ambigu: job mungkin terbentuk tanpa id yang
+          // terbaca — tahan lane running-unknown lease idle pendek.
+          holdLaneUnknown(klaim)
+          klaimBeres = true
+          throw new Error(`Submit YT Short tidak terkonfirmasi (HTTP ${response.status} tanpa job id)`)
+        }
         // Penolakan pasti (400 dsb) — kandidat lain akan menolak hal yang sama.
         throw new Error(String(json?.error || `YT Short ditolak upstream (HTTP ${response.status})`).slice(0, 300))
       } catch (e: any) {
         if (e?.message && !/YT Short ditolak/.test(e.message) && !/fetch|network|timeout|timed out|ECONN|socket/i.test(e.message)) throw e
         if (/YT Short ditolak/.test(e?.message || '')) throw e
         // Jaringan putus sesudah POST: job bisa sudah terbentuk tanpa id —
-        // gagalkan (refund) daripada submit ulang dan menagih dobel.
+        // gagalkan (refund) daripada submit ulang dan menagih dobel. Lane
+        // ditahan running-unknown lease idle pendek, bukan dibebaskan.
+        if (klaim && !klaimBeres) {
+          holdLaneUnknown(klaim)
+          klaimBeres = true
+        }
         throw new Error(`Submit YT Short tidak terkonfirmasi (${String(e?.message || e).slice(0, 160)})`)
       } finally {
+        stopHeartbeat?.()
+        // Belum settle = penolakan pasti (402/401/403/4xx): bebaskan klaim.
+        if (klaim && !klaimBeres) releaseLane(klaim)
         slot.release()
       }
     }
@@ -501,8 +555,10 @@ async function proses(id: number, opts?: { rescue?: boolean }): Promise<void> {
     let job: any = null
     let pollGagalBerurut = 0
     for (;;) {
-      // Job ini masih hidup: sentuh latch lane supaya tidak kedaluwarsa
-      // idle di tengah render dan lane ditembak job lain.
+      // Job ini masih hidup: heartbeat latch lane DB supaya tidak
+      // kedaluwarsa idle di tengah render dan lane ditembak job lain.
+      // Baris hilang (restart/clear admin) diklaim ulang bila lane bebas.
+      if (kandidat) ensureLaneRunning({ kind: 'api-key', secret: kandidat.apiKey }, upstreamJobId, { ownerKind: 'shorts' })
       touchNexabotJob(upstreamJobId)
       try {
         job = await pollYtShort(upstreamJobId, kandidat)
@@ -523,6 +579,8 @@ async function proses(id: number, opts?: { rescue?: boolean }): Promise<void> {
       const teksProgres = String(job?.progress || '')
       if (STATUS_SELESAI.has(status)) break
       if (STATUS_GAGAL.has(status)) {
+        finishLaneByJobId(upstreamJobId)
+        markNexabotJobFinished(upstreamJobId)
         throw new Error(String(job?.error || 'YT Short gagal di upstream').slice(0, 300))
       }
       setJob(id, {
@@ -564,7 +622,7 @@ async function proses(id: number, opts?: { rescue?: boolean }): Promise<void> {
     console.log(`[shorts] job ${id} watermark: none (upstream bersih, tanpa pembersihan)`)
     const stored = await storeMedia(bufferHasil, { ext: 'mp4', mimeType: 'video/mp4', prefix: 'shorts' })
     const url = stored.cdnUrl || `${APP_URL}${DISK_FILE_BASE}/${stored.key}`
-    try { markNexabotJobFinished(upstreamJobId) } catch { /* lane best-effort */ }
+    try { finishLaneByJobId(upstreamJobId); markNexabotJobFinished(upstreamJobId) } catch { /* lane best-effort */ }
     const script: Script & { watermark: typeof watermark } = {
       title: String(job?.title || input.topic || 'Shorts').slice(0, 120),
       hook: '',

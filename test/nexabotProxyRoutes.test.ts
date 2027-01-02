@@ -34,6 +34,7 @@ import type { AddressInfo } from 'node:net'
 import express from 'express'
 import nexabotRoutes from '../server/routes/nexabot.js'
 import { NEXABOT_PROXY_POLICY, resetNexabotLaneJobs } from '../shared/nexabotProxy.js'
+import { clearAllLanes } from '../server/lib/nexabotLaneClaim.js'
 
 const originalFetch = globalThis.fetch
 
@@ -108,6 +109,7 @@ async function post(path: string, body: unknown, headers: Record<string, string>
   // Kunci job per-lane proses-wide: file ini menguji timeout/retry proxy, bukan
   // penjadwalan akun, jadi tiap POST mulai dari lane bersih.
   resetNexabotLaneJobs()
+  clearAllLanes()
   const res = await originalFetch(`${base}${path}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...headers },
@@ -871,6 +873,7 @@ test('/voice-clone: server langsung lewat API key pool', async () => {
   )
   try {
     resetNexabotLaneJobs()
+  clearAllLanes()
     const fd = new FormData()
     fd.append('files', new Blob(['audio'], { type: 'audio/wav' }), 'sample.wav')
     fd.append('name', 'Suara Clone')
@@ -919,6 +922,7 @@ test('/voice-clone: semua jalur gagal → error merangkum tiap jalur', async () 
   )
   try {
     resetNexabotLaneJobs()
+  clearAllLanes()
     const fd = new FormData()
     fd.append('files', new Blob(['audio'], { type: 'audio/wav' }), 'sample.wav')
     fd.append('name', 'Suara Clone')

@@ -26,7 +26,7 @@ import {
   markNexabotLaneCooldown,
   nexabotErrorAdvice,
   nexabotErrorCause,
-  nexabotLaneBusy,
+  nexabotLaneSisaDetik,
   nexabotRelayHeaders,
   nexabotSubmitLaneKey,
   nexabotSubmitLaneLabel,
@@ -56,10 +56,17 @@ import { premiumWebUpstreamBody } from '../lib/nexabotPremiumWebBody.js'
 import {
   consumeChargeTicket,
   isAdminUser,
+  perpanjangTiketAntrePremium,
   releaseChargeTicket,
   reserveChargeTicket,
   terbitkanTiketRetryAffiliate,
 } from '../lib/nexabotChargeTicket.js'
+import {
+  catatJobPremiumMulai,
+  catatJobPremiumSelesai,
+  nilaiAntreanPremium,
+  selesaiAntreanPremium,
+} from '../lib/nexabotPremiumQueue.js'
 import { refundNexabotUsageId } from '../lib/nexabotPremium.js'
 import { siapkanPayloadOmniR2v } from '../lib/nexabotOmniR2vTrim.js'
 import { isOmniR2vPayload } from '../../shared/nexabotOmniR2v.js'
@@ -76,9 +83,36 @@ import { canAccessProviderJob, providerJobOwnerId, recordProviderJobOwner } from
 import { getNexabotSubmitQueueConfig } from '../lib/nexabotQueueSettings.js'
 import { cookieSedangDitolak, tandaiCookieDitolak } from '../lib/nexabotCookieReject.js'
 import { getSession, listSessions } from '../lib/nexabotSessionManager.js'
+import {
+  cooldownLane,
+  finishLaneByJobId,
+  heartbeatLaneByJobId,
+  holdLaneUnknown,
+  laneBusyDb,
+  laneClaimKey,
+  laneLeaseMsForAction,
+  markLaneRunning,
+  releaseLane,
+  startLaneHeartbeat,
+  tryClaimLane,
+  type LaneClaim,
+} from '../lib/nexabotLaneClaim.js'
 import { getSessionLock } from '../lib/nexabotSessionLock.js'
 
 const router = Router()
+
+/** Job terminal/unduh sukses: bebaskan latch lane DB (semua proses) + cermin in-memory. */
+function selesaiLane(jobId: string): boolean {
+  const dbSelesai = finishLaneByJobId(jobId)
+  const memoriSelesai = markNexabotJobFinished(jobId)
+  return dbSelesai || memoriSelesai
+}
+
+/** Poll membuktikan job hidup: heartbeat latch DB (throttle) + cermin in-memory. */
+function sentuhLane(jobId: string): void {
+  heartbeatLaneByJobId(jobId)
+  touchNexabotJob(jobId)
+}
 // Bisa diarahkan ke host lain: tes menembak upstream tiruan, dan operator bisa
 // memakainya untuk staging. Tanpa env, perilakunya sama seperti sebelumnya.
 const NEXABOT_BASE = (process.env.NEXABOT_BASE || 'https://nexabot.id').replace(/\/+$/, '')
@@ -206,12 +240,23 @@ async function relayUpstream(
   // klien menyerah.
   const jobAction = isNexabotJobAction(action) && !opts.parallelPremium
   const laneKey = nexabotSubmitLaneKey(opts.credential)
-  if (isNexabotNonIdempotentAction(action) && !opts.parallelPremium) {
-    if (jobAction) {
-      const sibuk = nexabotLaneBusy(laneKey)
-      if (sibuk.busy) {
-        return jawabLaneSibuk(res, action, nexabotSubmitLaneLabel(opts.credential), sibuk.retryAfterSeconds)
-      }
+  // Semua aksi non-idempoten (submit/generate/gpt-image/image) wajib klaim
+  // lane DB sebelum menembak upstream — termasuk premium-web (pin sibuk =
+  // 429 antrean, tanpa failover). parallelPremium (ARKXVids 2.0) tetap
+  // bypass total: tidak klaim, tidak ditahan, job-nya tidak mengunci lane.
+  const perluKlaim = isNexabotNonIdempotentAction(action) && !opts.parallelPremium
+  const leaseMs = laneLeaseMsForAction(action, opts.policy?.timeoutMs)
+  let klaim: LaneClaim | null = null
+  let klaimBeres = false
+  let stopHeartbeat: (() => void) | null = null
+  if (perluKlaim) {
+    const sibuk = laneBusyDb(opts.credential)
+    // Reserved = submit lain sedang dikirim: tunggu slot in-memory dulu
+    // (semantik antrean submit lama; hasil sinkron bisa lanjut sesudahnya).
+    // Running/cooldown langsung 429 antrean tanpa menyentuh upstream.
+    // Reserved antar-proses tetap kalah di klaim atomik sesudah slot.
+    if (sibuk.busy && sibuk.state !== 'reserved') {
+      return jawabLaneSibuk(res, action, nexabotSubmitLaneLabel(opts.credential), sibuk.retryAfterSeconds)
     }
     slot = await acquireNexabotSubmitSlot(laneKey, getNexabotSubmitQueueConfig())
     if (!slot) return jawabAntreanPenuh(res, action, nexabotSubmitLaneLabel(opts.credential))
@@ -220,6 +265,24 @@ async function relayUpstream(
         `[nexabot-local] ${action}: mengantre ${slot.waitMs}ms (posisi ${slot.position}) di jalur ${nexabotSubmitLaneLabel(opts.credential)}`,
       )
     }
+    // Klaim atomik antar-proses sesudah slot in-memory: lease > timeout
+    // aksi + buffer (submit 180s, image 300s), di-heartbeat selama relay
+    // berjalan (loop cadangan/rekonsiliasi bisa melewati satu timeout).
+    let hasilKlaim
+    try {
+      hasilKlaim = tryClaimLane(opts.credential, { ownerKind: 'relay', leaseMs })
+    } catch {
+      hasilKlaim = { ok: false as const, busy: laneBusyDb(opts.credential) }
+    }
+    if (!hasilKlaim.ok) {
+      slot.release()
+      return jawabLaneSibuk(
+        res, action, nexabotSubmitLaneLabel(opts.credential),
+        hasilKlaim.busy.retryAfterSeconds || 15,
+      )
+    }
+    klaim = hasilKlaim.claim
+    stopHeartbeat = startLaneHeartbeat(klaim, leaseMs)
   }
 
   const kirim = (tambahan?: Record<string, string>, alamat = url, badan?: string | Uint8Array<ArrayBuffer>) =>
@@ -240,13 +303,40 @@ async function relayUpstream(
       },
     )
   try {
-    // Dicek ULANG setelah dapat slot: dua submit bisa lolos pemeriksaan di atas
-    // bersamaan, lalu yang kedua baru jalan setelah yang pertama mencatat job-nya.
-    if (jobAction) {
-      const sibuk = nexabotLaneBusy(laneKey)
-      if (sibuk.busy) {
-        return jawabLaneSibuk(res, action, nexabotSubmitLaneLabel(opts.credential), sibuk.retryAfterSeconds)
+    // Pindah klaim ke lane kredensial lain (cadangan/rekonsiliasi): klaim
+    // percobaan sebelumnya di-settle dulu (cooldown bila upstream sibuk,
+    // lepas bila penolakan pasti), lalu lane tujuan WAJIB diklaim sendiri
+    // sebelum ditembak. Lane yang sama = klaim yang sama, tidak diklaim ulang.
+    const pindahKlaimKe = (
+      kredensialTujuan: ResolvedCredential,
+      kredensialSebelumnya: ResolvedCredential | null,
+      cooldownSebelumnya: boolean,
+    ): { ok: true } | { ok: false; retryAfterSeconds: number } => {
+      if (!perluKlaim) return { ok: true }
+      if (klaim && klaim.laneKey === laneClaimKey(kredensialTujuan)) return { ok: true }
+      if (klaim) {
+        if (cooldownSebelumnya) {
+          cooldownLane(kredensialSebelumnya, undefined, { token: klaim.token, ownerKind: 'relay' })
+          markNexabotLaneCooldown(nexabotSubmitLaneKey(kredensialSebelumnya))
+        } else {
+          releaseLane(klaim)
+        }
+        stopHeartbeat?.()
+        klaim = null
+        klaimBeres = false
       }
+      let hasilKlaim
+      try {
+        hasilKlaim = tryClaimLane(kredensialTujuan, { ownerKind: 'relay', leaseMs })
+      } catch {
+        hasilKlaim = { ok: false as const, busy: laneBusyDb(kredensialTujuan) }
+      }
+      if (!hasilKlaim.ok) {
+        return { ok: false, retryAfterSeconds: hasilKlaim.busy.retryAfterSeconds || 15 }
+      }
+      klaim = hasilKlaim.claim
+      stopHeartbeat = startLaneHeartbeat(klaim, leaseMs)
+      return { ok: true }
     }
 
     let { response, attempts, shared } = await kirim()
@@ -292,6 +382,7 @@ async function relayUpstream(
       })
     }
     catatPercobaan()
+    let cadanganKlaimGagalRetry: number | null = null
     for (const cadangan of daftarCadangan) {
       const sesiPenuh = isNexabotUpstreamBusyText(text)
       const belumDikonfigurasi =
@@ -313,6 +404,17 @@ async function relayUpstream(
       console.warn(
         `[nexabot-local] ${action}: ${belumDikonfigurasi ? 'jalur belum dikonfigurasi upstream' : 'sesi penuh/ditolak'} (HTTP ${response.status}) — pindah ke ${jenis}`,
       )
+      // Lane cadangan wajib diklaim sendiri sebelum ditembak; klaim lane
+      // sebelumnya di-settle (cooldown bila sesi penuh/429, lepas bila
+      // penolakan pasti 401/403/belum dikonfigurasi/status cadangan lain).
+      const pindah = pindahKlaimKe(
+        cadangan.credential, credential, sesiPenuh || response.status === 429,
+      )
+      if (!pindah.ok) {
+        cadanganKlaimGagalRetry = 'retryAfterSeconds' in pindah ? pindah.retryAfterSeconds : 15
+        continue
+      }
+      cadanganKlaimGagalRetry = null
       const ulang = await kirim(cadangan.headers, cadangan.url || url, cadangan.body)
       response = ulang.response
       attempts = ulang.attempts
@@ -321,6 +423,14 @@ async function relayUpstream(
       credential = cadangan.credential
       akunTerpakai = cadangan.accountId ?? akunTerpakai
       catatPercobaan()
+    }
+    if (cadanganKlaimGagalRetry != null && !klaim) {
+      // Semua lane cadangan sedang dipegang proses lain: jawab 429 antrean
+      // kita sendiri (tiket dilepas, klien mengulang), bukan menembak lane
+      // cadangan tanpa klaim dan bukan meneruskan 401/429 percobaan utama.
+      return jawabLaneSibuk(
+        res, action, nexabotSubmitLaneLabel(opts.credential), cadanganKlaimGagalRetry,
+      )
     }
     // Gateway timeout saat submit (504 HTML insiden Premium Beta 28 Des):
     // rekonsiliasi dulu — adopsi job yang ternyata terbentuk, retry sekali
@@ -333,12 +443,27 @@ async function relayUpstream(
       bodyBukanJson(text)
     ) {
       console.warn(`[nexabot-local] ${action}: gateway HTTP ${response.status} non-JSON — rekonsiliasi daftar job upstream sebelum retry`)
+      // Daftar job + retry rekonsiliasi memakai kredensial utama (init):
+      // klaim harus pindah ke lane utama dulu supaya job adopsi/retry
+      // mengunci lane yang benar, bukan lane cadangan percobaan sebelumnya.
+      let rekonsiliasiKlaimGagalRetry: number | null = null
+      if (opts.credential) {
+        const pindah = pindahKlaimKe(opts.credential, credential, false)
+        if (!pindah.ok) rekonsiliasiKlaimGagalRetry = 'retryAfterSeconds' in pindah ? pindah.retryAfterSeconds : 15
+        else credential = opts.credential
+      }
       await new Promise((r) => setTimeout(r, 3000))
       const adopsi = await opts.rekonsiliasiGateway().catch(() => null)
       if (adopsi?.jobId) {
         console.warn(`[nexabot-local] ${action}: job ${adopsi.jobId.slice(0, 16)} ditemukan di upstream — diadopsi, tanpa submit ulang`)
         text = JSON.stringify({ ok: true, job_id: adopsi.jobId, status: 'queued', reconciled: true })
         response = new globalThis.Response(text, { status: 200, headers: { 'Content-Type': 'application/json' } }) as typeof response
+      } else if (rekonsiliasiKlaimGagalRetry != null) {
+        // Terbukti tidak ada job baru, tetapi lane utama sedang dipegang
+        // proses lain: jangan submit ulang tanpa klaim — 429 antrean.
+        return jawabLaneSibuk(
+          res, action, nexabotSubmitLaneLabel(opts.credential), rekonsiliasiKlaimGagalRetry,
+        )
       } else {
         console.warn(`[nexabot-local] ${action}: tidak ada job baru di upstream — submit ulang sekali`)
         const ulang = await kirim()
@@ -363,24 +488,60 @@ async function relayUpstream(
     }
     tandaiBilaCookieDitolak()
 
-    // Job baru yang sah MENGUNCI lane sampai selesai (akun Unlimited hanya
-    // boleh satu job). Kalau upstream justru menolak karena masih ada job lain
-    // berjalan — mis. dari device lain di akun yang sama — pasang cooldown
-    // supaya submit berikutnya ditahan relay, tidak ditembak lalu ditolak lagi.
-    if (jobAction) {
+    // Settle klaim lane DB sesuai hasil akhir percobaan yang dipakai:
+    //  - job baru sah (submit/generate/gpt-image) → running sampai terminal;
+    //  - upstream sibuk/429 → cooldown lane ini;
+    //  - ambigu (5xx/408, 2xx tanpa id & tanpa hasil sinkron, body tak
+    //    terbaca) → running-unknown lease idle pendek, lane tidak dibebaskan
+    //    untuk submit berikutnya yang bisa membuat job dobel;
+    //  - hasil sinkron selesai / penolakan pasti / job terbukti tidak
+    //    terbentuk (rekonsiliasi) → klaim dilepas.
+    // parallelPremium tidak pernah sampai sini (perluKlaim false).
+    if (perluKlaim && klaim) {
       const laneAkhir = nexabotSubmitLaneKey(credential)
       const jobBaru = jobIdDari(text)
-      if (upstreamMembuatJob(response.status, text) && jobBaru) {
-        markNexabotJobRunning(laneAkhir, jobBaru, { estSeconds: estSecondsDari(text) })
+      const membuatJob = upstreamMembuatJob(response.status, text)
+      let adaHasilSinkron = false
+      let bodyJson = false
+      try {
+        const parsed = JSON.parse(text)
+        bodyJson = true
+        adaHasilSinkron = !!(
+          parsed?.download_url || parsed?.result_url || parsed?.downloadUrl || parsed?.resultUrl ||
+          parsed?.url || parsed?.job?.download_url || parsed?.job?.result_url ||
+          parsed?.result?.download_url || parsed?.result?.result_url
+        )
+      } catch { /* body bukan JSON */ }
+      if ((jobAction || action === 'gpt-image') && membuatJob && jobBaru) {
+        if (markLaneRunning(klaim, jobBaru, { estSeconds: estSecondsDari(text) })) {
+          markNexabotJobRunning(laneAkhir, jobBaru, { estSeconds: estSecondsDari(text) })
+        } else {
+          console.warn(`[nexabot-local] ${action}: klaim lane job ${jobBaru.slice(0, 16)} gagal CAS running — lease reservasi kedaluwarsa di tengah submit`)
+        }
         console.log(
           `[nexabot-local] ${action}: job ${jobBaru.slice(0, 16)} memegang jalur ${nexabotSubmitLaneLabel(credential)}`,
         )
-      } else if (isNexabotUpstreamBusyText(text)) {
+      } else if (isNexabotUpstreamBusyText(text) || response.status === 429) {
+        cooldownLane(credential, undefined, { token: klaim.token, ownerKind: 'relay' })
         markNexabotLaneCooldown(laneAkhir)
         console.warn(
           `[nexabot-local] ${action}: upstream masih mengerjakan job lain — jalur ${nexabotSubmitLaneLabel(credential)} cooldown`,
         )
+      } else if (
+        !jobTidakTerbentuk &&
+        !/belum dikonfigurasi|voice engine belum tersedia/i.test(text) &&
+        (response.status >= 500 || response.status === 408 ||
+          (response.status >= 200 && response.status < 300 && jobAction && !jobBaru && !adaHasilSinkron && bodyJson && membuatJob) ||
+          (response.status >= 200 && response.status < 300 && !bodyJson))
+      ) {
+        holdLaneUnknown(klaim)
+        console.warn(
+          `[nexabot-local] ${action}: submit ambigu (HTTP ${response.status}) — lane ${nexabotSubmitLaneLabel(credential)} ditahan running-unknown`,
+        )
+      } else {
+        releaseLane(klaim)
       }
+      klaimBeres = true
     }
 
     // Id job berlaku per akun upstream: poll/unduh/simpan nanti harus memakai
@@ -475,6 +636,12 @@ async function relayUpstream(
     // upstream-nya tanpa membaca body untuk kedua kalinya.
     return { status: response.status, text: ringkasanGagal ?? text, credential }
   } catch (err: any) {
+    // Fetch putus/timeout sesudah request terkirim = submit ambigu: tahan
+    // klaim running-unknown lease idle pendek, jangan bebaskan lane.
+    if (perluKlaim && klaim && !klaimBeres) {
+      holdLaneUnknown(klaim)
+      klaimBeres = true
+    }
     const upstream = err instanceof NexabotUpstreamError ? err : null
     // `cause` = alasan asli dari undici (ECONNRESET, UND_ERR_SOCKET, dst) yang
     // tanpa ini hilang menjadi cuma "fetch failed".
@@ -491,6 +658,10 @@ async function relayUpstream(
         : `${err?.message || `Gagal ${label}`}${cause ? ` (${cause})` : ''}`,
     })
   } finally {
+    stopHeartbeat?.()
+    // Klaim yang belum settle (jalur keluar tak terduga) dilepas supaya
+    // reservasi yatim tidak menahan lane sampai lease habis.
+    if (klaim && !klaimBeres) releaseLane(klaim)
     // Slot selalu dilepas, termasuk saat jalur error — kalau tidak, satu
     // koneksi yang putus menahan seluruh antrian member berikutnya selamanya.
     slot?.release()
@@ -756,7 +927,7 @@ function authDariAkun(
       if (cookieSedangDitolak(calon.id, calon.cookie)) continue
       const kredensialCalon = kredensialAkun(calon, opts)
       if (!kredensialCalon) continue
-      const sibuk = nexabotLaneBusy(nexabotSubmitLaneKey(kredensialCalon))
+      const sibuk = laneBusyDb(kredensialCalon)
       if (sibuk.busy || laneDireservasi(calon.id)) continue
       cadanganAkun = {
         headers: headersUntuk(kredensialCalon),
@@ -944,12 +1115,11 @@ function pilihAkunServer(
     if (!opts.kunciSaja && kredensial.kind === 'cookie' && cookieSedangDitolak(akun.id, kredensial.secret)) continue
     if (laneDireservasi(akun.id)) continue
     adaYangBebasReservasi = true
-    const sibukLane = nexabotLaneBusy(nexabotSubmitLaneKey(kredensial))
+    const sibukLane = laneBusyDb(kredensial)
     const sibukOrk = sibukLane.busy ? 0 : sibukOrchestratorDetik(kredensial)
-    // Cerminkan kesibukan orchestrator ke lane lokal: kalau semua akun sibuk
-    // dan akun ini jadi cadangan, relayUpstream harus menjawab 429 antrean
-    // dari cooldown ini, bukan menembak upstream yang sedang menjalankan job.
-    if (sibukOrk > 0) markNexabotLaneCooldown(nexabotSubmitLaneKey(kredensial), sibukOrk * 1000)
+    // Kesibukan orchestrator yang belum tercermin di latch DB (job sebelum
+    // deploy / session lock sesaat) hanya advisory pemilihan akun di sini;
+    // keputusan akhir tetap klaim lane DB atomik di relayUpstream.
     const sibuk = sibukLane.busy
       ? sibukLane
       : { busy: sibukOrk > 0, retryAfterSeconds: sibukOrk }
@@ -1174,7 +1344,13 @@ interface TiketHasil {
   reason?: string
 }
 
-function tiketServer(req: Request, auth: ResolvedUpstreamAuth, route: 'submit' | 'gpt-image' | 'image', expectedModel?: string | string[]): TiketHasil {
+function tiketServer(
+  req: Request,
+  auth: ResolvedUpstreamAuth,
+  route: 'submit' | 'gpt-image' | 'image',
+  expectedModel?: string | string[],
+  opts: { izinkanPerpanjangAntre?: boolean } = {},
+): TiketHasil {
   const sumber = auth.credential?.source
   if (sumber !== 'master' && sumber !== 'client-master') return { ok: true, usageId: null }
 
@@ -1192,7 +1368,7 @@ function tiketServer(req: Request, auth: ResolvedUpstreamAuth, route: 'submit' |
   const mentah = Array.isArray(header) ? header[0] : header
   // /deduct menulis `nexabot_usage` pada wallet pemilik saldo (akun utama untuk
   // akun add-on mode 'parent'), jadi tiket harus diklaim di wallet yang sama.
-  const cek = reserveChargeTicket(walletUserIdFor(userId), mentah, route, expectedModel)
+  const cek = reserveChargeTicket(walletUserIdFor(userId), mentah, route, expectedModel, opts)
   if (!cek.ok) return { ok: false, status: 402, reason: cek.reason || 'Pembayaran generate ini belum terverifikasi.' }
   return { ok: true, usageId: cek.usageId ?? null }
 }
@@ -2565,7 +2741,15 @@ router.get('/gpt-image/:id', async (req: Request, res: Response) => {
   }, { kredensialServer: auth.credential?.source === 'master', credential: auth.credential, cadangan: auth.cadangan })
   // Job gambar yang sudah selesai tetap diingat: unduhannya justru terjadi setelah
   // job berstatus selesai. Afinitas hanya dibuang kalau job memang tidak ada.
-  if (hasil && hasil.status === 404) lupakanAkunJob(jobId)
+  // Lane GPT Image diklaim saat submit: poll terminal/404 membebaskannya,
+  // poll hidup meng-heartbeat-nya.
+  if (hasil && hasil.status === 404) {
+    selesaiLane(jobId)
+    lupakanAkunJob(jobId)
+  } else if (hasil && hasil.status >= 200 && hasil.status < 300) {
+    if (isNexabotJobFinishedText(hasil.text)) selesaiLane(jobId)
+    else sentuhLane(jobId)
+  }
 })
 
 // ── Download hasil GPT Image (menyuntikkan kredensial) ──
@@ -2612,6 +2796,7 @@ router.get('/gpt-image/:id/download', async (req: Request, res: Response) => {
       return
     }
 
+    selesaiLane(jobId)
     const contentType = upstreamRes.headers.get('content-type') || ''
     if (contentType.includes('application/json')) {
       const text = await upstreamRes.text()
@@ -2687,7 +2872,7 @@ router.get('/job/:id', async (req: Request, res: Response) => {
   // melepasnya supaya member berikutnya langsung boleh submit.
   if (!hasil) return
   if (hasil.status === 404) {
-    if (markNexabotJobFinished(jobId)) console.log(`[nexabot-local] job ${jobId} hilang (404) — kunci lane dilepas`)
+    if (selesaiLane(jobId)) console.log(`[nexabot-local] job ${jobId} hilang (404) — kunci lane dilepas`)
     lupakanAkunJob(jobId)
     return
   }
@@ -2695,10 +2880,10 @@ router.get('/job/:id', async (req: Request, res: Response) => {
     if (isNexabotJobFinishedText(hasil.text)) {
       // Lane dilepas supaya member berikutnya boleh submit; afinitas akun TETAP
       // disimpan karena unduh/simpan hasil terjadi setelah titik ini.
-      if (markNexabotJobFinished(jobId)) console.log(`[nexabot-local] job ${jobId} selesai — kunci lane dilepas`)
+      if (selesaiLane(jobId)) console.log(`[nexabot-local] job ${jobId} selesai — kunci lane dilepas`)
       if (isNexabotJobFailedText(hasil.text)) refundTiketJobGagal(jobId)
     } else {
-      touchNexabotJob(jobId)
+      sentuhLane(jobId)
     }
   }
 })
@@ -2759,7 +2944,7 @@ async function streamHasilJob(
       const errText = await upstreamRes.text().catch(() => '')
       console.log(`[nexabot-local] download ${upstreamRes.status}: ${errText.slice(0, 200)}`)
       if (upstreamRes.status === 404) {
-        if (markNexabotJobFinished(jobId)) {
+        if (selesaiLane(jobId)) {
           console.log(`[nexabot-local] job ${jobId} tidak ada (404) — kunci lane dilepas`)
         }
         lupakanAkunJob(jobId)
@@ -2780,7 +2965,7 @@ async function streamHasilJob(
 
     // Hasil bisa diunduh = job sudah pasti berhenti menahan akun upstream.
     // Afinitas tetap disimpan: klien masih bisa meminta unduhan ulang.
-    if (markNexabotJobFinished(jobId)) console.log(`[nexabot-local] unduhan ${jobId} sukses — kunci lane dilepas`)
+    if (selesaiLane(jobId)) console.log(`[nexabot-local] unduhan ${jobId} sukses — kunci lane dilepas`)
 
     // Check if response is JSON (error) or binary (file)
     const contentType = upstreamRes.headers.get('content-type') || ''
@@ -2944,7 +3129,7 @@ async function prosesSimpanHasilJob(
     if (!bufferParalel && upstreamRes && !upstreamRes.ok) {
       const errText = await upstreamRes.text().catch(() => '')
       if (upstreamRes.status === 404) {
-        if (markNexabotJobFinished(jobId)) {
+        if (selesaiLane(jobId)) {
           console.log(`[nexabot-local] job ${jobId} tidak ada (404) — kunci lane dilepas`)
         }
         lupakanAkunJob(jobId)
@@ -3175,7 +3360,7 @@ async function prosesSimpanHasilJob(
       })
     } catch { /* notifikasi tidak boleh menggagalkan simpan */ }
     simpanHasilPremiumBeta(jobId, url)
-    if (markNexabotJobFinished(jobId)) console.log(`[nexabot-local] simpan ${jobId} sukses — kunci lane dilepas`)
+    if (selesaiLane(jobId)) console.log(`[nexabot-local] simpan ${jobId} sukses — kunci lane dilepas`)
     console.log(`[nexabot-local] save ${jobId} → ${stored.storage} ${(bufferHasil.length / 1024 / 1024).toFixed(1)} MB`)
     return { status: 200, body: { ok: true, url, key: stored.key, storage: stored.storage, bytes: bufferHasil.length, watermark, timing_ms: timingMs, ...(narasi ? { narasi } : {}) } }
   } catch (err: any) {
@@ -3410,15 +3595,15 @@ router.get('/veo/job/:id', async (req: Request, res: Response) => {
   }, { kredensialServer: auth.credential?.source === 'master', credential: auth.credential, cadangan: auth.cadangan })
   if (!hasil) return
   if (hasil.status === 404) {
-    if (markNexabotJobFinished(jobId)) console.log(`[nexabot-local] job veo ${jobId} hilang (404) — kunci lane dilepas`)
+    if (selesaiLane(jobId)) console.log(`[nexabot-local] job veo ${jobId} hilang (404) — kunci lane dilepas`)
     lupakanAkunJob(jobId)
     return
   }
   if (hasil.status >= 200 && hasil.status < 300) {
     if (isNexabotJobFinishedText(hasil.text)) {
-      if (markNexabotJobFinished(jobId)) console.log(`[nexabot-local] job veo ${jobId} selesai — kunci lane dilepas`)
+      if (selesaiLane(jobId)) console.log(`[nexabot-local] job veo ${jobId} selesai — kunci lane dilepas`)
     } else {
-      touchNexabotJob(jobId)
+      sentuhLane(jobId)
     }
   }
 })
@@ -3657,16 +3842,16 @@ router.get('/nexavids/job/:id', async (req: Request, res: Response) => {
   }, { kredensialServer: auth.credential?.source === 'master', credential: auth.credential, cadangan: auth.cadangan })
   if (!hasil) return
   if (hasil.status === 404) {
-    if (markNexabotJobFinished(jobId)) console.log(`[nexabot-local] job nexavids ${jobId} hilang (404) — kunci lane dilepas`)
+    if (selesaiLane(jobId)) console.log(`[nexabot-local] job nexavids ${jobId} hilang (404) — kunci lane dilepas`)
     lupakanAkunJob(jobId)
     return
   }
   if (hasil.status >= 200 && hasil.status < 300) {
     if (isNexabotJobFinishedText(hasil.text)) {
-      if (markNexabotJobFinished(jobId)) console.log(`[nexabot-local] job nexavids ${jobId} selesai — kunci lane dilepas`)
+      if (selesaiLane(jobId)) console.log(`[nexabot-local] job nexavids ${jobId} selesai — kunci lane dilepas`)
       if (isNexabotJobFailedText(hasil.text)) refundTiketJobGagal(jobId)
     } else {
-      touchNexabotJob(jobId)
+      sentuhLane(jobId)
     }
   }
 })
@@ -3866,16 +4051,16 @@ router.get('/happywan/job/:id', async (req: Request, res: Response) => {
   }, { kredensialServer: auth.credential?.source === 'master', credential: auth.credential, cadangan: auth.cadangan })
   if (!hasil) return
   if (hasil.status === 404) {
-    if (markNexabotJobFinished(jobId)) console.log(`[nexabot-local] job happywan ${jobId} hilang (404) — kunci lane dilepas`)
+    if (selesaiLane(jobId)) console.log(`[nexabot-local] job happywan ${jobId} hilang (404) — kunci lane dilepas`)
     lupakanAkunJob(jobId)
     return
   }
   if (hasil.status >= 200 && hasil.status < 300) {
     if (isNexabotJobFinishedText(hasil.text)) {
-      if (markNexabotJobFinished(jobId)) console.log(`[nexabot-local] job happywan ${jobId} selesai — kunci lane dilepas`)
+      if (selesaiLane(jobId)) console.log(`[nexabot-local] job happywan ${jobId} selesai — kunci lane dilepas`)
       if (isNexabotJobFailedText(hasil.text)) refundTiketJobGagal(jobId)
     } else {
-      touchNexabotJob(jobId)
+      sentuhLane(jobId)
     }
   }
 })
@@ -4035,16 +4220,16 @@ router.get('/seedance25flash/job/:id', async (req: Request, res: Response) => {
   }, { kredensialServer: auth.credential?.source === 'master', credential: auth.credential, cadangan: auth.cadangan })
   if (!hasil) return
   if (hasil.status === 404) {
-    if (markNexabotJobFinished(jobId)) console.log(`[nexabot-local] job seedance25flash ${jobId} hilang (404) — kunci lane dilepas`)
+    if (selesaiLane(jobId)) console.log(`[nexabot-local] job seedance25flash ${jobId} hilang (404) — kunci lane dilepas`)
     lupakanAkunJob(jobId)
     return
   }
   if (hasil.status >= 200 && hasil.status < 300) {
     if (isNexabotJobFinishedText(hasil.text)) {
-      if (markNexabotJobFinished(jobId)) console.log(`[nexabot-local] job seedance25flash ${jobId} selesai — kunci lane dilepas`)
+      if (selesaiLane(jobId)) console.log(`[nexabot-local] job seedance25flash ${jobId} selesai — kunci lane dilepas`)
       if (isNexabotJobFailedText(hasil.text)) refundTiketJobGagal(jobId)
     } else {
-      touchNexabotJob(jobId)
+      sentuhLane(jobId)
     }
   }
 })
@@ -4209,20 +4394,20 @@ router.get('/premium-beta/job/:id', async (req: Request, res: Response) => {
   }, { kredensialServer: auth.credential?.source === 'master', credential: auth.credential, cadangan: auth.cadangan })
   if (!hasil) return
   if (hasil.status === 404) {
-    if (markNexabotJobFinished(jobId)) console.log(`[nexabot-local] job premium-beta ${jobId} hilang (404) — kunci lane dilepas`)
+    if (selesaiLane(jobId)) console.log(`[nexabot-local] job premium-beta ${jobId} hilang (404) — kunci lane dilepas`)
     lupakanAkunJob(jobId)
     return
   }
   if (hasil.status >= 200 && hasil.status < 300) {
     if (isNexabotJobFinishedText(hasil.text)) {
-      if (markNexabotJobFinished(jobId)) console.log(`[nexabot-local] job premium-beta ${jobId} selesai — kunci lane dilepas`)
+      if (selesaiLane(jobId)) console.log(`[nexabot-local] job premium-beta ${jobId} selesai — kunci lane dilepas`)
       // Refund hanya gagal terminal.
       if (isNexabotJobFailedText(hasil.text)) {
         refundTiketJobGagal(jobId)
         tandaiPremiumBetaGagal(jobId, 'Generate Premium Beta gagal di provider — saldo dikembalikan.')
       }
     } else {
-      touchNexabotJob(jobId)
+      sentuhLane(jobId)
     }
   }
 })
@@ -4278,7 +4463,8 @@ async function resumePremiumBetaProcessing(): Promise<void> {
         const text = await response.text()
         if (response.status === 404) {
           // Job benar-benar tidak ada di upstream (kedaluwarsa/dihapus):
-          // terminal, refund tiket member.
+          // terminal, refund tiket member, bebaskan latch lane DB.
+          selesaiLane(job.upstreamJobId)
           refundTiketJobGagal(job.upstreamJobId)
           tandaiPremiumBetaGagal(job.upstreamJobId, 'Job Premium Beta kedaluwarsa di provider — saldo dikembalikan.')
           console.warn(`[premium-beta-resume] job ${job.upstreamJobId} 404 upstream — FAILED + refund`)
@@ -4286,6 +4472,7 @@ async function resumePremiumBetaProcessing(): Promise<void> {
         }
         if (response.status < 200 || response.status >= 300) continue
         if (isNexabotJobFailedText(text)) {
+          selesaiLane(job.upstreamJobId)
           refundTiketJobGagal(job.upstreamJobId)
           tandaiPremiumBetaGagal(job.upstreamJobId, 'Generate Premium Beta gagal di provider — saldo dikembalikan.')
           console.warn(`[premium-beta-resume] job ${job.upstreamJobId} gagal terminal — FAILED + refund`)
@@ -4299,6 +4486,9 @@ async function resumePremiumBetaProcessing(): Promise<void> {
             { kunciSaja: true, pembersih: 'tidak' },
           )
           console.log(`[premium-beta-resume] job ${job.upstreamJobId} selesai upstream — simpan CDN status ${hasil.status}`)
+        } else {
+          // Masih berjalan: heartbeat latch lane (interval resume 45s < idle).
+          sentuhLane(job.upstreamJobId)
         }
       } catch (e) {
         console.warn(`[premium-beta-resume] job ${job.upstreamJobId} poll gagal sesaat:`, e)
@@ -4388,7 +4578,21 @@ interface HasilAuthPremiumWeb {
   status?: number
   error?: string
   queued?: boolean
-  /** Label akun server terpilih (log + pesan error; bukan rahasia). */
+  /** Posisi antrean penunggu premium (1 = berikutnya) untuk body 429. */
+  queuePosition?: number
+  /** Jumlah penunggu di depan untuk body 429. */
+  queueAhead?: number
+  /** Perkiraan detik sampai giliran submit untuk body 429. */
+  estimatedWaitSeconds?: number
+  /** Anjuran jeda retry (detik) untuk body 429 + header Retry-After. */
+  retryAfterSeconds?: number
+  /**
+   * Identitas penunggu gate antrean premium yang lolos submit: rute wajib
+   * melepasnya (selesaiAntreanPremium) saat job lahir / gagal terminal,
+   * dan mempertahankannya saat 429 antrean supaya posisinya tidak hilang.
+   */
+  antreanGate?: { accountId: string; key: string }
+  /** Label akun server terpilih (log saja; jangan kirim ke member). */
   labelAkun?: string
 }
 
@@ -4404,12 +4608,108 @@ async function kandidatPremiumWeb(
     { base: NEXABOT_BASE, headers: sessionHeaders(cookie), biaya },
   )
   const kredensial = kredensialAkun(akun, { cookieSaja: true })
-  const sibuk = kredensial ? nexabotLaneBusy(nexabotSubmitLaneKey(kredensial)).busy : true
+  const sibukDb = kredensial ? laneBusyDb(kredensial) : { busy: true, retryAfterSeconds: 0 }
+  const sisaLane = kredensial
+    ? nexabotLaneSisaDetik(nexabotSubmitLaneKey(kredensial))
+    : { busy: true, sisaDetik: null }
+  // Job reguler orchestrator (proses worker) memakai akun yang sama tetapi
+  // lane in-memory proses API tidak melihatnya. Tanpa cek ini premium bisa
+  // submit menabrak job reguler yang sedang jalan dan estimasi antreannya
+  // melangkahi job itu. Latch DB antar-proses dikerjakan jalur lain; di
+  // sini cukup baca kesibukannya untuk gate + estimasi.
+  const sibukOrk = kredensial ? sibukOrchestratorDetik(kredensial) : 0
+  const direservasiLain = laneDireservasi(akun.id) && akun.id !== accountIdReservasiSendiri
+  const sisaDiketahui = [
+    // Sisa 0 dari job yang est-nya sudah lewat tapi masih jalan bukan
+    // "selesai sekarang": perlakukan tidak diketahui (median fallback).
+    sisaLane.sisaDetik != null && sisaLane.sisaDetik > 0 ? sisaLane.sisaDetik : null,
+    sibukDb.busy && sibukDb.retryAfterSeconds > 0 ? sibukDb.retryAfterSeconds : null,
+    sibukOrk > 0 ? sibukOrk : null,
+  ].filter((v): v is number => v != null && Number.isFinite(v))
   return {
     akun,
     akses,
-    laneBebas: !sibuk && (!laneDireservasi(akun.id) || akun.id === accountIdReservasiSendiri),
+    laneBebas: !sibukDb.busy && !sisaLane.busy && sibukOrk === 0 && !direservasiLain,
+    // Hanya reservasi submit lain (kepala antrean sedang submit, belum ada
+    // job berjalan terpisah) → 0, median kepala dihitung gate dari daftar
+    // penunggu depan. Sibuk lain tanpa sisa diketahui → null (median).
+    sisaSibukDetik: sisaDiketahui.length
+      ? Math.max(...sisaDiketahui)
+      : direservasiLain && !sibukDb.busy && !sisaLane.busy && sibukOrk === 0
+        ? 0
+        : null,
     cookieDitolak: cookieSedangDitolak(akun.id, cookie),
+  }
+}
+
+/**
+ * Gate antrean penunggu premium-web untuk satu akun server (ter-pin, atau
+ * terpilih saat pin mati): serial per akun, FIFO dengan kelas prioritas
+ * H3 + aging (lihat lib/nexabotPremiumQueue.ts). Retry klien adalah
+ * heartbeat penunggu sekaligus heartbeat TTL tiketnya.
+ *
+ * Mengembalikan hasil 429 antrean (posisi + perkiraan, TANPA label/saldo
+ * akun) atau identitas penunggu yang boleh submit. Tiket yang sudah tidak
+ * sah gagal cepat 402 di sini, bukan sesudah mengantre lama.
+ */
+function gateAntreanPremiumWeb(
+  req: Request,
+  akun: ServerAccount,
+  kandidat: PremiumAccountCandidate<ServerAccount>,
+  model: string,
+  mode: string,
+): { lolos: { accountId: string; key: string } } | { hasil: HasilAuthPremiumWeb } {
+  const userId = userIdFromRequest(req)
+  const headerTiket = req.headers['x-nexabot-charge']
+  const mentahTiket = Array.isArray(headerTiket) ? headerTiket[0] : headerTiket
+  let usageId: number | null = null
+  if (userId && !isAdminUser(userId)) {
+    // Heartbeat TTL tiket selama mengantre + validasi awal (kepemilikan,
+    // model, belum hangus): antrean panjang tidak boleh berakhir 402
+    // kedaluwarsa tepat saat giliran tiba.
+    const perpanjangan = perpanjangTiketAntrePremium(
+      walletUserIdFor(userId),
+      mentahTiket,
+      `${model}_${mode}`,
+    )
+    if (!perpanjangan.ok) {
+      return {
+        hasil: {
+          status: 402,
+          error: perpanjangan.reason || 'Pembayaran generate ini belum terverifikasi.',
+          labelAkun: akun.label,
+        },
+      }
+    }
+    usageId = perpanjangan.usageId ?? null
+  }
+  const key = usageId
+    ? `t:${userId}:${usageId}:${model}_${mode}`
+    : `u:${userId ?? 'anon'}:${model}_${mode}`
+  const gate = nilaiAntreanPremium({
+    accountId: akun.id,
+    key,
+    model,
+    biayaPremium: PREMIUM_WEB_MODELS[model]?.biayaPremium ?? 1.5,
+    laneBebas: kandidat.laneBebas,
+    sisaJobDetik: kandidat.sisaSibukDetik ?? null,
+  })
+  if (gate.bolehSubmit) return { lolos: { accountId: akun.id, key } }
+  const perkiraanMenit = Math.max(1, Math.round(gate.perkiraanDetik / 60))
+  return {
+    hasil: {
+      status: 429,
+      queued: true,
+      queuePosition: gate.posisi,
+      queueAhead: gate.diDepan,
+      estimatedWaitSeconds: gate.perkiraanDetik,
+      retryAfterSeconds: gate.retryAfterDetik,
+      error:
+        `Antrean Premium Generator: posisi ${gate.posisi}` +
+        (gate.diDepan > 0 ? ` (${gate.diDepan} generate di depan Anda)` : ' (giliran berikutnya)') +
+        `, perkiraan tunggu ±${perkiraanMenit} menit. Permintaan diulang otomatis; saldo belum terpotong untuk percobaan ini.`,
+      labelAkun: akun.label,
+    },
   }
 }
 
@@ -4505,20 +4805,21 @@ async function authPremiumWebSubmit(req: Request, model: string, mode: string): 
       )
     }
     if (awal.accountId && awal.accountId !== akun.id) lepasAwal()
-    if (laneDireservasi(akun.id) && awal.accountId !== akun.id) {
-      return {
-        status: 429,
-        queued: true,
-        error: `Akun Premium Credit ter-pin "${akun.label}" sedang dipakai generate lain — permintaan diulang otomatis sebentar lagi.`,
-        labelAkun: akun.label,
-      }
+    // Gate FIFO penunggu akun ter-pin: lane sibuk (job berjalan / reservasi
+    // submit lain / job reguler orchestrator) atau ada penunggu di depan =
+    // 429 antrean berposisi, bukan adu retry. Reservasi awal dilepas supaya
+    // kepala antrean tidak terblokir reservasi penunggu di belakangnya.
+    const gate = gateAntreanPremiumWeb(req, akun, kandidat, model, mode)
+    if ('hasil' in gate) {
+      lepasAwal()
+      return gate.hasil
     }
     reservasiAkun(akun.id)
     const auth = authDariAkun(akun, { cookieSaja: true })
     // Pin berarti tidak ada failover ke saldo akun lain (401/403/429 sekalipun).
     auth.cadangan = undefined
     if (awal.kredensialKlien) auth.kredensialKlien = awal.kredensialKlien
-    return { auth, labelAkun: akun.label }
+    return { auth, labelAkun: akun.label, antreanGate: gate.lolos }
   }
 
   // Tanpa pin (admin mematikan): pilih akun cookie berakses premium aktif.
@@ -4544,13 +4845,12 @@ async function authPremiumWebSubmit(req: Request, model: string, mode: string): 
     `akses premium ${ringkasAksesPremium(terpilih.akses)}`,
   )
   if (awal.accountId && awal.accountId !== terpilih.akun.id) lepasAwal()
-  if (laneDireservasi(terpilih.akun.id) && awal.accountId !== terpilih.akun.id) {
-    return {
-      status: 429,
-      queued: true,
-      error: `Akun server "${terpilih.akun.label}" sedang dipakai generate lain — permintaan diulang otomatis sebentar lagi.`,
-      labelAkun: terpilih.akun.label,
-    }
+  // Gate FIFO yang sama per akun terpilih (serial per akun, tidak paralel
+  // di akun yang sama) — pin mati tidak berarti adu retry tanpa urutan.
+  const gate = gateAntreanPremiumWeb(req, terpilih.akun, terpilih, model, mode)
+  if ('hasil' in gate) {
+    lepasAwal()
+    return gate.hasil
   }
   reservasiAkun(terpilih.akun.id)
   const auth = authDariAkun(terpilih.akun, { cookieSaja: true })
@@ -4565,7 +4865,7 @@ async function authPremiumWebSubmit(req: Request, model: string, mode: string): 
       }
     : undefined
   if (awal.kredensialKlien) auth.kredensialKlien = awal.kredensialKlien
-  return { auth, labelAkun: terpilih.akun.label }
+  return { auth, labelAkun: terpilih.akun.label, antreanGate: gate.lolos }
 }
 
 router.post('/premium-web', async (req: Request, res: Response) => {
@@ -4643,10 +4943,21 @@ router.post('/premium-web', async (req: Request, res: Response) => {
 
   const hasilAuth = await authPremiumWebSubmit(req, model, mode)
   if (!hasilAuth.auth) {
-    if (hasilAuth.queued) res.setHeader('Retry-After', '30')
+    const retryAfter = hasilAuth.retryAfterSeconds ?? 30
+    if (hasilAuth.queued) res.setHeader('Retry-After', String(retryAfter))
     return res.status(hasilAuth.status ?? 503).json({
       ok: false,
-      ...(hasilAuth.queued ? { queued: true, retry_after_seconds: 30 } : {}),
+      // Posisi + perkiraan antrean untuk UI member; label/saldo akun
+      // server sengaja TIDAK ikut di body ini.
+      ...(hasilAuth.queued
+        ? {
+            queued: true,
+            retry_after_seconds: retryAfter,
+            queue_position: hasilAuth.queuePosition ?? 1,
+            ahead: hasilAuth.queueAhead ?? 0,
+            estimated_wait_seconds: hasilAuth.estimatedWaitSeconds ?? retryAfter,
+          }
+        : {}),
       error: hasilAuth.error || 'Akun Premium Credit server belum siap.',
     })
   }
@@ -4655,11 +4966,15 @@ router.post('/premium-web', async (req: Request, res: Response) => {
     return jawabAntreanAuth(res, auth.error)
   }
   if (Object.keys(auth.headers).length === 0) {
+    if (hasilAuth.antreanGate) selesaiAntreanPremium(hasilAuth.antreanGate.accountId, hasilAuth.antreanGate.key)
     return res.status(400).json({ ok: false, error: auth.error || 'Model premium jalur web butuh sesi cookie ARKX Nxbot (API key tidak diterima).' })
   }
-  const tiket = tiketServer(req, auth, 'submit', `${model}_${mode}`)
+  // Tiket yang heartbeat antreannya segar tetap sah melewati TTL biasa:
+  // member sudah mengantre sah, gilirannya tidak boleh gagal kedaluwarsa.
+  const tiket = tiketServer(req, auth, 'submit', `${model}_${mode}`, { izinkanPerpanjangAntre: true })
   if (!tiket.ok) {
     lepasReservasi(auth.accountId)
+    if (hasilAuth.antreanGate) selesaiAntreanPremium(hasilAuth.antreanGate.accountId, hasilAuth.antreanGate.key)
     return res.status(tiket.status ?? 402).json({ ok: false, error: tiket.reason })
   }
 
@@ -4729,7 +5044,8 @@ router.post('/premium-web', async (req: Request, res: Response) => {
       console.error(
         `[nexabot-local] premium-web ditolak upstream (HTTP ${status}) di akun "${label || 'tidak diketahui'}": ${text.slice(0, 200)}`,
       )
-      return label ? `akun server yang dipakai: "${label}"` : null
+      // Label/saldo akun server hanya untuk log admin, tidak ke member.
+      return null
     },
   })
   lepasReservasi(auth.accountId)
@@ -4744,6 +5060,36 @@ router.post('/premium-web', async (req: Request, res: Response) => {
         ? auth.kredensialKlien
         : hasil.credential,
     })
+    // Nasib penunggu gate: job lahir / gagal terminal = lepas dari antrean
+    // (lane sekarang dipegang job itu, penunggu berikutnya jadi kepala).
+    // 429 antrean relay / rate-limit upstream = penunggu TETAP di posisinya
+    // dan heartbeat TTL tiketnya disegarkan, karena reservasi tiket baru
+    // saja dilepas jalur 429 — retry berikutnya tidak boleh kehilangan
+    // posisi maupun gagal tiket kedaluwarsa.
+    const jobBaru = jobIdDari(hasil.text)
+    if (hasilAuth.antreanGate) {
+      if (upstreamMembuatJob(hasil.status, hasil.text) && jobBaru) {
+        selesaiAntreanPremium(hasilAuth.antreanGate.accountId, hasilAuth.antreanGate.key)
+        catatJobPremiumMulai(jobBaru, model)
+      } else if (hasil.antreanPenuh || hasil.status === 429) {
+        const userId = userIdFromRequest(req)
+        if (userId && tiket.usageId) {
+          perpanjangTiketAntrePremium(walletUserIdFor(userId), tiket.usageId, `${model}_${mode}`, {
+            paksaSetelah429: true,
+          })
+        }
+      } else {
+        selesaiAntreanPremium(hasilAuth.antreanGate.accountId, hasilAuth.antreanGate.key)
+      }
+    } else if (upstreamMembuatJob(hasil.status, hasil.text) && jobBaru) {
+      // Cookie pribadi member: tanpa gate, tapi durasinya tetap sampel
+      // median model untuk estimasi antrean akun server.
+      catatJobPremiumMulai(jobBaru, model)
+    }
+  } else if (hasilAuth.antreanGate) {
+    // Relay gagal total (respons sudah terkirim): klien tidak retry,
+    // jangan blokir kepala antrean sampai TTL penunggu habis.
+    selesaiAntreanPremium(hasilAuth.antreanGate.accountId, hasilAuth.antreanGate.key)
   }
 })
 
@@ -4763,16 +5109,19 @@ router.get('/premium-web/job/:id', async (req: Request, res: Response) => {
   }, { kredensialServer: auth.credential?.source === 'master', credential: auth.credential, cadangan: auth.cadangan })
   if (!hasil) return
   if (hasil.status === 404) {
-    if (markNexabotJobFinished(jobId)) console.log(`[nexabot-local] job premium-web ${jobId} hilang (404) — kunci lane dilepas`)
+    if (selesaiLane(jobId)) console.log(`[nexabot-local] job premium-web ${jobId} hilang (404) — kunci lane dilepas`)
+    catatJobPremiumSelesai(jobId)
     lupakanAkunJob(jobId)
     return
   }
   if (hasil.status >= 200 && hasil.status < 300) {
     if (isNexabotJobFinishedText(hasil.text)) {
-      if (markNexabotJobFinished(jobId)) console.log(`[nexabot-local] job premium-web ${jobId} selesai — kunci lane dilepas`)
+      if (selesaiLane(jobId)) console.log(`[nexabot-local] job premium-web ${jobId} selesai — kunci lane dilepas`)
+      // Sampel durasi nyata untuk median estimasi antrean berikutnya.
+      catatJobPremiumSelesai(jobId)
       if (isNexabotJobFailedText(hasil.text)) refundTiketJobGagal(jobId)
     } else {
-      touchNexabotJob(jobId)
+      sentuhLane(jobId)
     }
   }
 })

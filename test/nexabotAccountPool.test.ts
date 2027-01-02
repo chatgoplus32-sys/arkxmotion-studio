@@ -215,10 +215,13 @@ async function cekSaldo(apiKey: string, token: string) {
   return { status: res.status, json: (await res.json().catch(() => null)) as any }
 }
 
+let laneClaim: typeof import('../server/lib/nexabotLaneClaim.js')
+
 before(async () => {
   await new Promise<void>((resolve) => upstream.listen(0, '127.0.0.1', () => resolve()))
   process.env.NEXABOT_BASE = `http://127.0.0.1:${(upstream.address() as AddressInfo).port}`
 
+  laneClaim = await import('../server/lib/nexabotLaneClaim.js')
   const relayRoutes = (await import('../server/routes/nexabot.js')).default
   const adminRoutes = (await import('../server/routes/admin.js')).default
 
@@ -318,6 +321,7 @@ test('akun tambahan tersimpan dan nilainya tidak pernah dikirim ke browser', asy
 
 test('tiga submit berurutan memakai tiga akun berbeda', async () => {
   resetNexabotLaneJobs()
+  laneClaim.clearAllLanes()
 
   const satu = await submit()
   assert.equal(satu.status, 200, JSON.stringify(satu.json))
@@ -344,6 +348,7 @@ test('dua submit bersamaan memakai dua akun berbeda', async () => {
   // Lane dari tes sebelumnya dilepas: yang diuji di sini pemilihan akun, bukan
   // penjadwalan job yang sudah berjalan.
   resetNexabotLaneJobs()
+  laneClaim.clearAllLanes()
 
   tundaMs = 150
   try {
@@ -369,6 +374,7 @@ test('kunci server yang dikirim browser dilayani lane pool, jejaknya tetap dicat
   // berebut satu akun. Sekarang lanenya dipilih dari pool — kuncinya tetap milik
   // operator yang sama, jadi tidak ada biaya tambahan.
   resetNexabotLaneJobs()
+  laneClaim.clearAllLanes()
 
   tundaMs = 150
   try {
@@ -400,6 +406,7 @@ test('admin tanpa saldo tetap bisa generate lewat pool', async () => {
   // (tidak ada uang member yang dipakai), dan klien sudah menulis "Admin mode —
   // skip saldo", jadi penolakan ini tidak pernah masuk akal.
   resetNexabotLaneJobs()
+  laneClaim.clearAllLanes()
   const hasil = await submitDengan({}, adminToken())
   assert.equal(hasil.status, 200, JSON.stringify(hasil.json))
   assert.ok(hasil.json?.job_id, 'submit admin tidak menghasilkan job')
@@ -428,6 +435,7 @@ test('kunci pool yang dicabut di NexaBot tidak memutus cek saldo', async () => {
   // Kunci yang masih tersimpan di browser bisa saja sudah dicabut. Relay harus
   // mencoba kunci pool lain, bukan menyimpulkan "Perbarui API key di Providers".
   resetNexabotLaneJobs()
+  laneClaim.clearAllLanes()
   kunciDitolak.add(KUNCI_A)
   const sebelum = diterima.length
   try {
@@ -522,6 +530,7 @@ test('cookie sesi yang dikirim browser tapi milik pool: lane pool + wajib tiket'
   assert.equal(tambah.status, 200, JSON.stringify(tambah.json))
 
   resetNexabotLaneJobs()
+  laneClaim.clearAllLanes()
 
   // Tanpa tiket: relay yang menyuntikkan kredensial server, jadi aturannya sama
   // dengan kunci server — bukan cookie pribadi member yang bebas tiket.

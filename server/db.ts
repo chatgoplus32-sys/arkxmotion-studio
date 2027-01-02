@@ -129,6 +129,31 @@ db.exec(`
     heartbeat_at INTEGER
   );
 
+  -- Latch lane NexaBot antar-proses (api + worker): satu baris per kredensial
+  -- upstream, diklaim atomik sebelum submit. lane_key adalah sha256 dari
+  -- kind+secret — secret mentah TIDAK PERNAH dipersist. state:
+  -- reserved (submit sedang dikirim, lease > timeout aksi + buffer),
+  -- running (job upstream hidup / submit ambigu tanpa id, lease idle),
+  -- cooldown (upstream menolak sibuk/rate-limit sampai cooldown_until).
+  -- Boot TIDAK mengosongkan tabel ini: klaim yang masih hidup harus tetap
+  -- menahan lane sesudah restart sampai lease-nya habis atau job terminal.
+  CREATE TABLE IF NOT EXISTS nexabot_lane_claim (
+    lane_key TEXT PRIMARY KEY,
+    state TEXT NOT NULL CHECK(state IN ('reserved', 'running', 'cooldown')),
+    owner_token TEXT,
+    owner_process TEXT NOT NULL DEFAULT '',
+    owner_kind TEXT NOT NULL DEFAULT '',
+    credential_kind TEXT NOT NULL DEFAULT '',
+    provider_job_id TEXT,
+    claimed_at INTEGER NOT NULL,
+    heartbeat_at INTEGER NOT NULL,
+    lease_until INTEGER,
+    cooldown_until INTEGER,
+    est_until INTEGER
+  );
+  CREATE INDEX IF NOT EXISTS idx_nexabot_lane_claim_job
+    ON nexabot_lane_claim(provider_job_id) WHERE provider_job_id IS NOT NULL;
+
   -- Satu antrean global untuk semua job Nexabot (sumber kebenaran orchestrator).
   CREATE TABLE IF NOT EXISTS nexabot_global_job (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -1629,6 +1654,9 @@ db.exec(`
   }
 }
 db.exec('CREATE INDEX IF NOT EXISTS idx_velianpay_payment_status ON velianpay_payment(status, created_at)')
+// Poller adaptif menyaring status='pending' lalu mengurutkan updated_at
+// (cek valid terakhir) — indeks ini melayani urutan antrean due-nya.
+db.exec('CREATE INDEX IF NOT EXISTS idx_velianpay_payment_status_updated ON velianpay_payment(status, updated_at)')
 db.exec('CREATE INDEX IF NOT EXISTS idx_velianpay_payment_ref ON velianpay_payment(ref_table, ref_id)')
 
 // ── Pengaturan app (key-value) ───────────────────────────────────────────

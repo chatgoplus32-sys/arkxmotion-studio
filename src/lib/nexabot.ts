@@ -7,8 +7,10 @@ import {
   isNexabotTransientStatus,
   describeNexabotFetchError,
   nexabotHttpVerdict,
+  nexabotPremiumQueueDelayMs,
   nexabotRetryDelayMs,
   nexabotSubmit429Decision,
+  parseNexabotPremiumQueue,
   nexabotSubmitFetchErrorMessage,
   type NexabotBackoffOptions,
 } from './nexabotRetry.js'
@@ -41,7 +43,18 @@ export interface NexabotRetryOptions extends NexabotBackoffOptions {
    */
   queueBudgetMs?: number
   /** Diberi tahu setiap kali kita menunggu sebelum mencoba lagi. */
-  onRetry?: (info: { attempt: number; status: number | null; delayMs: number; message: string }) => void
+  onRetry?: (info: {
+    attempt: number
+    status: number | null
+    delayMs: number
+    message: string
+    /** Antrean premium-web: posisi 1-based penunggu ini. */
+    queuePosition?: number
+    /** Antrean premium-web: jumlah generate di depan. */
+    ahead?: number
+    /** Antrean premium-web: perkiraan detik sampai giliran submit. */
+    estimatedWaitSeconds?: number
+  }) => void
 }
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, Math.max(0, ms)))
@@ -1446,6 +1459,15 @@ export async function submitNexabotPremiumWeb(
   const body = nexabotPremiumWebRequestBody(params, prompt)
 
   const maxAttempts = Math.max(1, opts.maxAttempts ?? 24)
+  // 429 antrean relay (queued: true, berposisi) TIDAK dibatasi jumlah
+  // percobaan: antrean akun ter-pin bisa berjalan jauh melewati 24 retry
+  // ±30 detik, dan menyerah di tengah antrean membuang posisi yang sudah
+  // ditunggu. Yang membatasi anggaran waktu antrean; heartbeat retry ini
+  // juga yang menjaga posisi + TTL tiket di server tetap hidup. Anggaran
+  // 45 menit menyisakan margin di dalam jendela refund klien 60 menit
+  // bila antrean akhirnya menyerah.
+  const queueBudgetMs = opts.queueBudgetMs ?? 45 * 60_000
+  const mulaiAntre = Date.now()
   for (let attempt = 1; ; attempt++) {
     let res: Response
     try {
@@ -1459,12 +1481,36 @@ export async function submitNexabotPremiumWeb(
     }
     if (!res.ok) {
       const errText = await res.text().catch(() => '')
-      if (res.status === 429 && attempt < maxAttempts) {
-        const retryAfter = Number(res.headers.get('retry-after'))
-        const delayMs = Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : 5000
-        opts.onRetry?.({ attempt, status: 429, delayMs, message: jsonErrorMessage(errText) || `slot ${label} penuh / jeda submit` })
-        await sleep(delayMs)
-        continue
+      if (res.status === 429) {
+        const antrean = parseNexabotPremiumQueue(errText)
+        if (antrean) {
+          const delayMs = nexabotPremiumQueueDelayMs(antrean.retryAfterSeconds, opts.random)
+          if (Date.now() - mulaiAntre + delayMs <= queueBudgetMs) {
+            opts.onRetry?.({
+              attempt,
+              status: 429,
+              delayMs,
+              message: jsonErrorMessage(errText) || `antrean ${label} posisi ${antrean.queuePosition}`,
+              queuePosition: antrean.queuePosition,
+              ahead: antrean.ahead,
+              estimatedWaitSeconds: antrean.estimatedWaitSeconds,
+            })
+            await sleep(delayMs)
+            continue
+          }
+          throw new Error(
+            `ARKX Nxbot: antrean ${label} masih berjalan setelah ±${Math.round(queueBudgetMs / 60_000)} menit menunggu ` +
+            `(posisi terakhir ${antrean.queuePosition}) — saldo tidak terpotong, coba lagi nanti.`,
+          )
+        }
+        if (attempt < maxAttempts) {
+          const retryAfter = Number(res.headers.get('retry-after'))
+          const dasarMs = Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : 5000
+          const delayMs = nexabotPremiumQueueDelayMs(dasarMs / 1000, opts.random)
+          opts.onRetry?.({ attempt, status: 429, delayMs, message: jsonErrorMessage(errText) || `slot ${label} penuh / jeda submit` })
+          await sleep(delayMs)
+          continue
+        }
       }
       if (res.status === 402) throw new Error(jsonErrorMessage(errText) || `Premium Credit ARKX Nxbot tidak cukup atau sudah kedaluwarsa untuk ${label} (perlu ${params.model === 'minimax-h3' ? '0,3' : '1,5'} Premium Credit) — top up di nexabot.id/credits#premium-credit.`)
       if (res.status === 503) throw new Error(jsonErrorMessage(errText) || `${label} sedang tidak tersedia — coba lagi nanti, saldo tidak terpotong.`)

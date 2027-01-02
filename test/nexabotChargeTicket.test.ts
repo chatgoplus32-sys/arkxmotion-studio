@@ -27,6 +27,14 @@ import express from 'express'
 import jwt from 'jsonwebtoken'
 import { resetNexabotLaneJobs } from '../shared/nexabotProxy.js'
 
+// Latch lane sekarang otoritasnya DB (antar-proses): reset uji harus
+// membebaskan klaim DB juga, bukan hanya cermin in-memory.
+let laneClaim: typeof import('../server/lib/nexabotLaneClaim.js') | null = null
+function resetLaneUji() {
+  resetNexabotLaneJobs()
+  laneClaim?.clearAllLanes()
+}
+
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 
 const DB_PATH = path.join(os.tmpdir(), `arkxmotion-nxb-tiket-${process.pid}-${Date.now()}.db`)
@@ -122,7 +130,7 @@ function potong(userId: number, opts: { cost?: number; umurMenit?: number; statu
 async function submit(headers: Record<string, string>) {
   // Kunci job per-lane bersifat proses-wide (satu akun = satu job). File ini
   // menguji tiket pembayaran, bukan penjadwalan, jadi mulai dari lane bersih.
-  resetNexabotLaneJobs()
+  resetLaneUji()
   const res = await fetch(`${base}/api/public/nexabot/submit`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...headers },
@@ -163,6 +171,7 @@ before(async () => {
   process.env.NEXABOT_BASE = `http://127.0.0.1:${(upstream.address() as AddressInfo).port}`
 
   const relayRoutes = (await import('../server/routes/nexabot.js')).default
+  laneClaim = await import('../server/lib/nexabotLaneClaim.js')
   const walletRoutes = (await import('../server/routes/nexabotWallet.js')).default
 
   const app = express()
@@ -355,7 +364,7 @@ test('usage Unlimited lama (cost 0) boleh dilabeli refund — tidak ada uang yan
 // ── NexaVids 2.0 ────────────────────────────────────────────────────────────
 
 async function nexavidsSubmit(headers: Record<string, string>, body: unknown) {
-  resetNexabotLaneJobs()
+  resetLaneUji()
   const res = await fetch(`${base}/api/public/nexabot/nexavids`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...headers },
@@ -551,7 +560,7 @@ test('nexavids parallel: dua submit premium berurutan sama-sama jalan; model Unl
   // Tanpa reset lane di antara submit: upstream Premium Generator unlimited
   // parallel, jadi job ARKXVids pertama yang masih berjalan tidak boleh
   // menahan submit kedua di relay kita.
-  resetNexabotLaneJobs()
+  resetLaneUji()
   const mentah = async (path: string, body: unknown, tiket: number) => {
     const res = await fetch(`${base}${path}`, {
       method: 'POST',
@@ -572,12 +581,12 @@ test('nexavids parallel: dua submit premium berurutan sama-sama jalan; model Unl
 
   // Model Unlimited (Omni) tetap terkunci 1 job per akun: submit kedua
   // selama job pertama berjalan dijawab 429 antrean oleh relay.
-  resetNexabotLaneJobs()
+  resetLaneUji()
   const omni1 = await mentah('/api/public/nexabot/submit', { mode: 't2v', prompt: 'omni satu' }, potong(MEMBER))
   assert.equal(omni1.status, 200, JSON.stringify(omni1.json))
   const omni2 = await mentah('/api/public/nexabot/submit', { mode: 't2v', prompt: 'omni dua' }, potong(MEMBER))
   assert.equal(omni2.status, 429, `Omni kedua harus ditahan lane: ${JSON.stringify(omni2.json)}`)
-  resetNexabotLaneJobs()
+  resetLaneUji()
 })
 
 test('premium-topup: slug paket menentukan harga/kredit di server; approval mengkredit lot 48 jam', async () => {

@@ -24,9 +24,19 @@ import {
   isNexabotUpstreamBusyText,
   markNexabotJobRunning,
   markNexabotLaneCooldown,
-  nexabotLaneBusy,
   nexabotSubmitLaneKey,
 } from '../../shared/nexabotProxy.js'
+import {
+  cooldownLane,
+  holdLaneUnknown,
+  laneBusyDb,
+  laneLeaseMsForAction,
+  markLaneRunning,
+  releaseLane,
+  startLaneHeartbeat,
+  tryClaimLane,
+  type LaneClaim,
+} from './nexabotLaneClaim.js'
 import { consumeChargeTicket, nexabotExpectedModels, releaseChargeTicket, reserveChargeForJob } from './nexabotChargeTicket.js'
 import { recordProviderJobOwner } from './providerChargeTicket.js'
 import { isAdminUser } from './nexabotChargeTicket.js'
@@ -263,7 +273,7 @@ export function sessionSkipReasons(model: string, now = Date.now(), payload?: un
     if (availableSlots(session, now) <= 0) { alasan[session.id] = 'slot lock penuh'; continue }
     const laneKey = laneKeyForSession(session)
     if (laneKey) {
-      const sibuk = nexabotLaneBusy(laneKey, now)
+      const sibuk = laneBusyDb(laneKey, now)
       if (sibuk.busy) {
         alasan[session.id] = sibuk.reason === 'cooldown'
           ? `cooldown lane ${sibuk.retryAfterSeconds}s`
@@ -333,7 +343,7 @@ export function anySessionAvailable(now = Date.now(), model?: string, payload?: 
     if (session.creditBalance !== null && session.creditBalance <= 0 && !unlimitedMasihAktif(session, now)) return false
     if (availableSlots(session, now) <= 0) return false
     const laneKey = laneKeyForSession(session)
-    return !laneKey || !nexabotLaneBusy(laneKey, now).busy
+    return !laneKey || !laneBusyDb(laneKey, now).busy
   })
 }
 
@@ -428,6 +438,34 @@ async function routeOneJob(dilewati: number[]): Promise<boolean | 'skip'> {
       continue
     }
 
+    // Klaim lane DB atomik: arbiter antar-proses melawan relay api /
+    // Animasi / bulk yang memakai kredensial sama. Diambil SEBELUM
+    // reservasi saldo supaya kalah klaim tidak meninggalkan tiket yatim;
+    // kalah = coba session berikutnya. Lease > timeout submit adapter
+    // (image sinkron 300s, submit 180s) + buffer, di-heartbeat selama jalan.
+    const endpointAwal = endpointForModel(job.model, session.authenticationType, job.payload)
+    const leaseMs = laneLeaseMsForAction(
+      endpointAwal === '/api/v1/image' || endpointAwal === '/api/generators/image' ? 'image' : 'submit',
+    )
+    let klaim: LaneClaim | null = null
+    let klaimBeres = false
+    let stopHeartbeat: (() => void) | null = null
+    if (laneKey) {
+      let hasilKlaim
+      try {
+        hasilKlaim = tryClaimLane(laneKey, { ownerKind: 'orchestrator', leaseMs })
+      } catch {
+        hasilKlaim = { ok: false as const }
+      }
+      if (!hasilKlaim.ok) {
+        slot?.release()
+        releaseSessionLock(session.id, token)
+        continue
+      }
+      klaim = hasilKlaim.claim
+      stopHeartbeat = startLaneHeartbeat(klaim, leaseMs)
+    }
+
     // Saldo direservasi SAAT DISPATCH, bukan saat enqueue: job yang menunggu
     // di antrean tidak menahan uang member.
     let usageId = 0
@@ -435,11 +473,6 @@ async function routeOneJob(dilewati: number[]): Promise<boolean | 'skip'> {
     let providerJobId = ''
     const adapter = session.authenticationType === 'cookie' ? browserAdapter : apiAdapter
     try {
-      // Bisa berubah selama menunggu slot: relay sempat mengambil akun ini.
-      if (laneKey && nexabotLaneBusy(laneKey).busy) {
-        releaseSessionLock(session.id, token)
-        continue
-      }
 
       markState(job.id, 'ASSIGNED', { sessionId: session.id })
       if (!isAdminUser(job.userId)) {
@@ -486,13 +519,19 @@ async function routeOneJob(dilewati: number[]): Promise<boolean | 'skip'> {
         if (usageId) consumeChargeTicket(usageId, `sync-${job.id}`)
         markState(job.id, 'COMPLETED', { resultUrl: storedUrl, creditsCharged: charged })
         try { markSessionSuccess(session.id) } catch { /* observability tidak boleh menggagalkan hasil */ }
+        if (klaim) releaseLane(klaim)
+        klaimBeres = true
         releaseSessionLock(session.id, token)
         return true
       }
       providerJobId = result.providerJobId || ''
       if (!providerJobId) throw new NexabotAdapterError('Upstream tidak mengembalikan job id', { status: 502 })
-      // Lane kini resmi dipegang job ini sampai terminal — relay lama ikut
-      // melihatnya dan tidak akan memakai akun yang sama.
+      // Lane kini resmi dipegang job ini sampai terminal — relay di proses
+      // api ikut melihatnya lewat DB dan tidak memakai akun yang sama.
+      if (klaim && !markLaneRunning(klaim, providerJobId)) {
+        console.warn(`[nexabot-router] klaim lane job ${providerJobId.slice(0, 16)} gagal CAS running — lease reservasi kedaluwarsa di tengah submit`)
+      }
+      klaimBeres = true
       if (laneKey) markNexabotJobRunning(laneKey, providerJobId)
       if (usageId) consumeChargeTicket(usageId, providerJobId)
       recordProviderJobOwner('nexabot', providerJobId, job.userId, usageId || null)
@@ -543,6 +582,8 @@ async function routeOneJob(dilewati: number[]): Promise<boolean | 'skip'> {
         const cooldownDetik = sibukUpstream
           ? Math.min(err.retryAfterSeconds || 20, 20)
           : Math.min(Math.max(err.retryAfterSeconds || 20, 1), 90)
+        if (laneKey && klaim) cooldownLane(laneKey, cooldownDetik * 1000, { token: klaim.token, ownerKind: 'orchestrator' })
+        klaimBeres = true
         if (laneKey) markNexabotLaneCooldown(laneKey, cooldownDetik * 1000)
         console.warn(`[nexabot-router] ${session.id} 429 ${sibukUpstream ? 'sibuk' : 'rate-limit'}: cooldown lane ${cooldownDetik}s, job #${job.id} pindah session`)
         const poolNumber = listSessions().map((s) => s.id).indexOf(session.id) + 1
@@ -577,15 +618,26 @@ async function routeOneJob(dilewati: number[]): Promise<boolean | 'skip'> {
       if (err.status === 0) {
         // Koneksi putus/timeout saat submit: request bisa saja sudah diterima
         // upstream. Jangan refund diam-diam; biarkan tiket untuk rekonsiliasi.
+        // Lane ditahan running-unknown lease idle pendek, bukan dibebaskan.
+        if (klaim) holdLaneUnknown(klaim)
+        klaimBeres = true
         markState(job.id, 'FAILED', { errorMessage: 'Koneksi ke upstream hilang saat submit — status belum pasti, periksa sebelum refund' })
         return false
       }
       // Timeout/5xx ambigu: request bisa saja sudah diterima upstream. Jangan
       // pernah submit ulang otomatis tanpa provider_job_id; tiket dibiarkan
-      // untuk rekonsiliasi admin, bukan direfund diam-diam.
+      // untuk rekonsiliasi admin, bukan direfund diam-diam. Lane ditahan
+      // running-unknown lease idle pendek.
+      if (klaim) holdLaneUnknown(klaim)
+      klaimBeres = true
       markState(job.id, 'FAILED', { errorMessage: safeErrorMessage(error) })
       return false
     } finally {
+      stopHeartbeat?.()
+      // Belum settle = penolakan pasti / error lokal sebelum job lahir
+      // (401/403, 402/stok, 400/404/422, saldo gagal): bebaskan klaim.
+      // Job yang sudah lahir (providerJobId) klaimnya sudah running.
+      if (klaim && !klaimBeres && !providerJobId) releaseLane(klaim)
       slot?.release()
     }
   }
