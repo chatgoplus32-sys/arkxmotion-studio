@@ -70,8 +70,8 @@ interface LicensePaymentRow {
 
 function paymentPayload(p: LicensePaymentRow) {
   const bp = db.prepare(
-    "SELECT checkout_url, qris_image FROM velianpay_payment WHERE ref_table = 'license_payments' AND ref_id = ? AND status = 'pending' ORDER BY id DESC LIMIT 1",
-  ).get(p.id) as { checkout_url?: string; qris_image?: string } | undefined
+    "SELECT checkout_url, qris_image, expires_at FROM velianpay_payment WHERE ref_table = 'license_payments' AND ref_id = ? AND status = 'pending' ORDER BY id DESC LIMIT 1",
+  ).get(p.id) as { checkout_url?: string; qris_image?: string; expires_at?: string | null } | undefined
   return {
     id: p.id,
     channel: p.channel || 'VELIANPAY',
@@ -87,6 +87,7 @@ function paymentPayload(p: LicensePaymentRow) {
     createdAt: p.created_at,
     checkoutUrl: bp?.checkout_url || null,
     qrisImage: bp?.qris_image || null,
+    checkoutExpiresAt: bp?.expires_at || null,
   }
 }
 

@@ -20,7 +20,7 @@ export default function MuseTopupPage() {
   const [promoCode, setPromoCode] = useState('')
   const [loading, setLoading] = useState(false)
   const [submitted, setSubmitted] = useState<Topup | null>(null)
-  const [velianpay, setVelianpay] = useState<{ checkout_url?: string; payable_amount?: number; qris_image?: string } | null>(null)
+  const [velianpay, setVelianpay] = useState<{ checkout_url?: string; payable_amount?: number; qris_image?: string; expires_at?: string | null } | null>(null)
   const [retrying, setRetrying] = useState(false)
   const [step, setStep] = useState<'select' | 'pay'>('select')
   const headers = useMemo(() => ({ 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }), [token])
@@ -94,7 +94,7 @@ export default function MuseTopupPage() {
       )}
       {step === 'pay' && (
         <Section title="Bayar via QRISGate" sub="Klik Bayar → checkout, saldo otomatis masuk saat lunas">
-          <VelianpayCheckoutButton url={velianpay?.checkout_url} payable={velianpay?.payable_amount} image={velianpay?.qris_image} />
+          <VelianpayCheckoutButton url={velianpay?.checkout_url} payable={velianpay?.payable_amount} image={velianpay?.qris_image} expiresAt={velianpay?.expires_at} refTable="muse_topup" refId={submitted?.id} />
           {!(velianpay?.checkout_url || velianpay?.qris_image) && <QrisPanel exactAmount={submitted?.amount_total ?? undefined} onRetry={retry} retrying={retrying} />}
           <Button variant="outline" className="mt-3" onClick={() => setStep('select')}>Kembali</Button>
         </Section>

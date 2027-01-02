@@ -1653,6 +1653,15 @@ db.exec(`
     })()
   }
 }
+// Waktu kedaluwarsa checkout dari gateway (QRISGate `expires_at`) — sumber
+// countdown jujur di UI member. NULL untuk checkout lama / gateway yang
+// tidak mengirim expiry; UI tidak mengarang hitung mundur untuk yang NULL.
+{
+  const cols = db.prepare("PRAGMA table_info(velianpay_payment)").all() as { name: string }[]
+  if (!cols.some((c) => c.name === 'expires_at')) {
+    db.exec("ALTER TABLE velianpay_payment ADD COLUMN expires_at TEXT")
+  }
+}
 db.exec('CREATE INDEX IF NOT EXISTS idx_velianpay_payment_status ON velianpay_payment(status, created_at)')
 // Poller adaptif menyaring status='pending' lalu mengurutkan updated_at
 // (cek valid terakhir) — indeks ini melayani urutan antrean due-nya.

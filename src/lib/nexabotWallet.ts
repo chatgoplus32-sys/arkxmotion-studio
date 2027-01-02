@@ -264,6 +264,13 @@ export interface NexabotWallet {
   balance: number
   /** Harga per generate (Rp) versi server. */
   price: number
+  /**
+   * true hanya bila `price` benar-benar datang dari server (/balance).
+   * Halaman yang menjanjikan total sebelum bayar (Animasi) wajib memeriksa
+   * ini: tanpa flag ini `price` bisa jadi cermin fallback yang salah bila
+   * admin mengubah tarif, dan UI tidak boleh menampilkannya sebagai janji.
+   */
+  price_from_server?: boolean
   min_topup: number
   unlimited: NexabotUnlimited
   /**
@@ -388,6 +395,7 @@ export async function fetchNexabotWallet(token: string): Promise<NexabotWallet |
     return {
       balance: data.balance || 0,
       price: data.price ?? NEXABOT_PRICE_FALLBACK,
+      price_from_server: typeof data.price === 'number' && Number.isFinite(data.price) && data.price > 0,
       min_topup: data.min_topup ?? 10000,
       unlimited: data.unlimited || EMPTY_UNLIMITED,
       // Build server lama belum mengirim status Booster; tanpa field ini UI

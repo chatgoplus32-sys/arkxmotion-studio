@@ -7,7 +7,7 @@ import {
   paymentEmailReady,
 } from '../lib/paymentEmailWatcher.js'
 import { QRIS_TABLES, extractAmounts, matchIncomingAmount, approveTopupRef, logPaymentVerify } from '../lib/qrisPayment.js'
-import { velianpayReady, velianpayStatus, isPaidStatus, pollVelianpayPayments, createVelianpayPayment, findReusableCheckout, nominalLunasValid, paygatemeSuspendedUntil, infoPanelPembayaran } from '../lib/velianpay.js'
+import { velianpayReady, velianpayStatus, isPaidStatus, CLOSED_STATUSES, pollVelianpayPayments, createVelianpayPayment, findReusableCheckout, nominalLunasValid, paygatemeSuspendedUntil, infoPanelPembayaran } from '../lib/velianpay.js'
 import { qrisgateReady } from '../lib/qrisgate.js'
 import { getLicenseState } from '../lib/license.js'
 
@@ -16,6 +16,7 @@ type VelianpayCheckout = {
   payable_amount: number
   unique_code: number
   qris_image: string
+  expires_at: string | null
 }
 
 /**
@@ -249,6 +250,226 @@ router.post('/qris/membership', async (req, res: Response) => {
     res.json(bp)
   } catch (error) {
     console.error('Velianpay membership QR error:', error)
+    res.status(500).json({ error: 'Internal server error' })
+  }
+})
+
+/**
+ * Cek status manual oleh PEMILIK checkout — tombol "Sudah bayar, cek
+ * sekarang" di UI checkout HP. Admin dan member memakai jalur yang sama
+ * persis (tidak ada gerbang role; yang membedakan hanya kepemilikan baris).
+ *
+ * Aman diulang: klik berkali-kali / bersamaan webhook / polling tidak bisa
+ * mengkredit dua kali karena (1) klik bersamaan untuk checkout yang sama
+ * bergabung ke satu panggilan gateway yang sedang berjalan, (2) kredit
+ * lewat approveTopupRef yang sama dengan webhook/poller — klaim
+ * pending→approved kondisional di dalam transaksinya, dan baris yang sudah
+ * approved dijawab LUNAS tanpa mengetuk gateway lagi.
+ *
+ * Rate-limit wajar per user+checkout: jeda minimum antar panggilan gateway
+ * untuk checkout yang sama + plafon per menit per user. Kena limit dijawab
+ * 429 beserta status lokal terakhir, bukan error kosong.
+ */
+export const CEK_MANUAL_JEDA_MS = 5_000
+export const CEK_MANUAL_MAKS_PER_MENIT = 30
+const cekManualTerakhirMs = new Map<string, number>()
+const cekManualPerUserMs = new Map<number, number[]>()
+const cekManualBerjalan = new Map<string, Promise<{ http: number; body: any }>>()
+
+/** Hanya untuk tes: kosongkan state rate-limit/dedupe cek manual. */
+export function resetCekManualUntukTes(): void {
+  cekManualTerakhirMs.clear()
+  cekManualPerUserMs.clear()
+  cekManualBerjalan.clear()
+}
+
+type HasilCekManual = { http: number; body: any }
+
+function badanCekManual(
+  status: 'pending' | 'paid' | 'expired' | 'unknown',
+  detail: string,
+  extra: Record<string, unknown> = {},
+): any {
+  return { ok: true, status, detail, checked_at: new Date().toISOString(), ...extra }
+}
+
+async function jalankanCekManual(
+  userId: number,
+  refTable: string,
+  refId: number,
+): Promise<HasilCekManual> {
+  const t = QRIS_TABLES.find((x) => x.table === refTable)!
+  const row = db.prepare(
+    `SELECT id, user_id, amount, amount_total, status FROM ${t.table} WHERE id = ?`,
+  ).get(refId) as
+    | { id: number; user_id: number; amount: number; amount_total: number | null; status: string }
+    | undefined
+  // Hanya pemilik: baris orang lain dijawab sama seperti tidak ada.
+  if (!row || row.user_id !== userId) {
+    return { http: 404, body: { error: 'Pengajuan tidak ditemukan' } }
+  }
+  const payable = Number(row.amount_total) || null
+  if (row.status === 'approved' || row.status === 'confirmed') {
+    return { http: 200, body: badanCekManual('paid', 'LUNAS — pembayaran sudah terverifikasi, saldo/paketmu sudah diproses.', { payable_amount: payable }) }
+  }
+  if (row.status !== 'pending') {
+    return { http: 200, body: badanCekManual('expired', 'Pengajuan ini sudah tidak aktif (kedaluwarsa/ditutup). Buat pengajuan baru bila masih ingin membayar.', { payable_amount: payable }) }
+  }
+
+  // Hanya checkout yang terpetakan ke pengajuan INI. Checkout lintas
+  // pengajuan (reuse submit ganda) sengaja tidak dicek dari sini: kreditnya
+  // milik baris terpetakan lewat webhook/poller, dan mengkredit baris ini
+  // juga bisa berarti satu pembayaran dikredit dua baris.
+  const checkout = db.prepare(
+    `SELECT id, order_id, payment_id, payable_amount, base_amount, status, expires_at
+       FROM velianpay_payment WHERE ref_table = ? AND ref_id = ? ORDER BY id DESC LIMIT 1`,
+  ).get(refTable, refId) as
+    | { id: number; order_id: string; payment_id: string; payable_amount: number; base_amount: number; status: string; expires_at: string | null }
+    | undefined
+  if (!checkout) {
+    return {
+      http: 200,
+      body: badanCekManual('pending', 'Belum terbayar — checkout QRIS dinamis belum tersedia untuk pengajuan ini. Pembayaran manual tetap terdeteksi otomatis dari nominal uniknya.', { payable_amount: payable, expires_at: null }),
+    }
+  }
+  const dasar = { payable_amount: checkout.payable_amount, expires_at: checkout.expires_at ?? null }
+
+  const sumber = checkout.order_id.startsWith('qrisgate-') ? 'qrisgate' as const : 'velianpay' as const
+  const kreditSekali = (nominal: number): HasilCekManual => {
+    const r = approveTopupRef(refTable, refId, nominal, {
+      source: sumber,
+      from: 'cek-manual-member',
+      subject: checkout.order_id,
+    })
+    if (['auto_approved', 'auto_activated', 'already_approved'].includes(r.action)) {
+      db.prepare(
+        "UPDATE velianpay_payment SET status = 'paid', paid_at = COALESCE(paid_at, CURRENT_TIMESTAMP), updated_at = CURRENT_TIMESTAMP WHERE id = ? AND status != 'paid'",
+      ).run(checkout.id)
+      return { http: 200, body: badanCekManual('paid', 'LUNAS — pembayaran terverifikasi, saldo/paketmu sudah diproses.', dasar) }
+    }
+    // Lunas terbukti tetapi pengajuan berubah di tengah jalan (race webhook/
+    // admin): bila ternyata sudah approved itu tetap LUNAS; selain itu
+    // tandai paid_late untuk rekonsiliasi admin, jangan hilang diam-diam.
+    const segar = db.prepare(`SELECT status FROM ${t.table} WHERE id = ?`).get(refId) as { status: string } | undefined
+    if (segar?.status === 'approved' || segar?.status === 'confirmed') {
+      return { http: 200, body: badanCekManual('paid', 'LUNAS — pembayaran sudah terverifikasi, saldo/paketmu sudah diproses.', dasar) }
+    }
+    db.prepare(
+      "UPDATE velianpay_payment SET status = 'paid_late', paid_at = COALESCE(paid_at, CURRENT_TIMESTAMP), updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+    ).run(checkout.id)
+    logPaymentVerify({
+      source: sumber, refTable, refId, amount: nominal, action: 'late_paid_unreconciled',
+      emailSubject: checkout.order_id,
+      detail: `Cek manual member: gateway lunas tetapi pengajuan tidak bisa dikredit otomatis (${r.action}: ${r.detail}) — ditandai paid_late`,
+    })
+    return { http: 200, body: badanCekManual('unknown', 'Pembayaran terdeteksi lunas tetapi belum bisa diproses otomatis — admin akan merekonsiliasi. Simpan bukti bayarmu.', dasar) }
+  }
+
+  // Checkout sudah ditandai lunas lokal tetapi kredit belum selesai
+  // (paid_at terisi / status paid, pengajuan masih pending): selesaikan
+  // kreditnya tanpa mengetuk gateway lagi.
+  if (checkout.status === 'paid') return kreditSekali(checkout.payable_amount)
+  if (!velianpayReady()) {
+    return { http: 503, body: badanCekManual('unknown', 'Gateway pembayaran sedang tidak tersedia untuk dicek. Pembayaranmu tetap terdeteksi otomatis — coba lagi nanti.', dasar) }
+  }
+
+  const outcome = await velianpayStatus(checkout.order_id, checkout.payment_id)
+  if (outcome.kind !== 'ok') {
+    return {
+      http: 200,
+      body: badanCekManual('unknown',
+        outcome.kind === 'rate_limited'
+          ? 'Gateway sedang membatasi permintaan — tunggu sebentar lalu cek lagi. Pembayaranmu tetap terdeteksi otomatis.'
+          : 'Gateway belum bisa ditanyakan saat ini — coba lagi nanti. Pembayaranmu tetap terdeteksi otomatis.',
+        dasar),
+    }
+  }
+  const d = outcome.data
+  // Expiry dari status gateway melengkapi checkout lama yang belum punya.
+  if (d.expires_at && !checkout.expires_at) {
+    db.prepare('UPDATE velianpay_payment SET expires_at = ? WHERE id = ? AND expires_at IS NULL').run(d.expires_at, checkout.id)
+    dasar.expires_at = d.expires_at
+  }
+  if (isPaidStatus(d)) {
+    const nominal = nominalLunasValid(
+      { ref_table: refTable, ref_id: refId, payable_amount: checkout.payable_amount, base_amount: checkout.base_amount },
+      d,
+      sumber,
+    )
+    if (nominal === null) {
+      return { http: 200, body: badanCekManual('unknown', 'Gateway melaporkan nominal di bawah harga dasar — belum dikredit, perlu rekonsiliasi admin. Simpan bukti bayarmu.', dasar) }
+    }
+    db.prepare('UPDATE velianpay_payment SET paid_at = COALESCE(paid_at, CURRENT_TIMESTAMP) WHERE id = ?').run(checkout.id)
+    return kreditSekali(nominal)
+  }
+  const st = String(d.status || '').trim().toLowerCase()
+  if (CLOSED_STATUSES.has(st)) {
+    const closedStatus = ['expired', 'failed', 'cancelled', 'canceled'].includes(st) ? st : 'expired'
+    db.prepare(
+      "UPDATE velianpay_payment SET status = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND status = 'pending'",
+    ).run(closedStatus, checkout.id)
+    return { http: 200, body: badanCekManual('expired', 'Kedaluwarsa — QR ini sudah tidak berlaku. Jangan bayar QR lama; buat QR/pengajuan baru. Bila kamu sudah membayar, simpan bukti dan hubungi admin.', dasar) }
+  }
+  return { http: 200, body: badanCekManual('pending', 'Belum terbayar — gateway belum menerima pembayaran untuk QR ini. Bila baru saja bayar, tunggu sebentar lalu cek lagi.', dasar) }
+}
+
+router.post('/qris/check-status', authenticateToken, async (req: AuthRequest, res: Response) => {
+  try {
+    const refTable = String(req.body?.refTable || '')
+    const refId = Number(req.body?.refId)
+    const t = QRIS_TABLES.find((x) => x.table === refTable)
+    if (!t) return res.status(400).json({ error: 'Tabel pembayaran tidak dikenal' })
+    if (!Number.isInteger(refId) || refId <= 0) return res.status(400).json({ error: 'Pengajuan tidak valid' })
+
+    const userId = req.user!.id
+    const kunci = `${userId}:${refTable}:${refId}`
+    // Klik bersamaan (dobel-tap HP) bergabung ke panggilan yang berjalan.
+    const berjalan = cekManualBerjalan.get(kunci)
+    if (berjalan) {
+      const hasil = await berjalan
+      return res.status(hasil.http).json(hasil.body)
+    }
+
+    // Sudah lunas/tidak aktif dijawab dari status lokal tanpa rate-limit
+    // dan tanpa gateway — mengklik lagi sesudah lunas tidak boleh 429.
+    const rowAwal = db.prepare(`SELECT user_id, status FROM ${t.table} WHERE id = ?`).get(refId) as
+      | { user_id: number; status: string }
+      | undefined
+    const perluGateway = !!rowAwal && rowAwal.user_id === userId && rowAwal.status === 'pending'
+    if (perluGateway) {
+      const sekarang = Date.now()
+      const terakhir = cekManualTerakhirMs.get(kunci) || 0
+      const riwayat = (cekManualPerUserMs.get(userId) || []).filter((ms) => sekarang - ms < 60_000)
+      if (sekarang - terakhir < CEK_MANUAL_JEDA_MS || riwayat.length >= CEK_MANUAL_MAKS_PER_MENIT) {
+        const tungguMs = Math.max(
+          CEK_MANUAL_JEDA_MS - (sekarang - terakhir),
+          riwayat.length >= CEK_MANUAL_MAKS_PER_MENIT ? 60_000 - (sekarang - riwayat[0]) : 0,
+        )
+        return res.status(429).json({
+          ...badanCekManual('pending', 'Baru saja dicek — tunggu sebentar sebelum cek lagi. Pembayaran tetap terdeteksi otomatis.'),
+          retry_after_seconds: Math.max(1, Math.ceil(tungguMs / 1000)),
+        })
+      }
+      if (cekManualTerakhirMs.size > 5000) {
+        for (const [k, ms] of cekManualTerakhirMs) {
+          if (sekarang - ms >= 60_000) cekManualTerakhirMs.delete(k)
+        }
+      }
+      cekManualTerakhirMs.set(kunci, sekarang)
+      riwayat.push(sekarang)
+      cekManualPerUserMs.set(userId, riwayat)
+    }
+
+    const janji = jalankanCekManual(userId, refTable, refId)
+    cekManualBerjalan.set(kunci, janji)
+    try {
+      const hasil = await janji
+      return res.status(hasil.http).json(hasil.body)
+    } finally {
+      if (cekManualBerjalan.get(kunci) === janji) cekManualBerjalan.delete(kunci)
+    }
+  } catch (error) {
+    console.error('Cek manual pembayaran error:', error)
     res.status(500).json({ error: 'Internal server error' })
   }
 })

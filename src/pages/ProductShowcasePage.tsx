@@ -44,6 +44,7 @@ import { fetchFile } from '@ffmpeg/util'
 import { uploadBlobToCdn } from '@/lib/cdn'
 import { NEXABOT_PRICE_FALLBACK, fetchNexabotWallet, nexabotFreeForModel } from '@/lib/nexabotWallet'
 import { useAuthStore } from '@/stores/authStore'
+import { batchAnimasiUntukResume } from '@/lib/animasiBatchHasil'
 import { AlertCircle, Copy, Download, ImagePlus, Loader2, PlayCircle, Rotate3d, Trash2, Upload, X } from 'lucide-react'
 
 const KUNCI_BATCH = 'arkx-product-showcase.batchId'
@@ -251,12 +252,40 @@ export default function ProductShowcasePage() {
     return () => { hidup = false }
   }, [authToken])
 
-  // Resume setelah reload, termasuk hasil yang sudah selesai.
+  // Resume setelah reload / pindah perangkat, termasuk hasil yang
+  // sudah selesai. Sumber id: ?batch=id (dari Hasil Saya) →
+  // localStorage perangkat ini → daftar batch server milik user
+  // (showcase aktif/gagal terbaru), bukan hanya localStorage.
   useEffect(() => {
     if (!authToken) return
+    const idQuery = Number(new URLSearchParams(window.location.search).get('batch')) || 0
+    if (idQuery) {
+      batchIdRef.current = idQuery
+      setBerjalan(true)
+      pantau(idQuery)
+      return
+    }
     let tersimpan = ''
     try { tersimpan = localStorage.getItem(KUNCI_BATCH) || '' } catch {}
-    if (!tersimpan) return
+    if (!tersimpan) {
+      void (async () => {
+        try {
+          const res = await fetch('/api/animasi/batches', {
+            headers: { Authorization: `Bearer ${authToken}` },
+            signal: AbortSignal.timeout(15_000),
+          })
+          const data = await res.json().catch(() => null)
+          if (!res.ok) return
+          const batch = batchAnimasiUntukResume(data?.batches, 'showcase')
+          if (!batch) return
+          batchIdRef.current = batch.id
+          try { localStorage.setItem(KUNCI_BATCH, JSON.stringify({ batchId: batch.id })) } catch {}
+          setBerjalan(true)
+          pantau(batch.id)
+        } catch { /* resume server opsional, form tetap bisa dipakai */ }
+      })()
+      return
+    }
     let id = Number(tersimpan)
     try {
       const meta = JSON.parse(tersimpan)

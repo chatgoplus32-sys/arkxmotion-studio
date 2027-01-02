@@ -34,6 +34,7 @@
 import db from '../db.js'
 import QRCode from 'qrcode'
 import { approveTopupRef, logPaymentVerify, QRIS_TABLES } from './qrisPayment.js'
+import { checkoutExpiryDariPayload } from './checkoutExpiry.js'
 import {
   createQrisgatePayment, qrisgateReady, qrisgateStatus, parseRetryAfterMs,
   QRISGATE_ORDER_PREFIX, type GatewayStatusResult,
@@ -103,7 +104,7 @@ function findReusableCheckoutUserTable(
 ): VelianpayPayment | undefined {
   try {
     const row = db.prepare(
-      `SELECT checkout_url, payable_amount, unique_code, qris_image
+      `SELECT checkout_url, payable_amount, unique_code, qris_image, expires_at
          FROM velianpay_payment
         WHERE ref_table = ? AND user_id = ? AND ref_id <> ? AND status = 'pending'
           AND base_amount = ?
@@ -124,6 +125,9 @@ export interface VelianpayPayment {
   unique_code: number
   /** URL PNG QRIS dinamis (dari qris_branded_image_url) — bukan data URI. */
   qris_image: string
+  /** ISO kedaluwarsa dari gateway; null bila gateway tidak mengirimnya —
+   *  UI hanya menampilkan countdown bila ini terisi (tidak mengarang). */
+  expires_at: string | null
 }
 
 async function paygatemeRequest(
@@ -255,6 +259,7 @@ async function createPaygatemePayment(opts: {
     const code = Math.max(0, payable - Math.round(opts.baseAmount))
     const qrisImage = await qrisImageDariGateway(data?.qris_image_url || data?.qris_url || data?.qr_url || data?.qris || data?.qr_string || data?.qr_code)
     const checkout = safeHttpUrl(data?.checkout_url || data?.payment_link || data?.payment_url || data?.url)
+    const expiresAt = checkoutExpiryDariPayload(data)
     const tersimpan = db.transaction((): boolean => {
       const upd = db.prepare(
         `UPDATE ${opts.refTable} SET amount_total = ?, unique_code = ?, pay_ref = ?, updated_at = CURRENT_TIMESTAMP
@@ -265,9 +270,9 @@ async function createPaygatemePayment(opts: {
       // tidak pernah bisa di-approve.
       if (upd.changes === 0) return false
       db.prepare(
-        `INSERT INTO velianpay_payment (order_id, payment_id, ref_table, ref_id, user_id, base_amount, unique_code, payable_amount, checkout_url, qris_image, status)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')`,
-      ).run(reference, paymentId, opts.refTable, opts.refId, opts.userId, Math.round(opts.baseAmount), code, payable, checkout, qrisImage)
+        `INSERT INTO velianpay_payment (order_id, payment_id, ref_table, ref_id, user_id, base_amount, unique_code, payable_amount, checkout_url, qris_image, status, expires_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)`,
+      ).run(reference, paymentId, opts.refTable, opts.refId, opts.userId, Math.round(opts.baseAmount), code, payable, checkout, qrisImage, expiresAt)
       return true
     })()
     if (!tersimpan) {
@@ -289,7 +294,7 @@ async function createPaygatemePayment(opts: {
     // (keluhan 18 Des 2026). Telegram hanya untuk yang LUNAS, terpusat di
     // handleRow (qrisPayment). Aktivitas pending cukup tercatat di
     // payment_verify_log + antrean admin web.
-    return { checkout_url: checkout, payable_amount: payable, unique_code: code, qris_image: qrisImage }
+    return { checkout_url: checkout, payable_amount: payable, unique_code: code, qris_image: qrisImage, expires_at: expiresAt }
   } catch (e: any) {
     console.warn('[paygateme] create error:', e?.message)
     logPaymentVerify({
@@ -316,7 +321,7 @@ async function createPaygatemePayment(opts: {
 export function findReusableCheckout(refTable: string, refId: number): VelianpayPayment | undefined {
   try {
     const row = db.prepare(
-      `SELECT checkout_url, payable_amount, unique_code, qris_image
+      `SELECT checkout_url, payable_amount, unique_code, qris_image, expires_at
          FROM velianpay_payment
         WHERE ref_table = ? AND ref_id = ? AND status = 'pending'
           AND (COALESCE(checkout_url, '') <> '' OR COALESCE(qris_image, '') <> '')
@@ -470,6 +475,7 @@ export async function velianpayStatus(reference: string, paymentId?: string): Pr
           : (d?.paid_at || d?.paidAt || null),
         pay_amount: d?.pay_amount ?? d?.payable_amount ?? d?.final_amount ?? d?.paid_amount ?? d?.amount,
         id: d?.id || d?.payment_id || pid,
+        expires_at: checkoutExpiryDariPayload(d),
       },
     }
   } catch (e: any) {

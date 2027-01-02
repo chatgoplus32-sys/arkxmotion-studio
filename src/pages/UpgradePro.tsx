@@ -92,6 +92,7 @@ export default function UpgradeProPage() {
   // nominal TEPAT & kode unik tetap terbawa lewat status.payment (server).
   const [checkoutUrl, setCheckoutUrl] = useState<string | null>(null)
   const [checkoutImage, setCheckoutImage] = useState<string | null>(null)
+  const [checkoutExpiresAt, setCheckoutExpiresAt] = useState<string | null>(null)
   const [qrRetrying, setQrRetrying] = useState(false)
   const syncedProRef = useRef(false)
 
@@ -137,6 +138,7 @@ export default function UpgradeProPage() {
     if (bp) {
       setCheckoutUrl(bp.checkout_url ?? null)
       setCheckoutImage(bp.qris_image ?? null)
+      setCheckoutExpiresAt(bp.expires_at ?? null)
       addToast('QRIS PayGateMe siap — bayar sesuai nominal', 'success')
     } else {
       addToast('QRIS PayGateMe masih gagal disiapkan — coba lagi', 'error')
@@ -151,6 +153,7 @@ export default function UpgradeProPage() {
       const data = await submitProPayment(token, note)
       setCheckoutUrl(data.velianpay?.checkout_url ?? null)
       setCheckoutImage(data.velianpay?.qris_image ?? null)
+      setCheckoutExpiresAt(data.velianpay?.expires_at ?? null)
       setStatus((prev) => ({
         plan: prev?.plan ?? 'free',
         isAdmin: prev?.isAdmin ?? false,
@@ -315,6 +318,8 @@ export default function UpgradeProPage() {
                   url={checkoutUrl ?? status?.payment?.checkoutUrl ?? null}
                   payable={status?.payment?.amountTotal ?? null}
                   image={checkoutImage ?? status?.payment?.qrisImage ?? null}
+                  expiresAt={checkoutExpiresAt ?? status?.payment?.checkoutExpiresAt ?? null}
+                  refTable="pro_payments" refId={status?.payment?.id}
                 />
                 {!(checkoutImage ?? status?.payment?.qrisImage) && (
                   <QrisPanel exactAmount={status?.payment?.amountTotal ?? undefined} onRetry={handleRetryQris} retrying={qrRetrying} />

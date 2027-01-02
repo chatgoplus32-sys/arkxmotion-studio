@@ -10,6 +10,8 @@ export type VelianpayCheckout = {
   payable_amount?: number
   unique_code?: number
   qris_image?: string
+  /** ISO kedaluwarsa checkout dari server/gateway (countdown UI). */
+  expires_at?: string | null
 }
 
 /**

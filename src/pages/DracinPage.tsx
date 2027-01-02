@@ -67,6 +67,14 @@ import {
 import { CopyButton } from '@/components/CopyButton';
 import { PageHeader, PageContent } from '@/components/layout';
 import { useAuthStore } from '@/stores/authStore';
+import {
+  ambilDraftDracinServer,
+  simpanDraftDracinServer,
+  hapusDraftDracinServer,
+  pilihDraftDracin,
+  draftDracinKosong,
+  type DraftDracin,
+} from '@/lib/dracinDraftServer';
 import { Sparkles, Loader2, Check, X, ArrowRight, Video, AlertCircle, Image as ImageIcon, List, Upload, KeyRound, Lock } from 'lucide-react';
 
 interface DracinBatchScene { scene: number; role: string; status: 'idle' | 'running' | 'done' | 'error'; url?: string; jobId?: string; error?: string; perluFinishingUlang?: boolean; finishingUlang?: boolean }
@@ -75,6 +83,9 @@ interface DracinBatchScene { scene: number; role: string; status: 'idle' | 'runn
 // generate ulang berjalan tanpa referensi (visual datar, cast berubah).
 const KUNCI_SHEET_DRACIN = 'arkxHealthDracinSheets';
 const KUNCI_REFERENSI_WAJAH_DRACIN = 'arkxHealthDracinReferensiWajah';
+// Form judul/konsep ketikan sendiri: fallback lokal draft server,
+// supaya ketikan belum-terpilih pun tidak hilang saat reload offline.
+const KUNCI_FORM_DRACIN = 'arkxHealthDracinForm';
 
 /** Sheet satu tokoh di state halaman. `sidik` mengikat sheet ke identitas
  *  tokoh persis saat sheet dibuat (id+nama+penampilan+outfit): sheet tokoh
@@ -367,6 +378,21 @@ export default function DracinPage() {
   // P0-3 penanda draft lokal (Part 2): timestamp draft terakhir; pemulihan
   // batch server yang lebih lama TIDAK boleh menimpa draft yang lebih baru.
   const draftTersimpanPadaRef = useRef(0);
+  // Draft server lintas perangkat: simpan hanya sesudah muatan server
+  // pertama BERHASIL (keadaan kosong perangkat baru tidak boleh
+  // menimpa draft + sheet berbayar di server), dan pemulihan batch
+  // menunggu muatan ini supaya snapshot batch lama tidak menimpa
+  // draft server yang lebih baru.
+  const [draftServerDimuat, setDraftServerDimuat] = useState(false);
+  const draftServerUntukUserRef = useRef<number | null>(null);
+  const draftPernahAdaRef = useRef(false);
+  const draftSidikTerakhirRef = useRef('');
+  const draftServerSiapRef = useRef<{ janji: Promise<void>; selesai: () => void } | null>(null);
+  if (!draftServerSiapRef.current) {
+    let selesai = () => {};
+    const janji = new Promise<void>((resolve) => { selesai = resolve; });
+    draftServerSiapRef.current = { janji, selesai };
+  }
   const [draftInfoDracin, setDraftInfoDracin] = useState('');
   const [pemulihanServerDracin, setPemulihanServerDracin] = useState<any | null>(null);
   // Konfirmasi edit tokoh penghapus scene: sekali per rangkaian edit,
@@ -394,11 +420,25 @@ export default function DracinPage() {
   // episode yang sedang berjalan tidak hilang saat pindah halaman.
   useEffect(() => {
     try {
+      // Form judul/konsep fallback lokal (draft server menyusul dan
+      // menang bila lebih baru).
+      try {
+        const form = JSON.parse(localStorage.getItem(KUNCI_FORM_DRACIN) || 'null');
+        if (form && typeof form === 'object') {
+          if (typeof form.kataKunci === 'string') setKataKunciDracin(form.kataKunci);
+          if (typeof form.judul === 'string') setJudulSendiri(form.judul);
+          if (typeof form.konsep === 'string') setKonsepSendiri(form.konsep);
+          if (typeof form.latar === 'string') setLatarSendiri(form.latar);
+          if (Number.isFinite(Number(form.tersimpanPada))) {
+            draftTersimpanPadaRef.current = Math.max(draftTersimpanPadaRef.current, Number(form.tersimpanPada));
+          }
+        }
+      } catch { /* form lokal opsional */ }
       const raw = localStorage.getItem('arkxHealthDracinBaru');
       if (!raw) return;
       const tersimpan = JSON.parse(raw);
       if (Number.isFinite(Number(tersimpan?.tersimpanPada))) {
-        draftTersimpanPadaRef.current = Number(tersimpan.tersimpanPada);
+        draftTersimpanPadaRef.current = Math.max(draftTersimpanPadaRef.current, Number(tersimpan.tersimpanPada));
         setDraftInfoDracin(`Draft lokal tersimpan ${new Date(draftTersimpanPadaRef.current).toLocaleString('id-ID')} — draft yang lebih baru dari batch server tidak akan ditimpa pemulihan server.`);
       }
       if (tersimpan?.cerita && Array.isArray(tersimpan?.tokoh) && tersimpan.tokoh.length) {
@@ -553,6 +593,218 @@ export default function DracinPage() {
   const [omniScenes, setOmniScenes] = useState<{ scene: number; role: string; voiceover: string; visual: string; video_prompt: string }[]>([]);
   // Info diagnosa: model Gemini mana yang dipakai, berapa lama, atau pesan error aslinya.
   const [aiCallInfo, setAiCallInfo] = useState<GeminiCallInfo | null>(null);
+
+  // ── Draft server lintas perangkat ────────────────────────────────────
+  // Judul/konsep/tokoh/rencana/scene + character sheet berbayar
+  // tersimpan per user di server; localStorage tetap fallback.
+  const bangunDraftDracin = (tersimpanPada: number): DraftDracin => {
+    const sheetImages: Record<string, string> = {};
+    const sheetSidik: Record<string, string> = {};
+    for (const t of dracinTokoh) {
+      const img = dracinSheetImages[t.id];
+      if (img && urlHttpsDracin(img.url) && img.sidik === sidikSheetDracin(t, urlReferensiWajahDracin(t.id))) {
+        sheetImages[t.id] = img.url;
+        sheetSidik[t.id] = img.sidik;
+      }
+    }
+    const refImages = petaReferensiWajahDracin();
+    const refSidik: Record<string, string> = {};
+    for (const t of dracinTokoh) {
+      if (refImages[t.id]) {
+        refSidik[t.id] = [t.id, t.nama, t.penampilanEn, t.outfitEn]
+          .map((x) => String(x || '').toLowerCase().replace(/\s+/g, ' ').trim()).join('|').replace(/^/, 'v1|');
+      }
+    }
+    return {
+      versi: 1,
+      tersimpanPada,
+      kataKunci: kataKunciDracin,
+      judul: judulSendiri,
+      konsep: konsepSendiri,
+      latar: latarSendiri,
+      cerita: dracinCerita,
+      tokoh: dracinTokoh,
+      lokasi: dracinLokasi,
+      episode: dracinEpisode,
+      rencana: dracinRencana,
+      scenes: dracinScenes,
+      sheets: {
+        images: sheetImages,
+        nonaktif: dracinReferensiNonaktif.filter((id) => Boolean(sheetImages[id])),
+        sidik: sheetSidik,
+      },
+      referensiWajah: { images: refImages, sidik: refSidik },
+      rasio: omniAspectRatio,
+      subtitle: subtitleDracin,
+    };
+  };
+
+  /** Terapkan draft server yang lebih baru dari draft lokal perangkat
+   *  ini, lalu tulis balik ke localStorage sebagai fallback offline. */
+  const terapkanDraftServerDracin = (draft: DraftDracin) => {
+    draftSidikTerakhirRef.current = JSON.stringify({ ...draft, tersimpanPada: 0 });
+    draftPernahAdaRef.current = true;
+    draftTersimpanPadaRef.current = draft.tersimpanPada;
+    setKataKunciDracin(draft.kataKunci || '');
+    setJudulSendiri(draft.judul || '');
+    setKonsepSendiri(draft.konsep || '');
+    setLatarSendiri(draft.latar || '');
+    const cerita = (draft.cerita && typeof draft.cerita === 'object')
+      ? draft.cerita as DracinCerita : null;
+    const tokoh = (Array.isArray(draft.tokoh) ? draft.tokoh : []) as DracinTokoh[];
+    const lokasi = (Array.isArray(draft.lokasi) ? draft.lokasi : []) as DracinLokasi[];
+    const rencana = (draft.rencana && typeof draft.rencana === 'object')
+      ? draft.rencana as DracinRencana : null;
+    const scenes = (Array.isArray(draft.scenes) ? draft.scenes : []) as DracinScene[];
+    setDracinCerita(cerita);
+    setDracinTokoh(tokoh);
+    setDracinLokasi(lokasi);
+    setDracinEpisode(Math.max(1, Number(draft.episode) || 1));
+    setOmniAspectRatio(draft.rasio === '16:9' ? '16:9' : '9:16');
+    setSubtitleDracin(draft.subtitle !== false);
+    const referensiPulih = parseReferensiWajahDracin(JSON.stringify(draft.referensiWajah || {}), tokoh);
+    const referensiState = Object.fromEntries(Object.entries(referensiPulih.images).map(([id, url]) => [id, { url }]));
+    dracinReferensiWajahRef.current = referensiState;
+    setDracinReferensiWajah(referensiState);
+    const sheetPulih = parseSheetLokalDracin(JSON.stringify(draft.sheets || {}), tokoh, referensiPulih.images);
+    setDracinSheetImages(sheetPulih.images);
+    setDracinReferensiNonaktif(sheetPulih.nonaktif);
+    setDracinSheets(cerita && Object.keys(sheetPulih.images).length
+      ? tokoh.filter((t) => sheetPulih.images[t.id]).map((t) => ({
+        tokoh: t,
+        prompt: promptSheetKarakterDracin(t, cerita, Boolean(referensiPulih.images[t.id])),
+      }))
+      : []);
+    if (rencana && scenes.length && tokoh.length) {
+      const rencanaBersih = bersihkanPlaceholderDracin(rencana, tokoh);
+      const scenesBersih = bersihkanPlaceholderDracin(scenes, tokoh);
+      setDracinRencana(rencanaBersih);
+      setDracinScenes(scenesBersih);
+      setOmniScenes(scenesBersih.map((s) => {
+        const lok = (rencanaBersih.locations || []).find((l) => l.id === s.locationId);
+        const dialog = (s.lines || []).map((l) => {
+          const pembicara = tokoh.find((t) => t.id === l.who);
+          return `${pembicara ? pembicara.nama : l.who}: "${gantiPlaceholderTokoh(l.text, tokoh)}"`;
+        }).join(' ');
+        return {
+          scene: s.no,
+          role: s.purpose || 'Drama',
+          voiceover: dialog,
+          visual: gantiPlaceholderTokoh(s.beat, tokoh),
+          video_prompt: susunPromptVideoDracinBaru(s, lok, tokoh, draft.rasio === '16:9' ? '16:9' : '9:16',
+            (s.cast || []).filter((id) => sheetPulih.images[id] && !sheetPulih.nonaktif.includes(id))),
+        };
+      }));
+    } else {
+      setDracinRencana(null);
+      setDracinScenes([]);
+      setOmniScenes([]);
+    }
+    try {
+      localStorage.setItem(KUNCI_FORM_DRACIN, JSON.stringify({
+        kataKunci: draft.kataKunci, judul: draft.judul, konsep: draft.konsep,
+        latar: draft.latar, tersimpanPada: draft.tersimpanPada,
+      }));
+      if (cerita && tokoh.length) {
+        localStorage.setItem('arkxHealthDracinBaru', JSON.stringify({
+          cerita, tokoh, lokasi, episode: draft.episode,
+          rencana, scenes, tersimpanPada: draft.tersimpanPada,
+        }));
+      }
+      localStorage.setItem('arkxHealthDracinRatio', draft.rasio === '16:9' ? '16:9' : '9:16');
+      localStorage.setItem('arkxHealthDracinSubtitle', draft.subtitle !== false ? '1' : '0');
+    } catch { /* fallback lokal opsional */ }
+    tulisSheetDracin(sheetPulih.images, sheetPulih.nonaktif, tokoh, referensiPulih.images);
+    setDraftInfoDracin(`Draft dimuat dari server (${new Date(draft.tersimpanPada).toLocaleString('id-ID')}) — bisa dilanjut dari perangkat lain, termasuk character sheet yang sudah dibuat.`);
+  };
+
+  // Muat draft server sekali per user sesudah login. Server menang
+  // hanya bila lebih baru; draft lokal yang lebih baru didorong naik
+  // (migrasi draft lama perangkat ini ke server).
+  useEffect(() => {
+    if (!authToken || !authUser?.id) return;
+    if (draftServerUntukUserRef.current === authUser.id) return;
+    // Ganti akun di sesi yang sama: matikan simpan-server sampai draft
+    // user baru termuat, supaya form user lama tidak tersimpan ke
+    // draft user baru.
+    setDraftServerDimuat(false);
+    draftServerUntukUserRef.current = authUser.id;
+    void (async () => {
+      try {
+        const { draft, gagal } = await ambilDraftDracinServer();
+        if (gagal) {
+          // Server tidak menjawab: jangan aktifkan simpan-server sesi
+          // ini (keadaan lokal lama bisa menimpa draft server yang
+          // lebih baru). Draft lokal tetap bekerja sebagai fallback.
+          setDraftInfoDracin('Draft server belum bisa dimuat — draft lokal perangkat ini tetap tersimpan dan bisa dipakai.');
+          return;
+        }
+        setDraftServerDimuat(true);
+        const pilihan = pilihDraftDracin(draftTersimpanPadaRef.current, draft);
+        if (draft && pilihan === 'server') {
+          terapkanDraftServerDracin(draft);
+        } else if (pilihan === 'lokal') {
+          draftPernahAdaRef.current = true;
+          // Dorong draft lokal lama ke server lewat efek simpan di
+          // bawah (sidik dikosongkan supaya tidak dianggap sudah sama).
+          draftSidikTerakhirRef.current = '';
+          setDraftInfoDracin('Draft lokal perangkat ini lebih baru — disimpan ke server supaya bisa dilanjut dari perangkat lain.');
+        }
+      } finally {
+        draftServerSiapRef.current?.selesai();
+      }
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [authToken, authUser?.id]);
+
+  // Simpan perubahan draft ke server (debounce 1,5 detik) + fallback
+  // lokal. Admin = member: jalur yang sama persis.
+  useEffect(() => {
+    if (!draftServerDimuat) return;
+    if (!authUser?.id || draftServerUntukUserRef.current !== authUser.id) return;
+    const timer = window.setTimeout(() => {
+      const draft = bangunDraftDracin(Date.now());
+      try {
+        localStorage.setItem(KUNCI_FORM_DRACIN, JSON.stringify({
+          kataKunci: draft.kataKunci, judul: draft.judul, konsep: draft.konsep,
+          latar: draft.latar, tersimpanPada: draft.tersimpanPada,
+        }));
+      } catch { /* fallback lokal opsional */ }
+      const sidik = JSON.stringify({ ...draft, tersimpanPada: 0 });
+      if (sidik === draftSidikTerakhirRef.current) return;
+      if (draftDracinKosong(draft)) {
+        // Semua dikosongkan pengguna: hapus draft server juga, jangan
+        // sampai draft lama hidup lagi di perangkat lain.
+        if (draftPernahAdaRef.current) {
+          draftPernahAdaRef.current = false;
+          draftSidikTerakhirRef.current = sidik;
+          void hapusDraftDracinServer();
+        }
+        return;
+      }
+      draftSidikTerakhirRef.current = sidik;
+      void simpanDraftDracinServer(draft).then((hasil) => {
+        if (hasil.ok) {
+          draftPernahAdaRef.current = true;
+          draftTersimpanPadaRef.current = hasil.draft.tersimpanPada;
+          setDraftInfoDracin(`Draft tersimpan di server ${new Date(hasil.draft.tersimpanPada).toLocaleTimeString('id-ID')} — bisa dilanjut dari perangkat lain.`);
+        } else if (hasil.ok === false && hasil.konflik && hasil.draftServer) {
+          terapkanDraftServerDracin(hasil.draftServer);
+        }
+        // Gagal jaringan: draft lokal tetap ada; perubahan berikutnya
+        // mencoba simpan lagi.
+      });
+    }, 1500);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    draftServerDimuat,
+    kataKunciDracin, judulSendiri, konsepSendiri, latarSendiri,
+    dracinCerita, dracinTokoh, dracinLokasi, dracinEpisode,
+    dracinRencana, dracinScenes, dracinSheetImages,
+    dracinReferensiNonaktif, dracinReferensiWajah,
+    omniAspectRatio, subtitleDracin,
+  ]);
   const [omniConfirmOpen, setOmniConfirmOpen] = useState(false);
   const omniConfirmOpenRef = useRef(false);
   useEffect(() => { omniConfirmOpenRef.current = omniConfirmOpen; }, [omniConfirmOpen]);
@@ -2231,6 +2483,15 @@ export default function DracinPage() {
     // dipertahankan — pemulihan server hanya DITAWARKAN, tidak menimpa.
     void (async () => {
       try {
+        // Tunggu muatan draft server dulu (maks 4 detik): draft yang
+        // lebih baru dari batch tidak boleh ditimpa snapshot batch,
+        // dan perbandingan waktunya butuh timestamp draft server.
+        if (draftServerSiapRef.current) {
+          await Promise.race([
+            draftServerSiapRef.current.janji,
+            new Promise((resolve) => window.setTimeout(resolve, 4000)),
+          ]);
+        }
         const res = await fetchBatchDracin('/api/dracin/batches', {
           headers: { Authorization: `Bearer ${authToken}` },
         }, 10_000);

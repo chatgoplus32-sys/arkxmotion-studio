@@ -40,7 +40,7 @@ export default function KieTopupPage() {
   const [loading, setLoading] = useState(false)
   const [topups, setTopups] = useState<Topup[]>([])
   const [submitted, setSubmitted] = useState<Topup | null>(null)
-  const [velianpay, setVelianpay] = useState<{ checkout_url?: string; payable_amount?: number; qris_image?: string } | null>(null)
+  const [velianpay, setVelianpay] = useState<{ checkout_url?: string; payable_amount?: number; qris_image?: string; expires_at?: string | null } | null>(null)
   const [qrRetrying, setQrRetrying] = useState(false)
   const [step, setStep] = useState<'select' | 'pay' | 'confirm'>('select')
 
@@ -239,7 +239,7 @@ export default function KieTopupPage() {
           title="Pembayaran via QRISGate"
           sub="Klik Bayar → checkout PayGateMe, nominal TEPAT & terverifikasi otomatis"
         >
-          <VelianpayCheckoutButton url={velianpay?.checkout_url} payable={velianpay?.payable_amount} image={velianpay?.qris_image} />
+          <VelianpayCheckoutButton url={velianpay?.checkout_url} payable={velianpay?.payable_amount} image={velianpay?.qris_image} expiresAt={velianpay?.expires_at} refTable="kie_topup" refId={submitted?.id} />
 
           {!(velianpay?.checkout_url || velianpay?.qris_image) && (
             <QrisPanel

@@ -71,7 +71,7 @@ export default function NexaBotTopupPage() {
   const [selectedPremiumSlug, setSelectedPremiumSlug] = useState('nexavids_10')
   const [step, setStep] = useState<'select' | 'pay' | 'confirm'>('select')
   const [submitted, setSubmitted] = useState<Topup | null>(null)
-  const [velianpay, setVelianpay] = useState<{ checkout_url?: string; payable_amount?: number; qris_image?: string } | null>(null)
+  const [velianpay, setVelianpay] = useState<{ checkout_url?: string; payable_amount?: number; qris_image?: string; expires_at?: string | null } | null>(null)
   const [qrRetrying, setQrRetrying] = useState(false)
   // Varian paket yang sedang dipilih user (Mingguan/Bulanan/Tahunan).
   const [selectedSlug, setSelectedSlug] = useState<string>(NEXABOT_PACKAGE_FALLBACKS[0].slug)
@@ -708,7 +708,7 @@ export default function NexaBotTopupPage() {
           </div>
           {submitted && !lunas && (
             <>
-              <VelianpayCheckoutButton url={velianpay?.checkout_url} payable={velianpay?.payable_amount} image={velianpay?.qris_image} />
+              <VelianpayCheckoutButton url={velianpay?.checkout_url} payable={velianpay?.payable_amount} image={velianpay?.qris_image} expiresAt={velianpay?.expires_at} refTable="nexabot_topup" refId={submitted?.id} />
               {!(velianpay?.checkout_url || velianpay?.qris_image) && (
                 <QrisPanel
                   amountLabel={`${labelDibeli} · ${formatRp(submitted.amount)}`}

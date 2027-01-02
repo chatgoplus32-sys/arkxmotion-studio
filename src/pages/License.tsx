@@ -80,6 +80,7 @@ export default function LicensePage() {
   const [submitting, setSubmitting] = useState(false)
   const [checkoutUrl, setCheckoutUrl] = useState<string | null>(null)
   const [checkoutImage, setCheckoutImage] = useState<string | null>(null)
+  const [checkoutExpiresAt, setCheckoutExpiresAt] = useState<string | null>(null)
   const [qrRetrying, setQrRetrying] = useState(false)
   const [channel, setChannel] = useState<'velianpay' | 'paygateme'>('velianpay')
   const [pgmQrDataUrl, setPgmQrDataUrl] = useState<string | null>(null)
@@ -148,6 +149,7 @@ export default function LicensePage() {
     if (bp) {
       setCheckoutUrl(bp.checkout_url ?? null)
       setCheckoutImage(bp.qris_image ?? null)
+      setCheckoutExpiresAt(bp.expires_at ?? null)
       addToast('QRIS siap — bayar sesuai nominal', 'success')
     } else {
       addToast('QRIS masih gagal disiapkan — coba lagi', 'error')
@@ -162,6 +164,7 @@ export default function LicensePage() {
       const data = await submitLicensePayment(token, note, paygatemeAvailable ? channel : undefined)
       setCheckoutUrl(data.velianpay?.checkout_url ?? null)
       setCheckoutImage(data.velianpay?.qris_image ?? null)
+      setCheckoutExpiresAt(data.velianpay?.expires_at ?? null)
       setStatus((prev) => (prev ? { ...prev, payment: data.payment, status: 'PENDING_PAYMENT', isActive: false } : prev))
       setNote('')
       addToast('Pembayaran lisensi tercatat — selesaikan pembayaran QRIS-nya', 'success')
@@ -365,6 +368,8 @@ export default function LicensePage() {
                       url={checkoutUrl ?? pendingPayment.checkoutUrl ?? null}
                       payable={pendingPayment.amountTotal ?? null}
                       image={checkoutImage ?? pendingPayment.qrisImage ?? null}
+                      expiresAt={checkoutExpiresAt ?? pendingPayment.checkoutExpiresAt ?? null}
+                      refTable="license_payments" refId={pendingPayment.id}
                     />
                     {!(checkoutImage ?? pendingPayment.qrisImage) && (
                       <QrisPanel exactAmount={pendingPayment.amountTotal ?? undefined} onRetry={handleRetryQris} retrying={qrRetrying} />

@@ -75,7 +75,8 @@ import { formatRp } from '@/lib/payment'
 import { useRunninghubPricing, rhModelPrice } from '@/lib/runninghubPricing'
 import { runNexabotJobWithSessionFallback } from './image-to-video/nexabotSessionFallback'
 import { runWithNexabotThrottleRetry, NexabotResultError, ensureNexabotResultCleaned } from '@/lib/nexabot'
-import { formatPerkiraanAntrean, friendlyFetchErrorMessage } from '@/lib/nexabotRetry'
+import { friendlyFetchErrorMessage } from '@/lib/nexabotRetry'
+import { labelAntreanUx } from '@/lib/hargaAntreanUx'
 import { nbMaxImages, nbValidateMedia, nbLampiranGantiGambar, nbLampiranPasangAudio, nbLampiranPasangVideo, nbLampiranHapusGambar, nbLampiranPangkasBeta, nbLampiranTambahGambar, nbLampiranTambahMedia, type NbLampiran } from '@/lib/nexabotMediaRules'
 import {
   ARKXVIDS_DURATION, ARKXVIDS_MEDIA_LIMITS, ARKXVIDS_MODES, ARKXVIDS_PROMPT_MAX,
@@ -4655,13 +4656,17 @@ export default function ImageToVideoPage() {
                 let statusTerakhir = ''
                 return await waitForOrchestratorJob(authToken, enqueued.jobId, {
                   onProgress: (job) => {
-                    // Log hanya saat status berubah, bukan tiap 3 detik.
-                    const tahap = job.finalizing ? 'FINALIZING (unduh + bersihkan watermark + simpan)' : job.queueStatus
+                    // Posisi antrean dari server bila mengantre (tanpa ETA
+                    // karangan); log hanya saat label berubah, bukan tiap
+                    // 3 detik — perubahan posisi ikut tercatat.
+                    const tahap = job.finalizing
+                      ? 'FINALIZING (unduh + bersihkan watermark + simpan)'
+                      : labelAntreanUx(job) || `Antrean server: ${job.queueStatus}`
                     if (tahap !== statusTerakhir) {
                       statusTerakhir = tahap
-                      addLog(`🧵 Antrean server: ${tahap}`, 'debug', 'nexabot')
+                      addLog(`🧵 ${tahap}`, 'debug', 'nexabot')
                     }
-                    setStatus((s) => ({ ...s, text: `Antrean server: ${tahap}...`, pct: job.finalizing ? 92 : Math.min((s.pct || 15) + 2, 85) }))
+                    setStatus((s) => ({ ...s, text: `${tahap}...`, pct: job.finalizing ? 92 : Math.min((s.pct || 15) + 2, 85) }))
                   },
                 })
               }
@@ -4723,10 +4728,12 @@ export default function ImageToVideoPage() {
                         const detik = Math.ceil(delayMs / 1000)
                         addLog(`⏳ ${message} — submit premium jalur web diulang dalam ${detik}s (percobaan ${attempt})...`, 'warn', 'nexabot')
                         // Antrean premium terlihat: posisi + perkiraan tunggu
-                        // dari server, bukan sekadar hitung mundur retry.
-                        const teksAntre = queuePosition
-                          ? `Mengantre — posisi ${queuePosition}, perkiraan ${formatPerkiraanAntrean(estimatedWaitSeconds ?? 0)}...`
-                          : `Mengantre di Premium Generator — ${detik}s...`
+                        // dari server (berlabel perkiraan, bisa berubah),
+                        // bukan sekadar hitung mundur retry. Tanpa data
+                        // antrean server, jeda retry disebut apa adanya.
+                        const teksAntre = labelAntreanUx({ queuePosition, estimatedWaitSeconds })
+                          ? `${labelAntreanUx({ queuePosition, estimatedWaitSeconds })}...`
+                          : `Mengantre di Premium Generator — submit diulang dalam ${detik}s (jeda retry, bukan perkiraan selesai)...`
                         setStatus((s) => ({ ...s, text: teksAntre, pct: 15 }))
                       },
                     })

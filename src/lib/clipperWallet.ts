@@ -59,6 +59,7 @@ export interface ClipperCheckout {
   payable_amount?: number
   unique_code?: number
   qris_image?: string
+  expires_at?: string | null
 }
 
 export const CLIPPER_PRESET_FALLBACKS: number[] = [25000, 50000, 100000, 250000, 500000, 1000000]

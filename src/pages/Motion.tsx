@@ -1062,7 +1062,7 @@ export default function MotionPage() {
         // client dengan retry tiket yang sama sebelum task terbentuk.
         const upstream = await fetchDirghiBalance().catch(() => null)
         if (upstream?.ok && upstream.maxConcurrent && (upstream.activeJobs ?? 0) >= upstream.maxConcurrent) {
-          addLog(`⏳ Antrean ARKX Drghi penuh (${upstream.activeJobs}/${upstream.maxConcurrent}); submit tetap dicoba berurutan dan 429 akan di-retry aman.`, 'warn')
+          addLog(`⏳ Antrean ARKX Drghi penuh (${upstream.activeJobs}/${upstream.maxConcurrent} job aktif/kapasitas — bukan posisi kamu; posisi & perkiraan waktu tunggu tidak tersedia dari server); submit tetap dicoba berurutan dan 429 akan di-retry aman.`, 'warn')
         }
 
         const prepared: Array<{ slot: Slot; n: number; imageUrl: string; videoUrl: string }> = []
@@ -1932,7 +1932,7 @@ export default function MotionPage() {
                     if (isBusy && s < SUBMIT_BUSY_RETRY - 1) {
                       // Exponential backoff: 15s, 25s, 38s, 54s, 73s, 95s, 120s
                       const waitSec = Math.min(15 + s * 10 + Math.floor(s * s * 1.5), 120)
-                      addLog(`#${slotNum} Server sibuk, retry ${s + 2}/${SUBMIT_BUSY_RETRY} (${waitSec}s)...`, 'warn')
+                      addLog(`#${slotNum} Server sibuk/antrean upstream — posisi & perkiraan selesai tidak tersedia; submit diulang dalam ±${waitSec}s (jeda retry, bukan perkiraan selesai, percobaan ${s + 2}/${SUBMIT_BUSY_RETRY})...`, 'warn')
                       await new Promise((r) => setTimeout(r, waitSec * 1000))
                       continue
                     }
@@ -1992,7 +1992,7 @@ export default function MotionPage() {
                   const isBusy = /busy|sibuk|try again|later|overload|capacity|queue|结果接口获取失败|error_code.*6/i.test(pollErr.message)
                   if (isBusy && attempt < MAX_RESUBMIT) {
                     const waitSec = 10 + attempt * 5
-                    addLog(`#${slotNum} Server sibuk, retry ${attempt + 1}/${MAX_RESUBMIT} (${waitSec}s)...`, 'warn')
+                    addLog(`#${slotNum} Server sibuk/antrean upstream — posisi & perkiraan selesai tidak tersedia; dicoba lagi dalam ±${waitSec}s (jeda retry, bukan perkiraan selesai, percobaan ${attempt + 1}/${MAX_RESUBMIT})...`, 'warn')
                     await new Promise((r) => setTimeout(r, waitSec * 1000))
                     if (isOmni) {
                       const retry = await submitGoogleOmni({

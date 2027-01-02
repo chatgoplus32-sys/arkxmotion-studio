@@ -850,6 +850,7 @@ router.post('/topup', authenticatePartner, async (req: ArkxIdentityRequest, res)
           payableAmount: velianpay.payable_amount,
           uniqueCode: velianpay.unique_code,
           qrisImage: velianpay.qris_image,
+          checkoutExpiresAt: velianpay.expires_at,
         }
       : null,
   }

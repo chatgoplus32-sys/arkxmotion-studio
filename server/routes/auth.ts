@@ -634,8 +634,8 @@ router.post('/status', async (req, res: Response) => {
       : undefined
     const licCheckout = licPayment?.status === 'pending'
       ? db.prepare(
-          "SELECT checkout_url, qris_image FROM velianpay_payment WHERE ref_table = 'license_payments' AND ref_id = ? AND status = 'pending' ORDER BY id DESC LIMIT 1",
-        ).get(licPayment.id) as { checkout_url?: string; qris_image?: string } | undefined
+          "SELECT checkout_url, qris_image, expires_at FROM velianpay_payment WHERE ref_table = 'license_payments' AND ref_id = ? AND status = 'pending' ORDER BY id DESC LIMIT 1",
+        ).get(licPayment.id) as { checkout_url?: string; qris_image?: string; expires_at?: string | null } | undefined
       : undefined
 
     res.json({
@@ -670,6 +670,7 @@ router.post('/status', async (req, res: Response) => {
             createdAt: licPayment.created_at,
             checkoutUrl: licCheckout?.checkout_url || null,
             qrisImage: licCheckout?.qris_image || null,
+            checkoutExpiresAt: licCheckout?.expires_at || null,
           }
         : null,
     })

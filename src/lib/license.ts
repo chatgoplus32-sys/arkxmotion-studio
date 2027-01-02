@@ -22,6 +22,7 @@ export interface LicensePayment {
   createdAt: string
   checkoutUrl?: string | null
   qrisImage?: string | null
+  checkoutExpiresAt?: string | null
 }
 
 export interface LicenseStatus {
@@ -70,7 +71,7 @@ export async function submitLicensePayment(
   token: string,
   proofNote: string,
   channel?: 'velianpay' | 'paygateme',
-): Promise<{ payment: LicensePayment; channel?: string; velianpay?: { checkout_url?: string; payable_amount?: number; unique_code?: number; qris_image?: string } | null }> {
+): Promise<{ payment: LicensePayment; channel?: string; velianpay?: { checkout_url?: string; payable_amount?: number; unique_code?: number; qris_image?: string; expires_at?: string | null } | null }> {
   const res = await fetch('/api/license/payment', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
@@ -78,7 +79,7 @@ export async function submitLicensePayment(
   })
   const data = await res.json().catch(() => ({}))
   if (!res.ok) throw new Error(data.error || 'Gagal mengirim pembayaran lisensi')
-  return data as { payment: LicensePayment; velianpay?: { checkout_url?: string; payable_amount?: number; unique_code?: number; qris_image?: string } | null }
+  return data as { payment: LicensePayment; velianpay?: { checkout_url?: string; payable_amount?: number; unique_code?: number; qris_image?: string; expires_at?: string | null } | null }
 }
 
 export interface AdminLicensePayment extends LicensePayment {

@@ -17,12 +17,13 @@ import { cleanupPathLabel, type CleanupVia } from '@/lib/watermark-labels'
 import { isLowConfidenceRejection } from '@/lib/watermark-engine'
 import { fetchNexabotActivityResults } from '@/lib/nexabotActivityResults'
 import { fetchHasilDihapus, hapusHasilServer, type RefHasilServer } from '@/lib/hasilSayaHapus'
+import { petakanBatchAnimasiKeHasil } from '@/lib/animasiBatchHasil'
 import { useToastStore } from '@/stores/toastStore'
 import { useAuthStore } from '@/stores/authStore'
 import { cn } from '@/lib/utils'
 
 type AssetKind = 'image' | 'video' | 'audio'
-type StoreId = 'results' | 'upscaler' | 'editimage' | 'createpulse' | 'dracin-server' | 'nexabot-server'
+type StoreId = 'results' | 'upscaler' | 'editimage' | 'createpulse' | 'dracin-server' | 'animasi-server' | 'nexabot-server'
 type KindFilter = 'all' | AssetKind
 
 interface AssetRef {
@@ -46,6 +47,10 @@ interface AssetItem {
   // Scene Drama Cina yang belum terbukti bersih watermark: tampil
   // sebagai status "perlu finishing" (tanpa URL unduh), bukan hilang.
   perluFinishing?: boolean
+  // Kartu status batch Animasi/Showcase (berjalan/gagal) dari server:
+  // ketuk = buka/lanjutkan batch itu, bukan pratinjau file.
+  statusBatch?: 'berjalan' | 'gagal'
+  lanjutKe?: string
   refs: AssetRef[]
   order: number
 }
@@ -160,6 +165,9 @@ function mergeAsset(map: Map<string, AssetItem>, seed: AssetSeed, ref: AssetRef)
   if (!current.ratio && seed.ratio) current.ratio = seed.ratio
   if (current.duration === undefined && seed.duration !== undefined) current.duration = seed.duration
   if (!current.createdAt && seed.createdAt) current.createdAt = seed.createdAt
+  if (!current.lanjutKe && seed.lanjutKe) current.lanjutKe = seed.lanjutKe
+  if (!current.statusBatch && seed.statusBatch) current.statusBatch = seed.statusBatch
+  if (seed.perluFinishing) current.perluFinishing = true
 }
 
 function collectAssets(): AssetItem[] {
@@ -369,7 +377,7 @@ export default function AssetsPage() {
   const assetsTampil = useMemo(
     () => assets.filter((a) => !(
       a.refs.length > 0
-      && a.refs.every((r) => (r.store === 'nexabot-server' || r.store === 'dracin-server')
+      && a.refs.every((r) => (r.store === 'nexabot-server' || r.store === 'dracin-server' || r.store === 'animasi-server')
         && r.id && dihapusServer.has(`${r.store}:${r.id}`))
     )),
     [assets, dihapusServer],
@@ -397,37 +405,45 @@ export default function AssetsPage() {
   const sync = useCallback(() => {
     const lokal = collectAssets()
     setAssets((prev) => {
-      const server = prev.filter((a) => a.refs.some((r) => r.store === 'dracin-server' || r.store === 'nexabot-server'))
+      const server = prev.filter((a) => a.refs.some((r) => r.store === 'dracin-server' || r.store === 'animasi-server' || r.store === 'nexabot-server'))
       const kunciLokal = new Set(lokal.map((a) => a.key))
       return [...server.filter((a) => !kunciLokal.has(a.key)), ...lokal]
     })
+  }, [])
+
+  // Daftar batch milik user dari server (Drama Cina / Animasi).
+  // Token akses berotasi: segarkan dulu bila mepet, dan ulangi sekali
+  // sesudah refresh bila server menjawab 401/403. Dulu fetch ini
+  // memakai token mentah tanpa timeout dan kegagalan ditelan
+  // diam-diam, jadi Hasil Saya bisa kosong tanpa sebab.
+  const ambilBatchServer = useCallback(async (path: string): Promise<any[] | null> => {
+    await useAuthStore.getState().refreshIfExpiring()
+    const ambil = () => {
+      const token = useAuthStore.getState().token || localStorage.getItem('arkxmotion_token')
+      if (!token) return null
+      return fetch(path, {
+        headers: { Authorization: `Bearer ${token}` },
+        signal: AbortSignal.timeout(15_000),
+      })
+    }
+    let res = await ambil()
+    if (!res) return null
+    if (res.status === 401 || res.status === 403) {
+      if (await useAuthStore.getState().refresh()) res = await ambil()
+      if (!res) return null
+    }
+    const data = await res.json().catch(() => null)
+    if (!res.ok || !Array.isArray(data?.batches)) return null
+    return data.batches
   }, [])
 
   useEffect(() => {
     let batal = false
     void (async () => {
       try {
-        // Token akses berotasi: segarkan dulu bila mepet, dan ulangi
-        // sekali sesudah refresh bila server menjawab 401/403. Dulu
-        // fetch ini memakai token mentah tanpa timeout dan kegagalan
-        // ditelan diam-diam, jadi Hasil Saya bisa kosong tanpa sebab.
-        await useAuthStore.getState().refreshIfExpiring()
-        const ambil = () => {
-          const token = useAuthStore.getState().token || localStorage.getItem('arkxmotion_token')
-          if (!token) return null
-          return fetch('/api/dracin/batches', {
-            headers: { Authorization: `Bearer ${token}` },
-            signal: AbortSignal.timeout(15_000),
-          })
-        }
-        let res = await ambil()
-        if (!res) return
-        if (res.status === 401 || res.status === 403) {
-          if (await useAuthStore.getState().refresh()) res = await ambil()
-          if (!res) return
-        }
-        const data = await res.json().catch(() => null)
-        if (batal || !res.ok || !Array.isArray(data?.batches)) return
+        const batchesDracin = await ambilBatchServer('/api/dracin/batches')
+        if (batal || !batchesDracin) return
+        const data = { batches: batchesDracin }
         const map = new Map<string, AssetItem>()
         for (const batch of data.batches) {
           const judul = batch.input?.episode?.cerita?.judul || batch.input?.episode?.cerita?.title || 'Drama Cina'
@@ -476,6 +492,38 @@ export default function AssetsPage() {
     })()
     return () => { batal = true }
   }, [])
+
+  // Scene + gabungan + status batch ARKX Animasi/Product Showcase
+  // hidup di server (API batch Animasi yang sama), bukan localStorage
+  // perangkat ini — batch berjalan/gagal dan hasilnya tampil di sini
+  // dan bisa dibuka/dilanjut dari perangkat lain (?batch=id).
+  useEffect(() => {
+    let batal = false
+    void (async () => {
+      try {
+        const batches = await ambilBatchServer('/api/animasi/batches')
+        if (batal || !batches) return
+        const map = new Map<string, AssetItem>()
+        for (const item of petakanBatchAnimasiKeHasil(batches)) {
+          mergeAsset(map, {
+            url: item.url, kind: 'video',
+            title: item.title, prompt: item.prompt,
+            source: item.source, duration: item.duration,
+            createdAt: item.createdAt,
+            perluFinishing: item.perluFinishing,
+            statusBatch: item.statusBatch,
+            lanjutKe: item.lanjutKe,
+          }, { store: 'animasi-server', id: item.refId, url: item.url })
+        }
+        const server = [...map.values()]
+        setAssets((prev) => {
+          const kunciServer = new Set(server.map((a) => a.key))
+          return [...server, ...prev.filter((a) => !kunciServer.has(a.key) && !a.refs.some((r) => r.store === 'animasi-server'))]
+        })
+      } catch { /* Hasil Saya lokal tetap tampil */ }
+    })()
+    return () => { batal = true }
+  }, [ambilBatchServer])
 
   // Hasil job antrean global (Admin/member, semua model) hidup di server,
   // bukan localStorage — tanpa ini job selesai hanya tampil di Riwayat
@@ -710,7 +758,7 @@ export default function AssetsPage() {
 
   const refServerDari = (asset: AssetItem): RefHasilServer[] => asset.refs
     .filter((r): r is AssetRef & { store: RefHasilServer['sumber']; id: string } =>
-      (r.store === 'nexabot-server' || r.store === 'dracin-server') && !!r.id)
+      (r.store === 'nexabot-server' || r.store === 'dracin-server' || r.store === 'animasi-server') && !!r.id)
     .map((r) => ({ sumber: r.store, refId: r.id }))
 
   const hapusLokal = (asset: AssetItem) => {
@@ -1011,8 +1059,14 @@ export default function AssetsPage() {
               >
                 <button
                   type="button"
-                  onClick={() => asset.perluFinishing ? navigate('/generate/dracin') : setPreviewKey(asset.key)}
-                  aria-label={asset.perluFinishing ? `Selesaikan finishing ${asset.title} di Drama Cina` : `Pratinjau ${asset.title}`}
+                  onClick={() => asset.perluFinishing || asset.statusBatch
+                    ? navigate(asset.lanjutKe || '/generate/dracin')
+                    : setPreviewKey(asset.key)}
+                  aria-label={asset.perluFinishing
+                    ? `Selesaikan finishing ${asset.title} di ${asset.source}`
+                    : asset.statusBatch
+                      ? `Buka dan lanjutkan batch ${asset.title} di ${asset.source}`
+                      : `Pratinjau ${asset.title}`}
                   className="relative block aspect-video w-full overflow-hidden bg-black/40 text-left"
                 >
                   {asset.perluFinishing ? (
@@ -1020,6 +1074,16 @@ export default function AssetsPage() {
                       <AlertTriangle className="h-5 w-5" />
                       <span className="text-[10px] font-semibold">Perlu finishing</span>
                       <span className="px-2 text-center text-[10px] text-muted-foreground">Watermark belum terbukti bersih</span>
+                    </span>
+                  ) : asset.statusBatch ? (
+                    <span className="flex h-full w-full flex-col items-center justify-center gap-1.5 bg-gradient-to-br from-primary/15 via-secondary to-background text-primary">
+                      {asset.statusBatch === 'berjalan'
+                        ? <Loader2 className="h-5 w-5 animate-spin" />
+                        : <AlertTriangle className="h-5 w-5" />}
+                      <span className="text-[10px] font-semibold">
+                        {asset.statusBatch === 'berjalan' ? 'Berjalan di server' : 'Belum selesai'}
+                      </span>
+                      <span className="px-2 text-center text-[10px] text-muted-foreground">Ketuk untuk membuka / melanjutkan</span>
                     </span>
                   ) : isBroken ? (
                     <span className="flex h-full w-full flex-col items-center justify-center gap-1.5 bg-gradient-to-br from-secondary to-background text-muted-foreground">
@@ -1059,7 +1123,7 @@ export default function AssetsPage() {
                       {timeAgo(asset.createdAt)}
                     </span>
                   )}
-                  {asset.kind === 'video' && !isBroken && !asset.perluFinishing && (
+                  {asset.kind === 'video' && !isBroken && !asset.perluFinishing && !asset.statusBatch && (
                     <span className="pointer-events-none absolute inset-0 grid place-items-center">
                       <span className="grid h-10 w-10 place-items-center rounded-full bg-black/45 text-white backdrop-blur-sm transition duration-200 group-hover:scale-110 group-hover:bg-primary group-hover:text-primary-foreground">
                         <Play className="ml-0.5 h-4 w-4 fill-current" />
@@ -1094,7 +1158,7 @@ export default function AssetsPage() {
                     )}
                   </div>
                   <div className="mt-auto flex items-center justify-end gap-0.5 border-t border-border/60 pt-1.5">
-                    {!asset.perluFinishing && canFixAudio(asset) && (
+                    {!asset.perluFinishing && !asset.statusBatch && canFixAudio(asset) && (
                       <button
                         type="button"
                         onClick={() => triggerFixAudio(asset)}
@@ -1106,16 +1170,20 @@ export default function AssetsPage() {
                         {fixing === asset.key ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <AudioLines className="h-3.5 w-3.5" />}
                       </button>
                     )}
-                    {asset.perluFinishing && (
+                    {(asset.perluFinishing || asset.statusBatch) && (
                       <button
                         type="button"
-                        onClick={() => navigate('/generate/dracin')}
-                        className="mr-auto rounded-lg bg-amber-500/10 px-2 py-1 text-[10px] font-semibold text-amber-500 transition hover:bg-amber-500/20"
+                        onClick={() => navigate(asset.lanjutKe || '/generate/dracin')}
+                        className="mr-auto min-h-[44px] rounded-lg bg-amber-500/10 px-2 py-1 text-[10px] font-semibold text-amber-500 transition hover:bg-amber-500/20"
                       >
-                        Selesaikan di Drama Cina
+                        {asset.perluFinishing
+                          ? `Selesaikan di ${asset.source}`
+                          : asset.statusBatch === 'berjalan'
+                            ? `Pantau di ${asset.source}`
+                            : `Lanjutkan di ${asset.source}`}
                       </button>
                     )}
-                    {!asset.perluFinishing && asset.kind === 'video' && (
+                    {!asset.perluFinishing && !asset.statusBatch && asset.kind === 'video' && (
                       <>
                         <button
                           type="button"
@@ -1140,7 +1208,7 @@ export default function AssetsPage() {
                         )}
                       </>
                     )}
-                    {!asset.perluFinishing && (<>
+                    {!asset.perluFinishing && !asset.statusBatch && (<>
                     <button
                       type="button"
                       onClick={() => handleDownload(asset)}
