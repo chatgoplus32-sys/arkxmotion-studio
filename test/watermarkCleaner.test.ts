@@ -32,6 +32,9 @@ import {
   analisisGainRobustWatermark,
   skorGainSisaRobustWatermark,
   alphaMapLembutWatermark,
+  alphaMapCampuranWatermark,
+  pilihPlanStrukturWatermark,
+  biayaOutlineBandWatermark,
   regionBlurSparkleWatermark,
   AMBANG_OUTLIER_STRUKTUR_WATERMARK,
   AMBANG_SKOR_TEMPLATE_WATERMARK,
@@ -1081,5 +1084,198 @@ test('geminiKhusus: video Omni garis neon bersih exact terverifikasi, bukan blur
     assert.equal(hasil.terverifikasi, true, `terverifikasi: ${hasil.reason}`)
   } finally {
     fs.rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+// ── Insiden outline meja bengkel 2 Jan 2027 ─────────────────────────
+// Tepi meja terang miring melintasi ROI memicu jalur struktur;
+// alpha yang selalu dilembutkan menggambar outline diamond gelap
+// di permukaan datar bila sparkle ter-encode tajam. Varian alpha
+// sekarang dipilih per frame lewat simulasi biaya outline band.
+function frameMejaMiringSintetis(W: number, H: number): Uint8Array {
+  const f = new Uint8Array(W * H * 4)
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const i = (y * W + x) * 4
+      const tepi = 1160 + (x - 600) * 0.15
+      let v = y < tepi - 2 ? 92 - (y - 1100) * 0.06 + (x - 600) * 0.01 : 34
+      if (Math.abs(y - tepi) <= 1) v = 195
+      if (y > tepi + 2) v = 30 + (x - 600) * 0.005
+      f[i] = v; f[i + 1] = v * 0.94; f[i + 2] = v * 0.88; f[i + 3] = 255
+      // Garis hologram panel kaca di atas meja (seperti video contoh):
+      // struktur terang inilah yang memicu jalur struktur di job nyata
+      // (outlier terukur 0,24), bukan tepi mejanya saja.
+      const dHolo = Math.abs(y - (1142 + (x - 600) * 0.3))
+      if (dHolo <= 1.5) { f[i] = 170; f[i + 1] = 225; f[i + 2] = 235 }
+      const dHolo2 = Math.abs(y - (1122 + (x - 600) * 0.3))
+      if (dHolo2 <= 1.5) { f[i] = 150; f[i + 1] = 210; f[i + 2] = 225 }
+    }
+  }
+  return f
+}
+
+function tempelSparkle(
+  f: Uint8Array, W: number,
+  plan: { x: number; y: number; width: number; height: number },
+  map: Float32Array, gain: number,
+) {
+  for (let py = 0; py < plan.height; py++) {
+    for (let px = 0; px < plan.width; px++) {
+      const a = Math.min(0.99, map[py * plan.width + px] * gain)
+      const i = ((plan.y + py) * W + plan.x + px) * 4
+      for (let c = 0; c < 3; c++) f[i + c] = Math.round(f[i + c] * (1 - a) + 255 * a)
+    }
+  }
+}
+
+test('struktur terang: varian alpha dipilih simulasi, tajam untuk encode tajam dan lembut untuk encode lembut', async () => {
+  const W = 720
+  const H = 1280
+  const plan = planGeometriOmniWatermark(W, H, await buatPlanKatalogGemini(W, H))
+  assert.ok(plan)
+  const maeRoi = (f: Uint8Array, asli: Uint8Array) => {
+    let j = 0
+    let n = 0
+    for (let y = plan.y - 8; y < plan.y + plan.height + 8; y++) {
+      for (let x = plan.x - 8; x < plan.x + plan.width + 8; x++) {
+        const i = (y * W + x) * 4
+        for (let c = 0; c < 3; c++) { j += Math.abs(f[i + c] - asli[i + c]); n++ }
+      }
+    }
+    return j / n
+  }
+  for (const [nama, buatLatar] of [
+    ['meja miring', frameMejaMiringSintetis],
+    ['neon', frameNeonSintetis],
+  ] as const) {
+    for (const encodeLembut of [false, true]) {
+      const asli = buatLatar(W, H)
+      const mentah = new Uint8Array(asli)
+      tempelSparkle(mentah, W, plan,
+        encodeLembut ? alphaMapLembutWatermark(plan.alphaMap, plan.width) : plan.alphaMap, 0.6)
+      const terpilih = pilihPlanStrukturWatermark(mentah, W, plan)
+      const hasil = new Uint8Array(mentah)
+      applyReverseAlphaToFrame(hasil, W, terpilih)
+      const selaluLembut = new Uint8Array(mentah)
+      const planLembut = {
+        ...plan, blurResidual: false,
+        alphaMap: alphaMapLembutWatermark(plan.alphaMap, plan.width),
+      }
+      const analisisLembut = analisisGainRobustWatermark(selaluLembut, W, planLembut)
+      if (analisisLembut) planLembut.alphaGain = Math.max(0.05, Math.min(1.15, analisisLembut.gain))
+      applyReverseAlphaToFrame(selaluLembut, W, planLembut)
+      assert.ok(maeRoi(hasil, asli) <= maeRoi(selaluLembut, asli) + 0.01,
+        `${nama} encodeLembut=${encodeLembut}: pilihan MAE ${maeRoi(hasil, asli)} <= selalu lembut ${maeRoi(selaluLembut, asli)}`)
+      assert.ok(maeRoi(hasil, asli) < 1.6,
+        `${nama} encodeLembut=${encodeLembut}: MAE ROI ${maeRoi(hasil, asli)}`)
+      if (!encodeLembut) {
+        assert.equal(terpilih.alphaMap, plan.alphaMap,
+          `${nama} encode tajam memilih alpha katalog tajam, bukan lembut (gain ${terpilih.alphaGain})`)
+        assert.ok(biayaOutlineBandWatermark(hasil, W, plan) <
+          biayaOutlineBandWatermark(selaluLembut, W, plan),
+          `${nama} encode tajam: biaya outline pilihan lebih kecil`)
+      } else {
+        assert.notEqual(terpilih.alphaMap, plan.alphaMap,
+          `${nama} encode lembut tetap alpha lembut (jalur neon PR #298 utuh)`)
+      }
+    }
+  }
+})
+
+test('geminiKhusus: video meja tepi miring encode tajam bersih exact, bukan outline diamond', { skip: !ADA_FFMPEG }, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'arkx-wm-meja-'))
+  try {
+    const W = 720
+    const H = 1280
+    const plan = planGeometriOmniWatermark(W, H, await buatPlanKatalogGemini(W, H))
+    assert.ok(plan)
+    const markedFile = path.join(dir, 'meja-marked.mp4')
+    const enc = spawn('ffmpeg', [
+      '-v', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', `${W}x${H}`, '-r', '12', '-i', 'pipe:0',
+      '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '12', '-pix_fmt', 'yuv420p', markedFile,
+    ])
+    for (let n = 0; n < 36; n++) {
+      const f = frameMejaMiringSintetis(W, H)
+      tempelSparkle(f, W, plan, plan.alphaMap, 0.6)
+      if (!enc.stdin.write(f)) await new Promise<void>((r) => enc.stdin.once('drain', () => r()))
+    }
+    enc.stdin.end()
+    await new Promise<void>((r) => enc.on('close', () => r()))
+    const hasil = await cleanVideoWatermark(fs.readFileSync(markedFile), { bergerak: true, geminiKhusus: true })
+    assert.equal(hasil.applied, true)
+    assert.equal(hasil.via, 'gemini-exact', `exact, bukan seam blur: ${hasil.reason}`)
+    assert.equal(hasil.terverifikasi, true, `terverifikasi: ${hasil.reason}`)
+    // Frame hasil vs latar asli: outline diamond tidak boleh tersisa.
+    const outFile = path.join(dir, 'meja-hasil.mp4')
+    fs.writeFileSync(outFile, hasil.buffer)
+    const frameHasil = new Uint8Array(execFileSync('ffmpeg', [
+      '-v', 'error', '-ss', '1.5', '-i', outFile,
+      '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'rgba', 'pipe:1',
+    ], { maxBuffer: 50 * 1024 * 1024 }))
+    const asli = frameMejaMiringSintetis(W, H)
+    let j = 0
+    let n = 0
+    for (let y = plan.y - 8; y < plan.y + plan.height + 8; y++) {
+      for (let x = plan.x - 8; x < plan.x + plan.width + 8; x++) {
+        const i = (y * W + x) * 4
+        for (let c = 0; c < 3; c++) { j += Math.abs(frameHasil[i + c] - asli[i + c]); n++ }
+      }
+    }
+    // Baseline selalu-lembut terukur MAE 4,15 pada video yang sama;
+    // pilihan varian simulasi menurunkannya ke ~3,37 (sisa galat
+    // didominasi garis hologram tajam sesudah dua kali encode).
+    assert.ok(j / n < 3.8, `MAE ROI hasil vs asli ${j / n}`)
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('struktur terang: encode antara t=0,5 memilih campuran, bayang lebih tipis dari biner lembut', async () => {
+  const W = 720
+  const H = 1280
+  const plan = planGeometriOmniWatermark(W, H, await buatPlanKatalogGemini(W, H))
+  assert.ok(plan)
+  const maeRoi = (f: Uint8Array, asli: Uint8Array) => {
+    let j = 0
+    let n = 0
+    let maks = 0
+    for (let y = plan.y - 8; y < plan.y + plan.height + 8; y++) {
+      for (let x = plan.x - 8; x < plan.x + plan.width + 8; x++) {
+        const i = (y * W + x) * 4
+        for (let c = 0; c < 3; c++) {
+          const d = Math.abs(f[i + c] - asli[i + c])
+          j += d; n++; if (d > maks) maks = d
+        }
+      }
+    }
+    return { mae: j / n, maks }
+  }
+  for (const [nama, buatLatar] of [
+    ['meja miring', frameMejaMiringSintetis],
+    ['neon', frameNeonSintetis],
+  ] as const) {
+    const asli = buatLatar(W, H)
+    const mentah = new Uint8Array(asli)
+    tempelSparkle(mentah, W, plan,
+      alphaMapCampuranWatermark(plan.alphaMap, plan.width, 0.5), 0.6)
+    const terpilih = pilihPlanStrukturWatermark(mentah, W, plan)
+    const hasil = new Uint8Array(mentah)
+    applyReverseAlphaToFrame(hasil, W, terpilih)
+    const selaluLembut = new Uint8Array(mentah)
+    const planLembut = {
+      ...plan, blurResidual: false,
+      alphaMap: alphaMapLembutWatermark(plan.alphaMap, plan.width),
+    }
+    const analisisLembut = analisisGainRobustWatermark(selaluLembut, W, planLembut)
+    if (analisisLembut) planLembut.alphaGain = Math.max(0.05, Math.min(1.15, analisisLembut.gain))
+    applyReverseAlphaToFrame(selaluLembut, W, planLembut)
+    // Terukur 2 Jan 2027: meja MAE 1,16 vs biner lembut 1,46;
+    // neon 0,83 vs 1,08; sisa maks 7 dan 4 level abu.
+    assert.ok(maeRoi(hasil, asli).mae < maeRoi(selaluLembut, asli).mae * 0.85,
+      `${nama} t=0,5: MAE campuran ${maeRoi(hasil, asli).mae} < 85% biner lembut ${maeRoi(selaluLembut, asli).mae}`)
+    assert.ok(maeRoi(hasil, asli).maks <= 8,
+      `${nama} t=0,5: sisa maks ${maeRoi(hasil, asli).maks} level abu`)
+    assert.notEqual(terpilih.alphaMap, plan.alphaMap,
+      `${nama} t=0,5: bukan ujung tajam`)
   }
 })

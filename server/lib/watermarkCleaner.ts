@@ -1007,6 +1007,164 @@ export function alphaMapLembutWatermark(alphaMap: Float32Array, size: number): F
 }
 
 /**
+ * Biaya outline pita siluet: MAE residu luminansi terhadap prediksi
+ * latar eksterior horizontal pada piksel dekat siluet (alpha <0,52,
+ * <=4px dari luar support). Dipakai MEMILIH varian alpha per frame
+ * berstruktur terang, bukan gerbang verifikasi (garis struktur itu
+ * sendiri membuat nilai absolutnya besar). Terukur sintetis meja
+ * tepi miring/neon/datar x encode tajam/lembut 2 Jan 2027: peringkat
+ * biaya ini selalu sama dengan peringkat MAE ROI terhadap latar asli.
+ */
+export function biayaOutlineBandWatermark(
+  frame: Uint8Array,
+  frameWidth: number,
+  plan: FramePlan,
+  alphaReferensi?: Float32Array,
+): number {
+  const { x, y, width: w, height: h } = plan
+  // Pita siluet selalu dari alpha katalog asli, bukan varian yang
+  // sedang dinilai: alpha lembut memperlebar pita dan membuat
+  // biayanya terlihat lebih kecil dari varian tajam secara tidak adil.
+  const alphaMap = alphaReferensi ?? plan.alphaMap
+  if (alphaMap.length !== w * h) return Infinity
+  const frameHeight = Math.floor(frame.length / 4 / frameWidth)
+  const lum = (px: number, py: number): number => {
+    const cx = Math.max(0, Math.min(frameWidth - 1, px))
+    const cy = Math.max(0, Math.min(frameHeight - 1, py))
+    const idx = (cy * frameWidth + cx) * 4
+    return (frame[idx] + frame[idx + 1] + frame[idx + 2]) / 3
+  }
+  const alphaDi = (px: number, py: number): number =>
+    px >= 0 && px < w && py >= 0 && py < h ? alphaMap[py * w + px] : 0
+  let jumlah = 0
+  let n = 0
+  for (let py = -2; py < h + 2; py++) {
+    const ry = Math.max(0, Math.min(h - 1, py))
+    let kiri = -1
+    let kanan = -1
+    for (let q = 0; q < w; q++) {
+      if (Math.abs(alphaMap[ry * w + q]) > 0.02) { if (kiri < 0) kiri = q; kanan = q }
+    }
+    if (kiri < 0) continue
+    for (let px = -2; px < w + 2; px++) {
+      if (alphaDi(px, py) >= 0.52) continue
+      let dekatLuar = false
+      let dekatDalam = false
+      for (let dy = -4; dy <= 4; dy++) {
+        for (let dx = -4; dx <= 4; dx++) {
+          const qa = alphaDi(px + dx, py + dy)
+          if (qa <= 0.02) dekatLuar = true
+          if (Math.abs(dx) <= 2 && Math.abs(dy) <= 2 && qa > 0.02) dekatDalam = true
+        }
+      }
+      if (!dekatLuar || !dekatDalam) continue
+      const fh = kanan > kiri ? Math.max(0, Math.min(1, (px - kiri) / (kanan - kiri))) : 0.5
+      const bg = lum(x + kiri - 4, y + py) * (1 - fh) + lum(x + kanan + 4, y + py) * fh
+      jumlah += Math.abs(lum(x + px, y + py) - bg)
+      n++
+    }
+  }
+  return n ? jumlah / n : Infinity
+}
+
+/**
+ * Campuran alpha katalog tajam (t=0) ke alpha lembut (t=1).
+ * Encode upstream tidak selalu di salah satu ujung: kompresi video
+ * bisa melunakkan sparkle sebagian, dan varian ujung yang salah
+ * menyisakan bayang interior/outline tipis di zoom.
+ */
+export function alphaMapCampuranWatermark(
+  alphaMap: Float32Array, size: number, t: number,
+): Float32Array {
+  if (t <= 0) return alphaMap
+  const lembut = alphaMapLembutWatermark(alphaMap, size)
+  if (t >= 1) return lembut
+  const out = new Float32Array(alphaMap.length)
+  for (let i = 0; i < alphaMap.length; i++) {
+    out[i] = alphaMap[i] * (1 - t) + lembut[i] * t
+  }
+  return out
+}
+
+/**
+ * Pilih varian alpha frame berstruktur terang lewat simulasi pada
+ * crop ROI frame ini sendiri: campuran bertingkat alpha katalog
+ * tajam -> lembut (perilaku PR #298 di ujung lembut). Insiden
+ * 2 Jan 2027 (kucing robot di meja bengkel): tepi meja terang
+ * miring melintasi ROI memicu jalur struktur, alpha yang selalu
+ * dilembutkan menggambar outline diamond gelap yang jelas terlihat
+ * di permukaan meja datar (sparkle ter-encode ternyata tajam,
+ * bukan lunak) dan verifikasi sampel t=3/6/9 meloloskannya
+ * (sisa -2 ring 8 gain sisa -0,02).
+ * Sintetis meja/neon/datar: encode tajam -> varian tajam MAE ROI
+ * 0,18-0,65 vs lembut 1,26-1,47; encode lembut -> lembut
+ * 0,26-0,62 vs tajam 1,08-1,81. Encode antara (t=0,25-0,75,
+ * terukur 2 Jan 2027 meja+neon): biaya outline band selalu
+ * memilih t yang sama dengan encode-nya, MAE ROI meja t=0,5
+ * 1,16 vs pilihan biner lembut 1,46 dan neon 0,83 vs 1,08,
+ * sisa maks turun ke 4-7 level abu. Campuran tengah kena penalti
+ * biaya maks +1% supaya ujung tajam/lembut sejati tetap menang
+ * saat seri derau, dan varian selain lembut hanya menang bila
+ * biaya efektifnya <99,5% biaya lembut: pada encode lembut
+ * sejati lembut adalah minimum, jadi frame neon lunak PR #298
+ * tidak berubah.
+ * Poles outline/contour/blur tetap mati di frame struktur.
+ */
+export function pilihPlanStrukturWatermark(
+  frame: Uint8Array,
+  frameWidth: number,
+  plan: FramePlan,
+): FramePlan {
+  const frameHeight = Math.floor(frame.length / 4 / frameWidth)
+  const margin = 16
+  const cx0 = Math.max(0, plan.x - margin)
+  const cy0 = Math.max(0, plan.y - margin)
+  const cx1 = Math.min(frameWidth, plan.x + plan.width + margin)
+  const cy1 = Math.min(frameHeight, plan.y + plan.height + margin)
+  const cw = cx1 - cx0
+  const crop = new Uint8Array(cw * (cy1 - cy0) * 4)
+  for (let gy = cy0; gy < cy1; gy++) {
+    crop.set(
+      frame.subarray((gy * frameWidth + cx0) * 4, (gy * frameWidth + cx1) * 4),
+      (gy - cy0) * cw * 4,
+    )
+  }
+  const kandidat = (alphaMap: Float32Array): { plan: FramePlan; biaya: number } => {
+    const p: FramePlan = {
+      ...plan, blurResidual: false, alphaMap,
+      x: plan.x - cx0, y: plan.y - cy0,
+    }
+    const analisis = analisisGainRobustWatermark(crop, cw, p)
+    if (analisis) {
+      p.alphaGain = Math.min(1.15,
+        Math.max(0.05, analisis.gain) * (plan.gainAdaptifSkala ?? 1))
+    }
+    const simulasi = new Uint8Array(crop)
+    applyReverseAlphaToFrame(simulasi, cw, p)
+    return {
+      plan: { ...p, x: plan.x, y: plan.y },
+      biaya: biayaOutlineBandWatermark(simulasi, cw, p, plan.alphaMap),
+    }
+  }
+  const lembut = kandidat(alphaMapLembutWatermark(plan.alphaMap, plan.width))
+  let terbaik = lembut
+  let biayaTerbaik = lembut.biaya
+  for (const t of [0.75, 0.5, 0.25, 0]) {
+    const k = kandidat(alphaMapCampuranWatermark(plan.alphaMap, plan.width, t))
+    // Penalti kecil campuran tengah (maks +1% di t=0,5): pada encode
+    // ujung sejati biaya tetangga bisa menang tipis karena derau
+    // (neon tajam t=0,25 biaya 14,37 vs tajam 14,39 tapi MAE ROI
+    // 0,61 vs 0,58), ujung yang benar harus tetap menang saat seri.
+    const biayaEfektif = k.biaya * (1 + 0.01 * 4 * t * (1 - t))
+    if (biayaEfektif < biayaTerbaik) {
+      terbaik = k
+      biayaTerbaik = biayaEfektif
+    }
+  }
+  return biayaTerbaik < lembut.biaya * 0.995 ? terbaik.plan : lembut.plan
+}
+
+/**
  * Plan geometri sparkle Omni Flash portrait yang dikenal persis dari
  * bukti produksi: 720x1280 -> 48@(576,1136), 1080x1920 -> 72@(864,1704)
  * (x=0,8*lebar, y=0,8875*tinggi, ukuran=lebar/15). Dipakai bila deteksi
@@ -1137,12 +1295,7 @@ export function daftarKandidatRefineWatermark(
           planCrop.alphaGain = Math.max(0.05, Math.min(1.15, analisisCrop.gain))
         }
         if (strukturCrop) {
-          planCrop.blurResidual = false
-          planCrop.alphaMap = alphaMapLembutWatermark(planCrop.alphaMap, planCrop.width)
-          const analisisLembut = analisisGainRobustWatermark(salinan, rw, planCrop)
-          if (analisisLembut) {
-            planCrop.alphaGain = Math.max(0.05, Math.min(1.15, analisisLembut.gain))
-          }
+          Object.assign(planCrop, pilihPlanStrukturWatermark(salinan, rw, planCrop))
         }
         applyReverseAlphaToFrame(salinan, rw, planCrop)
         if (!strukturCrop) inpaintOutlineSiluetPadaFrame(salinan, rw, planCrop)
@@ -1550,16 +1703,7 @@ async function prosesExact(
           // yang bersih di sini; poles tetap jalan di latar biasa.
           // Alpha dilembutkan supaya outline siluet tidak tersisa.
           if (strukturTerang) {
-            const planLembut = {
-              ...planPakai, blurResidual: false,
-              alphaMap: alphaMapLembutWatermark(planPakai.alphaMap, planPakai.width),
-            }
-            const analisisLembut = analisisGainRobustWatermark(frame, info.width, planLembut)
-            if (analisisLembut) {
-              planLembut.alphaGain = Math.min(1.15,
-                Math.max(0.05, analisisLembut.gain) * (planFrame.gainAdaptifSkala ?? 1))
-            }
-            planPakai = planLembut
+            planPakai = pilihPlanStrukturWatermark(frame, info.width, planPakai)
           }
           applyReverseAlphaToFrame(frame, info.width, planPakai)
           if (contourRepair && !strukturTerang) inpaintOutlineSiluetPadaFrame(frame, info.width, planPakai)
@@ -1676,16 +1820,7 @@ async function prosesExactStrip(
         // Garis neon melintasi ROI: poles merusak garisnya, reverse
         // robust + alpha lembut saja (lihat prosesExact).
         if (strukturTerang) {
-          const planLembut = {
-            ...planPakai, blurResidual: false,
-            alphaMap: alphaMapLembutWatermark(planPakai.alphaMap, planPakai.width),
-          }
-          const analisisLembut = analisisGainRobustWatermark(frame, rw, planLembut)
-          if (analisisLembut) {
-            planLembut.alphaGain = Math.min(1.15,
-              Math.max(0.05, analisisLembut.gain) * (planStrip.gainAdaptifSkala ?? 1))
-          }
-          planPakai = planLembut
+          planPakai = pilihPlanStrukturWatermark(frame, rw, planPakai)
         }
         applyReverseAlphaToFrame(frame, rw, planPakai)
         if (!strukturTerang) inpaintOutlineSiluetPadaFrame(frame, rw, planPakai)
@@ -2594,7 +2729,7 @@ async function cleanVideoWatermarkInternal(
             let gainSisaMinCepat = Infinity
             let strukturCepat = false
             let frameTerbacaCepat = 0
-            const frameHasilCepat = await Promise.all(titikSampel.slice(1, 4).map((t) => ambilFrameRgba(outCepat, t, info)))
+            const frameHasilCepat = await Promise.all(titikSampel.slice(1, 5).map((t) => ambilFrameRgba(outCepat, t, info)))
             for (const rgbaHasil of frameHasilCepat) {
               if (!rgbaHasil) continue
               frameTerbacaCepat++
@@ -2944,7 +3079,7 @@ async function cleanVideoWatermarkInternal(
         let strukturUpaya = false
         let frameTerbacaUpaya = 0
         const frameHasil = await Promise.all(
-          titikSampel.slice(1, 4).map((t) => ambilFrameRgba(outUpaya, t, info)),
+          titikSampel.slice(1, 5).map((t) => ambilFrameRgba(outUpaya, t, info)),
         )
         for (const rgbaHasil of frameHasil) {
           if (!rgbaHasil) continue
