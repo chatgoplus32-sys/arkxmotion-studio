@@ -69,7 +69,7 @@ test('LOCKED audit transkrip: toleran ASR, anomali nyata tetap gagal', async () 
 
 test('LOCKED watermark: gerbang keras, tidak ada final_url berwatermark tanpa label', () => {
   const worker = baca('server/lib/animasiWorker.ts')
-  assert.match(worker, /cleanVideoWatermark\(videoBuf, \{ bergerak: true, geminiKhusus: true \}\)/)
+  assert.match(worker, /cleanVideoWatermark\(videoBuf, \{ bergerak: true, geminiKhusus: true, signal \}\)/)
   // Exact tak terverifikasi DITOLAK kecuali seam-blur berlabel peringatan
   // (kontrak menu Watermark Remover, disetujui eksplisit pemilik 27 Des):
   // seam disimpan dengan watermark_bersih=0 + awalan peringatan, tidak

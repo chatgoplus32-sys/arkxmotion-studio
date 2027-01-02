@@ -123,7 +123,12 @@ function publik(row: any) {
 }
 
 function batchMilik(id: number, userId: number): any | null {
-  return (db.prepare('SELECT * FROM animasi_batch WHERE id = ? AND user_id = ?').get(id, userId) as any) || null
+  // Filter mode: batch Drama Cina milik sendiri tidak bisa diakses/
+  // di-retry/di-merge lewat route ARKX Animasi (dan sebaliknya).
+  // Batch lama tanpa field mode = animasi (perilaku asal).
+  return (db.prepare(
+    "SELECT * FROM animasi_batch WHERE id = ? AND user_id = ? AND COALESCE(json_extract(input_json, '$.mode'), 'animasi') <> 'dracin'",
+  ).get(id, userId) as any) || null
 }
 
 router.post('/batches', authenticateToken, requireProAnimasi, (req: AuthRequest, res: Response) => {
