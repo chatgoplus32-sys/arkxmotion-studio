@@ -46,10 +46,6 @@ export const DRACIN_MAKS_BARIS_DIALOG = 4
 export const DRACIN_MAKS_KATA_DIALOG = 30
 export const DRACIN_MAKS_DETIK_BICARA = 12
 export const DRACIN_JEDA_MIN_ANTAR_BARIS = 0.4
-/** Mode storyboard per shot: 1 scene 15 detik dipecah 3 shot x 5 detik,
- *  tiap shot 1 generate fokus, hard-cut hasil edit ffmpeg antar-shot. */
-export const DRACIN_SHOT_PER_SCENE = 3
-export const DRACIN_DURASI_SHOT = 5
 /** Toleransi kontiguitas beats, mengikuti BBU (0,11 detik). */
 export const DRACIN_TOLERANSI_BEAT = 0.11
 /**
@@ -685,122 +681,6 @@ VOICE LOCK: exact same Indonesian voice in every scene, same pitch/timbre/pace, 
   ].join('\n\n')))
 }
 
-
-export interface ShotDracin {
-  shotKe: number
-  mulai: number
-  selesai: number
-  lines: DracinScene['lines']
-  narasi: NonNullable<DracinScene['narasi']>
-  beats: DracinScene['beats']
-}
-
-/** Pecah satu scene 15 detik menjadi 3 shot 5 detik. Dialog/narasi masuk
- *  shot berdasarkan waktu mulainya, timestamp digeser ke jendela shot. */
-export function pecahSceneJadiShotDracin(scene: DracinScene): ShotDracin[] {
-  const geser = <T extends { start: number; end: number }>(item: T, mulai: number): T => ({
-    ...item,
-    start: Math.max(0, Math.round((item.start - mulai) * 100) / 100),
-    end: Math.min(DRACIN_DURASI_SHOT - 0.2, Math.max(0.4, Math.round((item.end - mulai) * 100) / 100)),
-  })
-  return Array.from({ length: DRACIN_SHOT_PER_SCENE }, (_, shotKe) => {
-    const mulai = shotKe * DRACIN_DURASI_SHOT
-    const selesai = mulai + DRACIN_DURASI_SHOT
-    const dalam = (start: number) => start >= mulai && start < selesai
-    return {
-      shotKe,
-      mulai,
-      selesai,
-      lines: (scene.lines || []).filter((l) => dalam(l.start)).map((l) => geser(l, mulai)),
-      narasi: (scene.narasi || []).filter((n) => dalam(n.start)).map((n) => geser(n, mulai)),
-      beats: (scene.beats || []).slice(shotKe * 2, shotKe * 2 + 2),
-    }
-  })
-}
-
-/**
- * Prompt SATU shot storyboard 5 detik: satu shot sinambung fokus satu
- * aksi/dialog, TANPA hard-cut di dalam klip (cut antar-shot dikerjakan
- * ffmpeg saat merge). Ini lawan dari mode scene 15 detik berisi 6 frame.
- */
-export function susunPromptShotDracin(
-  scene: DracinScene,
-  lokasi: DracinLokasi | undefined,
-  tokoh: DracinTokoh[],
-  rasio: '9:16' | '16:9',
-  shotKe: number,
-  referensiTerkirim?: string[],
-): string {
-  // Scene sudah ternormalisasi di hulu; normalisasi ulang di sini akan
-  // menjadwal ulang antrean suara dari 0 dan menggeser jendela shot.
-  const shot = pecahSceneJadiShotDracin(scene)[shotKe]
-  const castTokoh = scene.cast
-    .map((id) => tokoh.find((t) => t.id === id))
-    .filter((t): t is DracinTokoh => Boolean(t))
-  const refsTokoh = referensiTerkirim === undefined
-    ? castTokoh
-    : [...new Set(referensiTerkirim)]
-      .map((id) => castTokoh.find((t) => t.id === id))
-      .filter((t): t is DracinTokoh => Boolean(t))
-  const ganti = (teks: string) => gantiPlaceholderTokoh(teks, tokoh)
-  const namaCast = castTokoh.map((t) => t.nama)
-  const semuaSuara = [
-    ...shot.narasi.map((n) => ({ start: n.start, end: n.end, text: ganti(n.text), narasi: true, who: '' })),
-    ...shot.lines.map((l) => ({ start: l.start, end: l.end, text: ganti(l.text), narasi: false, who: l.who })),
-  ].sort((a, b) => a.start - b.start)
-  const kataPertama = semuaSuara[0]?.text.trim().split(/\s+/)[0] || ''
-  const dialog = shot.lines.length
-    ? `DIALOGUE (native Bahasa Indonesia, NO subtitles). Say ONLY the exact words inside the quotes, word for word:\n` +
-      shot.lines.map((l) => {
-        const pembicara = tokoh.find((t) => t.id === l.who)
-        return `${formatDetik(l.start)}–${formatDetik(l.end)} s: ${pembicara ? pembicara.nama : l.who} speaks${l.deliveryEn ? ` (${ganti(l.deliveryEn)})` : ''}: "${ganti(l.text)}"`
-      }).join('\n') +
-      `\nSPEAKER LOCK: only that speaker's lips move; every other character keeps the mouth closed and looks at the speaker. NO off-screen voices. Nobody speaks while crying or sobbing.\nVOICE LOCK: exact same Indonesian voice in every shot, same pitch/timbre/pace, distinct per character. Never swap voices.`
-    : `DIALOGUE: none in this shot. All characters keep their mouths closed, reacting with eyes, head and hands only.`
-  const narasi = shot.narasi.length
-    ? `NARRATOR VOICEOVER (native Bahasa Indonesia narrator, ONLY exact words in quotes):\n` +
-      shot.narasi.map((n) => `${formatDetik(n.start)}–${formatDetik(n.end)} s: narrator says: "${ganti(n.text)}"`).join('\n') +
-      `\nDuring narration every mouth stays closed and NOBODY lip-syncs the voiceover.`
-    : `NARRATOR VOICEOVER: none in this shot.`
-  const kunciDialog = semuaSuara.length
-    ? `DIALOG LOCK (first rule): audio starts at second 0, first spoken word is "${kataPertama}", nothing before it. ONLY speech: lines below, exact words, once each, one voice at a time. Then silence to second ${DRACIN_DURASI_SHOT}.`
-    : `DIALOG LOCK (first rule): no speech in this shot, every mouth closed for the full ${DRACIN_DURASI_SHOT} seconds, reaction only.`
-  const framing = [
-    'wide establishing shot, all cast visible',
-    'medium close-up actor/speaker',
-    'close-up reaction, listener, new angle',
-    'insert shot, hands/key prop',
-    'over-the-shoulder two-shot, opposite side',
-    'extreme close-up closing reaction, held',
-  ]
-  const visualShot = shot.beats
-    .map((b, i) => `${framing[shotKe * 2 + i] || 'clear framing'}: ${ganti(b.en)}`)
-    .join(' Then the camera reframes smoothly within the same continuous shot to ')
-  const refs = refsTokoh
-    .map((t) => `${t.id} = ${t.nama}, ${t.umur} years old, Indonesian. Appearance: ${t.penampilanEn} Outfit: ${t.outfitEn}`)
-    .join('\n')
-  const bagianReferensi = refsTokoh.length
-    ? `REFERENCE IMAGES (upload in this order):\n${refs}\nExactly ${refsTokoh.length} reference image${refsTokoh.length === 1 ? ' is' : 's are'} uploaded, one character sheet per listed character. Keep each face, hairstyle, body and outfit identical to THEIR OWN reference; never swap. All characters are Indonesian.`
-    : `REFERENCE IMAGES: none. Keep every face, hairstyle, body and outfit consistent across all shots. All characters are Indonesian.`
-  const namaLokasi = ganti(lokasi?.nama || 'the locked location')
-  const deskripsiLokasi = lokasi ? ganti(lokasi.descriptionEn) : ''
-  const rencanaDiKafe = /cafe|coffee shop|warung kopi|kedai kopi|kafe/i.test(`${namaLokasi} ${deskripsiLokasi}`)
-  return amankanPromptAwalDracin(ganti([
-    kunciDialog,
-    dialog,
-    narasi,
-    `SINGLE SHOT STORYBOARD (strict): exactly ONE continuous ${DRACIN_DURASI_SHOT}-second shot, aspect ratio ${rasio}, NO hard cut, NO morph, NO dissolve inside this clip. The cut to the next shot is done by the editor. Camera stable with at most one slow push-in, face geometry unchanged. Action and audio already running at second 0, held reaction at the end, no fade in/out, no looping.`,
-    `SHOT VISUAL: ${visualShot}`,
-    `SCENE STAGE: inside ${namaLokasi}, ${namaCast.join(' and ') || 'the cast'} on screen, mid-action: ${ganti(scene.aksi || 'characters act and react with purpose')}. Emotion: ${ganti(scene.emosi || 'intense')}. Tense staged short-drama dialogue, NOT a calm conversation${rencanaDiKafe ? '' : ' and NOT a cafe or coffee-shop chat'}.`,
-    `CONTINUITY LOCK: each character keeps the EXACT same face, hairstyle, hair color, body and outfit in every shot; location never changes. Eyelines at the speaker/trigger, never the camera.`,
-    `SPOKEN LANGUAGE LOCK + STYLE: native Bahasa Indonesia only, NO subtitles; all characters Indonesian. Photorealistic live-action Indonesian ${rasio === '9:16' ? 'vertical' : 'landscape'} short drama (TikTok/Reels), premium micro-drama production value, faces/upper bodies dominant, glamorous status-contrast costumes, upscale Indonesian sets, bright clean light, shallow depth of field, 85mm reaction close-ups, natural skin, 24 fps.`,
-    bagianReferensi,
-    `LOCATION (locked, identical every shot): ${namaLokasi} — ${deskripsiLokasi} Shop signs and glass lettering stay blurred and unreadable. Documents blank or folded, stamp only on paper.`,
-    `ON SCREEN: only ${namaCast.join(' and ') || 'the cast'}. No other people, no crowd. STAGING: ${ganti(scene.blockingEn)}`,
-    `AUDIO: sound starts at second 0. Lines above + soft natural sounds + soft dramatic Indonesian short-drama background score ducked FAR below voices. No singing/lyrics.`,
-    NEGATIVE_PROMPT_DRACIN('modern Indonesia', !rencanaDiKafe),
-  ].join('\n\n')))
-}
 
 const KATA_RANTAI_UMUM_DRACIN = new Set([
   'yang', 'dengan', 'untuk', 'karena', 'tetapi', 'namun', 'sudah', 'belum',
