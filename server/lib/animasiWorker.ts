@@ -63,8 +63,7 @@ import { recordSessionUsage } from './nexabotUpstreamUsage.js'
 import { nexabotSessionParallelism } from './nexabotQueueSettings.js'
 import { storeMedia, DISK_FILE_BASE, R2_OBJECT_BASE, UPLOAD_DIR, getR2Client, r2BucketName } from './mediaStorage.js'
 import { durasiWavDetik, gabungVideo, gabungVideoDracin, rencanaSuaraScene, tempelSuaraVideo } from './ffmpegServer.js'
-import { ALLOWED_VOICES, DELIVERY, MAX_TEXT_CHARS, TTS_MODEL, mintaGeminiTts, wavDariJawabanTts } from './geminiTts.js'
-import { finalizeStudioUsage, pesanBatasStudioAi, reserveStudioUsage, studioGeminiKey } from './studioAi.js'
+import { buatVoiceoverNexabot } from './nexabotNaturalTts.js'
 import { buatAss } from './shortsWorker.js'
 import { cleanVideoWatermark, peringatanWatermarkBelumBersih } from './watermarkCleaner.js'
 import { isAdminUser } from './nexabotChargeTicket.js'
@@ -345,7 +344,10 @@ export interface AnimasiInput {
   aspectRatio: '9:16' | '16:9'
   model: 'omni_flash' | 'omni_lama'
   useFixedVoice: boolean
+  /** Voice Natural TTS NexaBot (Achernar/Achird/dkk) untuk semua scene. */
   voice: string
+  /** Legacy gaya pembacaan Gemini TTS: batch lama tetap terbaca, tetapi
+   *  Natural TTS NexaBot tidak menerima delivery — field ini diabaikan. */
   delivery: string
   subtitle: boolean
   subStyle: string
@@ -1195,34 +1197,18 @@ async function ambilBufferInternal(url: string, timeoutMs: number = 180_000): Pr
   return ambilBuffer(url, timeoutMs)
 }
 
-/** Voice-over Gemini untuk satu scene (mode narasi). */
-async function buatVoiceover(userId: number, text: string, voice: string, delivery: string): Promise<Buffer> {
-  const apiKey = studioGeminiKey()
-  if (!apiKey) throw new Error('TTS belum dikonfigurasi admin (kunci Gemini AI Studio kosong)')
-  // Gerbang kuota harian yang sama dengan relay Gemini: reservasi atomik
-  // SEBELUM upstream (admin bebas cap, tetap tercatat). Dulu worker hanya
-  // mencatat pemakaian, jadi batch berulang memakai TTS tanpa batas.
-  const reservasi = reserveStudioUsage(userId, TTS_MODEL, 'tts')
-  if (reservasi.ok === false) {
-    throw new Error(`${pesanBatasStudioAi(reservasi.terpakai, reservasi.batas, reservasi.resetAt)} Voice-over scene ini dilewati hari ini.`)
-  }
-  const mulai = Date.now()
-  let res: globalThis.Response
-  try {
-    res = await cobaUlang(3, async () => {
-      const r = await mintaGeminiTts(apiKey, { text: text.slice(0, MAX_TEXT_CHARS), voice, delivery })
-      if (r.status === 429 || r.status === 503) throw new Error(`TTS sibuk (HTTP ${r.status})`)
-      return r
-    })
-  } catch (e) {
-    finalizeStudioUsage(reservasi.id, TTS_MODEL, 0, Date.now() - mulai)
-    throw e
-  }
-  finalizeStudioUsage(reservasi.id, TTS_MODEL, res.status, Date.now() - mulai)
-  if (!res.ok) throw new Error(`TTS gagal (HTTP ${res.status})`)
-  const wav = wavDariJawabanTts(await res.json().catch(() => null))
-  if (!wav) throw new Error('TTS tidak mengembalikan audio WAV')
-  return wav
+/** Voice-over Natural TTS NexaBot untuk satu scene (mode narasi).
+ *  Keputusan user 2027-01-02: VO Animasi dari provider NexaBot (job mode
+ *  tts di pool sesi yang sama dengan videonya), bukan API Gemini — script
+ *  tetap Gemini, video tetap Omni. Tidak ada kuota Gemini harian dan tidak
+ *  ada charge wallet tambahan di sini: harga scene Rp150 sudah termasuk
+ *  voice-over, biaya internalnya lane/paket pool. Gagal = error jelas,
+ *  TIDAK diam-diam balik ke Gemini TTS; scene masuk jalur Retry finishing
+ *  job video yang sama tanpa potong saldo baru. Admin = member. */
+async function buatVoiceover(userId: number, text: string, voice: string): Promise<Buffer> {
+  return buatVoiceoverNexabot(text, voice, {
+    onJobDibuat: (accountId) => { catatUsageUpstreamWorker(userId, accountId, 200) },
+  })
 }
 
 async function simpanVideo(
@@ -1792,7 +1778,7 @@ async function prosesScene(
     // model) — tidak ada TTS/subtitle/tempel audio.
     let akhirBuf = videoBuf
     if (input.mode !== 'dracin' && input.useFixedVoice && input.scenes[scene.idx]?.voiceover) {
-      const wav = await denganBatasFinalisasi(buatVoiceover(batch.user_id, input.scenes[scene.idx].voiceover, input.voice, input.delivery), 'voice-over')
+      const wav = await denganBatasFinalisasi(buatVoiceover(batch.user_id, input.scenes[scene.idx].voiceover, input.voice), 'voice-over')
       // Timing subtitle mengikuti durasi TTS ASLI (sesudah rencana
       // atempo), bukan diratakan ke seluruh durasi scene.
       const durasiSceneEfektif = input.model === 'omni_lama' ? 10 : input.duration

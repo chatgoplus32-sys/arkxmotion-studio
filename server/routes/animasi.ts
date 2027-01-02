@@ -13,7 +13,7 @@ import db from '../db.js'
 import { authenticateToken, AuthRequest } from '../middleware/auth.js'
 import { getLicenseState } from '../lib/license.js'
 import { antrekanFinishingUlangScene, antrekanMergeBatch, antrekanUlangSceneBatch, batchAktifUntukMode, kickAnimasiBatch, type AnimasiInput } from '../lib/animasiWorker.js'
-import { ALLOWED_VOICES, DELIVERY } from '../lib/geminiTts.js'
+import { buatVoiceoverNexabot, NEXABOT_TTS_VOICE_SET } from '../lib/nexabotNaturalTts.js'
 import { SHORTS_SUB_COLORS } from '../lib/shortsWorker.js'
 import { cekSaldoUntukGenerate } from './nexabotWallet.js'
 
@@ -168,11 +168,14 @@ router.post('/batches', authenticateToken, requireProAnimasi, (req: AuthRequest,
 
     const useFixedVoice = req.body?.useFixedVoice === true
     const voice = teks(req.body?.voice, 60)
-    if (useFixedVoice && !ALLOWED_VOICES.has(voice)) {
-      return gagal(res, 400, 'Pilih voice narator yang valid dulu')
+    // Voice-over = Natural TTS bawaan NexaBot (keputusan user 2027-01-02),
+    // bukan Gemini: validasi ke daftar voice NexaBot yang sama dengan menu
+    // VoiceOver. `delivery` legacy Gemini TTS diterima demi batch/client
+    // lama tetapi diabaikan — endpoint tts NexaBot tidak menerimanya.
+    if (useFixedVoice && !NEXABOT_TTS_VOICE_SET.has(voice)) {
+      return gagal(res, 400, 'Pilih voice narator Natural TTS NexaBot yang valid dulu')
     }
-    const deliveryRaw = teks(req.body?.delivery, 40) || 'natural'
-    const delivery = Object.prototype.hasOwnProperty.call(DELIVERY, deliveryRaw) ? deliveryRaw : 'natural'
+    const delivery = 'natural'
     const subStyleRaw = teks(req.body?.subStyle, 40) || 'karaoke'
     const subStyle = ['karaoke', 'bold', 'box', 'neon', 'classic', 'none'].includes(subStyleRaw) ? subStyleRaw : 'karaoke'
 
@@ -297,6 +300,45 @@ router.post('/batches/:id/merge', authenticateToken, requireProAnimasi, (req: Au
     res.status(202).json({ batch: publik(batchMilik(id, req.user!.id)), merge_status: antre.merge_status })
   } catch (e: any) {
     gagal(res, 400, e?.message || 'Gagal menggabung scene')
+  }
+})
+
+
+// Preview suara narator Narasi Bebas: Natural TTS NexaBot yang sama dengan
+// voice-over batch (bukan Gemini). Teks contoh TETAP di server dan rate
+// limit per user, jadi endpoint ini tidak bisa dipakai sebagai TTS gratis
+// teks bebas; tidak ada potongan saldo (preview sebelumnya juga hanya
+// memakai kuota, bukan saldo). Admin = member Pro.
+const PREVIEW_RATE_WINDOW_MS = 10 * 60 * 1000
+const PREVIEW_RATE_LIMIT = 6
+const previewRateBuckets = new Map<number, { start: number; count: number }>()
+router.post('/voice-preview', authenticateToken, requireProAnimasi, async (req: AuthRequest, res: Response) => {
+  const voice = teks(req.body?.voice, 60)
+  if (!NEXABOT_TTS_VOICE_SET.has(voice)) {
+    return gagal(res, 400, 'Pilih voice narator Natural TTS NexaBot yang valid dulu')
+  }
+  const userId = req.user!.id
+  const now = Date.now()
+  const bucket = previewRateBuckets.get(userId)
+  if (!bucket || now - bucket.start >= PREVIEW_RATE_WINDOW_MS) {
+    previewRateBuckets.set(userId, { start: now, count: 1 })
+  } else if (bucket.count >= PREVIEW_RATE_LIMIT) {
+    return gagal(res, 429, 'Preview suara terlalu sering — tunggu sebentar lalu coba lagi.')
+  } else {
+    bucket.count += 1
+  }
+  try {
+    const wav = await buatVoiceoverNexabot(
+      `Halo, ini contoh suara ${voice} dari Natural TTS NexaBot. Suara ini akan dipakai tetap untuk semua scene narasi kamu.`,
+      voice,
+    )
+    res.setHeader('Content-Type', 'audio/wav')
+    res.setHeader('Content-Length', String(wav.byteLength))
+    res.setHeader('Cache-Control', 'no-store, private')
+    res.setHeader('X-Content-Type-Options', 'nosniff')
+    res.send(wav)
+  } catch (e: any) {
+    gagal(res, 502, e?.message || 'Preview suara NexaBot Natural TTS gagal dibuat.')
   }
 })
 

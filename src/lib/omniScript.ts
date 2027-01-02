@@ -17,7 +17,10 @@ export const MAKS_KATA_VOICEOVER = 33
  * diserahkan ke model video, identitas narator bisa berubah antar-scene
  * walaupun prompt-nya sama. Karena itu Narasi Bebas memakai satu voice TTS
  * yang sama untuk semua scene, lalu track audio hasil video diganti.
- * Nilai `id` harus tetap termasuk daftar yang diterima endpoint /api/tts.
+ * Voice-over dibuat Natural TTS bawaan NexaBot (keputusan user 2027-01-02,
+ * bukan API Gemini; script tetap Gemini). Nilai `id` harus persis daftar
+ * voice NexaBot ARKX_API_NEXABOT_TTS_VOICES di shared/arkxApi.ts — dijaga
+ * tes kesetaraan daftar.
  */
 export const NARASI_VOICE_OPTIONS = [
   { id: 'Achernar', label: 'Achernar · lembut' },
