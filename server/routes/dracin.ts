@@ -19,6 +19,7 @@ import { SHORTS_SUB_COLORS } from '../lib/shortsWorker.js'
 import { cekSaldoUntukGenerate } from './nexabotWallet.js'
 import { bolehRetrySceneDracin, batchMasihMemprosesDracin, MAKS_PROMPT_SCENE_DRACIN } from '../../shared/dracinSafety.js'
 import { checkArkxRateLimit } from '../lib/arkxApi.js'
+import { bacaDraftDracin, simpanDraftDracin, hapusDraftDracin } from '../lib/dracinDraft.js'
 
 const router = Router()
 
@@ -364,6 +365,37 @@ function batchMilik(id: number, userId: number): any | null {
     "SELECT * FROM animasi_batch WHERE id = ? AND user_id = ? AND json_extract(input_json, '$.mode') = 'dracin'",
   ).get(id, userId) as any) || null
 }
+
+// ─── Draft lintas perangkat ────────────────────────────────────────────────
+// GET/PUT/DELETE /draft: draft terakhir milik pemilik token (judul/
+// konsep/tokoh/rencana/scene + character sheet berbayar), supaya bisa
+// dilanjut dari perangkat lain. Sengaja TANPA parameter user/batch:
+// baris selalu dipilih dari token, jadi user lain maupun admin-bukan-
+// pemilik tidak punya jalur membaca/menimpa draft orang (admin tetap
+// jalur admin yang ada). Tanpa gerbang Pro/lisensi: membaca kembali
+// draft + sheet yang sudah dibayar bukan generate baru, dan lisensi
+// kedaluwarsa tidak boleh mengunci data pemiliknya sendiri. Admin =
+// member: aturan yang sama persis.
+router.get('/draft', authenticateToken, rateLimitDracin('draft', 120), (req: AuthRequest, res: Response) => {
+  if (!req.user?.id) return gagal(res, 401, 'Login dulu untuk memuat draft Drama Cina.')
+  res.setHeader('Cache-Control', 'no-store, private')
+  res.json({ draft: bacaDraftDracin(req.user.id) })
+})
+
+router.put('/draft', authenticateToken, rateLimitDracin('draft', 120), (req: AuthRequest, res: Response) => {
+  if (!req.user?.id) return gagal(res, 401, 'Login dulu untuk menyimpan draft Drama Cina.')
+  const hasil = simpanDraftDracin(req.user.id, req.body?.draft ?? req.body)
+  if (hasil.ok === false) {
+    return gagal(res, hasil.status, hasil.error,
+      hasil.draftServer ? { draft: hasil.draftServer } : {})
+  }
+  res.json({ ok: true, draft: hasil.draft })
+})
+
+router.delete('/draft', authenticateToken, rateLimitDracin('draft', 120), (req: AuthRequest, res: Response) => {
+  if (!req.user?.id) return gagal(res, 401, 'Login dulu untuk menghapus draft Drama Cina.')
+  res.json({ ok: true, terhapus: hapusDraftDracin(req.user.id) })
+})
 
 router.post('/batches', authenticateToken, requireProDracin, rateLimitDracin('buat', 30), (req: AuthRequest, res: Response) => {
   try {

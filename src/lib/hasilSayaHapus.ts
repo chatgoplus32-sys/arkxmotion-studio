@@ -1,10 +1,10 @@
-// Penanda hapus Hasil Saya untuk hasil server (Drama Cina + antrean/
-// Premium Beta). Tanpa ini hapus hanya menyentuh localStorage dan item
-// server tampil lagi sesudah refresh.
+// Penanda hapus Hasil Saya untuk hasil server (Drama Cina + Animasi/
+// Showcase + antrean/Premium Beta). Tanpa ini hapus hanya menyentuh
+// localStorage dan item server tampil lagi sesudah refresh.
 import { useAuthStore } from '../stores/authStore'
 
 export interface RefHasilServer {
-  sumber: 'nexabot-server' | 'dracin-server'
+  sumber: 'nexabot-server' | 'dracin-server' | 'animasi-server'
   refId: string
 }
 

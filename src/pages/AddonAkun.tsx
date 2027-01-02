@@ -157,6 +157,7 @@ export default function AddonAkunPage() {
   const [submitting, setSubmitting] = useState(false)
   const [checkoutUrl, setCheckoutUrl] = useState<string | null>(null)
   const [checkoutImage, setCheckoutImage] = useState<string | null>(null)
+  const [checkoutExpiresAt, setCheckoutExpiresAt] = useState<string | null>(null)
   const [qrRetrying, setQrRetrying] = useState(false)
   const [links, setLinks] = useState<AddonLink[]>([])
   const [linksLoading, setLinksLoading] = useState(false)
@@ -234,6 +235,7 @@ export default function AddonAkunPage() {
     if (bp) {
       setCheckoutUrl(bp.checkout_url ?? null)
       setCheckoutImage(bp.qris_image ?? null)
+      setCheckoutExpiresAt(bp.expires_at ?? null)
       addToast('QRISGate siap — bayar sesuai nominal', 'success')
     } else {
       addToast('QRISGate masih gagal disiapkan — coba lagi', 'error')
@@ -248,6 +250,7 @@ export default function AddonAkunPage() {
       const data = await submitAddonPayment(token, note)
       setCheckoutUrl(data.velianpay?.checkout_url ?? null)
       setCheckoutImage(data.velianpay?.qris_image ?? null)
+      setCheckoutExpiresAt(data.velianpay?.expires_at ?? null)
       setStatus((prev) => ({
         fee: prev?.fee ?? fee,
         accountsPerPeriod: prev?.accountsPerPeriod ?? ADDON_ACCOUNTS_PER_PERIOD,
@@ -495,6 +498,8 @@ export default function AddonAkunPage() {
                   url={checkoutUrl ?? status?.payment?.checkoutUrl ?? null}
                   payable={status?.payment?.amountTotal ?? null}
                   image={checkoutImage ?? status?.payment?.qrisImage ?? null}
+                  expiresAt={checkoutExpiresAt ?? status?.payment?.checkoutExpiresAt ?? null}
+                  refTable="account_addon_payments" refId={status?.payment?.id}
                 />
                 {!(checkoutImage ?? status?.payment?.qrisImage) && (
                   <QrisPanel exactAmount={status?.payment?.amountTotal ?? undefined} onRetry={handleRetryQris} retrying={qrRetrying} />

@@ -2,11 +2,13 @@
 //   1. Top up RunningHub DITUTUP: POST /topup → 410, tidak ada baris baru;
 //      jalur manual provider-topup juga menolak runninghub (410). Saldo,
 //      riwayat, /deduct & /refund tetap jalan (GET /balance 200).
-//   2. Tombol cek manual member DIHAPUS (James, 2026-12-05): tidak ada lagi
-//      POST /api/payments/check-mine maupun komponen PaidCheckButton —
-//      alurnya murni scan QRIS lalu tunggu auto-approve (webhook VelianPay
-//      + poller server + auto-refresh halaman tiap 8 detik). Segel di bawah
-//      mengunci penghapusan itu.
+//   2. Tombol cek manual member yang lama (PaidCheckButton / check-mine,
+//      dihapus James 2026-12-05) TIDAK kembali; penggantinya item 3 Paket
+//      UX Member (checkout HP): tombol "Sudah bayar, cek sekarang" di
+//      komponen checkout bersama → POST /api/payments/qris/check-status
+//      khusus pemilik, rate-limited, idempoten. Auto-approve (webhook +
+//      poller + auto-refresh halaman) tetap jalur utama; cek manual hanya
+//      jalan pintas member yang sudah membayar dari HP-nya.
 //   3. Segel statis: RunningHub tidak ada lagi di daftar top up member
 //      (SaldoLayanan, MANUAL_PROVIDERS, halaman top up), halaman
 //      /topup/runninghub menampilkan pengumuman penutupan, dan tidak ada
@@ -186,7 +188,7 @@ test('tidak ada lagi pesan "waiting admin approval" di respons top up dompet', (
   }
 })
 
-test('tidak ada lagi tombol cek pembayaran member (PaidCheckButton / check-mine)', () => {
+test('cek manual member hanya lewat komponen checkout bersama + endpoint pemilik (bukan PaidCheckButton/check-mine lama)', () => {
   for (const f of [
     'NexaBotTopup',
     'SeaviTopup',
@@ -198,18 +200,23 @@ test('tidak ada lagi tombol cek pembayaran member (PaidCheckButton / check-mine)
     'MuseTopup',
   ]) {
     const s = src(`src/pages/${f}.tsx`)
-    assert.ok(!s.includes('PaidCheckButton'), `${f} masih memakai PaidCheckButton`)
+    assert.ok(!s.includes('PaidCheckButton'), `${f} masih memakai PaidCheckButton lama`)
+    assert.ok(!s.includes('check-mine'), `${f} masih merujuk check-mine lama`)
   }
-  assert.ok(!src('src/components/QrisPayment.tsx').includes('PaidCheckButton'), 'PaidCheckButton masih ada di QrisPayment.tsx')
-  assert.ok(!src('src/components/QrisPayment.tsx').includes('check-mine'), 'QrisPayment.tsx masih merujuk check-mine')
-  assert.ok(!src('server/routes/payments.ts').includes('check-mine'), 'endpoint check-mine masih ada di server/routes/payments.ts')
-  assert.ok(!src('server/routes/payments.ts').includes('CHECK_MINE_THROTTLE_MS'), 'throttle check-mine masih ada')
+  const panel = src('src/components/QrisPayment.tsx')
+  assert.ok(!panel.includes('PaidCheckButton'), 'PaidCheckButton lama masih ada di QrisPayment.tsx')
+  assert.ok(!panel.includes('check-mine'), 'QrisPayment.tsx masih merujuk check-mine lama')
+  // Tombol cek manual yang baru hidup di komponen bersama, bukan per halaman.
+  assert.ok(panel.includes('Sudah bayar, cek sekarang'), 'tombol cek manual checkout HP hilang dari QrisPayment')
+  const payments = src('server/routes/payments.ts')
+  assert.ok(!payments.includes('check-mine'), 'endpoint check-mine lama masih ada di server/routes/payments.ts')
+  assert.ok(payments.includes("'/qris/check-status'"), 'endpoint cek manual pemilik hilang')
   // Petunjuk auto-approve tetap ada: member cukup scan QRIS lalu menunggu.
   const kie = src('src/pages/KieTopup.tsx')
   assert.ok(kie.includes('Verifikasi berjalan otomatis'), 'petunjuk auto-approve hilang dari KieTopup')
 })
 
-test('tidak ada lagi tombol "Sudah Bayar" di pay step — lunas pindah otomatis ke confirm', () => {
+test('pay step tanpa konfirmasi transfer lama — lunas pindah otomatis ke confirm, cek manual di komponen bersama', () => {
   for (const f of [
     'SeaviTopup',
     'PosBotTopup',
@@ -220,17 +227,17 @@ test('tidak ada lagi tombol "Sudah Bayar" di pay step — lunas pindah otomatis 
   ]) {
     const s = src(`src/pages/${f}.tsx`)
     assert.ok(!s.includes('handleConfirmTransfer'), `${f} masih memakai handleConfirmTransfer`)
-    assert.ok(!s.includes('Sudah Bayar'), `${f} masih menampilkan tombol "Sudah Bayar" di pay step`)
+    assert.ok(!s.includes('Sudah Bayar'), `${f} menduplikasi tombol cek manual; harus lewat komponen checkout bersama`)
     // Begitu polling melihat baris approved, halaman pindah sendiri ke confirm.
     assert.ok(s.includes("if (lunas && step === 'pay') setStep('confirm')"), `${f} tidak punya transisi otomatis pay → confirm saat lunas`)
     // Tombol "Kembali" (navigasi) dan layar confirm tetap ada.
     assert.ok(s.includes('Kembali'), `${f} kehilangan tombol Kembali`)
     assert.ok(s.includes("step === 'confirm'"), `${f} kehilangan layar confirm`)
   }
-  // NexaBot & Muse memang tidak pernah punya tombol ini: submit langsung ke
-  // confirm (NexaBot) atau pay step hanya berisi Kembali (Muse).
-  assert.ok(!src('src/pages/NexaBotTopup.tsx').includes('Sudah Bayar'), 'NexaBotTopup menampilkan "Sudah Bayar"')
-  assert.ok(!src('src/pages/MuseTopup.tsx').includes('Sudah Bayar'), 'MuseTopup menampilkan "Sudah Bayar"')
+  // NexaBot & Muse juga memakai tombol cek manual dari komponen bersama,
+  // bukan tombol "Sudah Bayar" lokal di halaman.
+  assert.ok(!src('src/pages/NexaBotTopup.tsx').includes('Sudah Bayar'), 'NexaBotTopup menduplikasi tombol cek manual')
+  assert.ok(!src('src/pages/MuseTopup.tsx').includes('Sudah Bayar'), 'MuseTopup menduplikasi tombol cek manual')
   // Alur lain yang sengaja dipertahankan: konfirmasi manual UpgradePro.
   assert.ok(src('src/pages/UpgradePro.tsx').includes('Kirim Konfirmasi'), 'tombol konfirmasi UpgradePro ikut terhapus')
 })

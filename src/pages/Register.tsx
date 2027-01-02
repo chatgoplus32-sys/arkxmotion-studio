@@ -28,7 +28,7 @@ export default function RegisterPage() {
   const [paymentToken, setPaymentToken] = useState<string | null>(null)
   const [addonLinked, setAddonLinked] = useState(false)
   // Response pembayaran lisensi-by-token — nominal TEPAT + QR PayGateMe/VelianPay.
-  const [payFlow, setPayFlow] = useState<{ amountTotal: number; fee: number; channel?: string; qrisPayload?: string | null; checkoutUrl?: string | null; qrisImage?: string | null } | null>(null)
+  const [payFlow, setPayFlow] = useState<{ amountTotal: number; fee: number; channel?: string; qrisPayload?: string | null; checkoutUrl?: string | null; qrisImage?: string | null; checkoutExpiresAt?: string | null } | null>(null)
   const [pgmQrDataUrl, setPgmQrDataUrl] = useState<string | null>(null)
   const [qrRetrying, setQrRetrying] = useState(false)
   // Akun berubah Pro begitu pembayaran terdeteksi → layar otomatis jadi konfirmasi.
@@ -71,6 +71,7 @@ export default function RegisterPage() {
         qrisPayload: p.qrisPayload || null,
         checkoutUrl: p.checkoutUrl || velianpay?.checkout_url || null,
         qrisImage: p.qrisImage || velianpay?.qris_image || null,
+        checkoutExpiresAt: p.checkoutExpiresAt || velianpay?.expires_at || null,
       })
     }
     fetch('/api/license/payment-by-token', {
@@ -95,6 +96,7 @@ export default function RegisterPage() {
             channel: 'VELIANPAY',
             checkoutUrl: legacy.velianpay?.checkout_url || null,
             qrisImage: legacy.velianpay?.qris_image || null,
+            checkoutExpiresAt: legacy.velianpay?.expires_at || null,
           })
         }
       })
@@ -150,6 +152,7 @@ export default function RegisterPage() {
           qrisPayload: p.qrisPayload || null,
           checkoutUrl: p.checkoutUrl || data.velianpay?.checkout_url || null,
           qrisImage: p.qrisImage || data.velianpay?.qris_image || null,
+          checkoutExpiresAt: p.checkoutExpiresAt || data.velianpay?.expires_at || null,
         })
         addToast('QRIS siap — bayar sesuai nominal', 'success')
       } else {
@@ -290,7 +293,7 @@ export default function RegisterPage() {
                   </div>
                 ) : (
                   <>
-                    <VelianpayCheckoutButton url={payFlow?.checkoutUrl} payable={payFlow?.amountTotal ?? null} image={payFlow?.qrisImage} />
+                    <VelianpayCheckoutButton url={payFlow?.checkoutUrl} payable={payFlow?.amountTotal ?? null} image={payFlow?.qrisImage} expiresAt={payFlow?.checkoutExpiresAt} />
                     {!payFlow?.qrisImage && (
                       <QrisPanel amountLabel={`Lisensi Aktivasi — ${formatRp(payFlow ? payFlow.amountTotal : licenseFee)}`} exactAmount={payFlow?.amountTotal} onRetry={retryQris} retrying={qrRetrying} />
                     )}

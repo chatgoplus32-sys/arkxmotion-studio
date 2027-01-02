@@ -8,6 +8,8 @@ export interface OrchestratorJobView {
   id: number
   model: string
   queueStatus: 'QUEUED' | 'ASSIGNED' | 'SUBMITTING' | 'PROCESSING' | 'COMPLETED' | 'FAILED' | 'CANCELLED'
+  /** Posisi antrean dari server saat QUEUED (1 = berikutnya); null bila tidak mengantre. Server tidak mengirim ETA untuk antrean ini — jangan mengarangnya di UI. */
+  queuePosition?: number | null
   resultUrl: string
   errorMessage: string
   createdAt: number

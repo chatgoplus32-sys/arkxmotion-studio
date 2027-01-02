@@ -18,7 +18,7 @@ export default function PortalDashboardPage() {
   const [amount, setAmount] = useState(150000)
   const [customAmount, setCustomAmount] = useState('')
   const [topupLoading, setTopupLoading] = useState(false)
-  const [qris, setQris] = useState<{ checkoutUrl?: string; payableAmount?: number; qrisImage?: string; amountTotal?: number } | null>(null)
+  const [qris, setQris] = useState<{ checkoutUrl?: string; payableAmount?: number; qrisImage?: string; checkoutExpiresAt?: string | null; amountTotal?: number } | null>(null)
   const [keyName, setKeyName] = useState('')
   const [newKey, setNewKey] = useState<string | null>(null)
   const [keyLoading, setKeyLoading] = useState(false)
@@ -104,6 +104,7 @@ export default function PortalDashboardPage() {
           checkoutUrl: data.qris?.checkoutUrl,
           payableAmount: data.qris?.payableAmount,
           qrisImage: data.qris?.qrisImage,
+          checkoutExpiresAt: data.qris?.checkoutExpiresAt ?? null,
           amountTotal: data.topup?.amount_total,
         })
         addToast('Scan QRIS untuk membayar — saldo masuk otomatis setelah terverifikasi.', 'success')
@@ -431,7 +432,7 @@ export default function PortalDashboardPage() {
               {qris && (
                 <div className="mt-4">
                   {qris.checkoutUrl || qris.qrisImage ? (
-                    <VelianpayCheckoutButton url={qris.checkoutUrl} payable={qris.payableAmount} image={qris.qrisImage} />
+                    <VelianpayCheckoutButton url={qris.checkoutUrl} payable={qris.payableAmount} image={qris.qrisImage} expiresAt={qris.checkoutExpiresAt} />
                   ) : (
                     <QrisPanel exactAmount={qris.amountTotal} />
                   )}

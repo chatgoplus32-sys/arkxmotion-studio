@@ -8,7 +8,7 @@ import { formatRp, recreateVelianpayQris } from '@/lib/payment'
 import { Wallet, Loader2, RefreshCw } from 'lucide-react'
 
 interface TopupRow { id: number; amount: number; amount_total?: number; status: string; created_at: string }
-interface Checkout { checkout_url?: string; payable_amount?: number; qris_image?: string; topupId?: number }
+interface Checkout { checkout_url?: string; payable_amount?: number; qris_image?: string; expires_at?: string | null; topupId?: number }
 
 const API = '/api/muller'
 
@@ -122,7 +122,7 @@ export default function MullerTopupPage() {
           )}
           {checkout ? (
             <Section title="Pembayaran" icon={<Wallet className="h-4 w-4" />}>
-              <VelianpayCheckoutButton url={checkout.checkout_url} payable={checkout.payable_amount} image={checkout.qris_image} />
+              <VelianpayCheckoutButton url={checkout.checkout_url} payable={checkout.payable_amount} image={checkout.qris_image} expiresAt={checkout.expires_at} refTable="muller_topup" refId={checkout.topupId ?? submitted?.id} />
               <p className="text-[11px] text-muted-foreground">Saldo masuk otomatis setelah pembayaran terverifikasi (cek tiap 10 detik).</p>
             </Section>
           ) : submitted ? (

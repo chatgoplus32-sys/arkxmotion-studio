@@ -26,6 +26,7 @@ interface PaymentInfo {
   qrisPayload?: string | null
   checkoutUrl?: string | null
   qrisImage?: string | null
+  checkoutExpiresAt?: string | null
 }
 
 type StatusResult =
@@ -355,7 +356,7 @@ export default function RegisterStatusPage() {
                           <p className="text-center text-[11px] text-muted-foreground">QRIS PayGateMe — GoPay/ShopeePay/aplikasi QRIS apa pun, nominal wajib TEPAT.</p>
                         </div>
                       ) : (
-                        <VelianpayCheckoutButton url={displayPayment.checkoutUrl} payable={displayPayment.amountTotal ?? null} image={displayPayment.qrisImage} />
+                        <VelianpayCheckoutButton url={displayPayment.checkoutUrl} payable={displayPayment.amountTotal ?? null} image={displayPayment.qrisImage} expiresAt={displayPayment.checkoutExpiresAt} />
                       )}
                     </div>
                   ) : (
@@ -387,7 +388,7 @@ export default function RegisterStatusPage() {
                   </p>
                   {checkout ? (
                     <div className="mb-3">
-                      <VelianpayCheckoutButton url={checkout.checkout_url} payable={checkout.payable_amount} image={checkout.qris_image} />
+                      <VelianpayCheckoutButton url={checkout.checkout_url} payable={checkout.payable_amount} image={checkout.qris_image} expiresAt={checkout.expires_at} />
                     </div>
                   ) : (
                     <div className="mb-3 rounded-lg border border-dashed border-border p-4 text-center">

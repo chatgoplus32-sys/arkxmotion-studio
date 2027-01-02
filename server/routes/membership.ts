@@ -93,8 +93,8 @@ function proPayload(user: ProUserRow) {
           // Sertakan checkout PayGateMe terbaru bila ada — gambar QR tetap
           // tampil walau halaman di-refresh.
           const bp = db.prepare(
-            "SELECT checkout_url, qris_image FROM velianpay_payment WHERE ref_table = 'pro_payments' AND ref_id = ? AND status = 'pending' ORDER BY id DESC LIMIT 1",
-          ).get(payment.id) as { checkout_url?: string; qris_image?: string } | undefined
+            "SELECT checkout_url, qris_image, expires_at FROM velianpay_payment WHERE ref_table = 'pro_payments' AND ref_id = ? AND status = 'pending' ORDER BY id DESC LIMIT 1",
+          ).get(payment.id) as { checkout_url?: string; qris_image?: string; expires_at?: string | null } | undefined
           return {
             id: payment.id,
             amount: payment.amount,
@@ -106,6 +106,7 @@ function proPayload(user: ProUserRow) {
             createdAt: payment.created_at,
             checkoutUrl: bp?.checkout_url || null,
             qrisImage: bp?.qris_image || null,
+            checkoutExpiresAt: bp?.expires_at || null,
           }
         })()
       : null,
@@ -342,8 +343,8 @@ function addonPaymentPayload(p: AddonPaymentRow) {
   // Sertakan checkout PayGateMe terbaru bila ada — QR tetap tampil walau
   // halaman di-refresh.
   const bp = db.prepare(
-    "SELECT checkout_url, qris_image FROM velianpay_payment WHERE ref_table = 'account_addon_payments' AND ref_id = ? AND status = 'pending' ORDER BY id DESC LIMIT 1",
-  ).get(p.id) as { checkout_url?: string; qris_image?: string } | undefined
+    "SELECT checkout_url, qris_image, expires_at FROM velianpay_payment WHERE ref_table = 'account_addon_payments' AND ref_id = ? AND status = 'pending' ORDER BY id DESC LIMIT 1",
+  ).get(p.id) as { checkout_url?: string; qris_image?: string; expires_at?: string | null } | undefined
   return {
     id: p.id,
     amount: p.amount,
@@ -357,6 +358,7 @@ function addonPaymentPayload(p: AddonPaymentRow) {
     createdAt: p.created_at,
     checkoutUrl: bp?.checkout_url || null,
     qrisImage: bp?.qris_image || null,
+    checkoutExpiresAt: bp?.expires_at || null,
   }
 }
 

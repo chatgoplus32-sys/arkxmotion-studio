@@ -90,9 +90,23 @@ function publik(row: any) {
   // Menghitung bersih-exact saja menyembunyikan gabungan yang sah
   // (batch done, merged_url ada, tetapi tidak pernah tampil).
   const sceneLayak = scenes.filter((x) => x.status === 'done' && x.final_url && (x.watermark_bersih === 1 || String(x.error || '').startsWith('Peringatan: watermark')))
+  // Posisi antrean batch untuk UI member (read-only): peringkat batch ini
+  // di antara batch aktif menurut urutan worker mengambilnya (id menaik,
+  // batchPerluDiproses). Hanya saat masih queued; batch yang sudah jalan
+  // tidak punya posisi. ETA sengaja tidak dikirim — server tidak punya
+  // dasar perkiraan yang jujur untuk batch, UI wajib bilang belum tersedia.
+  let queuePosition: number | null = null
+  if (row.status === 'queued') {
+    const diDepan = db.prepare(
+      `SELECT COUNT(*) AS c FROM animasi_batch
+       WHERE id < ? AND status IN ('queued','running','stopping')`,
+    ).get(row.id) as { c: number }
+    queuePosition = Number(diDepan?.c || 0) + 1
+  }
   return {
     id: row.id,
     status: row.status,
+    queue_position: queuePosition,
     error: row.error || '',
     merged_url: row.merged_url && !adaBelumBersih && (sceneLayak.length >= 2 || (input as any)?.mode === 'showcase' && sceneLayak.length >= 1 || scenes.some((x) => x.finishing_ulang === 1)) ? row.merged_url : '',
     // Gabungan lama dari scene klaim-bersih pra-skor-template ditandai

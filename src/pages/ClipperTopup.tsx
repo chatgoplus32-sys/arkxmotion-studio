@@ -261,7 +261,7 @@ export default function ClipperTopupPage() {
 
       {step === 'pay' && (
         <Section title="Pembayaran via QRISGate" sub="Nominal TEPAT & terverifikasi otomatis">
-          <VelianpayCheckoutButton url={velianpay?.checkout_url} payable={velianpay?.payable_amount} image={velianpay?.qris_image} />
+          <VelianpayCheckoutButton url={velianpay?.checkout_url} payable={velianpay?.payable_amount} image={velianpay?.qris_image} expiresAt={velianpay?.expires_at} refTable="clipper_topup" refId={submitted?.id} />
 
           {!(velianpay?.checkout_url || velianpay?.qris_image) && (
             <QrisPanel

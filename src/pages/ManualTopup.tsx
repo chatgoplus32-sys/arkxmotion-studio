@@ -66,7 +66,7 @@ export default function ManualTopupPage() {
   const [loading, setLoading] = useState(true)
   const [requests, setRequests] = useState<ManualTopupRequest[]>([])
   const [lastSubmitted, setLastSubmitted] = useState<ManualTopupRequest | null>(null)
-  const [velianpay, setVelianpay] = useState<{ checkout_url?: string; payable_amount?: number; qris_image?: string } | null>(null)
+  const [velianpay, setVelianpay] = useState<{ checkout_url?: string; payable_amount?: number; qris_image?: string; expires_at?: string | null } | null>(null)
   const [qrRetrying, setQrRetrying] = useState(false)
 
   const load = useCallback(async () => {
@@ -216,7 +216,7 @@ export default function ManualTopupPage() {
 
               <div>
                 <div className="mb-1.5 text-xs font-medium text-muted-foreground">Pembayaran</div>
-                <VelianpayCheckoutButton url={velianpay?.checkout_url} payable={velianpay?.payable_amount} image={velianpay?.qris_image} />
+                <VelianpayCheckoutButton url={velianpay?.checkout_url} payable={velianpay?.payable_amount} image={velianpay?.qris_image} expiresAt={velianpay?.expires_at} refTable="provider_topup_request" refId={lastSubmitted?.id} />
                 {!(velianpay?.checkout_url || velianpay?.qris_image) && (
                   <QrisPanel
                     amountLabel={nominalValid ? formatRp(nominal) : undefined}

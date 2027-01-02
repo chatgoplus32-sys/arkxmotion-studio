@@ -15,14 +15,39 @@ import db from '../db.js'
 db.exec(`
   CREATE TABLE IF NOT EXISTS hasil_saya_dihapus (
     user_id INTEGER NOT NULL,
-    sumber TEXT NOT NULL CHECK(sumber IN ('nexabot-server', 'dracin-server')),
+    sumber TEXT NOT NULL CHECK(sumber IN ('nexabot-server', 'dracin-server', 'animasi-server')),
     ref_id TEXT NOT NULL,
     created_at INTEGER NOT NULL,
     PRIMARY KEY (user_id, sumber, ref_id)
   );
 `)
+// Tabel lama (sebelum batch Animasi masuk Hasil Saya) CHECK-nya belum
+// mengenal 'animasi-server' dan SQLite tidak bisa mengubah CHECK di
+// tempat: buat ulang tabelnya sekali, baris lama dipertahankan.
+{
+  const skema = db.prepare(
+    "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'hasil_saya_dihapus'",
+  ).get() as { sql: string } | undefined
+  if (skema && !skema.sql.includes('animasi-server')) {
+    db.transaction(() => {
+      db.exec(`
+        CREATE TABLE hasil_saya_dihapus_baru (
+          user_id INTEGER NOT NULL,
+          sumber TEXT NOT NULL CHECK(sumber IN ('nexabot-server', 'dracin-server', 'animasi-server')),
+          ref_id TEXT NOT NULL,
+          created_at INTEGER NOT NULL,
+          PRIMARY KEY (user_id, sumber, ref_id)
+        );
+        INSERT OR IGNORE INTO hasil_saya_dihapus_baru (user_id, sumber, ref_id, created_at)
+          SELECT user_id, sumber, ref_id, created_at FROM hasil_saya_dihapus;
+        DROP TABLE hasil_saya_dihapus;
+        ALTER TABLE hasil_saya_dihapus_baru RENAME TO hasil_saya_dihapus;
+      `)
+    })()
+  }
+}
 
-export type SumberHasilServer = 'nexabot-server' | 'dracin-server'
+export type SumberHasilServer = 'nexabot-server' | 'dracin-server' | 'animasi-server'
 export interface RefHasilServer {
   sumber: SumberHasilServer
   refId: string
@@ -30,6 +55,8 @@ export interface RefHasilServer {
 
 const REF_NEXABOT = /^nexabot-job-(\d+)$/
 const REF_DRACIN = /^batch-(\d+)-(?:scene-\d+(?:-finishing)?|merged)$/
+// Batch Animasi/Showcase juga punya kartu status (berjalan/gagal).
+const REF_ANIMASI = /^batch-(\d+)-(?:scene-\d+(?:-finishing)?|merged|status)$/
 // Id job Premium Beta digeser sejauh ini di activity supaya tidak
 // tabrakan dengan id antrean global (lihat nexabotActivity).
 const OFFSET_BETA = 900_000_000
@@ -52,10 +79,21 @@ function milikUser(userId: number, ref: RefHasilServer): boolean {
     return !!db.prepare('SELECT id FROM nexabot_global_job WHERE id = ? AND user_id = ?')
       .get(id, userId)
   }
+  // Ref batch hanya sah untuk mode sumbernya: batch Drama Cina tidak
+  // bisa ditandai lewat sumber Animasi dan sebaliknya, dan hanya
+  // pemilik batch yang bisa menandainya (admin-bukan-pemilik tidak).
+  if (ref.sumber === 'animasi-server') {
+    const cocok = REF_ANIMASI.exec(ref.refId)
+    if (!cocok) return false
+    return !!db.prepare(
+      "SELECT id FROM animasi_batch WHERE id = ? AND user_id = ? AND COALESCE(json_extract(input_json, '$.mode'), 'animasi') <> 'dracin'",
+    ).get(Number(cocok[1]), userId)
+  }
   const cocok = REF_DRACIN.exec(ref.refId)
   if (!cocok) return false
-  return !!db.prepare('SELECT id FROM animasi_batch WHERE id = ? AND user_id = ?')
-    .get(Number(cocok[1]), userId)
+  return !!db.prepare(
+    "SELECT id FROM animasi_batch WHERE id = ? AND user_id = ? AND json_extract(input_json, '$.mode') = 'dracin'",
+  ).get(Number(cocok[1]), userId)
 }
 
 /**
@@ -76,7 +114,7 @@ export function tandaiHasilDihapus(
   )
   const sekarang = Date.now()
   for (const ref of refs) {
-    if (!ref || (ref.sumber !== 'nexabot-server' && ref.sumber !== 'dracin-server')
+    if (!ref || (ref.sumber !== 'nexabot-server' && ref.sumber !== 'dracin-server' && ref.sumber !== 'animasi-server')
       || typeof ref.refId !== 'string' || !milikUser(userId, ref)) {
       ditolak.push(ref)
       continue

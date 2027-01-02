@@ -13,7 +13,8 @@ import {
   submitNexabot,
   compressForApi
 } from '@/lib/nexabot';
-import { chargeNexabotWallet, refundNexabotWallet, NEXABOT_PRICE_FALLBACK } from '@/lib/nexabotWallet';
+import { chargeNexabotWallet, refundNexabotWallet, fetchNexabotWallet, nexabotFreeForModel, type NexabotWallet } from '@/lib/nexabotWallet';
+import { formatRupiahUx, hitungHargaSceneUx, labelAntreanUx } from '@/lib/hargaAntreanUx';
 import { startGenerationTask, removeActiveTask } from '@/lib/backgroundTasks';
 import { runNexabotJobWithSessionFallback } from '@/pages/image-to-video/nexabotSessionFallback';
 import { concatVideosFFmpeg, replaceVideoAudioFFmpeg } from '@/lib/ffmpeg-compress';
@@ -43,6 +44,7 @@ import { CopyButton } from '@/components/CopyButton';
 import { GAYA_ANIMASI, arahanGayaAnimasi, tempelArahanGaya } from '@/lib/gayaAnimasi';
 import './health-anim.css';
 import { useAuthStore } from '@/stores/authStore';
+import { batchAnimasiUntukResume } from '@/lib/animasiBatchHasil';
 import { Lightbulb, FileText, Image as ImageIcon, Sparkles, Loader2, Check, Copy, X, ArrowRight, ArrowLeft, PlayCircle, List, Trash2, AlertCircle, Video, ScanSearch, Upload, ShoppingBag, Plus, Zap, ImagePlay, KeyRound, Lock } from 'lucide-react';
 
 
@@ -98,6 +100,53 @@ const HealthAnimTool = () => {
     if (s.used != null) setAiUsed(s.used);
   }, [authToken]);
   useEffect(() => { void loadAiStatus(); }, [loadAiStatus]);
+
+  // Harga per scene + saldo ARKX Nxbot dari server (/api/nexabot/balance,
+  // pola yang sama dengan Dracin). Harga TIDAK pernah di-hardcode di halaman
+  // ini: bila server belum/gagal menjawab, UI bilang harga belum terbaca
+  // dan tombol bayar dikunci (hitungHargaSceneUx) — bukan diam-diam memakai
+  // angka cermin yang bisa salah bila admin mengubah tarif. Admin dan
+  // member memakai jalur yang sama; admin/paket penanggung = gratis.
+  const [animasiWallet, setAnimasiWallet] = useState<NexabotWallet | null>(null);
+  const [animasiWalletMemuat, setAnimasiWalletMemuat] = useState(false);
+  const [animasiWalletGagal, setAnimasiWalletGagal] = useState(false);
+  const [omniConfirmError, setOmniConfirmError] = useState('');
+  const muatWalletAnimasi = useCallback(async (): Promise<NexabotWallet | null> => {
+    if (!authToken) return null;
+    setAnimasiWalletMemuat(true);
+    try {
+      const w = await fetchNexabotWallet(authToken);
+      if (w) {
+        setAnimasiWallet(w);
+        setAnimasiWalletGagal(false);
+      } else {
+        setAnimasiWalletGagal(true);
+      }
+      return w;
+    } finally {
+      setAnimasiWalletMemuat(false);
+    }
+  }, [authToken]);
+  useEffect(() => { if (authToken) void muatWalletAnimasi(); }, [muatWalletAnimasi]);
+  const adminAnimasi = authUser?.role === 'admin';
+  // t2v/i2v sama-sama ditanggung Unlimited/Booster (scope yang sama di server).
+  const gratisAnimasi = adminAnimasi || nexabotFreeForModel(animasiWallet, 't2v');
+  const labelGratisAnimasi = adminAnimasi
+    ? 'Gratis · admin'
+    : animasiWallet?.unlimited?.active
+      ? 'Gratis · Paket Unlimited aktif'
+      : animasiWallet?.booster_unlimited?.active
+        ? 'Gratis · Premium Booster aktif'
+        : '';
+  // Hanya harga yang benar-benar dari server yang boleh dijanjikan ke member.
+  const hargaSatuanAnimasi = animasiWallet?.price_from_server ? animasiWallet.price : null;
+  const ringkasanHargaAnimasi = (jumlahScene: number) => hitungHargaSceneUx({
+    jumlahScene,
+    hargaSatuanServer: hargaSatuanAnimasi,
+    saldo: animasiWallet ? animasiWallet.balance : null,
+    gratis: gratisAnimasi,
+    memuat: animasiWalletMemuat,
+  });
   // Bersihkan key lama dari sesi tab (era sebelum kunci server) supaya tidak menggantung di browser pengguna.
   useEffect(() => { try { sessionStorage.removeItem('arkxHealthApiKey'); sessionStorage.removeItem('arkxHealthModel'); } catch {} }, []);
   
@@ -215,12 +264,17 @@ const HealthAnimTool = () => {
   const [omniConfirmOpen, setOmniConfirmOpen] = useState(false);
   // Model batch dikunci Omni Flash 1.2 (15 dtk/scene): Omni Lama 10 dtk
   // disembunyikan dari Animasi/Narasi Bebas — voiceover maks 33 kata
-  // dirancang untuk 15 detik (tidak muat 10 detik) dan harganya sama
-  // Rp150/scene, jadi pilihan itu hanya memberi hasil lebih pendek
+  // dirancang untuk 15 detik (tidak muat 10 detik) dan harga per scene-nya
+  // sama (tarif server), jadi pilihan itu hanya memberi hasil lebih pendek
   // dengan label durasi yang tidak konsisten. Batch lama model lama di
   // server tetap terbaca/diproses worker seperti sebelumnya.
   const [loadingBridge, setLoadingBridge] = useState(false);
   const [omniConfirmMode, setOmniConfirmMode] = useState<'single' | 'batch'>('single');
+  // Ringkasan harga pemilih scene (pilihan 3/4/6) dan modal konfirmasi
+  // (1 scene satuan / N scene batch) — keduanya dari harga server yang sama.
+  const ringkasanPilihanScene = ringkasanHargaAnimasi(omniSceneCount);
+  const jumlahSceneKonfirmasi = omniConfirmMode === 'batch' ? Math.max(1, omniScenes.length) : 1;
+  const ringkasanKonfirmasi = ringkasanHargaAnimasi(jumlahSceneKonfirmasi);
   const omniVideoUrl = useRef('');
   // ── Batch scene: generate 1 video per scene (3/4/6), lalu gabung via ffmpeg ──
   interface OmniBatchScene { scene: number; role: string; status: 'idle' | 'running' | 'done' | 'error'; url?: string; jobId?: string; error?: string; perluFinishingUlang?: boolean }
@@ -497,11 +551,21 @@ const HealthAnimTool = () => {
       return;
     }
     setOmniConfirmMode('single');
+    setOmniConfirmError('');
+    // Harga/saldo segar sebelum member menyetujui potongan.
+    void muatWalletAnimasi();
     setOmniConfirmOpen(true);
   };
 
   const confirmOmniFlash = async () => {
     if (loadingOmni) return;
+    // Jangan mulai (dan jangan potong saldo) sebelum harga server + saldo
+    // terbaca dan cukup — modal tetap terbuka dengan alasannya.
+    const ringkasan = ringkasanHargaAnimasi(1);
+    if (!ringkasan.bisaBayar) {
+      setOmniConfirmError(ringkasan.alasanBlokir || 'Harga dan saldo belum terbaca dari server.');
+      return;
+    }
     setOmniConfirmOpen(false);
     setLoadingOmni(true);
     setAppError('');
@@ -557,9 +621,11 @@ const HealthAnimTool = () => {
               onEnqueued: (jobId) => {
                 tiketPotong = null
                 jobTerakhir = `orc-${jobId}`
-                setOmniStatus(`Masuk antrean server #${jobId}...`)
+                setOmniStatus(`Masuk antrean server #${jobId} — menunggu giliran…`)
               },
-              onProgress: (job) => setOmniStatus(`Antrean server: ${job.queueStatus}...`),
+              // Posisi antrean dari server bila ada; tanpa ETA server,
+              // labelnya jujur bilang perkiraan belum tersedia.
+              onProgress: (job) => setOmniStatus(labelAntreanUx(job) || `Antrean server: ${job.queueStatus}...`),
             })
             if (url) return url
           }
@@ -577,8 +643,11 @@ const HealthAnimTool = () => {
                 },
                 auth,
                 {
-                  onRetry: ({ status, delayMs, message }) => {
-                    setOmniStatus(`${message}${status ? ` (HTTP ${status})` : ''} — submit diulang dalam ${Math.ceil(delayMs / 1000)}s...`);
+                  onRetry: ({ status, delayMs, message, queuePosition, estimatedWaitSeconds }) => {
+                    const antre = labelAntreanUx({ queuePosition, estimatedWaitSeconds });
+                    setOmniStatus(antre
+                      ? `${antre} — submit diulang otomatis…`
+                      : `${message}${status ? ` (HTTP ${status})` : ''} — submit diulang dalam ${Math.ceil(delayMs / 1000)}s...`);
                   }
                 }
               ),
@@ -591,14 +660,17 @@ const HealthAnimTool = () => {
           if (!submit.ok || !submit.jobId) throw new Error(submit.error || 'ARKX Nxbot gagal membuat job video.');
           jobTerakhir = submit.jobId;
 
-          setOmniStatus('Video sedang dibuat ARKX Nxbot (biasanya 1-3 menit)...');
+          setOmniStatus('Video sedang dibuat ARKX Nxbot (perkiraan 1–3 menit, bisa lebih lama saat antrean padat)...');
           await pollNexabotJob(
             submit.jobId,
             auth,
             (msg) => setOmniStatus(msg),
             {
-              onRetry: ({ status, delayMs, message }) => {
-                setOmniStatus(`${message}${status ? ` (HTTP ${status})` : ''} — coba lagi dalam ${Math.ceil(delayMs / 1000)}s...`);
+              onRetry: ({ status, delayMs, message, queuePosition, estimatedWaitSeconds }) => {
+                const antre = labelAntreanUx({ queuePosition, estimatedWaitSeconds });
+                setOmniStatus(antre
+                  ? `${antre} — pengecekan diulang otomatis…`
+                  : `${message}${status ? ` (HTTP ${status})` : ''} — coba lagi dalam ${Math.ceil(delayMs / 1000)}s...`);
               }
             }
           );
@@ -638,14 +710,16 @@ const HealthAnimTool = () => {
     } finally {
       removeActiveTask(taskId);
       setLoadingOmni(false);
+      // Saldo tampil mengikuti potongan/refund yang baru terjadi.
+      void muatWalletAnimasi();
     }
   };
 
   // ============================================================================
   // BATCH SCENE: N scene (3/4/6) → N video 15 detik (1 per scene, berurutan)
   // → gabung otomatis via ffmpeg.wasm menjadi satu video N×15 detik.
-  // Setiap scene memotong saldo ARKX Nxbot sendiri (Rp 150/video, gratis untuk
-  // admin/Unlimited) dan di-refund otomatis bila gagal.
+  // Setiap scene memotong saldo ARKX Nxbot sendiri (harga per scene dari
+  // server, gratis untuk admin/Unlimited) dan di-refund otomatis bila gagal.
   // ============================================================================
   const generateOmniBatch = () => {
     if (loadingOmniBatch || loadingOmni || loadingScenes) return;
@@ -669,6 +743,9 @@ const HealthAnimTool = () => {
       return;
     }
     setOmniConfirmMode('batch');
+    setOmniConfirmError('');
+    // Harga/saldo segar sebelum member menyetujui potongan per scene.
+    void muatWalletAnimasi();
     setOmniConfirmOpen(true);
   };
 
@@ -894,19 +971,31 @@ Aturan:
         const aktif = (batch.scenes || []).filter((x: any) => x.status === 'generating').length;
         if (batch.merge_status === 'queued' || batch.merge_status === 'running') {
           setMergingBatch(true);
-          setOmniBatchStatus('Menggabungkan scene di server (background)… tab boleh ditinggal.');
+          setOmniBatchStatus(batch.merge_status === 'queued'
+            ? 'Mengantre gabungan di server — perkiraan waktu tunggu belum tersedia dari server. Tab boleh ditinggal.'
+            : 'Menggabungkan scene di server (background)… tab boleh ditinggal.');
           return;
         }
         setMergingBatch(false);
         if (batch.status === 'queued' || batch.status === 'running' || batch.status === 'stopping') {
+          // Posisi antrean batch dari server (queue_position) bila masih
+          // mengantre; ETA batch tidak dikirim server, jadi labelnya jujur
+          // bilang perkiraan belum tersedia, bukan mengarang waktu.
+          const antreBatch = batch.status === 'queued'
+            ? labelAntreanUx({ queuePosition: batch.queue_position, queueStatus: 'QUEUED' })
+            : null;
           setOmniBatchStatus(batch.status === 'stopping'
             ? 'Menghentikan batch di server…'
-            : `Berjalan di server: ${selesai}/${batch.scenes.length} scene selesai${aktif ? ` · ${aktif} sedang dibuat` : ''}. Tab boleh ditinggal.`);
+            : antreBatch
+              ? `${antreBatch}. ${selesai}/${batch.scenes.length} scene selesai. Tab boleh ditinggal.`
+              : `Berjalan di server: ${selesai}/${batch.scenes.length} scene selesai${aktif ? ` · ${aktif} sedang dibuat` : ''}. Tab boleh ditinggal.`);
           return;
         }
         if (animasiPollRef.current) clearInterval(animasiPollRef.current);
         animasiPollRef.current = null;
         setLoadingOmniBatch(false);
+        // Saldo tampil mengikuti potongan/refund per scene batch ini.
+        void muatWalletAnimasi();
         if (batch.merged_url) {
           setMergeMusikGagal('');
           setOmniMerged({ url: batch.merged_url, scenes: selesai });
@@ -941,20 +1030,39 @@ Aturan:
     } catch { /* polling akan menangkap status stopping */ }
   };
 
-  // Sambung batch terakhir setelah reload halaman.
+  // Sambung batch setelah reload / pindah perangkat. Urutan sumber id:
+  // ?batch=id (dibuka dari Hasil Saya) → localStorage perangkat ini →
+  // daftar batch milik user dari server (batch aktif/gagal terbaru).
+  // Dulu hanya localStorage, jadi batch yang dibuat di HP lain tidak
+  // bisa dilanjut di sini walau server menyimpannya.
   useEffect(() => {
     if (!authToken) return;
-    let tersimpan = '';
-    try { tersimpan = localStorage.getItem('arkx-animasi.batchId') || ''; } catch {}
-    const id = Number(tersimpan);
-    if (!id) return;
     (async () => {
       try {
+        let id = Number(new URLSearchParams(window.location.search).get('batch')) || 0;
+        if (!id) {
+          let tersimpan = '';
+          try { tersimpan = localStorage.getItem('arkx-animasi.batchId') || ''; } catch {}
+          id = Number(tersimpan) || 0;
+        }
+        if (!id) {
+          const resDaftar = await fetch('/api/animasi/batches', {
+            headers: { Authorization: `Bearer ${authToken}` },
+            signal: AbortSignal.timeout(15_000),
+          });
+          const dataDaftar = await resDaftar.json().catch(() => null);
+          if (!resDaftar.ok) return;
+          id = batchAnimasiUntukResume(dataDaftar?.batches, 'animasi')?.id || 0;
+          if (!id) return;
+        }
         const res = await fetch(`/api/animasi/batches/${id}`, { headers: { Authorization: `Bearer ${authToken}` } });
         const data = await res.json().catch(() => null);
         const batch = data?.batch;
         if (!res.ok || !batch) return;
+        // Batch Showcase dibuka di halamannya sendiri, bukan di sini.
+        if (batch.input?.mode === 'showcase') return;
         animasiBatchIdRef.current = id;
+        try { localStorage.setItem('arkx-animasi.batchId', String(id)); } catch {}
         if (Array.isArray(batch.input?.scenes) && batch.input.scenes.length) {
           setOmniScenes(batch.input.scenes.map((x: any, i: number) => ({
             scene: x.scene ?? i + 1,
@@ -966,7 +1074,8 @@ Aturan:
           setOmniScenesSource(batch.input.useFixedVoice ? 'narasi' : 'topik');
         }
         setOmniBatch(petakanSceneServer(batch));
-        if (batch.status === 'queued' || batch.status === 'running' || batch.status === 'stopping') {
+        if (batch.status === 'queued' || batch.status === 'running' || batch.status === 'stopping'
+          || batch.merge_status === 'queued' || batch.merge_status === 'running') {
           setLoadingOmniBatch(true);
           pantauBatchServer(id);
         } else if (batch.status === 'done' && batch.merged_url) {
@@ -982,6 +1091,13 @@ Aturan:
 
   const confirmOmniBatch = async () => {
     if (loadingOmniBatch) return;
+    // Batch tidak dibuat sebelum total dari harga server terbaca dan saldo
+    // cukup untuk semua scene — modal tetap terbuka dengan alasannya.
+    const ringkasan = ringkasanHargaAnimasi(Math.max(1, omniScenes.length));
+    if (!ringkasan.bisaBayar) {
+      setOmniConfirmError(ringkasan.alasanBlokir || 'Harga dan saldo belum terbaca dari server.');
+      return;
+    }
     setOmniConfirmOpen(false);
     if (!authToken) {
       setAppError('Login dulu untuk membuat video dengan saldo ARKX Nxbot.');
@@ -2011,11 +2127,21 @@ ATURAN MUTLAK:
                           >
                             <span className="block text-lg font-extrabold leading-none">{jumlah} Scene</span>
                             <span className={`mt-1 block text-[11px] font-bold ${dipilih ? 'text-primary/80' : 'text-muted-foreground/70'}`}>{jumlah * 15} detik total</span>
+                            <span className={`mt-1 block text-[11px] font-extrabold ${dipilih ? 'text-primary' : 'text-muted-foreground'}`}>{gratisAnimasi ? 'Gratis' : hargaSatuanAnimasi != null ? formatRupiahUx(jumlah * hargaSatuanAnimasi) : animasiWalletMemuat ? 'harga memuat…' : 'harga belum terbaca'}</span>
                           </button>
                         );
                       })}
                     </div>
                     <p className="text-xs text-muted-foreground mt-2 leading-relaxed">Pilihan ini menentukan jumlah narasi dan prompt — dan juga jumlah video bila kamu menekan tombol buat video setelah narasi jadi: {omniSceneCount} scene = {omniSceneCount} narasi + {omniSceneCount} prompt, masing-masing untuk klip 15 detik yang digabung otomatis jadi {omniSceneCount * 15} detik.</p>
+                    <div role="status" aria-live="polite" className="mt-3 rounded-xl border border-border bg-background px-4 py-3 text-xs leading-relaxed text-muted-foreground">
+                      {gratisAnimasi ? (
+                        <><strong className="text-foreground">{labelGratisAnimasi}</strong> — {omniSceneCount} scene tidak memotong saldo{animasiWallet ? <>. Saldo ARKX Nxbot Anda: <strong className="text-foreground">{formatRupiahUx(animasiWallet.balance)}</strong></> : null}.</>
+                      ) : ringkasanPilihanScene.hargaSatuan != null && ringkasanPilihanScene.total != null ? (
+                        <>Harga dari server: <strong className="text-foreground">{formatRupiahUx(ringkasanPilihanScene.hargaSatuan)} per scene</strong> · total {omniSceneCount} scene <strong className="text-foreground">{formatRupiahUx(ringkasanPilihanScene.total)}</strong> · Saldo ARKX Nxbot Anda: <strong className="text-foreground">{ringkasanPilihanScene.saldo != null ? formatRupiahUx(ringkasanPilihanScene.saldo) : 'belum terbaca'}</strong>{ringkasanPilihanScene.kekurangan > 0 ? <span className="font-bold text-rose-700"> · kurang {formatRupiahUx(ringkasanPilihanScene.kekurangan)} — top up dulu sebelum buat video.</span> : null} Dipotong per scene, scene gagal otomatis kembali.</>
+                      ) : (
+                        <>{animasiWalletMemuat ? 'Memuat harga per scene dan saldo Anda dari server…' : 'Harga per scene dan saldo Anda belum terbaca dari server, jadi total biaya belum bisa ditampilkan. Belum ada potongan.'} {!animasiWalletMemuat && authToken ? <button type="button" onClick={() => void muatWalletAnimasi()} className="font-bold text-primary underline underline-offset-2">Muat ulang harga &amp; saldo</button> : null}{!authToken ? ' Login dulu untuk melihat harga dan saldo Anda.' : null}</>
+                      )}
+                    </div>
                   </div>
 
                   <div className="grid grid-cols-3 gap-2 mb-6" aria-label="Alur tiap scene 15 detik">
@@ -2032,11 +2158,11 @@ ATURAN MUTLAK:
                   </button>
                   <button onClick={omniScenes.length > 0 ? generateOmniBatch : generateOmniFlash} disabled={loadingScenes || loadingOmni || loadingOmniBatch || mergingBatch || (omniScenes.length > 0 ? false : omniMode === 'narasi' ? true : !omniIdea.trim())} className="w-full mt-3 py-3 border border-primary/30 bg-primary/10 hover:bg-primary/20 disabled:opacity-50 text-primary font-bold rounded-xl flex items-center justify-center gap-2 transition-all">
                     {loadingOmniBatch || loadingOmni ? <Loader2 className="w-5 h-5 animate-spin" /> : <Video className="w-5 h-5" />}
-                    {loadingOmniBatch ? 'Membuat video per scene…' : loadingOmni ? 'Membuat video di Google…' : omniScenes.length > 0 ? `Buat Video ${omniScenes.length} Scene · ${omniScenes.length * 15} Detik — Gabung Otomatis` : omniMode === 'narasi' ? 'Buat Narasi & Prompt dulu untuk membuat video' : 'Buat Video Omni Flash · 15 Detik'}
+                    {loadingOmniBatch ? 'Membuat video per scene…' : loadingOmni ? 'Membuat video di Google…' : omniScenes.length > 0 ? `Buat Video ${omniScenes.length} Scene · ${omniScenes.length * 15} Detik — Gabung Otomatis${gratisAnimasi ? ' · Gratis' : hargaSatuanAnimasi != null ? ` · ${formatRupiahUx(omniScenes.length * hargaSatuanAnimasi)}` : ''}` : omniMode === 'narasi' ? 'Buat Narasi & Prompt dulu untuk membuat video' : `Buat Video Omni Flash · 15 Detik${gratisAnimasi ? ' · Gratis' : hargaSatuanAnimasi != null ? ` · ${formatRupiahUx(hargaSatuanAnimasi)}` : ''}`}
                   </button>
                   {omniMode === 'topik' && omniScenes.length > 0 && (
                     <button onClick={generateOmniFlash} disabled={loadingScenes || loadingOmni || loadingOmniBatch || mergingBatch || !omniIdea.trim()} className="w-full mt-2 py-2 text-[11px] text-muted-foreground hover:text-primary disabled:opacity-50 font-bold rounded-xl transition-colors">
-                      Atau buat 1 video dari ide saja (15 detik · Rp 150)
+                      Atau buat 1 video dari ide saja (15 detik{gratisAnimasi ? ' · Gratis' : hargaSatuanAnimasi != null ? ` · ${formatRupiahUx(hargaSatuanAnimasi)}` : animasiWalletMemuat ? ' · harga memuat…' : ' · harga belum terbaca'})
                     </button>
                   )}
                   {aiCallInfo && (
@@ -2051,7 +2177,7 @@ ATURAN MUTLAK:
                   {loadingOmni && <div role="status" aria-live="polite" className="mt-4 bg-primary/10 border border-primary/20 rounded-xl p-4 text-sm text-indigo-800"><p className="font-bold flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" />{omniStatus}</p><p className="text-xs mt-2 leading-relaxed">Biarkan tab terbuka. Generasi bisa memerlukan beberapa menit; 15 detik adalah durasi hasil video. Tidak ada retry generasi otomatis.</p></div>}
                   {(loadingOmniBatch || mergingBatch) && <div role="status" aria-live="polite" className="mt-4 bg-primary/10 border border-primary/20 rounded-xl p-4 text-sm text-indigo-800"><p className="font-bold flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" />{omniBatchStatus || 'Memproses…'}</p><p className="text-xs mt-2 leading-relaxed">Batch berjalan di server — tab boleh ditutup, progres tersimpan dan bisa disambung lagi setelah reload. Tiap scene dipotong sendiri; yang gagal otomatis direfund.</p>{animasiBatchIdRef.current && <button type="button" onClick={() => void hentikanBatchServer()} className="mt-2 inline-flex min-h-[32px] items-center gap-1.5 rounded-lg border border-rose-300 bg-card px-3 text-xs font-bold text-rose-700 hover:bg-rose-50">Berhenti</button>}</div>}
                   <div className="mt-4 text-xs text-muted-foreground leading-relaxed space-y-2">
-                    <p>Video dibuat lewat <strong>relay ARKX Nxbot</strong> dengan kunci server; biayanya dipotong dari saldo ARKX Nxbot Anda per video (gratis bila paket Unlimited / admin). Jika narasi scene sudah dibuat, tombol utama otomatis membuat 1 video per scene berurutan lalu menggabungkannya jadi satu video (N × 15 detik) via ffmpeg — gagal di satu scene tidak menggagalkan scene lain; saldo scene gagal dikembalikan otomatis. API key Gemini tidak perlu diisi — narasi &amp; prompt scene disusun lewat <button onClick={() => { loadAiStatus(); setAiSettingsOpen(true); }} className="text-primary font-bold hover:text-indigo-800">relay server</button> dengan kunci milik admin (kuota harian per member).</p>
+                    <p>Video dibuat lewat <strong>relay ARKX Nxbot</strong> dengan kunci server; biayanya {gratisAnimasi ? <strong>{labelGratisAnimasi}</strong> : hargaSatuanAnimasi != null ? <><strong>{formatRupiahUx(hargaSatuanAnimasi)} per scene</strong> (harga dari server) dipotong dari saldo ARKX Nxbot Anda{animasiWallet ? <> — saldo Anda saat ini <strong>{formatRupiahUx(animasiWallet.balance)}</strong></> : null}</> : 'dipotong dari saldo ARKX Nxbot Anda per scene (harga per scene dari server, tampil di pemilih scene dan konfirmasi sebelum bayar)'}. Jika narasi scene sudah dibuat, tombol utama otomatis membuat 1 video per scene berurutan lalu menggabungkannya jadi satu video (N × 15 detik) via ffmpeg — gagal di satu scene tidak menggagalkan scene lain; saldo scene gagal dikembalikan otomatis. API key Gemini tidak perlu diisi — narasi &amp; prompt scene disusun lewat <button onClick={() => { loadAiStatus(); setAiSettingsOpen(true); }} className="text-primary font-bold hover:text-indigo-800">relay server</button> dengan kunci milik admin (kuota harian per member).</p>
                     <p>Setiap pembuatan video meminta konfirmasi dan memotong saldo satu kali; bila gagal, saldo dikembalikan otomatis. Hasil disimpan permanen di server. <a href="https://nexabot.id/api-docs" target="_blank" rel="noopener noreferrer" className="text-primary font-bold hover:text-indigo-800">Dokumentasi ARKX Nxbot ↗</a></p>
                   </div>
                 </div>
@@ -2215,12 +2341,30 @@ ATURAN MUTLAK:
                   <section role="dialog" aria-modal="true" aria-labelledby="omni-confirm-title" aria-describedby="omni-confirm-note" className="w-full max-w-lg bg-card border border-border rounded-2xl shadow-2xl p-6 sm:p-8 anim-zoom-in max-h-[90vh] overflow-y-auto">
                     <div className="flex items-start justify-between gap-4 mb-4"><h3 id="omni-confirm-title" className="text-xl font-bold text-foreground">Konfirmasi generasi video</h3><button onClick={() => setOmniConfirmOpen(false)} aria-label="Tutup konfirmasi" className="p-1 rounded-lg text-muted-foreground hover:bg-accent"><X className="w-5 h-5" /></button></div>
                     <p id="omni-confirm-note" className="text-sm text-muted-foreground leading-relaxed mb-5">{omniConfirmMode === 'batch'
-                      ? <>Anda akan membuat <strong>{omniScenes.length} video (1 video per scene, masing-masing 15 detik)</strong> lewat ARKX Nxbot, lalu menggabungkannya otomatis jadi <strong>satu video {omniScenes.length * 15} detik</strong> via ffmpeg. Total biaya <strong>Rp{(omniScenes.length * 150).toLocaleString('id-ID')}</strong> ({omniScenes.length} scene × Rp150) dipotong dari <strong>saldo ARKX Nxbot</strong> Anda per scene (gratis bila paket Unlimited / admin) dan dikembalikan otomatis untuk scene yang gagal.{omniScenesSource === 'narasi' ? <> Voice-over memakai <strong>satu suara Natural TTS NexaBot yang sama ({omniNarasiVoice})</strong> untuk semua scene, sudah termasuk harga scene — tidak ada potongan saldo tambahan dan tidak memakai kuota Gemini untuk suara. Script dari API Gemini, video dari Omni NexaBot.</> : null}</>
-                      : <>Anda akan membuat <strong>satu video 15 detik</strong> lewat ARKX Nxbot. Biaya dipotong dari <strong>saldo ARKX Nxbot</strong> Anda (gratis bila paket Unlimited aktif) dan dikembalikan otomatis bila gagal.</>}
+                      ? <>Anda akan membuat <strong>{omniScenes.length} video (1 video per scene, masing-masing 15 detik)</strong> lewat ARKX Nxbot, lalu menggabungkannya otomatis jadi <strong>satu video {omniScenes.length * 15} detik</strong> via ffmpeg. {gratisAnimasi ? <>Biaya: <strong>{labelGratisAnimasi}</strong> — tidak memotong saldo.</> : ringkasanKonfirmasi.total != null && ringkasanKonfirmasi.hargaSatuan != null ? <>Total biaya <strong>{formatRupiahUx(ringkasanKonfirmasi.total)}</strong> ({omniScenes.length} scene × {formatRupiahUx(ringkasanKonfirmasi.hargaSatuan)}, harga dari server) dipotong dari <strong>saldo ARKX Nxbot</strong> Anda per scene dan dikembalikan otomatis untuk scene yang gagal.</> : <>Total biaya <strong>belum bisa ditampilkan</strong> karena harga per scene dari server belum terbaca — belum ada potongan.</>}{omniScenesSource === 'narasi' ? <> Voice-over memakai <strong>satu suara Natural TTS NexaBot yang sama ({omniNarasiVoice})</strong> untuk semua scene, sudah termasuk harga scene — tidak ada potongan saldo tambahan dan tidak memakai kuota Gemini untuk suara. Script dari API Gemini, video dari Omni NexaBot.</> : null}</>
+                      : <>Anda akan membuat <strong>satu video 15 detik</strong> lewat ARKX Nxbot. {gratisAnimasi ? <>Biaya: <strong>{labelGratisAnimasi}</strong> — tidak memotong saldo.</> : ringkasanKonfirmasi.total != null ? <>Biaya <strong>{formatRupiahUx(ringkasanKonfirmasi.total)}</strong> (harga dari server) dipotong dari <strong>saldo ARKX Nxbot</strong> Anda dan dikembalikan otomatis bila gagal.</> : <>Biaya <strong>belum bisa ditampilkan</strong> karena harga dari server belum terbaca — belum ada potongan.</>}</>}
                     </p>
-                    <dl className="bg-background border border-border rounded-xl p-4 space-y-2 text-sm mb-5"><div className="flex justify-between gap-3"><dt className="text-muted-foreground">Model</dt><dd className="font-bold text-foreground text-xs">ARKX Nxbot · Omni Flash 1.2</dd></div><div className="flex justify-between gap-3"><dt className="text-muted-foreground">Output</dt><dd className="font-bold text-foreground">{omniConfirmMode === 'batch' ? `${omniScenes.length} video · ${omniScenes.length * 15} detik (digabung jadi 1)` : '1 video · 15 detik'}</dd></div>{omniConfirmMode === 'batch' ? <div className="flex justify-between gap-3"><dt className="text-muted-foreground">Total biaya</dt><dd className="font-bold text-foreground">Rp{(omniScenes.length * 150).toLocaleString('id-ID')} ({omniScenes.length} × Rp150)</dd></div> : null}<div className="flex justify-between gap-3"><dt className="text-muted-foreground">Format</dt><dd className="font-bold text-foreground">{omniAspectRatio} · 720p</dd></div>{omniConfirmMode === 'batch' && omniScenesSource === 'narasi' ? <div className="flex justify-between gap-3"><dt className="text-muted-foreground">Suara narator</dt><dd className="font-bold text-foreground">{omniNarasiVoice} · Natural TTS NexaBot · tetap</dd></div> : null}</dl>
+                    <dl className="bg-background border border-border rounded-xl p-4 space-y-2 text-sm mb-5">
+                      <div className="flex justify-between gap-3"><dt className="text-muted-foreground">Model</dt><dd className="font-bold text-foreground text-xs">ARKX Nxbot · Omni Flash 1.2</dd></div>
+                      <div className="flex justify-between gap-3"><dt className="text-muted-foreground">Output</dt><dd className="font-bold text-foreground">{omniConfirmMode === 'batch' ? `${omniScenes.length} video · ${omniScenes.length * 15} detik (digabung jadi 1)` : '1 video · 15 detik'}</dd></div>
+                      <div className="flex justify-between gap-3"><dt className="text-muted-foreground">Harga per scene</dt><dd className="font-bold text-foreground">{gratisAnimasi ? labelGratisAnimasi : ringkasanKonfirmasi.hargaSatuan != null ? `${formatRupiahUx(ringkasanKonfirmasi.hargaSatuan)} (dari server)` : animasiWalletMemuat ? 'memuat dari server…' : 'belum terbaca dari server'}</dd></div>
+                      <div className="flex justify-between gap-3"><dt className="text-muted-foreground">Total biaya</dt><dd className="font-bold text-foreground">{gratisAnimasi ? 'Gratis' : ringkasanKonfirmasi.total != null && ringkasanKonfirmasi.hargaSatuan != null ? `${formatRupiahUx(ringkasanKonfirmasi.total)} (${jumlahSceneKonfirmasi} × ${formatRupiahUx(ringkasanKonfirmasi.hargaSatuan)})` : 'belum bisa dihitung'}</dd></div>
+                      <div className="flex justify-between gap-3"><dt className="text-muted-foreground">Saldo ARKX Nxbot Anda</dt><dd className="font-bold text-foreground">{ringkasanKonfirmasi.saldo != null ? formatRupiahUx(ringkasanKonfirmasi.saldo) : animasiWalletMemuat ? 'memuat…' : 'belum terbaca'}</dd></div>
+                      {ringkasanKonfirmasi.kekurangan > 0 ? <div className="flex justify-between gap-3"><dt className="font-bold text-rose-700">Kekurangan saldo</dt><dd className="font-bold text-rose-700">{formatRupiahUx(ringkasanKonfirmasi.kekurangan)}</dd></div> : null}
+                      <div className="flex justify-between gap-3"><dt className="text-muted-foreground">Format</dt><dd className="font-bold text-foreground">{omniAspectRatio} · 720p</dd></div>
+                      {omniConfirmMode === 'batch' && omniScenesSource === 'narasi' ? <div className="flex justify-between gap-3"><dt className="text-muted-foreground">Suara narator</dt><dd className="font-bold text-foreground">{omniNarasiVoice} · Natural TTS NexaBot · tetap</dd></div> : null}
+                    </dl>
+                    {!ringkasanKonfirmasi.bisaBayar && ringkasanKonfirmasi.alasanBlokir ? (
+                      <p role="alert" className="text-xs font-bold text-rose-700 bg-rose-50 border border-rose-200 rounded-xl px-3 py-2.5 leading-relaxed mb-4">{ringkasanKonfirmasi.alasanBlokir}</p>
+                    ) : null}
+                    {omniConfirmError && ringkasanKonfirmasi.bisaBayar ? (
+                      <p role="alert" className="text-xs font-bold text-rose-700 bg-rose-50 border border-rose-200 rounded-xl px-3 py-2.5 leading-relaxed mb-4">{omniConfirmError}</p>
+                    ) : null}
+                    {!gratisAnimasi && !animasiWalletMemuat && (animasiWalletGagal || ringkasanKonfirmasi.hargaSatuan == null) ? (
+                      <button type="button" onClick={() => { setOmniConfirmError(''); void muatWalletAnimasi(); }} className="mb-4 w-full px-4 py-3 border border-primary/30 bg-primary/10 hover:bg-primary/20 text-primary font-bold rounded-xl">Muat ulang harga &amp; saldo dari server</button>
+                    ) : null}
                     <p className="text-xs text-muted-foreground leading-relaxed mb-6">Topik dikirim ke ARKX Nxbot memakai kunci server. Tidak ada permintaan sebelum Anda menekan tombol lanjut di bawah, dan submit tidak diulang otomatis setelah job terbentuk.</p>
-                    <div className="flex flex-col sm:flex-row gap-3"><button onClick={() => setOmniConfirmOpen(false)} className="px-4 py-3 border border-border rounded-xl text-muted-foreground hover:bg-accent font-bold">Batal</button><button onClick={() => omniConfirmMode === 'batch' ? confirmOmniBatch() : confirmOmniFlash()} className="flex-1 px-4 py-3 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl">{omniConfirmMode === 'batch' ? `Lanjutkan · Buat ${omniScenes.length} Scene` : 'Lanjutkan · Buat 15 Detik'}</button></div>
+                    <div className="flex flex-col sm:flex-row gap-3"><button onClick={() => setOmniConfirmOpen(false)} className="px-4 py-3 border border-border rounded-xl text-muted-foreground hover:bg-accent font-bold">Batal</button><button onClick={() => omniConfirmMode === 'batch' ? confirmOmniBatch() : confirmOmniFlash()} disabled={!ringkasanKonfirmasi.bisaBayar} className="flex-1 px-4 py-3 bg-indigo-600 hover:bg-indigo-700 disabled:bg-muted disabled:text-muted-foreground text-white font-bold rounded-xl">{animasiWalletMemuat && !gratisAnimasi ? 'Memuat harga & saldo…' : ringkasanKonfirmasi.kekurangan > 0 ? `Saldo kurang ${formatRupiahUx(ringkasanKonfirmasi.kekurangan)}` : !ringkasanKonfirmasi.bisaBayar ? 'Harga belum terbaca dari server' : omniConfirmMode === 'batch' ? `Lanjutkan · Buat ${omniScenes.length} Scene · ${gratisAnimasi ? 'Gratis' : formatRupiahUx(ringkasanKonfirmasi.total ?? 0)}` : `Lanjutkan · Buat 15 Detik · ${gratisAnimasi ? 'Gratis' : formatRupiahUx(ringkasanKonfirmasi.total ?? 0)}`}</button></div>
                   </section>
                 </div>}
               </div>

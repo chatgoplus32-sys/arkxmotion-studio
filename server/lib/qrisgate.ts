@@ -19,6 +19,7 @@
 import crypto from 'node:crypto'
 import db from '../db.js'
 import { approveTopupRef, logPaymentVerify, QRIS_TABLES } from './qrisPayment.js'
+import { checkoutExpiryDariPayload } from './checkoutExpiry.js'
 import type { VelianpayPayment } from './velianpay.js'
 
 const baseUrl = () => (process.env.QRISGATE_BASE_URL || 'https://qrisgate.web.id').replace(/\/+$/, '')
@@ -229,6 +230,8 @@ export async function createQrisgatePayment(opts: {
     const checkout = safeHttpUrl(d?.checkout_url)
     // qr_image_base64 adalah data URL PNG dari QRISGate — disimpan apa adanya
     // (kolom qris_image memang untuk ditampilkan sebagai <img>).
+    // Expiry resmi gateway untuk countdown UI; null bila tidak dikirim.
+    const expiresAt = checkoutExpiryDariPayload(d)
     const imageRaw = String(d?.qr_image_base64 || '')
     const qrisImage = imageRaw.startsWith('data:image/') ? imageRaw : safeHttpUrl(imageRaw)
     const tersimpan = db.transaction((): boolean => {
@@ -238,9 +241,9 @@ export async function createQrisgatePayment(opts: {
       ).run(Math.round(total), code, transactionId, opts.refId)
       if (upd.changes === 0) return false
       db.prepare(
-        `INSERT INTO velianpay_payment (order_id, payment_id, ref_table, ref_id, user_id, base_amount, unique_code, payable_amount, checkout_url, qris_image, status)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')`,
-      ).run(reference, transactionId, opts.refTable, opts.refId, opts.userId, Math.round(opts.baseAmount), code, Math.round(total), checkout, qrisImage)
+        `INSERT INTO velianpay_payment (order_id, payment_id, ref_table, ref_id, user_id, base_amount, unique_code, payable_amount, checkout_url, qris_image, status, expires_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)`,
+      ).run(reference, transactionId, opts.refTable, opts.refId, opts.userId, Math.round(opts.baseAmount), code, Math.round(total), checkout, qrisImage, expiresAt)
       return true
     })()
     if (!tersimpan) {
@@ -257,7 +260,7 @@ export async function createQrisgatePayment(opts: {
       action: 'payment_created',
       detail: `QRISGate ${transactionId} reference ${reference} → QRIS ${qrisImage ? 'tersedia' : 'kosong'}`,
     })
-    return { checkout_url: checkout, payable_amount: Math.round(total), unique_code: code, qris_image: qrisImage }
+    return { checkout_url: checkout, payable_amount: Math.round(total), unique_code: code, qris_image: qrisImage, expires_at: expiresAt }
   } catch (e: any) {
     console.warn('[qrisgate] create error:', e?.message)
     logPaymentVerify({
@@ -287,6 +290,7 @@ export type GatewayStatusResult =
         paid_at?: string | null
         pay_amount?: unknown
         id?: string
+        expires_at?: string | null
       }
     }
   | { kind: 'rate_limited'; httpStatus: 429; retryAfterMs: number | null }
@@ -325,6 +329,7 @@ export async function qrisgateStatus(transactionId: string): Promise<GatewayStat
         pay_amount: d?.total_amount ?? d?.paid_amount ?? d?.amount,
         paid_at: st === 'paid' ? (d?.paid_at || new Date().toISOString()) : null,
         id: d?.transaction_id || transactionId,
+        expires_at: checkoutExpiryDariPayload(d),
       },
     }
   } catch (e: any) {
