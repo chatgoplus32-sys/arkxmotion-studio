@@ -63,8 +63,16 @@ export default function GenerateMoviePage() {
     try { await fn() } catch (e: any) { setError(String(e?.message || e)) } finally { setBusy('') }
   }
 
-  /** Satu generate ARKXVids (img/i2v) lewat relay + tiket wallet yang ada. */
-  const generateArkxvids = async (mode: 'img' | 'i2v', prompt: string, images: string[], filename: string) => {
+  /**
+   * Satu generate ARKXVids (img/i2v) lewat relay + tiket wallet yang ada.
+   * onSubmitted dipanggil SEGERA sesudah submit diterima supaya jobId
+   * tercatat ke part/karakter sebelum polling — polling berhenti, tab
+   * reload, atau save gagal tidak lagi mengyatimkan hasil (worker server
+   * memasang hasil ke part, tombol Ambil Hasil mengambil tanpa bayar lagi).
+   */
+  const generateArkxvids = async (mode: 'img' | 'i2v', prompt: string, images: string[], filename: string,
+    onSubmitted?: (jobId: string) => Promise<void>,
+    onTerminalFailed?: (jobId: string) => Promise<void>) => {
     if (!token) throw new Error('Login dulu.')
     const lib = await import('@/lib/nexabot')
     const wallet = await fetchNexabotWallet(token).catch(() => null)
@@ -78,6 +86,7 @@ export default function GenerateMoviePage() {
     const auth: any = wallet?.server_key?.available || isAdmin
       ? { master: true, ticket: charge.usageId }
       : { apiKey: lib.getNexabotApiKey() || undefined, ticket: charge.usageId }
+    let jobIdTerakhir = ''
     try {
       const submitted = await lib.submitNexabotNexavids({
         mode, prompt, aspectRatio: project.ratio,
@@ -85,6 +94,8 @@ export default function GenerateMoviePage() {
         images: images.length ? images : undefined,
       }, auth)
       if (!submitted.ok || !submitted.jobId) throw new Error(submitted.error || 'Submit ARKXVids gagal')
+      jobIdTerakhir = submitted.jobId
+      if (onSubmitted) await onSubmitted(submitted.jobId).catch(() => null)
       await lib.pollNexabotJob(submitted.jobId, auth, undefined, {
         path: `/nexavids/job/${submitted.jobId}`, maxAttempts: 1400,
         maxTotalMs: 90 * 60 * 1000, stuckMs: 45 * 60 * 1000,
@@ -92,10 +103,34 @@ export default function GenerateMoviePage() {
       const saved = await lib.saveNexabotResult(submitted.jobId, auth, filename, `/nexavids/save/${submitted.jobId}`, { aspectRatio: project.ratio })
       if (!saved.ok || !saved.url) throw new Error(saved.error || 'Simpan hasil gagal')
       return { url: saved.url, jobId: submitted.jobId }
-    } catch (e) {
-      if (charge.usageId) await refundNexabotWallet(token, charge.usageId).catch(() => null)
+    } catch (e: any) {
+      // Refund hanya bila job benar-benar gagal terminal / belum ter-submit.
+      // Polling macet/sesi kedaluwarsa/transient: job bisa masih jalan dan
+      // selesai di upstream — refund di sini membuat hasil yatim + saldo
+      // kembali padahal video jadi. Worker server me-refund bila terminal.
+      const terminal = e?.name === 'NexabotJobFailed' || /submit|gagal di upstream|status failed/i.test(String(e?.message || ''))
+      if (charge.usageId && terminal) await refundNexabotWallet(token, charge.usageId).catch(() => null)
+      if (terminal && onTerminalFailed && jobIdTerakhir) await onTerminalFailed(jobIdTerakhir).catch(() => null)
       throw e
     }
+  }
+
+  /** Ambil hasil job yang sudah ter-submit tanpa generate/bayar ulang. */
+  const ambilHasilJob = async (jobId: string, filename: string) => {
+    if (!token) throw new Error('Login dulu.')
+    const lib = await import('@/lib/nexabot')
+    const wallet = await fetchNexabotWallet(token).catch(() => null)
+    const isAdmin = user?.role === 'admin'
+    const auth: any = wallet?.server_key?.available || isAdmin
+      ? { master: true, ticket: null }
+      : { apiKey: lib.getNexabotApiKey() || undefined, ticket: null }
+    await lib.pollNexabotJob(jobId, auth, undefined, {
+      path: `/nexavids/job/${jobId}`, maxAttempts: 1400,
+      maxTotalMs: 90 * 60 * 1000, stuckMs: 45 * 60 * 1000,
+    })
+    const saved = await lib.saveNexabotResult(jobId, auth, filename, `/nexavids/save/${jobId}`, { aspectRatio: project.ratio })
+    if (!saved.ok || !saved.url) throw new Error(saved.error || 'Simpan hasil gagal')
+    return { url: saved.url, jobId }
   }
 
   const estimate = estimateMovieCost({
@@ -203,11 +238,24 @@ export default function GenerateMoviePage() {
                   <button className="rounded border px-3 py-1 text-sm" disabled={!!busy}
                     onClick={() => jalan(`Generate character sheet ${c.name}`, async () => {
                       const data = await api(token, `/projects/${project.id}/characters/${c.id}/sheet-prompt`)
-                      const hasil = await generateArkxvids('img', data.sheetPrompt, [], `movie-sheet-${c.id}.png`)
+                      const hasil = await generateArkxvids('img', data.sheetPrompt, [], `movie-sheet-${c.id}.png`,
+                        async (jobId) => {
+                          const catat = await api(token, `/projects/${project.id}/characters/${c.id}`, 'PATCH', { sheetJobId: jobId })
+                          setProject(catat.project)
+                        })
                       const simpan = await api(token, `/projects/${project.id}/characters/${c.id}`, 'PATCH',
                         { sheetUrl: hasil.url, sheetJobId: hasil.jobId })
                       setProject(simpan.project)
                     })}>{c.sheet_url ? 'Regenerate Sheet' : 'Generate Sheet Detail'}</button>
+                  {c.sheet_job_id && !c.sheet_url && (
+                    <button className="rounded border px-3 py-1 text-sm" disabled={!!busy}
+                      onClick={() => jalan(`Mengambil hasil sheet ${c.name}`, async () => {
+                        const hasil = await ambilHasilJob(c.sheet_job_id, `movie-sheet-${c.id}.png`)
+                        const simpan = await api(token, `/projects/${project.id}/characters/${c.id}`, 'PATCH',
+                          { sheetUrl: hasil.url, sheetJobId: hasil.jobId })
+                        setProject(simpan.project)
+                      })}>Ambil Hasil Sheet (tanpa generate ulang)</button>
+                  )}
                 </div>
               ))}
             </div>
@@ -250,7 +298,16 @@ export default function GenerateMoviePage() {
                       onClick={() => jalan(`Generate storyboard part ${part.part_no}`, async () => {
                         const refs: string[] = []
                         for (const c of project.characters) if (c.sheet_url) refs.push(await urlKeDataUri(c.sheet_url))
-                        const hasil = await generateArkxvids('img', prompts.storyboard || '', refs.slice(0, 10), `movie-storyboard-${part.part_no}.png`)
+                        const hasil = await generateArkxvids('img', prompts.storyboard || '', refs.slice(0, 10), `movie-storyboard-${part.part_no}.png`,
+                          async (jobId) => {
+                            const catat = await api(token, `/projects/${project.id}/parts/${part.part_no}`, 'PATCH',
+                              { storyboardJobId: jobId, status: 'generating' })
+                            setProject(catat.project)
+                          },
+                          async () => {
+                            const gagal = await api(token, `/projects/${project.id}/parts/${part.part_no}`, 'PATCH', { status: 'failed' })
+                            setProject(gagal.project)
+                          })
                         const simpan = await api(token, `/projects/${project.id}/parts/${part.part_no}`, 'PATCH',
                           { storyboardUrl: hasil.url, storyboardJobId: hasil.jobId, status: 'storyboard' })
                         setProject(simpan.project)
@@ -259,13 +316,46 @@ export default function GenerateMoviePage() {
                       onClick={() => jalan(`Generate video part ${part.part_no}`, async () => {
                         const refs = [await urlKeDataUri(part.storyboard_url)]
                         for (const c of project.characters) if (c.sheet_url) refs.push(await urlKeDataUri(c.sheet_url))
-                        const hasil = await generateArkxvids('i2v', part.master_prompt, refs.slice(0, 20), `movie-part-${part.part_no}.mp4`)
+                        const hasil = await generateArkxvids('i2v', part.master_prompt, refs.slice(0, 20), `movie-part-${part.part_no}.mp4`,
+                          async (jobId) => {
+                            const catat = await api(token, `/projects/${project.id}/parts/${part.part_no}`, 'PATCH',
+                              { videoJobId: jobId, status: 'generating' })
+                            setProject(catat.project)
+                          },
+                          async () => {
+                            const gagal = await api(token, `/projects/${project.id}/parts/${part.part_no}`, 'PATCH', { status: 'failed' })
+                            setProject(gagal.project)
+                          })
                         const simpan = await api(token, `/projects/${project.id}/parts/${part.part_no}`, 'PATCH',
                           { videoUrl: hasil.url, videoJobId: hasil.jobId, status: 'done' })
                         setProject(simpan.project)
                         setPartForm({ partNo: Math.min(project.total_parts, part.part_no + 1), title: '', synopsis: '', cliffhanger: '' })
                       })}>Generate Video Part</button>
+                    {part.storyboard_job_id && !part.storyboard_url && (
+                      <button className="rounded border px-3 py-1 text-sm" disabled={!!busy}
+                        onClick={() => jalan(`Mengambil hasil storyboard part ${part.part_no}`, async () => {
+                          const hasil = await ambilHasilJob(part.storyboard_job_id, `movie-storyboard-${part.part_no}.png`)
+                          const simpan = await api(token, `/projects/${project.id}/parts/${part.part_no}`, 'PATCH',
+                            { storyboardUrl: hasil.url, storyboardJobId: hasil.jobId, status: 'storyboard' })
+                          setProject(simpan.project)
+                        })}>Ambil Hasil Storyboard</button>
+                    )}
+                    {part.video_job_id && !part.video_url && (
+                      <button className="rounded border px-3 py-1 text-sm" disabled={!!busy}
+                        onClick={() => jalan(`Mengambil hasil video part ${part.part_no}`, async () => {
+                          const hasil = await ambilHasilJob(part.video_job_id, `movie-part-${part.part_no}.mp4`)
+                          const simpan = await api(token, `/projects/${project.id}/parts/${part.part_no}`, 'PATCH',
+                            { videoUrl: hasil.url, videoJobId: hasil.jobId, status: 'done' })
+                          setProject(simpan.project)
+                        })}>Ambil Hasil Video (tanpa generate ulang)</button>
+                    )}
                   </div>
+                  {part.status === 'generating' && (
+                    <p className="text-xs opacity-70">Job tercatat di server — hasil terpasang otomatis ke part ini walau halaman ditutup. Bila tombol aktif lagi tanpa video, klik Ambil Hasil, jangan generate ulang.</p>
+                  )}
+                  {part.status === 'failed' && (
+                    <p className="text-xs text-red-400">Generate terakhir gagal di upstream. Saldo member dikembalikan otomatis bila terpotong; silakan generate ulang.</p>
+                  )}
                 </div>
               ))}
             </div>

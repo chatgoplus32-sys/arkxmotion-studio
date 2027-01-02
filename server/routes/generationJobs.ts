@@ -11,6 +11,7 @@
 // atas supaya grace/klaim/TTL tidak punya dua sumber kebenaran.
 import { Router, type Response } from 'express'
 import db from '../db.js'
+import { pasangHasilMovieJob } from '../lib/movieJobAttach.js'
 import { authenticateToken, AuthRequest } from '../middleware/auth.js'
 
 const router = Router()
@@ -228,6 +229,11 @@ router.patch('/:provider/:jobId', (req: AuthRequest, res: Response) => {
         jobId,
       )
     if (!hasil.changes) return res.status(404).json({ error: 'Job tidak ditemukan' })
+    // Generate Movie: hasil yang dilaporkan klien langsung terpasang ke
+    // part/karakter pemilik jobId (idempoten, tidak menimpa URL lain).
+    if (status === 'done' || status === 'failed') {
+      pasangHasilMovieJob(jobId, status, String(req.body?.resultUrl || ''))
+    }
     res.json({ ok: true })
   } catch (error: any) {
     console.error('[generation-jobs] update gagal:', error?.message || error)
