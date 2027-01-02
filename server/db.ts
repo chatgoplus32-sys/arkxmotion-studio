@@ -2738,6 +2738,31 @@ if (!paygatemeEnabledRow) {
   }
 }
 
+// Penanda kredit refund per usage wallet (audit Animasi Paket 1): status
+// `refunded` saja tidak membuktikan saldo benar-benar masuk — jalur lama
+// mengubah status dulu baru mengkredit tanpa transaksi, crash di antaranya
+// menghilangkan saldo permanen. `refund_credited_at` diisi DALAM transaksi
+// yang sama dengan kreditnya (autoRefundUsage + refund wallet klien +
+// Premium Credit); baris refunded berpenanda kosong sesudah migrasi ini
+// berarti kreditnya tertinggal dan direkonsiliasi autoRefundUsage.
+// Baris refunded LAMA di-backfill sebagai sudah terkredit saat kolom pertama
+// dibuat: yang crash dan yang sehat tidak bisa dibedakan, dan mengkredit
+// ulang semuanya akan menggandakan saldo mayoritas member.
+for (const tabelUsage of [
+  'createpulse_usage', 'muse_usage', 'nexabot_usage', 'seavi_usage',
+  'posbot_usage', 'runninghub_usage', 'kie_usage', 'dirghi_usage',
+  'sml_usage', 'muller_usage', 'universeai_usage',
+]) {
+  const kolom = db.prepare(`PRAGMA table_info(${tabelUsage})`).all() as { name: string }[]
+  if (kolom.length === 0 || kolom.some((c) => c.name === 'refund_credited_at')) continue
+  db.transaction(() => {
+    db.exec(`ALTER TABLE ${tabelUsage} ADD COLUMN refund_credited_at DATETIME`)
+    db.exec(
+      `UPDATE ${tabelUsage} SET refund_credited_at = COALESCE(created_at, CURRENT_TIMESTAMP) WHERE status = 'refunded'`,
+    )
+  })()
+}
+
 export default db
 
 // ── Komisi Afiliasi Berulang 25% (upgrade 24 Des 2026) ─────────────────────

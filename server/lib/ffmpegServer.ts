@@ -10,21 +10,53 @@ import path from 'node:path'
 
 const execFileAsync = promisify(execFile)
 
-async function ffmpeg(args: string[], timeoutMs = 15 * 60_000): Promise<void> {
+/** Opsi batas satu tahap ffmpeg/ffprobe: timeout tahap + AbortSignal
+ *  deadline pemanggil. Abort/timeout MEMBUNUH proses ffmpeg (execFile
+ *  signal/timeout mengirim SIGTERM lalu SIGKILL), bukan Promise.race
+ *  yang meninggalkan proses yatim memakan CPU sesudah scene divonis. */
+export interface OpsiProsesFfmpeg {
+  timeoutMs?: number
+  signal?: AbortSignal
+  /** Tenggat absolut epoch ms; sisa budget tahap dihitung dari sini. */
+  tenggatPadaMs?: number
+}
+
+export function sisaBudgetFfmpegMs(opsi: OpsiProsesFfmpeg, bawaanMs: number): number {
+  const dariTenggat = opsi.tenggatPadaMs ? opsi.tenggatPadaMs - Date.now() : Infinity
+  return Math.max(0, Math.min(opsi.timeoutMs ?? bawaanMs, dariTenggat))
+}
+
+function galatDibatalkanFfmpeg(): Error & { nonRetryable?: boolean } {
+  const e = new Error('ffmpeg dibatalkan (deadline finalisasi/merge habis) — proses dihentikan') as Error & { nonRetryable?: boolean }
+  e.nonRetryable = true
+  return e
+}
+
+/** Jalankan ffmpeg berbatas; diekspor untuk tes abort membunuh proses. */
+export async function jalankanFfmpeg(args: string[], opsi: OpsiProsesFfmpeg = {}): Promise<void> {
+  const timeoutMs = sisaBudgetFfmpegMs(opsi, 10 * 60_000)
+  if (opsi.signal?.aborted || timeoutMs <= 0) throw galatDibatalkanFfmpeg()
   try {
     await execFileAsync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', ...args], {
       timeout: timeoutMs,
+      killSignal: 'SIGKILL',
+      signal: opsi.signal,
       maxBuffer: 16 * 1024 * 1024,
     })
   } catch (e: any) {
+    if (opsi.signal?.aborted || e?.name === 'AbortError' || e?.code === 'ABORT_ERR') throw galatDibatalkanFfmpeg()
     const detail = String(e?.stderr || e?.message || e).slice(-500)
     throw new Error(`ffmpeg gagal: ${detail}`)
   }
 }
 
-async function durasiVideoFile(file: string): Promise<number> {
+async function ffmpeg(args: string[], opsi: OpsiProsesFfmpeg = {}): Promise<void> {
+  return jalankanFfmpeg(args, opsi)
+}
+
+async function durasiVideoFile(file: string, opsi: OpsiProsesFfmpeg = {}): Promise<number> {
   try {
-    const { stdout } = await execFileAsync('ffprobe', ['-protocol_whitelist', 'file,crypto,pipe', '-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', file], { timeout: 30_000 })
+    const { stdout } = await execFileAsync('ffprobe', ['-protocol_whitelist', 'file,crypto,pipe', '-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', file], { timeout: Math.max(1, sisaBudgetFfmpegMs(opsi, 30_000)), killSignal: 'SIGKILL', signal: opsi.signal })
     const d = Number(String(stdout).trim())
     return Number.isFinite(d) && d > 0 ? d : 15
   } catch {
@@ -78,7 +110,7 @@ export function rencanaSuaraScene(durasiVideo: number, durasiSuara: number): Ren
   return { tempo, durasiSuara: durasiSuaraAkhir, durasiAkhir, freezeDetik: Math.max(0, durasiAkhir - video) }
 }
 
-export interface TempelSuaraOpts {
+export interface TempelSuaraOpts extends OpsiProsesFfmpeg {
   /** ASS subtitle yang dibakar ke video (teks narasi per kata). */
   assText?: string
   /** Musik latar (volume kecil, otomatis dipotong sepanjang video). */
@@ -109,8 +141,8 @@ export async function tempelSuaraVideo(video: Buffer, voiceWav: Buffer, opts: Te
     }
 
     const filter: string[] = []
-    const durasi = await durasiVideoFile(videoPath)
-    const durasiSuara = durasiWavDetik(voiceWav) || await durasiVideoFile(voicePath)
+    const durasi = await durasiVideoFile(videoPath, opts)
+    const durasiSuara = durasiWavDetik(voiceWav) || await durasiVideoFile(voicePath, opts)
     const rencana = rencanaSuaraScene(durasi, durasiSuara)
     const total = rencana.durasiAkhir
     // Suara kepanjangan: atempo halus dulu, sisa overflow di-freeze di
@@ -152,7 +184,7 @@ export async function tempelSuaraVideo(video: Buffer, voiceWav: Buffer, opts: Te
       '-movflags', '+faststart',
       outPath,
     )
-    await ffmpeg(args)
+    await ffmpeg(args, { timeoutMs: opts.timeoutMs ?? 180_000, signal: opts.signal, tenggatPadaMs: opts.tenggatPadaMs })
     return await fsp.readFile(outPath)
   } finally {
     await fsp.rm(dir, { recursive: true, force: true })
@@ -249,12 +281,12 @@ export function argsFinishingDracin(
   return args
 }
 
-async function probeSceneDracin(file: string): Promise<SceneFinishingDracin> {
+async function probeSceneDracin(file: string, opsi: OpsiProsesFfmpeg = {}): Promise<SceneFinishingDracin> {
   const { stdout } = await execFileAsync('ffprobe', [
     '-protocol_whitelist', 'file,crypto,pipe', '-v', 'error',
     '-show_entries', 'stream=codec_type,duration:format=duration',
     '-of', 'json', file,
-  ], { timeout: 30_000 })
+  ], { timeout: Math.max(1, sisaBudgetFfmpegMs(opsi, 30_000)), killSignal: 'SIGKILL', signal: opsi.signal })
   const data = JSON.parse(String(stdout)) as {
     streams?: Array<{ codec_type?: string; duration?: string }>
     format?: { duration?: string }
@@ -268,33 +300,54 @@ async function probeSceneDracin(file: string): Promise<SceneFinishingDracin> {
 }
 
 /**
+ * Finishing dracin dari FILE scene di disk ke file output: merge worker
+ * mengunduh scene satu per satu ke disk, jadi memori tidak memuat semua
+ * buffer scene sekaligus tanpa batas. Probe sekuensial (bukan
+ * Promise.all) supaya proses ffprobe juga berbatas satu.
+ */
+export async function gabungVideoDracinDariFile(
+  inputPaths: string[],
+  outputPath: string,
+  aspectRatio: AspekDracin = '9:16',
+  opsi: OpsiProsesFfmpeg = {},
+): Promise<void> {
+  if (!inputPaths.length) throw new Error('Finishing dracin butuh minimal 1 scene')
+  const scenes: SceneFinishingDracin[] = []
+  for (const p of inputPaths) scenes.push(await probeSceneDracin(p, opsi))
+  await ffmpeg(argsFinishingDracin(inputPaths, outputPath, scenes, aspectRatio),
+    { timeoutMs: opsi.timeoutMs ?? 600_000, signal: opsi.signal, tenggatPadaMs: opsi.tenggatPadaMs })
+}
+
+/**
  * Gabung scene Drama Cina dengan finishing 10/10: selalu re-encode ke
  * canvas 1080 (9:16 → 1080×1920, 16:9 → 1920×1080), hard cut, audio
  * loudnorm sinkron detik 0, faststart. Satu scene pun tetap di-finishing.
+ * Varian buffer dipertahankan untuk pemanggil lama/tes; worker merge
+ * memakai varian file di atas.
  */
-export async function gabungVideoDracin(buffers: Buffer[], aspectRatio: AspekDracin = '9:16'): Promise<Buffer> {
+export async function gabungVideoDracin(buffers: Buffer[], aspectRatio: AspekDracin = '9:16', opsi: OpsiProsesFfmpeg = {}): Promise<Buffer> {
   if (!buffers.length) throw new Error('Finishing dracin butuh minimal 1 scene')
   const dir = await tmpdir('arkx-dracin-finishing-')
   try {
     const inputPaths: string[] = []
-    const scenes: SceneFinishingDracin[] = []
     for (let i = 0; i < buffers.length; i++) {
       const p = path.join(dir, `scene_${i}.mp4`)
+      await fsp.writeFile(p, buffers[i])
       inputPaths.push(p)
     }
-    await Promise.all(buffers.map((b, i) => fsp.writeFile(inputPaths[i], b)))
-    scenes.push(...await Promise.all(inputPaths.map((p) => probeSceneDracin(p))))
     const outPath = path.join(dir, 'dracin-finishing.mp4')
-    await ffmpeg(argsFinishingDracin(inputPaths, outPath, scenes, aspectRatio))
+    await gabungVideoDracinDariFile(inputPaths, outPath, aspectRatio, opsi)
     return await fsp.readFile(outPath)
   } finally {
     await fsp.rm(dir, { recursive: true, force: true })
   }
 }
 
-export interface GabungVideoOpts {
+export interface GabungVideoOpts extends OpsiProsesFfmpeg {
   /** Musik latar dipasang SEKALI di hasil gabungan (kontinu antar-scene). */
   music?: Buffer
+  /** Musik latar sebagai file di disk (varian merge worker). */
+  musicPath?: string
   musicVolume?: number
 }
 
@@ -311,38 +364,48 @@ export function filterMusikGabungan(totalDetik: number, volume: number): string 
   ].join(';')
 }
 
-/** Gabung beberapa video scene jadi satu MP4 (copy dulu, re-encode bila beda codec). */
-export async function gabungVideo(buffers: Buffer[], opts: GabungVideoOpts = {}): Promise<Buffer> {
-  if (buffers.length === 1 && !opts.music) return buffers[0]
+/**
+ * Gabung file scene di disk jadi satu MP4 di outputPath (copy dulu,
+ * re-encode bila beda codec; musik sekali di gabungan bila ada).
+ * Worker merge memakai varian ini: scene diunduh sekuensial ke disk,
+ * bukan semua buffer dimuat Promise.all ke memori. Setiap tahap ffmpeg
+ * berbatas sisa tenggat merge + signal (abort membunuh proses).
+ * Catatan: concat list memakai path absolut ter-quote; nama file
+ * dibuat worker sendiri (scene_<i>.mp4 di tmpdir), bukan dari user.
+ */
+export async function gabungVideoDariFile(
+  inputPaths: string[],
+  outputPath: string,
+  opts: GabungVideoOpts = {},
+): Promise<void> {
+  if (!inputPaths.length) throw new Error('Gabung video butuh minimal 1 scene')
   const dir = await tmpdir('arkx-animasi-merge-')
   try {
-    const listLines: string[] = []
-    for (let i = 0; i < buffers.length; i++) {
-      const name = `scene_${i}.mp4`
-      await fsp.writeFile(path.join(dir, name), buffers[i])
-      listLines.push(`file '${name}'`)
-    }
     const listPath = path.join(dir, 'list.txt')
-    await fsp.writeFile(listPath, listLines.join('\n') + '\n')
-    const rawPath = path.join(dir, 'merged-raw.mp4')
-    const outPath = path.join(dir, 'merged.mp4')
+    await fsp.writeFile(listPath, inputPaths.map((p) => `file '${p.replace(/'/g, "'\\''")}'`).join('\n') + '\n')
+    const rawPath = opts.music || opts.musicPath ? path.join(dir, 'merged-raw.mp4') : outputPath
+    const batas = { timeoutMs: opts.timeoutMs ?? 600_000, signal: opts.signal, tenggatPadaMs: opts.tenggatPadaMs }
     try {
-      await ffmpeg(['-f', 'concat', '-safe', '0', '-protocol_whitelist', 'file,crypto,pipe', '-i', listPath, '-c', 'copy', '-movflags', '+faststart', rawPath])
-    } catch {
+      await ffmpeg(['-f', 'concat', '-safe', '0', '-protocol_whitelist', 'file,crypto,pipe', '-i', listPath, '-c', 'copy', '-movflags', '+faststart', rawPath], batas)
+    } catch (e: any) {
+      if (opts.signal?.aborted || e?.nonRetryable) throw e
       // Scene yang belum di-mux bisa beda parameter encoder — gabung ulang
       // dengan decode/encode supaya tetap jadi satu video utuh.
       await ffmpeg([
         '-f', 'concat', '-safe', '0', '-protocol_whitelist', 'file,crypto,pipe', '-i', listPath,
         '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-pix_fmt', 'yuv420p',
         '-c:a', 'aac', '-b:a', '128k', '-movflags', '+faststart', rawPath,
-      ])
+      ], batas)
     }
-    if (!opts.music) return await fsp.readFile(rawPath)
+    if (!opts.music && !opts.musicPath) return
     // Musik SEKALI di gabungan: kontinu antar-scene (tidak restart tiap
     // 15 detik), fade in/out, ducking sidechain di bawah narator.
-    const musicPath = path.join(dir, 'music')
-    await fsp.writeFile(musicPath, opts.music)
-    const total = await durasiVideoFile(rawPath)
+    let musicPath = opts.musicPath || ''
+    if (!musicPath) {
+      musicPath = path.join(dir, 'music')
+      await fsp.writeFile(musicPath, opts.music!)
+    }
+    const total = await durasiVideoFile(rawPath, opts)
     await ffmpeg([
       '-protocol_whitelist', 'file,crypto,pipe', '-i', rawPath,
       '-stream_loop', '-1', '-protocol_whitelist', 'file,crypto,pipe', '-i', musicPath,
@@ -350,8 +413,27 @@ export async function gabungVideo(buffers: Buffer[], opts: GabungVideoOpts = {})
       '-map', '0:v', '-map', '[aout]',
       '-t', total.toFixed(3),
       '-c:v', 'copy', '-c:a', 'aac', '-b:a', '128k',
-      '-movflags', '+faststart', outPath,
-    ])
+      '-movflags', '+faststart', outputPath,
+    ], batas)
+  } finally {
+    await fsp.rm(dir, { recursive: true, force: true })
+  }
+}
+
+/** Gabung beberapa video scene jadi satu MP4 (copy dulu, re-encode bila beda codec).
+ *  Varian buffer untuk pemanggil lama/tes; worker merge memakai file. */
+export async function gabungVideo(buffers: Buffer[], opts: GabungVideoOpts = {}): Promise<Buffer> {
+  if (buffers.length === 1 && !opts.music && !opts.musicPath) return buffers[0]
+  const dir = await tmpdir('arkx-animasi-merge-')
+  try {
+    const inputPaths: string[] = []
+    for (let i = 0; i < buffers.length; i++) {
+      const p = path.join(dir, `scene_${i}.mp4`)
+      await fsp.writeFile(p, buffers[i])
+      inputPaths.push(p)
+    }
+    const outPath = path.join(dir, 'merged.mp4')
+    await gabungVideoDariFile(inputPaths, outPath, opts)
     return await fsp.readFile(outPath)
   } finally {
     await fsp.rm(dir, { recursive: true, force: true })

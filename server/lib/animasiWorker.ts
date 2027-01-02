@@ -62,7 +62,7 @@ import { serverAccounts, serverCookieEligible } from './nexabotAccounts.js'
 import { recordSessionUsage } from './nexabotUpstreamUsage.js'
 import { nexabotSessionParallelism } from './nexabotQueueSettings.js'
 import { storeMedia, DISK_FILE_BASE, R2_OBJECT_BASE, UPLOAD_DIR, getR2Client, r2BucketName } from './mediaStorage.js'
-import { durasiWavDetik, gabungVideo, gabungVideoDracin, rencanaSuaraScene, tempelSuaraVideo } from './ffmpegServer.js'
+import { durasiWavDetik, gabungVideoDariFile, gabungVideoDracinDariFile, rencanaSuaraScene, tempelSuaraVideo } from './ffmpegServer.js'
 import { buatVoiceoverNexabot } from './nexabotNaturalTts.js'
 import { buatAss } from './shortsWorker.js'
 import { cleanVideoWatermark, peringatanWatermarkBelumBersih } from './watermarkCleaner.js'
@@ -202,6 +202,8 @@ export interface DepsUnduhHasilScene {
   deadlineMs?: number
   percobaanTimeoutMs?: number
   tidur?: (ms: number) => Promise<void>
+  /** Abort deadline finalisasi: berhenti di antara percobaan/jeda. */
+  signal?: AbortSignal
 }
 
 /**
@@ -248,6 +250,7 @@ export async function unduhHasilScene(deps: DepsUnduhHasilScene): Promise<Buffer
   // dicoba lagi, tidak ditunggu. Kedua sumber 410 = terminal seketika.
   const sumber410 = new Set<'url' | 'sesi'>()
   for (let percobaan = 0; percobaan < MAKS_PERCOBAAN; percobaan++) {
+    if (deps.signal?.aborted) throw new Error('unduh hasil scene dibatalkan (deadline finalisasi habis)')
     const sisaMs = deadlineMs - (Date.now() - mulai)
     if (sisaMs < ambangSisaMs) break
     // Segarkan URL hasil sebelum percobaan ulang / bila belum ada:
@@ -291,40 +294,129 @@ export async function unduhHasilScene(deps: DepsUnduhHasilScene): Promise<Buffer
       // test budget kecil tetap terminal cepat.
       const jedaMs = Math.min(2_000 * 2 ** percobaan, 15_000, deadlineMs / 8)
       if (deadlineMs - (Date.now() - mulai) <= jedaMs + ambangSisaMs) break
-      await tidurFn(jedaMs)
+      if (deps.signal) {
+        await Promise.race([
+          tidurFn(jedaMs),
+          new Promise<never>((_, reject) => deps.signal!.addEventListener(
+            'abort', () => reject(new Error('unduh hasil scene dibatalkan (deadline finalisasi habis)')), { once: true },
+          )),
+        ])
+      } else {
+        await tidurFn(jedaMs)
+      }
     }
   }
   throw terakhir instanceof Error ? terakhir : new Error(String(terakhir))
+}
+
+/**
+ * Kontrol deadline finalisasi satu scene: AbortController yang
+ * di-abort timer deadline, diteruskan ke tahap-tahap (cleaning child
+ * dibunuh, TTS berhenti antre/poll, ffmpeg tempel dibunuh) — bukan
+ * Promise.race lama yang memvonis scene tetapi meninggalkan
+ * cleaning/TTS/ffmpeg yatim memakan CPU/lane. denganBatas menerima
+ * fungsi (signal) => Promise supaya tahap menerima signal anak
+ * berbatas budget tahapnya sendiri; bentuk janji lama tetap diterima
+ * untuk pemanggil/tes lama (race saja, tanpa signal ke dalam janji).
+ */
+export interface KontrolFinalisasiScene {
+  signal: AbortSignal
+  tenggatPadaMs: number
+  sisaMs: () => number
+  batalkan: (sebab?: string) => void
+  selesai: () => void
+  denganBatas: <T>(
+    tahapFn: Promise<T> | ((signal: AbortSignal) => Promise<T>),
+    tahap: string,
+    budgetTahapMs?: number,
+  ) => Promise<T>
+}
+
+export function buatKontrolFinalisasiScene(
+  deadlineMs: number = FINALISASI_SCENE_DEADLINE_MS,
+  mulaiMs: number = Date.now(),
+): KontrolFinalisasiScene {
+  const tenggatPadaMs = mulaiMs + deadlineMs
+  const induk = new AbortController()
+  const timer = setTimeout(() => induk.abort(new Error('deadline finalisasi scene habis')), Math.max(0, tenggatPadaMs - Date.now()))
+  timer.unref?.()
+  const galatLewatBatas = (tahap: string): Error & { nonRetryable?: boolean } => {
+    const e = new Error(
+      `Finalisasi scene melewati batas ${Math.round(deadlineMs / 1000)} detik di tahap ${tahap} (unduh/bersihkan watermark/simpan)`,
+    ) as Error & { nonRetryable?: boolean }
+    // cobaUlang tidak boleh mengulang sesudah deadline habis.
+    e.nonRetryable = true
+    return e
+  }
+  return {
+    signal: induk.signal,
+    tenggatPadaMs,
+    sisaMs: () => tenggatPadaMs - Date.now(),
+    batalkan: (sebab) => { if (!induk.signal.aborted) induk.abort(new Error(sebab || 'finalisasi dibatalkan')) },
+    selesai: () => clearTimeout(timer),
+    denganBatas: async <T>(
+      tahapFn: Promise<T> | ((signal: AbortSignal) => Promise<T>),
+      tahap: string,
+      budgetTahapMs?: number,
+    ): Promise<T> => {
+      const sisaMs = tenggatPadaMs - Date.now()
+      if (sisaMs <= 0 || induk.signal.aborted) throw galatLewatBatas(tahap)
+      const batasMs = Math.min(sisaMs, budgetTahapMs ?? sisaMs)
+      const anak = new AbortController()
+      const teruskanAbort = () => anak.abort(induk.signal.reason)
+      induk.signal.addEventListener('abort', teruskanAbort, { once: true })
+      let timerTahap: ReturnType<typeof setTimeout> | undefined
+      try {
+        const janji = typeof tahapFn === 'function'
+          ? (tahapFn as (signal: AbortSignal) => Promise<T>)(anak.signal)
+          : tahapFn
+        return await Promise.race([
+          janji,
+          new Promise<never>((_, reject) => {
+            timerTahap = setTimeout(() => {
+              // Budget tahap/deadline habis: abort signal tahap supaya
+              // proses di dalamnya (ffmpeg/child/TTS) benar berhenti.
+              anak.abort(new Error(`tahap ${tahap} melewati budget`))
+              reject(galatLewatBatas(tahap))
+            }, batasMs)
+          }),
+        ])
+      } catch (e: any) {
+        if (induk.signal.aborted && !/melewati batas/.test(String(e?.message || ''))) throw galatLewatBatas(tahap)
+        throw e
+      } finally {
+        if (timerTahap) clearTimeout(timerTahap)
+        induk.signal.removeEventListener('abort', teruskanAbort)
+      }
+    },
+  }
 }
 
 export function buatBatasFinalisasiScene(
   deadlineMs: number = FINALISASI_SCENE_DEADLINE_MS,
   mulaiMs: number = Date.now(),
 ): <T>(janji: Promise<T>, tahap: string) => Promise<T> {
+  const kontrol = buatKontrolFinalisasiScene(deadlineMs, mulaiMs)
   return async <T>(janji: Promise<T>, tahap: string): Promise<T> => {
-    const sisaMs = deadlineMs - (Date.now() - mulaiMs)
-    const galatLewatBatas = (): Error & { nonRetryable?: boolean } => {
-      const e = new Error(
-        `Finalisasi scene melewati batas ${Math.round(deadlineMs / 1000)} detik di tahap ${tahap} (unduh/bersihkan watermark/simpan)`,
-      ) as Error & { nonRetryable?: boolean }
-      // cobaUlang tidak boleh mengulang sesudah deadline habis.
-      e.nonRetryable = true
-      return e
-    }
-    if (sisaMs <= 0) throw galatLewatBatas()
-    let timer: ReturnType<typeof setTimeout> | undefined
     try {
-      return await Promise.race([
-        janji,
-        new Promise<never>((_, reject) => {
-          timer = setTimeout(() => reject(galatLewatBatas()), sisaMs)
-        }),
-      ])
+      return await kontrol.denganBatas(janji, tahap)
     } finally {
-      if (timer) clearTimeout(timer)
+      kontrol.selesai()
     }
   }
 }
+
+/** Budget per tahap finalisasi (total tetap FINALISASI_SCENE_DEADLINE_MS):
+ *  cleaning lintasan tunggal terukur puluhan detik, 480s longgar tapi
+ *  menyisakan ruang tempel+simpan; verifikasi dialog sejalan timeout
+ *  transkripsi 90s di dracinVerifikasi; tempel ffmpeg 15s video 180s;
+ *  simpan 30s (storeMedia sendiri 15s). TTS tidak punya budget tahap
+ *  sendiri: tenggatnya persis sisa budget finalisasi. */
+export const BUDGET_TAHAP_CLEANING_MS = 480_000
+export const BUDGET_TAHAP_VERIFIKASI_DIALOG_MS = 120_000
+export const BUDGET_TAHAP_BERSIH_EKOR_MS = 180_000
+export const BUDGET_TAHAP_TEMPEL_SUARA_MS = 180_000
+export const BUDGET_TAHAP_SIMPAN_MS = 30_000
 
 /** Satu referensi sheet tokoh; urutan array = urutan cast di prompt. */
 export interface MediaTokoh {
@@ -397,6 +489,10 @@ interface SceneRow {
   watermark_bersih?: number
   watermark_skor_pada?: string
   finishing_ulang?: number
+  /** Awal hold scene error berjob (epoch ms, persisten). */
+  hold_berjob_pada_ms?: number
+  /** Upaya rekonsiliasi otomatis persisten (bukan memori proses). */
+  upaya_rekonsiliasi?: number
   updated_at?: string
 }
 
@@ -421,17 +517,57 @@ export function hasilUpstreamHilang(sebab: string): boolean {
  * menunggu user menekan Retry manual adalah cara pasti kedaluwarsa
  * jadi 410. Scene diantrekan ulang sebagai rekonsiliasi job yang
  * sama (tanpa potong/submit baru) sesudah jeda singkat, maks 2x,
- * jauh di dalam jendela 30 menit. Hitungan di memori proses:
- * restart menghilangkan jadwal, Retry manual tetap jalan.
+ * jauh di dalam jendela 30 menit.
+ *
+ * Jumlah upaya + awal hold PERSISTEN di DB (upaya_rekonsiliasi,
+ * hold_berjob_pada_ms): dulu hitungan di memori proses, restart
+ * meresetnya dan scene error berjob tua tidak pernah terminal.
+ * Sekarang penyapu (sapuUsageYatimScene) merefund terminal sesudah
+ * ambang hold, walau proses restart berkali-kali.
  */
-const upayaRekonsiliasiOtomatis = new Map<number, number>()
 export const MAKS_REKONSILIASI_OTOMATIS = 2
 const JEDA_REKONSILIASI_OTOMATIS_MS = [45_000, 120_000]
+/**
+ * Ambang terminal hold scene error berjob. File hasil upstream
+ * kedaluwarsa 30 menit sesudah job selesai dan render sehat <10
+ * menit, jadi:
+ * - upaya otomatis habis (2x) + hold >=35 menit: file pasti lewat
+ *   jendela unduh, rekonsiliasi lagi tidak akan menemukan hasil;
+ * - hold >=60 menit apa pun upayanya (termasuk gagal finishing
+ *   watermark/TTS): dua kali jendela kedaluwarsa file.
+ * Sesudah ambang: refund terminal via autoRefundUsage (hasil
+ * diperiksa) + jejak job dibersihkan supaya Ulangi submit baru, atau
+ * eskalasi admin jujur bila refund tidak bisa dibuktikan.
+ */
+export const MAKS_HOLD_BERJOB_MS = 60 * 60 * 1000
+export const MAKS_HOLD_BERJOB_UPAYA_HABIS_MS = 35 * 60 * 1000
+
+export function holdBerjobTerminal(umurHoldMs: number, upayaRekonsiliasi: number): boolean {
+  return umurHoldMs >= MAKS_HOLD_BERJOB_MS
+    || (upayaRekonsiliasi >= MAKS_REKONSILIASI_OTOMATIS && umurHoldMs >= MAKS_HOLD_BERJOB_UPAYA_HABIS_MS)
+}
+
+/** Reset hold/upaya: job baru, unduh sukses, scene done, submit-baru. */
+function resetHoldScene(sceneId: number): void {
+  try {
+    db.prepare('UPDATE animasi_batch_scene SET hold_berjob_pada_ms = 0, upaya_rekonsiliasi = 0 WHERE id = ?').run(sceneId)
+  } catch { /* kolom dijamin pastikanKolomHoldScene; jangan jatuhkan scene */ }
+}
 
 function jadwalkanRekonsiliasiOtomatis(batchId: number, idx: number, sceneId: number): boolean {
-  const upaya = upayaRekonsiliasiOtomatis.get(sceneId) ?? 0
+  pastikanKolomHoldScene()
+  const baris = db.prepare('SELECT upaya_rekonsiliasi FROM animasi_batch_scene WHERE id = ?').get(sceneId) as { upaya_rekonsiliasi?: number } | undefined
+  const upaya = baris?.upaya_rekonsiliasi ?? 0
   if (upaya >= MAKS_REKONSILIASI_OTOMATIS) return false
-  upayaRekonsiliasiOtomatis.set(sceneId, upaya + 1)
+  // Klaim upaya secara atomik bersyarat nilai lama: dua jalur gagal
+  // bersamaan tidak bisa sama-sama menjadwalkan upaya yang sama.
+  const klaim = db.prepare(
+    `UPDATE animasi_batch_scene
+     SET upaya_rekonsiliasi = upaya_rekonsiliasi + 1,
+         hold_berjob_pada_ms = CASE WHEN hold_berjob_pada_ms = 0 THEN ? ELSE hold_berjob_pada_ms END
+     WHERE id = ? AND upaya_rekonsiliasi = ? AND upaya_rekonsiliasi < ?`,
+  ).run(Date.now(), sceneId, upaya, MAKS_REKONSILIASI_OTOMATIS)
+  if (klaim.changes !== 1) return false
   const jeda = JEDA_REKONSILIASI_OTOMATIS_MS[upaya] ?? 120_000
   setTimeout(() => {
     try {
@@ -505,7 +641,7 @@ function sceneLayakGabung(x: SceneRow): boolean {
     (x.watermark_bersih === 1 || String(x.error || '').startsWith('Peringatan: watermark'))
 }
 
-function simpanScene(id: number, fields: Partial<Pick<SceneRow, 'status' | 'usage_id' | 'upstream_job_id' | 'upstream_account_id' | 'video_url' | 'final_url' | 'error' | 'upaya_safety' | 'upaya_dialog' | 'prompt_override' | 'watermark_bersih' | 'watermark_skor_pada' | 'finishing_ulang'>>): void {
+function simpanScene(id: number, fields: Partial<Pick<SceneRow, 'status' | 'usage_id' | 'upstream_job_id' | 'upstream_account_id' | 'video_url' | 'final_url' | 'error' | 'upaya_safety' | 'upaya_dialog' | 'prompt_override' | 'watermark_bersih' | 'watermark_skor_pada' | 'finishing_ulang' | 'hold_berjob_pada_ms' | 'upaya_rekonsiliasi'>>): void {
   const set: string[] = []
   const params: unknown[] = []
   for (const [k, v] of Object.entries(fields)) {
@@ -523,9 +659,75 @@ function batchBerhenti(id: number): boolean {
   return !row || row.status === 'stopping' || row.status === 'stopped'
 }
 
-function refund(usageId: number | null | undefined): void {
-  if (usageId) autoRefundUsage('nexabot_usage', 'nexabot_balance', usageId)
+/**
+ * Hasil refund yang boleh diklaim ke member/log. Pemanggil yang
+ * menulis "saldo direfund" WAJIB memeriksa status ini: refund yang
+ * gagal (baris usage hilang/status tak dikenal/exception) tidak boleh
+ * diklaim berhasil. Kontrak return autoRefundUsage ditafsirkan tahan
+ * bentuk boolean/number/objek {refunded} karena refund atomik sedang
+ * dikerjakan terpisah.
+ */
+export type StatusRefundScene = 'direfund' | 'sudah-direfund' | 'tanpa-usage' | 'gagal'
+
+export function tafsirkanHasilRefund(hasil: unknown): boolean {
+  if (hasil === true) return true
+  if (typeof hasil === 'number') return hasil > 0
+  if (hasil && typeof hasil === 'object') {
+    const o = hasil as { refunded?: unknown; status?: unknown }
+    // Kontrak Paket 1: klaim direfund hanya sah status
+    // refunded/already_refunded; not_found/invalid bukan refund.
+    if (typeof o.status === 'string') return o.status === 'refunded' || o.status === 'already_refunded'
+    return o.refunded === true || (typeof o.refunded === 'number' && o.refunded > 0)
+  }
+  return false
 }
+
+function refund(usageId: number | null | undefined): StatusRefundScene {
+  if (!usageId) return 'tanpa-usage'
+  try {
+    const hasil: unknown = autoRefundUsage('nexabot_usage', 'nexabot_balance', usageId)
+    const statusHasil = (hasil as { status?: unknown } | null)?.status
+    if (statusHasil === 'already_refunded') return 'sudah-direfund'
+    if (tafsirkanHasilRefund(hasil)) return 'direfund'
+    if (statusHasil === 'not_found' || statusHasil === 'invalid') return 'gagal'
+    const status = (db.prepare('SELECT status FROM nexabot_usage WHERE id = ?').get(usageId) as { status: string } | undefined)?.status
+    return status === 'refunded' ? 'sudah-direfund' : 'gagal'
+  } catch (e: any) {
+    console.warn(`[animasi-worker] refund usage ${usageId} gagal: ${String(e?.message || e).slice(0, 160)}`)
+    return 'gagal'
+  }
+}
+
+export function refundBerhasil(status: StatusRefundScene): boolean {
+  return status === 'direfund' || status === 'sudah-direfund'
+}
+
+/** Frasa jujur untuk pesan scene; kosong untuk admin tanpa usage. */
+export function frasaRefundScene(status: StatusRefundScene): string {
+  switch (status) {
+    case 'direfund': return 'saldo scene ini direfund'
+    case 'sudah-direfund': return 'saldo scene ini sudah direfund'
+    case 'tanpa-usage': return ''
+    case 'gagal': return 'saldo scene ini BELUM berhasil direfund — hubungi admin'
+  }
+}
+
+/**
+ * Kolom persisten hold berjob + upaya rekonsiliasi. Ditambah di sini
+ * (bukan server/db.ts) supaya worker yang memakainya menjamin kolomnya
+ * ada di DB lama; idempoten lewat PRAGMA.
+ */
+export function pastikanKolomHoldScene(): void {
+  const kolom = db.prepare('PRAGMA table_info(animasi_batch_scene)').all() as { name: string }[]
+  if (!kolom.length) return
+  if (!kolom.some((c) => c.name === 'hold_berjob_pada_ms')) {
+    db.exec('ALTER TABLE animasi_batch_scene ADD COLUMN hold_berjob_pada_ms INTEGER NOT NULL DEFAULT 0')
+  }
+  if (!kolom.some((c) => c.name === 'upaya_rekonsiliasi')) {
+    db.exec('ALTER TABLE animasi_batch_scene ADD COLUMN upaya_rekonsiliasi INTEGER NOT NULL DEFAULT 0')
+  }
+}
+pastikanKolomHoldScene()
 
 // ─── Penanda ambigu/intent + plafon job otomatis + semaphore finalisasi ───
 //
@@ -579,38 +781,68 @@ export function bolehJobOtomatisBerikutnya(upayaSafety: number, upayaDialog: num
 }
 
 /**
- * Semaphore FIFO sederhana. Dipakai sebagai cap finalisasi GLOBAL
- * antar-user/batch: cleaning watermark + verifikasi + ffmpeg + simpan
- * adalah tahap CPU-berat; tanpa cap, banyak batch bersamaan (pekerja
- * per batch pool+2) bisa menumpuk finalisasi sampai semua timeout.
- * Pelepas idempoten: panggil berkali-kali = satu pelepasan.
+ * Semaphore FIFO sederhana dengan timeout/abort antre: penunggu yang
+ * timeout/abort dibuang dari antrean dan slot tidak bocor/berpindah ke
+ * penunggu basi. Pelepas idempoten: panggil berkali-kali = satu pelepasan.
  */
+export interface OpsiAmbilSemaphore {
+  timeoutMs?: number
+  signal?: AbortSignal
+}
+
 export function buatSemaphore(maks: number): {
-  ambil: () => Promise<() => void>
+  ambil: (opsi?: OpsiAmbilSemaphore) => Promise<() => void>
   aktif: () => number
   menunggu: () => number
 } {
   const batas = Math.max(1, Math.trunc(maks) || 1)
   let aktif = 0
-  const antre: Array<() => void> = []
+  const antre: Array<{
+    resolve: (lepas: () => void) => void
+    reject: (e: Error) => void
+    timer?: ReturnType<typeof setTimeout>
+    signal?: AbortSignal
+    onAbort?: () => void
+  }> = []
   const buatPelepas = (): (() => void) => {
     let sudah = false
     return () => {
       if (sudah) return
       sudah = true
       const berikut = antre.shift()
-      if (berikut) berikut() // slot berpindah tangan, aktif tetap
-      else aktif = Math.max(0, aktif - 1)
+      if (berikut) {
+        if (berikut.timer) clearTimeout(berikut.timer)
+        if (berikut.signal && berikut.onAbort) berikut.signal.removeEventListener('abort', berikut.onAbort)
+        berikut.resolve(buatPelepas()) // slot berpindah tangan, aktif tetap
+      } else aktif = Math.max(0, aktif - 1)
     }
   }
   return {
-    ambil: () => {
-      if (aktif < batas) {
+    ambil: (opsi = {}) => {
+      if (opsi.signal?.aborted) return Promise.reject(new Error('antre semaphore dibatalkan'))
+      if (aktif < batas && antre.length === 0) {
         aktif += 1
         return Promise.resolve(buatPelepas())
       }
-      return new Promise<() => void>((resolve) => {
-        antre.push(() => resolve(buatPelepas()))
+      return new Promise<() => void>((resolve, reject) => {
+        const penunggu: (typeof antre)[number] = { resolve, reject, signal: opsi.signal }
+        const buang = (e: Error) => {
+          const idx = antre.indexOf(penunggu)
+          if (idx >= 0) antre.splice(idx, 1)
+          reject(e)
+        }
+        if (opsi.timeoutMs !== undefined) {
+          penunggu.timer = setTimeout(
+            () => buang(new Error(`antre semaphore melewati ${Math.round(opsi.timeoutMs! / 1000)} detik`)),
+            Math.max(0, opsi.timeoutMs),
+          )
+          penunggu.timer.unref?.()
+        }
+        if (opsi.signal) {
+          penunggu.onAbort = () => buang(new Error('antre semaphore dibatalkan'))
+          opsi.signal.addEventListener('abort', penunggu.onAbort, { once: true })
+        }
+        antre.push(penunggu)
       })
     },
     aktif: () => aktif,
@@ -618,9 +850,141 @@ export function buatSemaphore(maks: number): {
   }
 }
 
-export const MAKS_FINALISASI_GLOBAL = Math.min(8, Math.max(1,
-  Math.trunc(Number(process.env.ANIMASI_FINALISASI_MAKS)) || 3))
+/**
+ * Semaphore byte (weighted FIFO): reservasi buffer global. Kepala
+ * antrean yang belum muat menahan yang di belakang (anti-starvasi
+ * reservasi merge besar), jadi total byte buffer yang dipegang jalur
+ * animasi tidak pernah melewati batas walau banyak batch bersamaan.
+ */
+export function buatSemaphoreByte(maksBytes: number): {
+  ambil: (bytes: number, opsi?: OpsiAmbilSemaphore) => Promise<() => void>
+  terpakai: () => number
+  menunggu: () => number
+} {
+  const batas = Math.max(1, Math.trunc(maksBytes) || 1)
+  let terpakai = 0
+  const antre: Array<{
+    bytes: number
+    resolve: (lepas: () => void) => void
+    reject: (e: Error) => void
+    timer?: ReturnType<typeof setTimeout>
+    signal?: AbortSignal
+    onAbort?: () => void
+  }> = []
+  const buatPelepas = (bytes: number): (() => void) => {
+    let sudah = false
+    return () => {
+      if (sudah) return
+      sudah = true
+      terpakai = Math.max(0, terpakai - bytes)
+      while (antre.length && terpakai + antre[0].bytes <= batas) {
+        const berikut = antre.shift()!
+        if (berikut.timer) clearTimeout(berikut.timer)
+        if (berikut.signal && berikut.onAbort) berikut.signal.removeEventListener('abort', berikut.onAbort)
+        terpakai += berikut.bytes
+        berikut.resolve(buatPelepas(berikut.bytes))
+      }
+    }
+  }
+  return {
+    ambil: (bytes, opsi = {}) => {
+      const perlu = Math.min(batas, Math.max(1, Math.trunc(bytes) || 1))
+      if (opsi.signal?.aborted) return Promise.reject(new Error('antre buffer dibatalkan'))
+      if (antre.length === 0 && terpakai + perlu <= batas) {
+        terpakai += perlu
+        return Promise.resolve(buatPelepas(perlu))
+      }
+      return new Promise<() => void>((resolve, reject) => {
+        const penunggu: (typeof antre)[number] = { bytes: perlu, resolve, reject, signal: opsi.signal }
+        const buang = (e: Error) => {
+          const idx = antre.indexOf(penunggu)
+          if (idx >= 0) antre.splice(idx, 1)
+          reject(e)
+        }
+        if (opsi.timeoutMs !== undefined) {
+          penunggu.timer = setTimeout(
+            () => buang(new Error(`antre buffer melewati ${Math.round(opsi.timeoutMs! / 1000)} detik`)),
+            Math.max(0, opsi.timeoutMs),
+          )
+          penunggu.timer.unref?.()
+        }
+        if (opsi.signal) {
+          penunggu.onAbort = () => buang(new Error('antre buffer dibatalkan'))
+          opsi.signal.addEventListener('abort', penunggu.onAbort, { once: true })
+        }
+        antre.push(penunggu)
+      })
+    },
+    terpakai: () => terpakai,
+    menunggu: () => antre.length,
+  }
+}
+
+// ─── Batas kapasitas global Animasi/Dracin (VPS 15 vCPU/20 GB) ──────
+//
+// Konservatif supaya tools lain di situs live tidak terganggu:
+// - batch berjalan bersamaan maks 4 (batch lain tetap queued di DB,
+//   bukan antre memori; batch stopping selalu boleh masuk untuk
+//   finalisasi stop). Dulu tick menjalankan sampai 10 batch sekaligus.
+// - pekerja scene global maks 12 (= 2x pool 6 lane: 6 render + ruang
+//   finalisasi/TTS; pekerja kebanyakan menunggu poll). Per batch tetap
+//   pool+2. Dulu 10 batch x 8 pekerja = 80 scene in-flight.
+// - finalisasi (cleaning+ffmpeg+simpan) maks 3 seperti sebelumnya,
+//   slot diambil SEBELUM unduh hasil (bukan sesudah buffer 200MB di
+//   tangan sambil antre).
+// - merge maks 1 global (re-encode 1080 CPU-berat), satu antrean DB
+//   yang sama untuk merge otomatis + manual. Dulu merge manual 5
+//   bersamaan + merge otomatis tanpa batas.
+// - byte buffer global maks 512MB reservasi: scene 64MB/reservasi
+//   (unduh scene dibatasi 64MB, hasil 15s belasan MB; cleaning
+//   menyalin buffer), merge 256MB/reservasi (scene di disk, output
+//   dibaca sekali maks 256MB). Sisa RAM untuk API/tools lain.
+const batasEnv = (nama: string, bawaan: number, min: number, maks: number): number => {
+  const n = Math.trunc(Number(process.env[nama]))
+  return Number.isFinite(n) && n > 0 ? Math.min(maks, Math.max(min, n)) : bawaan
+}
+export const MAKS_BATCH_BERJALAN_GLOBAL = batasEnv('ANIMASI_BATCH_MAKS', 4, 1, 8)
+export const MAKS_PEKERJA_SCENE_GLOBAL = batasEnv('ANIMASI_PEKERJA_SCENE_MAKS', 12, 2, 24)
+export const MAKS_FINALISASI_GLOBAL = batasEnv('ANIMASI_FINALISASI_MAKS', 3, 1, 8)
+export const MAKS_MERGE_GLOBAL = 1
+export const MAKS_BUFFER_GLOBAL_BYTES = batasEnv('ANIMASI_BUFFER_MAKS_MB', 512, 128, 2048) * 1024 * 1024
+export const RESERVASI_BUFFER_SCENE_BYTES = 64 * 1024 * 1024
+export const RESERVASI_BUFFER_MERGE_BYTES = 256 * 1024 * 1024
+/** Antre slot finalisasi+buffer sebelum unduh: lewat ini scene error
+ *  rekonsiliasi job yang sama (auto-retry), bukan menggantung. */
+export const MAKS_ANTRE_SLOT_FINALISASI_MS = 600_000
+/** Deadline merge total (unduh scene ke disk + ffmpeg + simpan). */
+export const DEADLINE_MERGE_MS = 720_000
+
 const semaphoreFinalisasiGlobal = buatSemaphore(MAKS_FINALISASI_GLOBAL)
+const semaphorePekerjaSceneGlobal = buatSemaphore(MAKS_PEKERJA_SCENE_GLOBAL)
+const semaphoreMergeGlobal = buatSemaphore(MAKS_MERGE_GLOBAL)
+const semaphoreBufferGlobal = buatSemaphoreByte(MAKS_BUFFER_GLOBAL_BYTES)
+
+/**
+ * Ambil slot semaphore dalam irisan pendek sambil memeriksa pembatalan
+ * (batch di-stop operator) supaya penunggu slot tidak buta terhadap
+ * stop selama antre panjang. Total antre dibatasi maksMs bila diisi.
+ */
+async function ambilSlotSambilCekBatal(
+  ambil: (opsi: OpsiAmbilSemaphore) => Promise<() => void>,
+  opsi: { maksMs?: number; dibatalkan?: () => boolean; label: string },
+): Promise<() => void> {
+  const mulai = Date.now()
+  for (;;) {
+    if (opsi.dibatalkan?.()) throw new Error(`${opsi.label} dibatalkan (batch dihentikan operator)`)
+    const sisa = opsi.maksMs === undefined ? 5_000 : opsi.maksMs - (Date.now() - mulai)
+    if (sisa <= 0) throw new Error(`${opsi.label} melewati batas antre ${Math.round((opsi.maksMs ?? 0) / 1000)} detik`)
+    try {
+      return await ambil({ timeoutMs: Math.min(5_000, sisa) })
+    } catch (e: any) {
+      if (!/antre (semaphore|buffer) melewati/.test(String(e?.message || ''))) throw e
+      // Irisan habis: cek batal/total lalu antre lagi (FIFO per irisan;
+      // penunggu lama bisa disalip sesaat oleh pendatang baru di celah
+      // irisan — diterima, batas total tetap dijaga).
+    }
+  }
+}
 
 /**
  * Catat pemakaian upstream worker ke nexabot_upstream_usage (selama ini
@@ -739,10 +1103,17 @@ export function tandaiSceneAntreStopped(batchId: number): void {
 export type RencanaRetryScene = 'rekonsiliasi' | 'submit-baru' | 'terkunci'
 
 export function rencanaRetryScene(
-  scene: { usage_id: number | null; upstream_job_id: string; error?: string },
+  scene: { usage_id: number | null; upstream_job_id: string; video_url?: string; error?: string },
   statusUsage: string | null | undefined,
   sekarangMs: number = Date.now(),
 ): RencanaRetryScene {
+  // Hasil sinkron completed+resultUrl tanpa job_id: URL hasil
+  // tersimpan adalah bukti berbayar; Retry mengunduh URL yang sama
+  // tanpa potong/submit baru (bukan terkunci ambigu).
+  if (!scene.upstream_job_id && scene.video_url) {
+    if (scene.usage_id && statusUsage !== 'used' && statusUsage !== 'refunded') return 'terkunci'
+    return statusUsage === 'refunded' ? 'submit-baru' : 'rekonsiliasi'
+  }
   if (!scene.upstream_job_id) {
     const statusPenanda = statusPenandaScene(scene.error, sekarangMs)
     if (statusPenanda === 'menunggu') return 'terkunci'
@@ -801,6 +1172,9 @@ export function antrekanUlangSceneBatch(
     if (!opsi.bolehSaatBatchJalan && (batch.status === 'queued' || batch.status === 'running')) {
       return { ok: false, status: 409, error: 'Batch masih berjalan — tunggu selesai dulu untuk mengulang scene.' }
     }
+    if (String(scene.error || '').startsWith('[hold-terminal:')) {
+      return { ok: false, status: 409, error: 'Scene ini sedang difinalisasi otomatis (hold job lama melewati ambang) — tunggu sebentar lalu tekan Ulangi.' }
+    }
     const statusUsage = scene.usage_id
       ? (db.prepare('SELECT status FROM nexabot_usage WHERE id = ?').get(scene.usage_id) as { status: string } | undefined)?.status
       : undefined
@@ -830,13 +1204,17 @@ export function antrekanUlangSceneBatch(
       // penanda ambigu yang tenggatnya lewat: refund DULU (idempoten,
       // di transaksi yang sama) sebelum jejak usage dibersihkan di
       // bawah, supaya uang member tidak hilang jadi usage yatim.
-      refund(scene.usage_id)
+      // Hasil refund diperiksa: gagal = jangan bersihkan jejak dan
+      // jangan klaim saldo kembali.
+      if (!refundBerhasil(refund(scene.usage_id))) {
+        return { ok: false, status: 409, error: 'Saldo scene ini belum berhasil direfund otomatis — hubungi admin sebelum mengulang, supaya tidak terpotong dobel.' }
+      }
     }
     const ubahScene = rencana === 'rekonsiliasi'
       // Pertahankan usage_id/upstream_job_id/upstream_account_id/video_url:
       // worker melanjutkan poll+unduh job yang sama, tanpa potong/submit baru.
       ? db.prepare("UPDATE animasi_batch_scene SET status = 'queued', final_url = '', watermark_bersih = 0, watermark_skor_pada = '', finishing_ulang = 0, error = '', updated_at = CURRENT_TIMESTAMP WHERE id = ? AND status IN ('error','stopped','done')").run(scene.id)
-      : db.prepare("UPDATE animasi_batch_scene SET status = 'queued', usage_id = NULL, upstream_job_id = '', upstream_account_id = '', video_url = '', final_url = '', watermark_bersih = 0, watermark_skor_pada = '', finishing_ulang = 0, error = '', upaya_safety = 0, upaya_dialog = 0, prompt_override = '', updated_at = CURRENT_TIMESTAMP WHERE id = ? AND status IN ('error','stopped','done')").run(scene.id)
+      : db.prepare("UPDATE animasi_batch_scene SET status = 'queued', usage_id = NULL, upstream_job_id = '', upstream_account_id = '', video_url = '', final_url = '', watermark_bersih = 0, watermark_skor_pada = '', finishing_ulang = 0, error = '', upaya_safety = 0, upaya_dialog = 0, prompt_override = '', hold_berjob_pada_ms = 0, upaya_rekonsiliasi = 0, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND status IN ('error','stopped','done')").run(scene.id)
     if (ubahScene.changes !== 1) {
       return { ok: false, status: 409, error: 'Scene ini sedang dibuat — tunggu hasilnya dulu.' }
     }
@@ -936,21 +1314,108 @@ export function antrekanFinishingUlangScene(
  * 3. Usage 'used' label animasi/dracin yang tidak dirujuk scene mana
  *    pun dan lebih tua dari AMBANG_USAGE_YATIM_MS: yatim jendela
  *    potong→simpan usage_id (crash di antaranya), direfund.
- * Scene berjob tidak pernah disentuh: nasibnya rekonsiliasi job sama.
+ * Scene berjob yang masih dalam ambang hold tidak disentuh
+ * (rekonsiliasi job sama); lewat ambang hold = refund terminal/
+ * eskalasi admin (lihat kandidatBerjob di bawah).
  */
 export function sapuUsageYatimScene(sekarangMs: number = Date.now()): {
   direfund: number
   dibukaKunci: number
   yatimDirefund: number
+  holdTerminal: number
+  eskalasiAdmin: number
 } {
+  pastikanKolomHoldScene()
   let direfund = 0
   let dibukaKunci = 0
   let yatimDirefund = 0
+  let holdTerminal = 0
+  let eskalasiAdmin = 0
+
+  // ── Scene error/stopped BERJOB (atau hasil sinkron ber-video_url) ──
+  // Dulu penyapu hanya menyentuh scene tanpa job: scene berjob yang
+  // gagal unduh/finishing ditahan saldonya selamanya bila user tidak
+  // menekan Retry. Sekarang umur hold + upaya persisten menentukan
+  // terminal (holdBerjobTerminal): refund diperiksa hasilnya, jejak
+  // job dibersihkan, Ulangi submit baru. Refund yang tidak bisa
+  // dibuktikan = eskalasi admin jujur, saldo TIDAK diklaim kembali.
+  const kandidatBerjob = db.prepare(
+    `SELECT s.*, u.status AS status_usage
+     FROM animasi_batch_scene s
+     LEFT JOIN nexabot_usage u ON u.id = s.usage_id
+     WHERE (s.upstream_job_id <> '' OR s.video_url <> '')
+       AND s.status IN ('error','stopped')
+       AND COALESCE(s.finishing_ulang, 0) = 0
+     ORDER BY s.id LIMIT 200`,
+  ).all() as Array<SceneRow & { status_usage: string | null }>
+  for (const scene of kandidatBerjob) {
+    const umurSceneMs = umurLeaseSceneMs(scene.updated_at, sekarangMs)
+    let holdPadaMs = scene.hold_berjob_pada_ms ?? 0
+    if (!holdPadaMs) {
+      // Cap awal hold dari updated_at error (tanpa mengubah updated_at).
+      holdPadaMs = sekarangMs - (Number.isFinite(umurSceneMs) ? umurSceneMs : 0)
+      db.prepare('UPDATE animasi_batch_scene SET hold_berjob_pada_ms = ? WHERE id = ? AND hold_berjob_pada_ms = 0')
+        .run(holdPadaMs, scene.id)
+    }
+    const umurHoldMs = sekarangMs - holdPadaMs
+    if (!holdBerjobTerminal(umurHoldMs, scene.upaya_rekonsiliasi ?? 0)) continue
+    // Eskalasi segar (<30 menit) tidak dicoba ulang tiap sapuan;
+    // sesudah itu refund dicoba lagi (admin mungkin sudah membetulkan).
+    const eskalasiLama = /^\[eskalasi-admin:(\d+)\]/.exec(String(scene.error || ''))
+    if (eskalasiLama && sekarangMs - Number(eskalasiLama[1]) < 30 * 60 * 1000) continue
+    // Klaim terminal dulu (penanda hold-terminal memblokir Retry
+    // rekonsiliasi balapan); crash sesudah klaim dilanjutkan sapuan
+    // berikut karena penanda ini tidak dilewati.
+    if (!String(scene.error || '').startsWith('[hold-terminal:')) {
+      const klaim = db.prepare(
+        "UPDATE animasi_batch_scene SET error = ? WHERE id = ? AND status IN ('error','stopped') AND error = ?",
+      ).run(`[hold-terminal:${sekarangMs}] ${scene.error || ''}`, scene.id, scene.error)
+      if (klaim.changes !== 1) continue
+    }
+    const eskalasi = (sebab: string): void => {
+      const hasil = db.prepare(
+        `UPDATE animasi_batch_scene SET error = ?, updated_at = CURRENT_TIMESTAMP
+         WHERE id = ? AND status IN ('error','stopped')`,
+      ).run(
+        `[eskalasi-admin:${sekarangMs}] Hasil scene ini tidak bisa diambil lagi sesudah batas hold ${Math.round(MAKS_HOLD_BERJOB_MS / 60_000)} menit dan saldo scene ini BELUM berhasil direfund otomatis (${sebab}) — hubungi admin untuk pengembalian saldo, jangan buat batch baru untuk scene ini.`,
+        scene.id,
+      )
+      if (hasil.changes === 1) eskalasiAdmin += 1
+    }
+    if (scene.usage_id && scene.status_usage !== 'used' && scene.status_usage !== 'refunded') {
+      eskalasi('baris usage tidak ditemukan/status tidak dikenal')
+      continue
+    }
+    let statusRefund: StatusRefundScene = 'tanpa-usage'
+    if (scene.usage_id && scene.status_usage === 'used') {
+      statusRefund = refund(scene.usage_id)
+      if (!refundBerhasil(statusRefund)) {
+        eskalasi('refund otomatis gagal')
+        continue
+      }
+      if (statusRefund === 'direfund') direfund += 1
+    } else if (scene.usage_id) {
+      statusRefund = 'sudah-direfund'
+    }
+    const frasa = frasaRefundScene(statusRefund)
+    const hasil = db.prepare(
+      `UPDATE animasi_batch_scene
+       SET upstream_job_id = '', upstream_account_id = '', video_url = '',
+           hold_berjob_pada_ms = 0, upaya_rekonsiliasi = 0,
+           error = ?, updated_at = CURRENT_TIMESTAMP
+       WHERE id = ? AND status IN ('error','stopped')`,
+    ).run(
+      `Hasil job scene ini tidak bisa diambil lagi sesudah batas hold (file upstream kedaluwarsa 30 menit, upaya otomatis habis/batas ${Math.round(MAKS_HOLD_BERJOB_MS / 60_000)} menit tercapai)${frasa ? ` — ${frasa}` : ''}, tekan Ulangi untuk generate ulang scene ini saja.`,
+      scene.id,
+    )
+    if (hasil.changes === 1) holdTerminal += 1
+  }
+
   const kandidat = db.prepare(
     `SELECT s.*, u.status AS status_usage
      FROM animasi_batch_scene s
      LEFT JOIN nexabot_usage u ON u.id = s.usage_id
-     WHERE s.upstream_job_id = ''
+     WHERE s.upstream_job_id = '' AND s.video_url = ''
        AND s.status IN ('error','stopped','generating')
        AND (s.usage_id IS NOT NULL OR s.error LIKE '[submit-ambigu:%' OR s.error LIKE '[intent-%')
      ORDER BY s.id LIMIT 200`,
@@ -972,18 +1437,21 @@ export function sapuUsageYatimScene(sekarangMs: number = Date.now()): {
       ? sekarangMs - penanda.padaMs >= TENGGAT_REKONSILIASI_AMBIGU_MS
       : umurSceneMs >= TENGGAT_REKONSILIASI_AMBIGU_MS
     if (!kedaluwarsa) continue
+    let statusRefund: StatusRefundScene = 'tanpa-usage'
     if (scene.usage_id && scene.status_usage === 'used') {
-      refund(scene.usage_id)
-      direfund += 1
-    } else if (scene.usage_id && scene.status_usage !== 'refunded') {
+      statusRefund = refund(scene.usage_id)
+      if (!refundBerhasil(statusRefund)) continue // jangan buka kunci/klaim refund
+      if (statusRefund === 'direfund') direfund += 1
+    } else if (scene.usage_id && scene.status_usage === 'refunded') {
+      statusRefund = 'sudah-direfund'
+    } else if (scene.usage_id) {
       continue // baris usage hilang: jangan tebak uang member
     }
+    const frasa = frasaRefundScene(statusRefund)
     const hasil = db.prepare(
       "UPDATE animasi_batch_scene SET error = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND status IN ('error','stopped') AND upstream_job_id = '' AND error = ?",
     ).run(
-      scene.usage_id
-        ? 'Submit scene sebelumnya tidak terkonfirmasi dan job yatimnya tidak ditemukan sesudah tenggat rekonsiliasi 30 menit — saldo scene ini sudah direfund otomatis, tekan Ulangi untuk generate ulang scene ini saja.'
-        : 'Submit scene sebelumnya tidak terkonfirmasi dan job yatimnya tidak ditemukan sesudah tenggat rekonsiliasi 30 menit — tekan Ulangi untuk generate ulang scene ini saja.',
+      `Submit scene sebelumnya tidak terkonfirmasi dan job yatimnya tidak ditemukan sesudah tenggat rekonsiliasi 30 menit${frasa ? ` — ${frasa} otomatis` : ''}, tekan Ulangi untuk generate ulang scene ini saja.`,
       scene.id,
       scene.error,
     )
@@ -998,12 +1466,12 @@ export function sapuUsageYatimScene(sekarangMs: number = Date.now()): {
      ORDER BY id LIMIT 100`,
   ).all(batasYatim) as Array<{ id: number }>
   for (const baris of yatim) {
-    if (autoRefundUsage('nexabot_usage', 'nexabot_balance', baris.id).refunded === 1) yatimDirefund += 1
+    if (tafsirkanHasilRefund(autoRefundUsage('nexabot_usage', 'nexabot_balance', baris.id))) yatimDirefund += 1
   }
-  if (direfund || dibukaKunci || yatimDirefund) {
-    console.log(`[animasi-worker] penyapu usage yatim: refund ambigu=${direfund} kunci dibuka=${dibukaKunci} usage yatim direfund=${yatimDirefund}`)
+  if (direfund || dibukaKunci || yatimDirefund || holdTerminal || eskalasiAdmin) {
+    console.log(`[animasi-worker] penyapu usage yatim: refund ambigu=${direfund} kunci dibuka=${dibukaKunci} usage yatim direfund=${yatimDirefund} hold berjob terminal=${holdTerminal} eskalasi admin=${eskalasiAdmin}`)
   }
-  return { direfund, dibukaKunci, yatimDirefund }
+  return { direfund, dibukaKunci, yatimDirefund, holdTerminal, eskalasiAdmin }
 }
 
 let sapuanTerakhirMs = 0
@@ -1121,8 +1589,12 @@ export function batchPerluDiproses(): BatchRow[] {
 
 /** Batas unduhan media karakter (sheet/foto) — streaming berhenti di sini. */
 export const MAKS_MEDIA_KARAKTER_BYTES = 8 * 1024 * 1024
-/** Batas unduhan buffer hasil video/musik — longgar untuk video 15–60 dtk. */
-export const MAKS_BUFFER_VIDEO_BYTES = 200 * 1024 * 1024
+/** Batas unduhan buffer satu scene/musik: hasil scene 15 detik
+ *  belasan MB, 64MB longgar; dulu 200MB di memori sambil antre slot. */
+export const MAKS_BUFFER_VIDEO_BYTES = 64 * 1024 * 1024
+export const MAKS_BUFFER_MUSIK_BYTES = 32 * 1024 * 1024
+/** Batas baca output merge ke memori untuk storeMedia. */
+export const MAKS_BUFFER_GABUNGAN_BYTES = 256 * 1024 * 1024
 
 /**
  * URL https → data URI base64 untuk media ARKX Nxbot (maks 8MB).
@@ -1151,9 +1623,9 @@ async function ambilMedia(url: string, label: string): Promise<{ media?: string;
  * guard yang sama; same-origin APP_URL (disk internal) boleh, CDN publik
  * https tetap jalan, batas streaming 200MB.
  */
-async function ambilBuffer(url: string, timeoutMs: number = 60_000): Promise<Buffer> {
+async function ambilBuffer(url: string, timeoutMs: number = 60_000, maksBytes: number = MAKS_BUFFER_VIDEO_BYTES): Promise<Buffer> {
   const hasil = await fetchAman(url, {
-    maksBytes: MAKS_BUFFER_VIDEO_BYTES,
+    maksBytes,
     timeoutMs,
     appUrl: APP_URL,
   })
@@ -1168,7 +1640,7 @@ async function ambilBuffer(url: string, timeoutMs: number = 60_000): Promise<Buf
  * batch gagal digabung padahal scene selesai. Gagal jalur langsung ->
  * jatuh ke ambilBuffer publik seperti sebelumnya.
  */
-async function ambilBufferInternal(url: string, timeoutMs: number = 180_000): Promise<Buffer> {
+async function ambilBufferInternal(url: string, timeoutMs: number = 180_000, maksBytes: number = MAKS_BUFFER_VIDEO_BYTES): Promise<Buffer> {
   try {
     const pathname = new URL(url).pathname
     if (pathname.startsWith(`${R2_OBJECT_BASE}/`)) {
@@ -1180,6 +1652,7 @@ async function ambilBufferInternal(url: string, timeoutMs: number = 180_000): Pr
           { abortSignal: AbortSignal.timeout(timeoutMs) },
         )
         const buf = Buffer.from(await hasil.Body.transformToByteArray())
+        if (buf.length > maksBytes) throw new Error(`file internal melewati batas ${Math.round(maksBytes / 1024 / 1024)}MB`)
         if (buf.length) return buf
       }
     } else if (pathname.startsWith(`${DISK_FILE_BASE}/`)) {
@@ -1187,6 +1660,8 @@ async function ambilBufferInternal(url: string, timeoutMs: number = 180_000): Pr
       if (key && !key.includes('..')) {
         const fs = await import('node:fs')
         const pathMod = await import('node:path')
+        const stat = await fs.promises.stat(pathMod.join(UPLOAD_DIR, key))
+        if (stat.size > maksBytes) throw new Error(`file internal melewati batas ${Math.round(maksBytes / 1024 / 1024)}MB`)
         const buf = await fs.promises.readFile(pathMod.join(UPLOAD_DIR, key))
         if (buf.length) return buf
       }
@@ -1194,7 +1669,7 @@ async function ambilBufferInternal(url: string, timeoutMs: number = 180_000): Pr
   } catch (e: any) {
     console.warn(`[animasi-worker] ambil internal gagal, jatuh ke publik: ${String(e?.message || e).slice(0, 160)}`)
   }
-  return ambilBuffer(url, timeoutMs)
+  return ambilBuffer(url, timeoutMs, maksBytes)
 }
 
 /** Voice-over Natural TTS NexaBot untuk satu scene (mode narasi).
@@ -1205,8 +1680,16 @@ async function ambilBufferInternal(url: string, timeoutMs: number = 180_000): Pr
  *  voice-over, biaya internalnya lane/paket pool. Gagal = error jelas,
  *  TIDAK diam-diam balik ke Gemini TTS; scene masuk jalur Retry finishing
  *  job video yang sama tanpa potong saldo baru. Admin = member. */
-async function buatVoiceover(userId: number, text: string, voice: string): Promise<Buffer> {
+async function buatVoiceover(
+  userId: number, text: string, voice: string,
+  opsi: { signal?: AbortSignal; tenggatPadaMs?: number } = {},
+): Promise<Buffer> {
   return buatVoiceoverNexabot(text, voice, {
+    // Scene berbayar: prioritas di atas preview gratis, tenggat persis
+    // sisa budget finalisasi, abort deadline menghentikan TTS.
+    prioritas: 'berbayar',
+    signal: opsi.signal,
+    tenggatPadaMs: opsi.tenggatPadaMs,
     onJobDibuat: (accountId) => { catatUsageUpstreamWorker(userId, accountId, 200) },
   })
 }
@@ -1239,7 +1722,11 @@ async function prosesScene(
   let usageId: number | null = scene.usage_id ?? null
   let jobId = scene.upstream_job_id || ''
   let accountId = scene.upstream_account_id || ''
-  let sudahPunyaJob = !!jobId
+  // Hasil sinkron completed+resultUrl tanpa job_id (parseSubmitSuccess
+  // Paket 1): video_url tersimpan = hasil sudah jadi, lanjut unduh URL
+  // itu — jangan poll job kosong, jangan submit/potong baru.
+  let hasilUrlSinkron = !jobId && scene.video_url ? scene.video_url : ''
+  let sudahPunyaJob = !!jobId || !!hasilUrlSinkron
   // True sesudah poll menyatakan job sukses: kegagalan sesudah titik ini
   // (unduh/watermark/TTS/ffmpeg/simpan) BUKAN kegagalan render — saldo
   // tidak direfund, tidak ada auto-retry safety/submit baru; Retry manual
@@ -1253,15 +1740,28 @@ async function prosesScene(
   // pesan jelas, tombol Finishing ulang tetap tersedia.
   const finishingUlang = scene.finishing_ulang === 1 && !!scene.final_url
   const finalLama = scene.final_url || ''
-  // Slot cap finalisasi global (diambil sesudah unduh hasil); pelepas
-  // idempoten dipanggil di finally + sebelum rekursi dialog/safety
-  // supaya rekursi tidak memegang slot selama submit+poll berikutnya
-  // (deadlock cap) dan tidak ada jalur return yang membocorkan slot.
+  // Slot cap finalisasi + reservasi buffer global (diambil SEBELUM
+  // unduh hasil); pelepas idempoten dipanggil di finally + sebelum
+  // rekursi dialog/safety supaya rekursi tidak memegang slot selama
+  // submit+poll berikutnya (deadlock cap) dan tidak ada jalur return
+  // yang membocorkan slot. Kontrol deadline finalisasi meng-abort
+  // tahap-tahap (cleaning/TTS/ffmpeg) saat batas habis.
   let lepasSlotFinalisasi: (() => void) | null = null
+  let lepasBufferScene: (() => void) | null = null
+  let kontrolFinalisasi: KontrolFinalisasiScene | null = null
   const lepaskanSlotFinalisasi = (): void => {
     const lepas = lepasSlotFinalisasi
     lepasSlotFinalisasi = null
     lepas?.()
+  }
+  const lepaskanBufferScene = (): void => {
+    const lepas = lepasBufferScene
+    lepasBufferScene = null
+    lepas?.()
+  }
+  const lepaskanSlotDanBuffer = (): void => {
+    lepaskanSlotFinalisasi()
+    lepaskanBufferScene()
   }
   const pulihkanFinishingUlang = (pesan: string): void => {
     simpanScene(scene.id, {
@@ -1273,6 +1773,59 @@ async function prosesScene(
       finishing_ulang: 0,
       error: `Finishing ulang watermark belum berhasil (${pesan}) — file lama tetap dipertahankan dan bisa diunduh; tekan Finishing ulang watermark untuk mencoba lagi tanpa potong saldo baru.`,
     })
+  }
+
+  // Terminal refund jujur: jejak job hanya dibersihkan bila refund
+  // terbukti (atau admin tanpa usage); refund gagal = eskalasi admin,
+  // jejak utuh untuk penyapu/admin, saldo tidak diklaim kembali.
+  const terminalRefundScene = (sebab: string): void => {
+    const statusRefund = refund(usageId)
+    if (refundBerhasil(statusRefund) || statusRefund === 'tanpa-usage') {
+      resetHoldScene(scene.id)
+      const frasa = frasaRefundScene(statusRefund)
+      simpanScene(scene.id, {
+        status: 'error', upstream_job_id: '', upstream_account_id: '', video_url: '',
+        error: `${sebab}${frasa ? ` — ${frasa}` : ''}, tekan Ulangi untuk generate ulang scene ini saja.`,
+      })
+    } else {
+      simpanScene(scene.id, {
+        status: 'error',
+        error: `[eskalasi-admin:${Date.now()}] ${sebab} — saldo scene ini BELUM berhasil direfund otomatis, hubungi admin untuk pengembalian saldo.`,
+      })
+    }
+  }
+
+  // Ambil reservasi buffer LALU slot finalisasi SEBELUM unduh hasil:
+  // buffer tidak lagi dipegang sambil antre slot. Urutan ini juga
+  // anti-deadlock terhadap merge (merge: slot merge -> buffer; scene
+  // menunggu buffer tidak memegang slot finalisasi).
+  const ambilSlotFinalisasiScene = async (): Promise<boolean> => {
+    try {
+      if (!lepasBufferScene) {
+        lepasBufferScene = await ambilSlotSambilCekBatal(
+          (opsi) => semaphoreBufferGlobal.ambil(RESERVASI_BUFFER_SCENE_BYTES, opsi),
+          { maksMs: MAKS_ANTRE_SLOT_FINALISASI_MS, dibatalkan: () => !finishingUlang && batchBerhenti(batch.id), label: 'antre buffer finalisasi scene' },
+        )
+      }
+      lepasSlotFinalisasi = await ambilSlotSambilCekBatal(
+        (opsi) => semaphoreFinalisasiGlobal.ambil(opsi),
+        { maksMs: MAKS_ANTRE_SLOT_FINALISASI_MS, dibatalkan: () => !finishingUlang && batchBerhenti(batch.id), label: 'antre slot finalisasi scene' },
+      )
+      return true
+    } catch (e: any) {
+      lepaskanSlotDanBuffer()
+      if (!finishingUlang && batchBerhenti(batch.id)) {
+        simpanScene(scene.id, { status: 'error', error: pesanBerhentiBerjob })
+      } else if (finishingUlang) {
+        pulihkanFinishingUlang(String(e?.message || e).slice(0, 160))
+      } else {
+        const otomatis = jadwalkanRekonsiliasiOtomatis(batch.id, scene.idx, scene.id)
+        simpanScene(scene.id, { status: 'error', error: otomatis
+          ? `Hasil sudah jadi di ARKX Nxbot tetapi antre finalisasi penuh (${String(e?.message || e).slice(0, 120)}). Pengambilan job yang sama diulang otomatis tanpa potong saldo baru — tidak perlu menekan apa pun.`
+          : `Hasil sudah jadi di ARKX Nxbot tetapi antre finalisasi penuh (${String(e?.message || e).slice(0, 120)}). Saldo belum direfund — tekan Retry untuk mengambil job yang sama tanpa potong saldo baru.` })
+      }
+      return false
+    }
   }
 
   try {
@@ -1287,7 +1840,10 @@ async function prosesScene(
         return
       }
       if (statusPenandaAwal === 'kedaluwarsa' && usageId) {
-        refund(usageId)
+        if (!refundBerhasil(refund(usageId))) {
+          simpanScene(scene.id, { status: 'error', error: '[eskalasi-admin:' + Date.now() + '] Saldo scene ini belum berhasil direfund sesudah tenggat rekonsiliasi — hubungi admin sebelum mengulang, supaya tidak terpotong dobel.' })
+          return
+        }
         usageId = null
         simpanScene(scene.id, { usage_id: null, error: '' })
       }
@@ -1298,8 +1854,8 @@ async function prosesScene(
       } else if (sudahPunyaJob) {
         simpanScene(scene.id, { status: 'error', error: pesanBerhentiBerjob })
       } else {
-        refund(usageId)
-        simpanScene(scene.id, { status: 'stopped', error: 'Dihentikan operator; saldo direfund.' })
+        const frasa = frasaRefundScene(refund(usageId))
+        simpanScene(scene.id, { status: 'stopped', error: `Dihentikan operator${frasa ? `; ${frasa}` : ''}.` })
       }
       return
     }
@@ -1324,8 +1880,8 @@ async function prosesScene(
     const adaMediaKarakter = mediaKarakter.length > 0
 
     if (!sudahPunyaJob && batchBerhenti(batch.id)) {
-      refund(usageId)
-      simpanScene(scene.id, { status: 'stopped', error: 'Dihentikan operator sebelum submit; saldo direfund.' })
+      const frasa = frasaRefundScene(refund(usageId))
+      simpanScene(scene.id, { status: 'stopped', error: `Dihentikan operator sebelum submit${frasa ? `; ${frasa}` : ''}.` })
       return
     }
     if (!sudahPunyaJob) {
@@ -1403,8 +1959,8 @@ async function prosesScene(
         if (submit.code !== 'MODEL_BUSY' && percobaanSubmit >= MAKS_SUBMIT) break
         percobaanSubmit += 1
         if (Date.now() > tenggat) {
-          refund(usageId)
-          throw new Error('Semua jalur ARKX Nxbot sibuk lebih dari 10 menit — saldo direfund, coba lagi nanti.')
+          const frasa = frasaRefundScene(refund(usageId))
+          throw new Error(`Semua jalur ARKX Nxbot sibuk lebih dari 10 menit${frasa ? ` — ${frasa}` : ''}, coba lagi nanti.`)
         }
         // Tidur retry DIBATASI 5 detik: submit berikutnya memeriksa latch
         // lane secara lokal dulu (tanpa menembak upstream bila semua lane
@@ -1415,8 +1971,8 @@ async function prosesScene(
         if (cek.ok === false) await tidur(Math.min(Math.max((cek.retryAfterSeconds ?? 5) * 1000, 2_000), 5_000))
         else await tidur(2_000)
         if (batchBerhenti(batch.id)) {
-          refund(usageId)
-          simpanScene(scene.id, { status: 'stopped', error: 'Dihentikan operator; saldo direfund.' })
+          const frasa = frasaRefundScene(refund(usageId))
+          simpanScene(scene.id, { status: 'stopped', error: `Dihentikan operator${frasa ? `; ${frasa}` : ''}.` })
           return
         }
         submit = await submitNexabotOmniSession(validasi.payload)
@@ -1443,9 +1999,19 @@ async function prosesScene(
       }
       jobId = submit.upstreamTaskId
       accountId = submit.accountId
+      // Completed sinkron tanpa job_id tetapi ada resultUrl (2xx +
+      // download_url): hasil sudah jadi. Simpan URL-nya seketika,
+      // lewati poll job kosong, langsung unduh di bawah. Retry gagal
+      // unduh/finishing merekonsiliasi URL tersimpan ini.
+      hasilUrlSinkron = submit.completed && submit.resultUrl ? submit.resultUrl : ''
       // job_id+account_id disimpan seketika (sinkron) sebelum poll/
-      // await apa pun; penanda intent dibersihkan.
-      simpanScene(scene.id, { upstream_job_id: jobId, upstream_account_id: accountId, error: '' })
+      // await apa pun; penanda intent dibersihkan. Job baru = hold/
+      // upaya rekonsiliasi lama direset.
+      simpanScene(scene.id, {
+        upstream_job_id: jobId, upstream_account_id: accountId, error: '',
+        ...(hasilUrlSinkron ? { video_url: hasilUrlSinkron } : {}),
+        hold_berjob_pada_ms: 0, upaya_rekonsiliasi: 0,
+      })
       sudahPunyaJob = true
       catatUsageUpstreamWorker(batch.user_id, accountId, 200)
     }
@@ -1461,7 +2027,11 @@ async function prosesScene(
     // failed / timeout): jangan pulihkan dulu — turun ke unduhan yang
     // jatuh ke file final lama sebagai sumber pembersihan.
     let pakaiFinalLama = false
-    while (true) {
+    if (hasilUrlSinkron) {
+      hasilUrl = hasilUrlSinkron
+      hasilSudahJadi = true
+    }
+    while (!hasilUrlSinkron) {
       if (batchBerhenti(batch.id)) {
         if (finishingUlang) pulihkanFinishingUlang('batch dihentikan operator')
         else simpanScene(scene.id, { status: 'error', error: pesanBerhentiBerjob })
@@ -1506,9 +2076,7 @@ async function prosesScene(
           // dibersihkan, Ulangi generate scene ini saja — bukan Retry
           // memeriksa job yang sama selamanya.
           if (finishingUlang) { pakaiFinalLama = true; break }
-          upayaRekonsiliasiOtomatis.delete(scene.id)
-          refund(usageId)
-          simpanScene(scene.id, { status: 'error', upstream_job_id: '', upstream_account_id: '', video_url: '', error: `Job upstream tidak ditemukan lagi (${sebabPoll}) — saldo scene ini dikembalikan, tekan Ulangi untuk generate ulang scene ini saja.` })
+          terminalRefundScene(`Job upstream tidak ditemukan lagi (${sebabPoll})`)
           return
         }
         if (keputusan === 'rekonsiliasi-otomatis') {
@@ -1528,8 +2096,7 @@ async function prosesScene(
         // 429 upstream). Batas keras total poll tetap ada di bawah.
         if (sekarangMs - mulaiPoll > MAKS_POLL_MS + POLL_UNKNOWN_JENDELA_MS) {
           if (finishingUlang) { pakaiFinalLama = true; break }
-          refund(usageId)
-          simpanScene(scene.id, { status: 'error', upstream_job_id: '', upstream_account_id: '', video_url: '', error: `Status job tidak bisa dibaca melewati batas poll (${sebabPoll}) — saldo scene ini dikembalikan, tekan Ulangi untuk generate ulang scene ini saja.` })
+          terminalRefundScene(`Status job tidak bisa dibaca melewati batas poll (${sebabPoll})`)
           return
         }
         const unknownBerlaluMs = sekarangMs - unknownSejakMs
@@ -1542,12 +2109,21 @@ async function prosesScene(
       sebabPoll = ''
       if (Date.now() - mulaiPoll > MAKS_POLL_MS) {
         if (finishingUlang) { pakaiFinalLama = true; break }
-        refund(usageId)
-        simpanScene(scene.id, { status: 'error', error: `Render scene melewati batas 10 menit di provider (kemungkinan antre kuota upstream) — saldo scene ini dikembalikan, tekan Ulangi untuk generate ulang.` })
+        terminalRefundScene('Render scene melewati batas 10 menit di provider (kemungkinan antre kuota upstream)')
         return
       }
       await tidur(jedaPollSceneBerikutnya(Date.now() - mulaiPoll))
     }
+
+    // Slot finalisasi + reservasi buffer diambil SEBELUM unduh (bukan
+    // sesudah buffer di tangan sambil antre). Clock deadline
+    // finalisasi mulai saat slot didapat dan mencakup unduh+cleaning+
+    // TTS+tempel+simpan, jadi slot tidak pernah dipegang >600 detik;
+    // antre slot sendiri dibatasi MAKS_ANTRE_SLOT_FINALISASI_MS.
+    if (!(await ambilSlotFinalisasiScene())) return
+    const tMulaiFinalisasiScene = Date.now()
+    kontrolFinalisasi = buatKontrolFinalisasiScene(FINALISASI_SCENE_DEADLINE_MS, tMulaiFinalisasiScene)
+    const denganBatasFinalisasi = kontrolFinalisasi.denganBatas
 
     // ── Unduh hasil upstream ──
     // Budget unduh SENDIRI (total <=120 detik, per percobaan <=45 detik,
@@ -1565,7 +2141,9 @@ async function prosesScene(
       if (pakaiFinalLama) throw new Error('job asli kedaluwarsa — pakai file final lama')
       videoBuf = await unduhHasilScene({
         hasilUrl,
+        signal: kontrolFinalisasi.signal,
         segarkanHasilUrl: async () => {
+          if (!jobId) return '' // hasil sinkron: tidak ada job untuk di-poll
           const stSegar = await fetchNexabotOmniStatusSession(jobId, accountId)
           if (stSegar.state === 'success' && stSegar.resultUrl) {
             simpanScene(scene.id, { video_url: stSegar.resultUrl })
@@ -1575,6 +2153,9 @@ async function prosesScene(
         },
         unduhUrl: (url, timeoutMs) => ambilBuffer(url, timeoutMs),
         unduhSesi: async (timeoutMs) => {
+          // Hasil sinkron tanpa job: sumber sesi tidak ada (410 =
+          // jangan ditunggu, URL hasil tetap dicoba).
+          if (!jobId) throw new Error('unduhan upstream tidak tersedia (HTTP 410)')
           let statusHttp = 0
           const res = await fetchNexabotOmniDownloadSession(jobId, accountId, {
             timeoutMs, attempts: 1, onHttpStatus: (st) => { statusHttp = st },
@@ -1595,7 +2176,7 @@ async function prosesScene(
           }
         },
       })
-      upayaRekonsiliasiOtomatis.delete(scene.id)
+      resetHoldScene(scene.id)
       console.log(`[animasi-worker] unduh hasil scene ${scene.idx + 1} batch ${batch.id}: ${(videoBuf.length / 1024 / 1024).toFixed(1)}MB dalam ${Date.now() - tMulaiUnduhHasil}ms`)
     } catch (eUnduh: any) {
       console.warn(`[animasi-worker] unduh hasil scene ${scene.idx + 1} batch ${batch.id} gagal sesudah ${Date.now() - tMulaiUnduhHasil}ms: ${String(eUnduh?.message || eUnduh).slice(0, 200)}`)
@@ -1621,12 +2202,9 @@ async function prosesScene(
         // menunggu Retry manual user sampai jadi 410).
         const sebabUnduh = String(eUnduh?.message || eUnduh).slice(0, 160)
         if (hasilUpstreamHilang(sebabUnduh)) {
-          upayaRekonsiliasiOtomatis.delete(scene.id)
-          refund(usageId)
-          // Jejak job mati dibersihkan: member sesudah refund memang
-          // submit-baru, tetapi admin tanpa usage akan direkonsiliasi
-          // ke job kedaluwarsa yang sama selamanya bila job_id utuh.
-          simpanScene(scene.id, { status: 'error', upstream_job_id: '', upstream_account_id: '', video_url: '', error: `Hasil job upstream sudah kedaluwarsa/tidak tersedia (${sebabUnduh}) — saldo scene ini dikembalikan, tekan Ulangi untuk generate ulang scene ini saja.` })
+          // Jejak job mati dibersihkan hanya bila refund terbukti
+          // (terminalRefundScene); admin tanpa usage sama.
+          terminalRefundScene(`Hasil job upstream sudah kedaluwarsa/tidak tersedia (${sebabUnduh})`)
         } else {
           const otomatis = jadwalkanRekonsiliasiOtomatis(batch.id, scene.idx, scene.id)
           simpanScene(scene.id, { status: 'error', error: otomatis
@@ -1637,18 +2215,11 @@ async function prosesScene(
       }
     }
 
-    // Cap finalisasi GLOBAL antar-user/batch (semaphore): cleaning +
-    // verifikasi + ffmpeg + simpan CPU-berat tidak menumpuk tanpa
-    // batas saat banyak batch selesai bersamaan. Clock deadline
-    // finalisasi mulai SESUDAH slot didapat + buffer di tangan, jadi
-    // antre slot tidak memakan budget cleaning scene ini.
-    lepasSlotFinalisasi = await semaphoreFinalisasiGlobal.ambil()
     if (batchBerhenti(batch.id) && !finishingUlang) {
+      kontrolFinalisasi.batalkan('batch dihentikan operator')
       simpanScene(scene.id, { status: 'error', error: pesanBerhentiBerjob })
       return
     }
-    const tMulaiFinalisasiScene = Date.now()
-    const denganBatasFinalisasi = buatBatasFinalisasiScene(FINALISASI_SCENE_DEADLINE_MS, tMulaiFinalisasiScene)
 
     // ── Bersihkan watermark upstream: remover khusus Gemini ──
     // ARKX Animasi & Drama Cina memakai Omni Flash 1.2 ARKX Nxbot, jadi
@@ -1667,6 +2238,20 @@ async function prosesScene(
     // merekonsiliasi job yang sama (unduh + finishing ulang) tanpa
     // potong saldo baru.
     const tMulaiBersihScene = Date.now()
+    // Voice-over jalan PARALEL dengan cleaning: menunggu lane NexaBot
+    // tidak lagi serial sesudah cleaning di dalam slot finalisasi.
+    // Tenggat TTS = sisa budget finalisasi (tenggatPadaMs kontrol),
+    // prioritas berbayar, abort deadline menghentikannya. Bila
+    // cleaning selesai duluan dan TTS masih menunggu lane, slot
+    // finalisasi dilepas selama menunggu (lihat bagian suara).
+    let ttsSelesai = false
+    const janjiTts = (input.mode !== 'dracin' && input.useFixedVoice && input.scenes[scene.idx]?.voiceover)
+      ? denganBatasFinalisasi(buatVoiceover(batch.user_id, input.scenes[scene.idx].voiceover, input.voice, {
+          signal: kontrolFinalisasi.signal,
+          tenggatPadaMs: kontrolFinalisasi.tenggatPadaMs,
+        }), 'voice-over')
+      : null
+    janjiTts?.then(() => { ttsSelesai = true }, () => { ttsSelesai = true })
     // Verifikasi dialog Dracin jalan PARALEL dengan cleaning watermark:
     // audio tidak berubah oleh cleaner, dan transkripsi terukur ~34
     // detik sendiri (batch 40 scene 1) — serial membuat finalisasi
@@ -1676,7 +2261,7 @@ async function prosesScene(
       ? teksDiharapkanDariVoiceoverDracin(input.scenes[scene.idx]?.voiceover || '')
       : ''
     const janjiVerifikasiDialog = diharapkanDialog
-      ? denganBatasFinalisasi(verifikasiAudioSceneDracin(videoBuf, batch.user_id, diharapkanDialog), 'verifikasi dialog')
+      ? denganBatasFinalisasi(() => verifikasiAudioSceneDracin(videoBuf, batch.user_id, diharapkanDialog), 'verifikasi dialog', BUDGET_TAHAP_VERIFIKASI_DIALOG_MS)
           // Timeout/gagal verifikasi = lolos TANPA bukti dengan alasan
           // eksplisit — dulu dipetakan alasan:null persis seperti
           // dialog terverifikasi cocok.
@@ -1692,8 +2277,9 @@ async function prosesScene(
     // finishing manual tanpa potong baru.
     try {
       bersihWatermark = await denganBatasFinalisasi(
-        cleanVideoWatermark(videoBuf, { bergerak: true, geminiKhusus: true }),
+        (signal) => cleanVideoWatermark(videoBuf, { bergerak: true, geminiKhusus: true, signal }),
         'bersihkan watermark',
+        BUDGET_TAHAP_CLEANING_MS,
       )
     } catch (e: any) {
       galatWatermark = String(e?.message || e).slice(0, 200)
@@ -1711,6 +2297,7 @@ async function prosesScene(
     // watermark_bersih=0 (tidak diklaim bersih), bukan digagalkan total.
     const seamDiblur = !!bersihWatermark?.applied && bersihWatermark.via === 'seam-area' && !!bersihWatermark.buffer?.length
     if (!bersihWatermark || !bersihWatermark.applied || (bersihWatermark.terverifikasi !== true && !seamDiblur)) {
+      kontrolFinalisasi.batalkan('cleaning watermark gagal')
       const sebab = galatWatermark || String(bersihWatermark?.reason || 'hasil cleaning tidak terverifikasi bersih').slice(0, 200)
       if (finishingUlang) { pulihkanFinishingUlang(sebab); return }
       simpanScene(scene.id, {
@@ -1735,13 +2322,13 @@ async function prosesScene(
       const diharapkan = diharapkanDialog
       const verifikasi = janjiVerifikasiDialog
         ? await janjiVerifikasiDialog
-        : await denganBatasFinalisasi(verifikasiAudioSceneDracin(videoBuf, batch.user_id, diharapkan), 'verifikasi dialog')
+        : await denganBatasFinalisasi(() => verifikasiAudioSceneDracin(videoBuf, batch.user_id, diharapkan), 'verifikasi dialog', BUDGET_TAHAP_VERIFIKASI_DIALOG_MS)
       console.log(`[dracin] scene ${scene.idx + 1} batch ${batch.id} transkrip: "${String(verifikasi.transkrip || '').slice(0, 300)}" diharapkan: "${diharapkan.slice(0, 300)}" ok=${verifikasi.ok}`)
       // Anomali hanya ekor sesudah dialog terakhir: bisukan di
       // finishing + verifikasi transkrip ulang, selesai tanpa
       // generate ulang scene berbayar (pola terbukti Affiliate).
       if (!verifikasi.ok && verifikasi.transkrip) {
-        const bersihEkor = await denganBatasFinalisasi(bersihkanEkorSceneDracin(videoBuf, batch.user_id, diharapkan, verifikasi.transkrip), 'bersihkan ekor dialog')
+        const bersihEkor = await denganBatasFinalisasi(() => bersihkanEkorSceneDracin(videoBuf, batch.user_id, diharapkan, verifikasi.transkrip), 'bersihkan ekor dialog', BUDGET_TAHAP_BERSIH_EKOR_MS)
         if (bersihEkor.ok) {
           videoBuf = bersihEkor.buffer
           console.log(`[dracin] scene ${scene.idx + 1} batch ${batch.id}: ${bersihEkor.catatan}`)
@@ -1750,10 +2337,15 @@ async function prosesScene(
         }
       }
       if (!verifikasi.ok && upayaDialog < 1 && bolehJobOtomatisBerikutnya(upayaSafety, upayaDialog) && !batchBerhenti(batch.id)) {
-        lepaskanSlotFinalisasi()
-        refund(usageId)
+        lepaskanSlotDanBuffer()
+        kontrolFinalisasi.batalkan('retry dialog otomatis')
+        if (!refundBerhasil(refund(usageId)) && usageId) {
+          // Refund gagal: jangan potong ulang (dobel). Eskalasi jujur.
+          simpanScene(scene.id, { status: 'error', error: `[eskalasi-admin:${Date.now()}] Dialog scene belum cocok dan saldo scene ini BELUM berhasil direfund untuk pengulangan otomatis — hubungi admin.` })
+          return
+        }
         const promptKunci = `DIALOG LOCK (first rule, overrides everything): audio starts at second 0. Speak ONLY these exact Indonesian words, in order, one speaker at a time, no greeting, no added words, no repeated phrase, no gibberish tail, music ducked far below the voices: "${diharapkan}"\n\n${amankanPromptAwalDracin(input.scenes[scene.idx]?.video_prompt ?? '')}`
-        simpanScene(scene.id, { status: 'generating', usage_id: null, upstream_job_id: '', upstream_account_id: '', upaya_dialog: upayaDialog + 1, prompt_override: promptKunci, error: `Dialog scene belum cocok (${verifikasi.alasan || 'transkrip menyimpang'}) — mengulang otomatis sekali dengan kunci dialog persis…` })
+        simpanScene(scene.id, { status: 'generating', usage_id: null, upstream_job_id: '', upstream_account_id: '', video_url: '', hold_berjob_pada_ms: 0, upaya_rekonsiliasi: 0, upaya_dialog: upayaDialog + 1, prompt_override: promptKunci, error: `Dialog scene belum cocok (${verifikasi.alasan || 'transkrip menyimpang'}) — mengulang otomatis sekali dengan kunci dialog persis…` })
         await prosesScene(
           batch,
           { ...scene, usage_id: null, upstream_job_id: '', upstream_account_id: '' },
@@ -1778,7 +2370,22 @@ async function prosesScene(
     // model) — tidak ada TTS/subtitle/tempel audio.
     let akhirBuf = videoBuf
     if (input.mode !== 'dracin' && input.useFixedVoice && input.scenes[scene.idx]?.voiceover) {
-      const wav = await denganBatasFinalisasi(buatVoiceover(batch.user_id, input.scenes[scene.idx].voiceover, input.voice), 'voice-over')
+      // TTS sudah jalan paralel cleaning. Masih menunggu lane? Lepas
+      // slot finalisasi (buffer tetap direservasi untuk videoBuf)
+      // supaya scene lain bisa finalisasi, lalu ambil slot lagi untuk
+      // tempel+simpan. Deadline finalisasi tetap berjalan.
+      let wav: Buffer
+      if (janjiTts && !ttsSelesai) {
+        lepaskanSlotFinalisasi()
+        try {
+          wav = await janjiTts
+        } catch (e) {
+          throw e
+        }
+        if (!(await ambilSlotFinalisasiScene())) return
+      } else {
+        wav = await janjiTts!
+      }
       // Timing subtitle mengikuti durasi TTS ASLI (sesudah rencana
       // atempo), bukan diratakan ke seluruh durasi scene.
       const durasiSceneEfektif = input.model === 'omni_lama' ? 10 : input.duration
@@ -1796,10 +2403,10 @@ async function prosesScene(
       // flag tetap per scene, tetapi kegagalan unduh TIDAK ditelan diam.
       let music: Buffer | undefined
       if (input.musicUrl && !input.musicDiGabungan) {
-        music = await denganBatasFinalisasi(ambilBuffer(input.musicUrl, UNDUH_SCENE_TIMEOUT_MS), 'unduh musik')
+        music = await denganBatasFinalisasi(() => ambilBuffer(input.musicUrl, UNDUH_SCENE_TIMEOUT_MS, MAKS_BUFFER_MUSIK_BYTES), 'unduh musik', UNDUH_SCENE_TIMEOUT_MS)
           .catch((e: any) => { throw new Error(`Musik latar gagal diunduh (${String(e?.message || e).slice(0, 120)}) — periksa file musik lalu Retry scene ini.`) })
       }
-      akhirBuf = await denganBatasFinalisasi(tempelSuaraVideo(videoBuf, wav, { assText, music, musicVolume: input.musicVolume }), 'tempel suara')
+      akhirBuf = await denganBatasFinalisasi((signal) => tempelSuaraVideo(videoBuf, wav, { assText, music, musicVolume: input.musicVolume, signal, tenggatPadaMs: kontrolFinalisasi!.tenggatPadaMs }), 'tempel suara', BUDGET_TAHAP_TEMPEL_SUARA_MS)
     }
 
     // Simpan permanen satu percobaan terbatas 15 detik (storeMedia
@@ -1809,17 +2416,17 @@ async function prosesScene(
     // tanpa potong baru), video berwatermark tidak pernah disimpan.
     const msBersihScene = Date.now() - tMulaiBersihScene
     const tMulaiSimpanScene = Date.now()
-    const finalUrl = await denganBatasFinalisasi(simpanVideo(akhirBuf, 'animasi-batch', (cdnUrl, key) => {
+    const finalUrl = await denganBatasFinalisasi(() => simpanVideo(akhirBuf, 'animasi-batch', (cdnUrl, key) => {
       db.prepare("UPDATE animasi_batch_scene SET final_url = ? WHERE id = ? AND final_url LIKE '%' || ?")
         .run(cdnUrl, scene.id, key)
-    }), 'simpan hasil')
+    }), 'simpan hasil', BUDGET_TAHAP_SIMPAN_MS)
     console.log(`[animasi-worker] timing finalisasi scene ${scene.idx + 1} batch ${batch.id} mode=${input.mode}: bersihFinishing=${msBersihScene}ms simpan=${Date.now() - tMulaiSimpanScene}ms total=${Date.now() - tMulaiFinalisasiScene}ms`)
     // Watermark sudah gerbang keras di atas; peringatan tersisa hanya
     // dialog yang benar-benar anomali sesudah retry.
     const peringatan = seamDiblur
       ? `${peringatanWatermarkBelumBersih(String(bersihWatermark.reason || 'pojok diblur lebar').slice(0, 160))} Scene ini memakai jalur blur pojok (seperti menu Watermark Remover) — watermark tertutup blur, bukan terverifikasi bersih exact.${peringatanDialog ? ` ${peringatanDialog}` : ''}`
       : peringatanDialog
-    simpanScene(scene.id, { status: 'done', video_url: hasilUrl || scene.video_url || '', final_url: finalUrl, watermark_bersih: seamDiblur ? 0 : 1, watermark_skor_pada: seamDiblur ? '' : new Date().toISOString(), finishing_ulang: 0, error: peringatan, prompt_override: '' })
+    simpanScene(scene.id, { status: 'done', video_url: hasilUrl || scene.video_url || '', final_url: finalUrl, watermark_bersih: seamDiblur ? 0 : 1, watermark_skor_pada: seamDiblur ? '' : new Date().toISOString(), finishing_ulang: 0, hold_berjob_pada_ms: 0, upaya_rekonsiliasi: 0, error: peringatan, prompt_override: '' })
   } catch (e: any) {
     const pesanMentah = String(e?.message || e || 'Gagal membuat video')
     if (finishingUlang) {
@@ -1828,7 +2435,10 @@ async function prosesScene(
     }
     // Refund hanya bila job belum pernah dibuat (kalau sudah, keputusan refund
     // dibuat di cabang poll di atas supaya tidak menggandakan).
-    if (!sudahPunyaJob) refund(usageId)
+    // Hasil diperiksa: retry safety hanya boleh potong ulang bila
+    // refund percobaan gagal terbukti (atau admin tanpa usage).
+    const statusRefundCatch: StatusRefundScene = !sudahPunyaJob ? refund(usageId) : 'tanpa-usage'
+    const bolehPotongUlang = refundBerhasil(statusRefundCatch) || statusRefundCatch === 'tanpa-usage'
     // Drama Cina ditolak safety filter: coba ulang OTOMATIS sampai
     // MAKS_RETRY_SAFETY_DRACIN× dengan pelembutan progresif level 1–5
     // (live 2026-12-24: 2× belum cukup, penolakan sebagian stokastik),
@@ -1838,11 +2448,12 @@ async function prosesScene(
     // pernah masuk jalur ini. Selama retry, status scene tetap
     // 'generating' dengan catatan retry (bukan error final) supaya UI
     // menampilkan scene sedang dicoba ulang otomatis.
-    if (!hasilSudahJadi && input.mode === 'dracin' && ditolakSafetyFilterDracin(pesanMentah) && upayaSafety < MAKS_RETRY_SAFETY_DRACIN && bolehJobOtomatisBerikutnya(upayaSafety, upayaDialog) && !batchBerhenti(batch.id)) {
-      lepaskanSlotFinalisasi()
+    if (!hasilSudahJadi && bolehPotongUlang && input.mode === 'dracin' && ditolakSafetyFilterDracin(pesanMentah) && upayaSafety < MAKS_RETRY_SAFETY_DRACIN && bolehJobOtomatisBerikutnya(upayaSafety, upayaDialog) && !batchBerhenti(batch.id)) {
+      lepaskanSlotDanBuffer()
+      kontrolFinalisasi?.batalkan('retry safety otomatis')
       const promptAsli = promptOverrideTersimpan ?? amankanPromptAwalDracin(input.scenes[scene.idx]?.video_prompt ?? '')
       const promptLembut = lembutkanPromptSafetyDracin(promptAsli, (upayaSafety + 1) as 1 | 2 | 3 | 4 | 5)
-      simpanScene(scene.id, { status: 'generating', usage_id: null, upstream_job_id: '', upstream_account_id: '', upaya_safety: upayaSafety + 1, upaya_dialog: upayaDialog, prompt_override: promptLembut, error: catatanRetrySafetyDracin(upayaSafety + 1) })
+      simpanScene(scene.id, { status: 'generating', usage_id: null, upstream_job_id: '', upstream_account_id: '', video_url: '', hold_berjob_pada_ms: 0, upaya_rekonsiliasi: 0, upaya_safety: upayaSafety + 1, upaya_dialog: upayaDialog, prompt_override: promptLembut, error: catatanRetrySafetyDracin(upayaSafety + 1) })
       await prosesScene(
         batch,
         { ...scene, usage_id: null, upstream_job_id: '', upstream_account_id: '' },
@@ -1854,7 +2465,9 @@ async function prosesScene(
       )
       return
     }
-    const pesan = hasilSudahJadi
+    const pesan = !bolehPotongUlang && !hasilSudahJadi
+      ? `[eskalasi-admin:${Date.now()}] ${pesanMentah.slice(0, 300)} — saldo scene ini BELUM berhasil direfund otomatis, hubungi admin untuk pengembalian saldo.`
+      : hasilSudahJadi
       // Render sudah sukses+berbayar; yang gagal hanya pengambilan/
       // penyimpanan hasil. Jangan klaim saldo direfund (tidak) dan
       // jangan arahkan submit baru: Retry merekonsiliasi job yang sama.
@@ -1864,26 +2477,85 @@ async function prosesScene(
         : pesanMentah.slice(0, 400)
     simpanScene(scene.id, { status: 'error', error: pesan })
   } finally {
-    lepaskanSlotFinalisasi()
+    kontrolFinalisasi?.selesai()
+    lepaskanSlotDanBuffer()
   }
 }
 
 
 /**
- * Gabung scene Animasi + musik latar SEKALI di hasil gabungan (kontinu
- * antar-scene, fade + ducking di ffmpegServer). Kegagalan unduh musik
- * dilaporkan sebagai error gabungan yang bisa di-retry — bukan ditelan
- * diam sampai user mengira musik terpasang.
+ * Gabung scene + simpan hasil dalam SATU antrean merge global
+ * (MAKS_MERGE_GLOBAL=1) untuk merge otomatis worker dan merge manual:
+ * dulu merge manual jalan 5 bersamaan dan merge otomatis tanpa batas,
+ * masing-masing memuat semua buffer scene Promise.all ke memori.
+ * Sekarang scene diunduh SEKUENSIAL ke file disk (cap 64MB/scene),
+ * ffmpeg membaca file, output dibaca sekali (cap 256MB) di bawah
+ * reservasi buffer global, deadline merge total DEADLINE_MERGE_MS
+ * dengan AbortSignal yang membunuh ffmpeg. Musik latar dipasang
+ * SEKALI di gabungan; kegagalan unduh musik dilaporkan jujur.
  */
-async function gabungAnimasiDenganMusik(buffers: Buffer[], input: AnimasiInput): Promise<Buffer> {
-  if (!input.musicUrl || !input.musicDiGabungan) return gabungVideo(buffers)
-  let music: Buffer
+async function gabungkanSceneDanSimpan(
+  scenes: SceneRow[],
+  input: AnimasiInput,
+  batchId: number,
+): Promise<string> {
+  const lepasMerge = await ambilSlotSambilCekBatal(
+    (opsi) => semaphoreMergeGlobal.ambil(opsi),
+    { maksMs: 15 * 60_000, label: 'antre merge global' },
+  )
+  let lepasBuffer: (() => void) | null = null
+  const kontrol = buatKontrolFinalisasiScene(DEADLINE_MERGE_MS)
+  const fsp = await import('node:fs/promises')
+  const os = await import('node:os')
+  const pathMod = await import('node:path')
+  const dir = await fsp.mkdtemp(pathMod.join(os.tmpdir(), 'arkx-animasi-merge-worker-'))
   try {
-    music = await ambilBuffer(input.musicUrl, 60_000)
-  } catch (e: any) {
-    throw new Error(`Musik latar gagal diunduh untuk hasil gabungan (${String(e?.message || e).slice(0, 140)}) — scene tetap selesai, periksa file musik lalu tekan Gabungkan lagi.`)
+    lepasBuffer = await ambilSlotSambilCekBatal(
+      (opsi) => semaphoreBufferGlobal.ambil(RESERVASI_BUFFER_MERGE_BYTES, opsi),
+      { maksMs: MAKS_ANTRE_SLOT_FINALISASI_MS, label: 'antre buffer merge' },
+    )
+    const inputPaths: string[] = []
+    for (let i = 0; i < scenes.length; i++) {
+      const sisa = kontrol.sisaMs()
+      if (sisa <= 0) throw new Error(`Merge melewati batas ${Math.round(DEADLINE_MERGE_MS / 1000)} detik saat mengunduh scene`)
+      const buf = await ambilBufferInternal(scenes[i].final_url, Math.min(180_000, sisa), MAKS_BUFFER_VIDEO_BYTES)
+      const fileScene = pathMod.join(dir, `scene_${i}.mp4`)
+      await fsp.writeFile(fileScene, buf)
+      inputPaths.push(fileScene)
+    }
+    const outPath = pathMod.join(dir, 'merged.mp4')
+    const opsiFfmpeg = { signal: kontrol.signal, tenggatPadaMs: kontrol.tenggatPadaMs, timeoutMs: DEADLINE_MERGE_MS }
+    if (input.mode === 'dracin') {
+      // Dracin selalu finishing re-encode 1080 (satu scene pun).
+      await gabungVideoDracinDariFile(inputPaths, outPath, input.aspectRatio, opsiFfmpeg)
+    } else if (input.musicUrl && input.musicDiGabungan) {
+      let musicPath = ''
+      try {
+        const music = await ambilBuffer(input.musicUrl, Math.min(60_000, Math.max(1, kontrol.sisaMs())), MAKS_BUFFER_MUSIK_BYTES)
+        musicPath = pathMod.join(dir, 'music')
+        await fsp.writeFile(musicPath, music)
+      } catch (e: any) {
+        throw new Error(`Musik latar gagal diunduh untuk hasil gabungan (${String(e?.message || e).slice(0, 140)}) — scene tetap selesai, periksa file musik lalu tekan Gabungkan lagi.`)
+      }
+      await gabungVideoDariFile(inputPaths, outPath, { musicPath, musicVolume: input.musicVolume, ...opsiFfmpeg })
+    } else {
+      await gabungVideoDariFile(inputPaths, outPath, opsiFfmpeg)
+    }
+    const stat = await fsp.stat(outPath)
+    if (stat.size > MAKS_BUFFER_GABUNGAN_BYTES) {
+      throw new Error(`Hasil gabungan ${Math.round(stat.size / 1024 / 1024)}MB melewati batas buffer ${Math.round(MAKS_BUFFER_GABUNGAN_BYTES / 1024 / 1024)}MB`)
+    }
+    const gabung = await fsp.readFile(outPath)
+    return await cobaUlang(3, () => simpanVideo(gabung, 'animasi-batch-merged', (cdnUrl, key) => {
+      db.prepare("UPDATE animasi_batch SET merged_url = ? WHERE id = ? AND merged_url LIKE '%' || ?")
+        .run(cdnUrl, batchId, key)
+    }), (n) => 1_000 * 2 ** n)
+  } finally {
+    kontrol.selesai()
+    lepasBuffer?.()
+    lepasMerge()
+    await fsp.rm(dir, { recursive: true, force: true }).catch(() => {})
   }
-  return gabungVideo(buffers, { music, musicVolume: input.musicVolume })
 }
 
 /** Proses satu batch sampai selesai (semua scene + gabung). */
@@ -1915,45 +2587,66 @@ async function prosesBatch(batch: BatchRow): Promise<void> {
   const konkurensi = konkurensiPekerjaScene(nexabotSessionParallelism() || 1, input.scenes.length || 1)
   const jalankanScene = async (scene: SceneRow): Promise<'selesai' | 'milik-lain'> => {
     if (batchBerhenti(batch.id)) return 'selesai'
-    // Klaim sungguhan sebelum proses: scene antre hanya dimenangkan satu
-    // pemroses (lease token + heartbeat).
-    if (scene.status === 'queued' && !klaimSceneUntukProses(scene.id)) return 'milik-lain'
-    if (scene.status === 'generating') {
-      // Scene generating hanya diambil alih bila lease-nya BASI (pemilik
-      // mati/restart). Lease segar = run lain sedang memprosesnya
-      // (tunggu lane/submit/poll, belum ada job/usage tercatat) — dulu
-      // scene seperti ini divonis "tidak bisa dilacak setelah restart"
-      // padahal tidak ada restart (live 2026-12-27 scene 1-4+6).
-      if (!ambilAlihSceneGenerating(scene)) return 'milik-lain'
-      if (!scene.upstream_job_id && (scene.usage_id || bacaPenandaScene(scene.error))) {
-        // Sudah terpotong/berintent submit tetapi job tidak tercatat
-        // dan pemilik lama benar-benar mati: ambigu (job mungkin
-        // terbentuk tanpa id), jangan submit ulang diam-diam. Tahan
-        // saldo + penanda bertenggat; penyapu merefund + membuka
-        // kunci sesudah 30 menit. Admin berintent sama perlakuannya.
-        const penandaLama = bacaPenandaScene(scene.error)
-        simpanScene(scene.id, {
-          status: 'error',
-          error: pesanAmbiguScene(
-            penandaLama?.padaMs ?? (Date.now() - umurLeaseSceneMs(scene.updated_at)),
-            'proses terputus sesudah submit dimulai (restart)',
-            !!scene.usage_id,
-          ),
-        })
-        return 'selesai'
-      }
-      // Tanpa job DAN tanpa usage (atau berjob untuk resume poll, atau
-      // state retry safety/dialog tersimpan): lanjutkan otomatis dari
-      // sini — retry manual bukan syarat normal.
+    // Lease segar milik run lain: jangan pegang slot pekerja global.
+    if (scene.status === 'generating' && umurLeaseSceneMs(scene.updated_at) < LEASE_SCENE_BASI_MS) {
+      return 'milik-lain'
     }
-    const detak = setInterval(() => { try { detakLeaseScene(scene.id) } catch { /* abaikan */ } }, 20_000)
-    detak.unref?.()
+    // Cap pekerja scene GLOBAL antar-batch: scene tetap queued di DB
+    // selama menunggu slot (klaim sesudah slot didapat).
+    let lepasPekerja: (() => void) | null = null
     try {
-      await prosesScene(batch, scene, input, admin)
-    } finally {
-      clearInterval(detak)
+      lepasPekerja = await ambilSlotSambilCekBatal(
+        (opsi) => semaphorePekerjaSceneGlobal.ambil(opsi),
+        { dibatalkan: () => batchBerhenti(batch.id), label: 'antre pekerja scene global' },
+      )
+    } catch {
+      return 'selesai' // batch dihentikan selama antre slot pekerja
     }
-    return 'selesai'
+    try {
+      if (batchBerhenti(batch.id)) return 'selesai'
+      // Klaim sungguhan sebelum proses: scene antre hanya dimenangkan satu
+      // pemroses (lease token + heartbeat).
+      if (scene.status === 'queued' && !klaimSceneUntukProses(scene.id)) return 'milik-lain'
+      if (scene.status === 'generating') {
+        // Scene generating hanya diambil alih bila lease-nya BASI (pemilik
+        // mati/restart). Lease segar = run lain sedang memprosesnya
+        // (tunggu lane/submit/poll, belum ada job/usage tercatat) — dulu
+        // scene seperti ini divonis "tidak bisa dilacak setelah restart"
+        // padahal tidak ada restart (live 2026-12-27 scene 1-4+6).
+        if (!ambilAlihSceneGenerating(scene)) return 'milik-lain'
+        if (!scene.upstream_job_id && !scene.video_url && (scene.usage_id || bacaPenandaScene(scene.error))) {
+          // Sudah terpotong/berintent submit tetapi job tidak tercatat
+          // dan pemilik lama benar-benar mati: ambigu (job mungkin
+          // terbentuk tanpa id), jangan submit ulang diam-diam. Tahan
+          // saldo + penanda bertenggat; penyapu merefund + membuka
+          // kunci sesudah 30 menit. Admin berintent sama perlakuannya.
+          // Hasil sinkron ber-video_url BUKAN ambigu: lanjut unduh URL.
+          const penandaLama = bacaPenandaScene(scene.error)
+          simpanScene(scene.id, {
+            status: 'error',
+            error: pesanAmbiguScene(
+              penandaLama?.padaMs ?? (Date.now() - umurLeaseSceneMs(scene.updated_at)),
+              'proses terputus sesudah submit dimulai (restart)',
+              !!scene.usage_id,
+            ),
+          })
+          return 'selesai'
+        }
+        // Tanpa job DAN tanpa usage (atau berjob untuk resume poll, atau
+        // state retry safety/dialog tersimpan): lanjutkan otomatis dari
+        // sini — retry manual bukan syarat normal.
+      }
+      const detak = setInterval(() => { try { detakLeaseScene(scene.id) } catch { /* abaikan */ } }, 20_000)
+      detak.unref?.()
+      try {
+        await prosesScene(batch, scene, input, admin)
+      } finally {
+        clearInterval(detak)
+      }
+      return 'selesai'
+    } finally {
+      lepasPekerja?.()
+    }
   }
 
   // Pindai ulang antrean + finalisasi atomik: scene gagal yang
@@ -2018,17 +2711,8 @@ async function prosesBatch(batch: BatchRow): Promise<void> {
     // cobaFinalisasiBatch yang membaca ulang keadaan terbaru.
     let mergedUrl: string
     try {
-      // Unduh scene paralel berbatas 15 detik: serial 60 detik/scene
-      // membuat merge episode jadi tahap paling lambat sesudah render.
-      const buffers = await Promise.all(semua.map((x) => ambilBufferInternal(x.final_url, 180_000)))
-      // Dracin selalu finishing re-encode 1080 (satu scene pun); animasi lama tetap gabungVideo.
-      const gabung = input.mode === 'dracin'
-        ? await gabungVideoDracin(buffers, input.aspectRatio)
-        : await gabungAnimasiDenganMusik(buffers, input)
-      mergedUrl = await cobaUlang(3, () => simpanVideo(gabung, 'animasi-batch-merged', (cdnUrl, key) => {
-        db.prepare("UPDATE animasi_batch SET merged_url = ? WHERE id = ? AND merged_url LIKE '%' || ?")
-          .run(cdnUrl, batch.id, key)
-      }), (n) => 1_000 * 2 ** n)
+      // Satu antrean merge global dari disk (gabungkanSceneDanSimpan).
+      mergedUrl = await gabungkanSceneDanSimpan(semua, input, batch.id)
     } catch (e: any) {
       const hasil = cobaFinalisasiBatch(batch.id, {
         status: 'failed',
@@ -2076,18 +2760,25 @@ export function antrekanMergeBatch(batchId: number): { ok: true; merge_status: s
   return { ok: true, merge_status: 'queued' }
 }
 
+let mergeAntreanBerjalan = false
+
 async function prosesMergeAntrean(): Promise<void> {
-  // Restart di tengah merge: running basi (>20 menit) diantrekan lagi.
-  db.prepare("UPDATE animasi_batch SET merge_status = 'queued' WHERE merge_status = 'running' AND updated_at < datetime('now', '-20 minutes')").run()
-  const antre = db.prepare("SELECT id FROM animasi_batch WHERE merge_status = 'queued' ORDER BY id LIMIT 5").all() as { id: number }[]
-  for (const { id } of antre) {
-    if (mergeAktif.has(id)) continue
-    const klaim = db.prepare("UPDATE animasi_batch SET merge_status = 'running', updated_at = CURRENT_TIMESTAMP WHERE id = ? AND merge_status = 'queued'").run(id)
-    if (klaim.changes !== 1) continue
-    mergeAktif.add(id)
-    const mulai = Date.now()
-    gabungBatchSelesai(id)
-      .then((mergedUrl) => {
+  if (mergeAntreanBerjalan) return
+  mergeAntreanBerjalan = true
+  try {
+    // Restart di tengah merge: running basi (>20 menit) diantrekan lagi.
+    db.prepare("UPDATE animasi_batch SET merge_status = 'queued' WHERE merge_status = 'running' AND updated_at < datetime('now', '-20 minutes')").run()
+    // Satu antrean merge berbatas: diproses SEKUENSIAL (dulu 5
+    // bersamaan), antrean berikutnya diambil tick berikut.
+    const antre = db.prepare("SELECT id FROM animasi_batch WHERE merge_status = 'queued' ORDER BY id LIMIT 5").all() as { id: number }[]
+    for (const { id } of antre) {
+      if (mergeAktif.has(id)) continue
+      const klaim = db.prepare("UPDATE animasi_batch SET merge_status = 'running', updated_at = CURRENT_TIMESTAMP WHERE id = ? AND merge_status = 'queued'").run(id)
+      if (klaim.changes !== 1) continue
+      mergeAktif.add(id)
+      const mulai = Date.now()
+      try {
+        const mergedUrl = await gabungBatchSelesai(id)
         const scenes = db.prepare('SELECT status FROM animasi_batch_scene WHERE batch_id = ?').all(id) as { status: string }[]
         const semuaDone = scenes.length > 0 && scenes.every((x) => x.status === 'done')
         db.prepare(`UPDATE animasi_batch SET merge_status = 'done', merge_error = '', merged_url = ?,
@@ -2095,22 +2786,51 @@ async function prosesMergeAntrean(): Promise<void> {
           error = CASE WHEN ? THEN '' ELSE error END, updated_at = CURRENT_TIMESTAMP WHERE id = ?`)
           .run(mergedUrl, semuaDone ? 1 : 0, semuaDone ? 1 : 0, id)
         console.log(`[animasi-worker] merge background batch ${id} selesai ${Math.round((Date.now() - mulai) / 1000)} dtk`)
-      })
-      .catch((e: any) => {
+      } catch (e: any) {
         const pesan = String(e?.message || e).slice(0, 300)
         db.prepare("UPDATE animasi_batch SET merge_status = 'failed', merge_error = ?, error = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?")
           .run(pesan, `Scene berhasil tetapi gagal digabung: ${pesan}`, id)
         console.error(`[animasi-worker] merge background batch ${id} gagal:`, pesan)
-      })
-      .finally(() => mergeAktif.delete(id))
+      } finally {
+        mergeAktif.delete(id)
+      }
+    }
+  } finally {
+    mergeAntreanBerjalan = false
   }
+}
+
+/**
+ * Pilih batch yang boleh mulai di tick ini: maks MAKS_BATCH_BERJALAN_
+ * GLOBAL run bersamaan; batch stopping selalu boleh masuk (finalisasi
+ * stop tidak boleh tertahan cap), batch aktif tidak dipilih lagi.
+ * Batch yang tidak terpilih tetap queued di DB untuk tick berikut.
+ */
+export function pilihBatchUntukTick(
+  batches: BatchRow[],
+  aktifIds: ReadonlySet<number>,
+  maksBerjalan: number = MAKS_BATCH_BERJALAN_GLOBAL,
+): BatchRow[] {
+  const terpilih: BatchRow[] = []
+  let berjalan = aktifIds.size
+  for (const batch of batches) {
+    if (aktifIds.has(batch.id)) continue
+    if (batch.status === 'stopping') {
+      terpilih.push(batch)
+      berjalan += 1
+      continue
+    }
+    if (berjalan >= maksBerjalan) continue
+    terpilih.push(batch)
+    berjalan += 1
+  }
+  return terpilih
 }
 
 function jalankanTick(): void {
   sapuUsageYatimBerkala()
   void prosesMergeAntrean().catch((e) => console.error('[animasi-worker] antre merge gagal:', e?.message || e))
-  for (const batch of batchPerluDiproses()) {
-    if (runsAktif.has(batch.id)) continue
+  for (const batch of pilihBatchUntukTick(batchPerluDiproses(), runsAktif)) {
     runsAktif.add(batch.id)
     prosesBatch(batch)
       .catch((e) => {
@@ -2142,18 +2862,12 @@ export async function gabungBatchSelesai(batchId: number): Promise<string> {
   const semua = db.prepare('SELECT * FROM animasi_batch_scene WHERE batch_id = ? ORDER BY idx').all(batchId) as SceneRow[]
   const selesai = semua.filter((x) => sceneLayakGabung(x))
   if (selesai.length < 2) throw new Error('Minimal 2 scene selesai untuk digabung')
-  const buffers = await Promise.all(selesai.map((x) => ambilBufferInternal(x.final_url, 180_000)))
-  // Mode/aspek dari input batch tersimpan: dracin memakai finishing 1080
-  // yang sama dengan merge otomatis worker; animasi lama tetap gabungVideo.
+  // Mode/aspek dari input batch tersimpan: dracin memakai finishing
+  // 1080 yang sama dengan merge otomatis worker. Satu antrean merge
+  // global dari disk untuk keduanya (gabungkanSceneDanSimpan).
   const batchRow = db.prepare('SELECT input_json FROM animasi_batch WHERE id = ?').get(batchId) as { input_json: string } | undefined
   const input = bacaInput({ input_json: batchRow?.input_json ?? '{}' } as BatchRow)
-  const gabung = input.mode === 'dracin'
-    ? await gabungVideoDracin(buffers, input.aspectRatio)
-    : await gabungAnimasiDenganMusik(buffers, input)
-  const mergedUrl = await simpanVideo(gabung, 'animasi-batch-merged', (cdnUrl, key) => {
-    db.prepare("UPDATE animasi_batch SET merged_url = ? WHERE id = ? AND merged_url LIKE '%' || ?")
-      .run(cdnUrl, batchId, key)
-  })
+  const mergedUrl = await gabungkanSceneDanSimpan(selesai, input, batchId)
   // Retry yang masuk selama merge mengantrekan scene lagi: merged_url
   // hasil gabungan sebagian ini basi dan tidak boleh menimpa batch yang
   // sedang jalan lagi. Worker menggabung ulang sesudah scene itu jadi.

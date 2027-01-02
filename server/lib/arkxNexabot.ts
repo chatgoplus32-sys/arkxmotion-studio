@@ -693,14 +693,35 @@ function voiceIdOf(v: any): string {
   return ''
 }
 
-function parseSubmitSuccess(
+export function parseSubmitSuccess(
   kind: NexabotUpstreamKind,
   data: any,
   candidate: Candidate,
 ): NexabotSubmitResult | null {
   if (kind === 'job' || kind === 'gpt_image') {
     const jobId = data?.job_id ?? data?.id ?? data?.task_id ?? data?.job?.id
-    if (!jobId) return null
+    if (!jobId) {
+      // Respons sinkron tanpa job_id tetapi membawa URL hasil (bentuk nyata
+      // Natural TTS di jalur browser VoiceOver: downloadUrl tanpa jobId —
+      // src/lib/nexabot.ts submitNexabotNaturalTtsResult). Itu hasil yang
+      // sudah jadi, bukan submit ambigu: terima sebagai completed supaya
+      // pemanggil (nexabotNaturalTts) langsung mengunduh URL-nya. 2xx tanpa
+      // job_id DAN tanpa URL hasil tetap ambigu (return null di bawah) —
+      // penerimaan job-nya memang tidak terbukti.
+      const urlSinkron = String(
+        data?.download_url || data?.result_url || data?.downloadUrl || data?.resultUrl ||
+        data?.job?.download_url || data?.job?.result_url || data?.job?.downloadUrl || data?.job?.resultUrl ||
+        data?.result?.download_url || data?.result?.result_url || data?.result?.downloadUrl || data?.result?.resultUrl ||
+        '',
+      ).trim()
+      if (/^https?:\/\//i.test(urlSinkron)) {
+        return {
+          ok: true, upstreamTaskId: '', accountId: candidate.account.id, upstreamKind: kind,
+          completed: true, resultUrl: urlSinkron,
+        }
+      }
+      return null
+    }
     const est = Number(data?.est_seconds ?? data?.job?.est_seconds)
     markNexabotJobRunning(candidate.laneKey, String(jobId), {
       estSeconds: Number.isFinite(est) && est > 0 ? est : null,

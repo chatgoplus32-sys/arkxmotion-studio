@@ -49,26 +49,27 @@ test('jalur scene: satu lintasan cleaning, semua tahap finalisasi berbatas, gerb
   const src = fs.readFileSync(new URL('../server/lib/animasiWorker.ts', import.meta.url), 'utf8')
   // Cleaning tidak lagi diulang penuh 2x.
   assert.doesNotMatch(src, /upayaBersih < 2/)
-  assert.match(src, /denganBatasFinalisasi\(\s*cleanVideoWatermark\(videoBuf, \{ bergerak: true, geminiKhusus: true \}\)/)
+  assert.match(src, /denganBatasFinalisasi\(\s*\(signal\) => cleanVideoWatermark\(videoBuf, \{ bergerak: true, geminiKhusus: true, signal \}\)/)
   // Unduh hasil lewat budget unduh sendiri, bukan deadline cleaning;
   // file final lama timeout percobaan unduh, musik tetap 15 detik.
   assert.match(src, /videoBuf = await unduhHasilScene\(\{/)
   assert.match(src, /ambilBufferInternal\(finalLama, UNDUH_HASIL_SCENE_PERCOBAAN_TIMEOUT_MS\)/)
-  assert.match(src, /ambilBuffer\(input\.musicUrl, UNDUH_SCENE_TIMEOUT_MS\)/)
-  // Clock finalisasi mulai sesudah unduh selesai.
+  assert.match(src, /ambilBuffer\(input\.musicUrl, UNDUH_SCENE_TIMEOUT_MS, MAKS_BUFFER_MUSIK_BYTES\)/)
+  // Slot finalisasi diambil SEBELUM unduh; clock deadline mulai saat
+  // slot didapat dan mencakup unduh+cleaning+TTS+tempel+simpan.
   assert.ok(
-    src.indexOf('videoBuf = await unduhHasilScene') < src.indexOf('const tMulaiFinalisasiScene = Date.now()'),
-    'clock finalisasi harus mulai sesudah unduh hasil',
+    src.indexOf('if (!(await ambilSlotFinalisasiScene())) return') < src.indexOf('videoBuf = await unduhHasilScene'),
+    'slot finalisasi harus diambil sebelum unduh hasil',
   )
   // Simpan scene satu percobaan berbatas, bukan 3x storeMedia 120 detik.
   assert.doesNotMatch(src, /cobaUlang\(3, \(\) => simpanVideo\(akhirBuf/)
   assert.match(src, /timeoutMs: SIMPAN_SCENE_TIMEOUT_MS/)
   // Tahap Dracin (verifikasi dialog + ekor) dan Animasi (voice-over +
   // tempel suara) ikut deadline yang sama.
-  assert.match(src, /denganBatasFinalisasi\(verifikasiAudioSceneDracin/)
-  assert.match(src, /denganBatasFinalisasi\(bersihkanEkorSceneDracin/)
+  assert.match(src, /denganBatasFinalisasi\(\(\) => verifikasiAudioSceneDracin/)
+  assert.match(src, /denganBatasFinalisasi\(\(\) => bersihkanEkorSceneDracin/)
   assert.match(src, /denganBatasFinalisasi\(buatVoiceover/)
-  assert.match(src, /denganBatasFinalisasi\(tempelSuaraVideo/)
+  assert.match(src, /denganBatasFinalisasi\(\(signal\) => tempelSuaraVideo/)
   // Gerbang keras watermark + retry finishing tanpa potong baru tetap.
   assert.match(src, /video berwatermark tidak disimpan untuk diunduh\. Saldo belum direfund — tekan Retry untuk mengulang finishing job yang sama tanpa potong saldo baru/)
   assert.match(src, /timing finalisasi scene/)

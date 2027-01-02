@@ -82,7 +82,7 @@ import {
 import { bulkConcurrencyEfektifSession } from './nexabotQueueSettings.js'
 import { bulkCookieEligible } from './nexabotAccounts.js'
 import { potongSaldoNexabotServer } from '../routes/nexabotWallet.js'
-import { autoRefundUsage } from './autoRefund.js'
+import { autoRefundUsage, type AutoRefundHasil } from './autoRefund.js'
 import { storeMedia, DISK_FILE_BASE } from './mediaStorage.js'
 import { cleanVideoWatermark, watermarkExactTerverifikasi, type CleanVideoResult } from './watermarkCleaner.js'
 import { jaminNarasiAffiliate, maksKataNarasiAffiliateServer, targetKataNarasiAffiliateServer, type HasilNarasiAffiliate } from './affiliateNarasi.js'
@@ -804,7 +804,9 @@ export async function ambilMediaReferensi(
 export interface BulkDeps {
   /** Potong wallet; kembalikan usageId untuk refund bila generate gagal. */
   potongSaldo: (userId: number, model: string) => { ok: true; usageId: number } | { ok: false; error: string }
-  refund: (usageId: number | null | undefined) => void
+  /** Hasil refund jujur (autoRefundUsage); pesan yang mengklaim "saldo
+   *  direfund" wajib memeriksanya. void hanya untuk stub test lama. */
+  refund: (usageId: number | null | undefined) => AutoRefundHasil | void
   submit: (payload: Record<string, unknown>) => Promise<NexabotSubmitResult>
   pollStatus: (taskId: string, accountId: string) => Promise<NexabotStatusResult>
   /** Unduh hasil video upstream (streaming); null bila upstream menolak. */
@@ -853,7 +855,7 @@ export function buatDepsDefault(): BulkDeps {
       if (hasil.ok === false) return { ok: false, error: hasil.error }
       return { ok: true, usageId: hasil.hasil.usageId }
     },
-    refund: (usageId) => { autoRefundUsage('nexabot_usage', 'nexabot_balance', usageId) },
+    refund: (usageId) => autoRefundUsage('nexabot_usage', 'nexabot_balance', usageId),
     // Session-cookie only: submit/poll/unduh semuanya lewat cookie sesi akun
     // ARKX Nxbot di pool server. Tidak ada fallback API key pay-as-you-go.
     submit: (payload) => submitNexabotOmniSession(payload),
@@ -928,6 +930,17 @@ function gagalkanVarian(variantId: number, userId: number, error: string): void 
     `UPDATE affiliate_auto_variant SET status = 'failed', error = ?, updated_at = CURRENT_TIMESTAMP
      WHERE id = ? AND user_id = ?`,
   ).run(error.slice(0, 500), variantId, userId)
+}
+
+/** Akhiran pesan refund yang jujur dari hasil autoRefundUsage: klaim
+ *  "saldo direfund" hanya bila refund benar terjadi / sudah terjadi;
+ *  usage tidak ditemukan disebut apa adanya, bukan diklaim berhasil.
+ *  Tanpa usageId (admin/gratis) tidak ada saldo yang perlu disebut. */
+function catatanRefundBulk(hasil: AutoRefundHasil | void, usageId: number | null | undefined): string {
+  if (!usageId) return ''
+  if (!hasil) return ''
+  if (hasil.status === 'refunded' || hasil.status === 'already_refunded') return ' Saldo direfund.'
+  return ' Saldo belum bisa direfund otomatis — hubungi admin.'
 }
 
 function notifGenerateSelesai(userId: number, variantId: number, usageId: number | null | undefined): void {
@@ -1580,15 +1593,15 @@ async function prosesSatuVarianBulkDalam(
       const tunggu = hasilSubmit.tunggu
       if (tunggu === 'berhenti') {
         pulihkanStatistik()
-        deps.refund(usageId)
-        gagalkanVarian(variant.id, userId, 'Antrean dihentikan — generate varian ini dibatalkan dan saldo direfund.')
-        tambahLogBulkRun(runId, `Dihentikan: ${label} — saldo direfund`)
+        const catatan = catatanRefundBulk(deps.refund(usageId), usageId)
+        gagalkanVarian(variant.id, userId, `Antrean dihentikan — generate varian ini dibatalkan.${catatan}`)
+        tambahLogBulkRun(runId, `Dihentikan: ${label}${catatan}`)
         throw new BulkBerhentiError('Antrean dihentikan')
       }
       if (tunggu === 'tenggat') {
         pulihkanStatistik()
-        deps.refund(usageId)
-        gagalkanVarian(variant.id, userId, 'Semua jalur ARKX Nxbot sibuk lebih dari 10 menit — saldo direfund, coba lagi nanti.')
+        const catatan = catatanRefundBulk(deps.refund(usageId), usageId)
+        gagalkanVarian(variant.id, userId, `Semua jalur ARKX Nxbot sibuk lebih dari 10 menit — coba lagi nanti.${catatan}`)
         tambahLogBulkRun(runId, `Gagal: ${label} — semua jalur ARKX Nxbot sibuk lebih dari 10 menit`)
         return 'gagal'
       }
@@ -1620,10 +1633,10 @@ async function prosesSatuVarianBulkDalam(
   let sebabPollTerakhir = ''
   while (true) {
     if (runHarusBerhenti(runId)) {
-      deps.refund(usageId)
+      const catatan = catatanRefundBulk(deps.refund(usageId), usageId)
       bersihkanStateFinishing(variant.id, userId)
-      gagalkanVarian(variant.id, userId, 'Antrean dihentikan — generate varian ini dibatalkan dan saldo direfund.')
-      tambahLogBulkRun(runId, `Dihentikan: ${label} — saldo direfund`)
+      gagalkanVarian(variant.id, userId, `Antrean dihentikan — generate varian ini dibatalkan.${catatan}`)
+      tambahLogBulkRun(runId, `Dihentikan: ${label}${catatan}`)
       throw new BulkBerhentiError('Antrean dihentikan')
     }
     let status: NexabotStatusResult
@@ -1790,14 +1803,14 @@ async function prosesSatuVarianBulkDalam(
           // ulang dan saldonya direfund di bawah — jangan tahan sebagai
           // retry finishing (audio job ini sudah divonis anomali).
           if (anomaliFinal) {
-            const pesan = `Audio masih anomali sesudah ${jumlahUlangAnomali}x generate ulang (${hasilNarasi?.reason || 'cek suara videonya'}) dan watermark belum terverifikasi bersih (${String(e?.message || e).slice(0, 160)}) — video berwatermark tidak disimpan, perlu generate ulang manual. Saldo direfund.`
+            const catatan = catatanRefundBulk(deps.refund(usageId), usageId)
+            const pesan = `Audio masih anomali sesudah ${jumlahUlangAnomali}x generate ulang (${hasilNarasi?.reason || 'cek suara videonya'}) dan watermark belum terverifikasi bersih (${String(e?.message || e).slice(0, 160)}) — video berwatermark tidak disimpan, perlu generate ulang manual.${catatan}`
             db.prepare(
               `UPDATE affiliate_auto_variant SET status = 'needs_retry', result_url = '', error = ?,
                  finishing_job_id = '', finishing_account_id = '', finishing_usage_id = NULL,
                  updated_at = CURRENT_TIMESTAMP
                WHERE id = ? AND user_id = ? AND status IN ('generating', 'failed')`,
             ).run(pesan.slice(0, 500), variant.id, userId)
-            deps.refund(usageId)
             tambahLogBulkRun(runId, `Perlu generate ulang: ${label} — ${pesan}`)
             return 'gagal'
           }
@@ -1810,13 +1823,13 @@ async function prosesSatuVarianBulkDalam(
         tambahLogBulkRun(runId, `Timing finalisasi varian ${Math.round((Date.now() - tMulaiFinalisasiBulk) / 100) / 10} dtk: ${label}`)
         cekBerhentiFinishing()
         if (anomaliFinal) {
-          const pesan = `Audio masih anomali sesudah ${jumlahUlangAnomali}x generate ulang (${hasilNarasi?.reason || 'cek suara videonya'}) — perlu generate ulang manual, hasil ini belum bersih. Saldo direfund.`
+          const catatan = catatanRefundBulk(deps.refund(usageId), usageId)
+          const pesan = `Audio masih anomali sesudah ${jumlahUlangAnomali}x generate ulang (${hasilNarasi?.reason || 'cek suara videonya'}) — perlu generate ulang manual, hasil ini belum bersih.${catatan}`
           if (!tandaiPerluGenerateUlang(variant.id, userId, url, pesan, { runId, jobId })) {
             throw new Error(resultUrlValid(url)
               ? `Status varian berubah di tengah generate dan tidak bisa dipulihkan (job ${jobId}).`
               : `URL hasil tidak valid (${ringkasUrlHasil(url)}) (job ${jobId}).`)
           }
-          deps.refund(usageId)
           tambahLogBulkRun(runId, `Perlu generate ulang: ${label} — ${pesan}`)
           return 'gagal'
         }
@@ -1847,11 +1860,11 @@ async function prosesSatuVarianBulkDalam(
           tambahLogBulkRun(runId, `Gagal finishing watermark (video berwatermark tidak disimpan, saldo tidak direfund): ${label} — ${pesan}`)
           return 'gagal'
         }
-        deps.refund(usageId)
+        const catatan = catatanRefundBulk(deps.refund(usageId), usageId)
         bersihkanStateFinishing(variant.id, userId)
         if (e instanceof BulkBerhentiError) {
-          gagalkanVarian(variant.id, userId, 'Antrean dihentikan — generate varian ini dibatalkan dan saldo direfund.')
-          tambahLogBulkRun(runId, `Dihentikan: ${label} — saldo direfund`)
+          gagalkanVarian(variant.id, userId, `Antrean dihentikan — generate varian ini dibatalkan.${catatan}`)
+          tambahLogBulkRun(runId, `Dihentikan: ${label}${catatan}`)
           throw e
         }
         gagalkanVarian(variant.id, userId, String(e?.message || e).slice(0, 500))

@@ -899,19 +899,24 @@ export function gagalkanVarianSingle(
         if (gate.ok === false) {
           refundDitolak = true
         } else {
-          const changed = db.prepare(
-            "UPDATE nexabot_usage SET status = 'refunded' WHERE id = ? AND status = 'used'",
-          ).run(usage.id)
-          if (changed.changes > 0) {
-            if (Number(usage.premium_credit) > 0) {
-              premiumRefunded = restorePremiumUsage(usage)
-            } else if (usage.cost > 0) {
-              db.prepare(
-                'UPDATE nexabot_balance SET balance = balance + ?, updated_at = CURRENT_TIMESTAMP WHERE user_id = ?',
-              ).run(usage.cost, walletUserId)
-              refunded = usage.cost
+          // Status + kredit + penanda refund_credited_at satu transaksi
+          // (pola autoRefundUsage): crash tidak meninggalkan refunded
+          // tanpa saldo, dan rekonsiliasi tidak mengkredit dua kali.
+          db.transaction(() => {
+            const changed = db.prepare(
+              "UPDATE nexabot_usage SET status = 'refunded', refund_credited_at = CURRENT_TIMESTAMP WHERE id = ? AND status = 'used'",
+            ).run(usage.id)
+            if (changed.changes > 0) {
+              if (Number(usage.premium_credit) > 0) {
+                premiumRefunded = restorePremiumUsage(usage)
+              } else if (usage.cost > 0) {
+                db.prepare(
+                  'UPDATE nexabot_balance SET balance = balance + ?, updated_at = CURRENT_TIMESTAMP WHERE user_id = ?',
+                ).run(usage.cost, walletUserId)
+                refunded = usage.cost
+              }
             }
-          }
+          })()
         }
       }
     }

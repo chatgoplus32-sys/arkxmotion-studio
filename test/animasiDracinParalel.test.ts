@@ -101,3 +101,23 @@ test('mode yang sama tetap satu batch aktif per user (anti dobel belanja)', asyn
   const dracinLagi = await post('/api/dracin/batches', episodeDracin)
   assert.equal(dracinLagi.status, 429)
 })
+
+test('batch baru omni_lama ditolak 400; batch lama omni_lama tetap terbaca', async () => {
+  const ditolak = await post('/api/animasi/batches', { ...sceneAnimasi, model: 'omni_lama' })
+  assert.equal(ditolak.status, 400, JSON.stringify(ditolak.data))
+  assert.match(String(ditolak.data.error), /Omni Flash 1\.2/)
+  assert.equal(db.prepare('SELECT COUNT(*) AS c FROM animasi_batch').get().c, 0, 'batch ditolak tidak tersimpan')
+
+  // Batch lama yang sudah tersimpan dengan omni_lama tetap bisa dibaca.
+  const info = db.prepare(
+    "INSERT INTO animasi_batch (user_id, input_json, status) VALUES (?, ?, 'done')",
+  ).run(ADMIN_ID, JSON.stringify({ model: 'omni_lama', duration: 15, scenes: sceneAnimasi.scenes }))
+  const lamaId = Number(info.lastInsertRowid)
+  db.prepare('INSERT INTO animasi_batch_scene (batch_id, idx) VALUES (?, 0)').run(lamaId)
+  const res = await fetch(`${base}/api/animasi/batches/${lamaId}`, {
+    headers: { Authorization: `Bearer ${token}` },
+  })
+  const data: any = await res.json().catch(() => null)
+  assert.equal(res.status, 200, JSON.stringify(data))
+  assert.equal(data.batch.input.model, 'omni_lama', 'input batch lama tidak diubah saat dibaca')
+})
