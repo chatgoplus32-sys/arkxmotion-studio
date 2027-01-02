@@ -70,11 +70,11 @@ test('caption SEO membawa judul, cliffhanger, hashtag', () => {
   assert.ok(caption.includes('Bayangannya tersenyum'))
 })
 
-test('flag OFF di frontend dan backend, menu tersembunyi, API 503', () => {
+test('flag ON di frontend dan backend sesudah dibuka user, menu tampil, API 503 hanya saat flag mati', () => {
   const fe = readFileSync(new URL('../src/lib/featureFlags.ts', import.meta.url), 'utf8')
   const be = readFileSync(new URL('../server/lib/featureFlags.ts', import.meta.url), 'utf8')
-  assert.ok(fe.includes('GENERATE_MOVIE_MUSE2_ENABLED = false'))
-  assert.ok(be.includes('GENERATE_MOVIE_MUSE2_ENABLED = false'))
+  assert.ok(fe.includes('GENERATE_MOVIE_MUSE2_ENABLED = true'))
+  assert.ok(be.includes('GENERATE_MOVIE_MUSE2_ENABLED = true'))
   const nav = readFileSync(new URL('../src/lib/navMenu.ts', import.meta.url), 'utf8')
   assert.ok(nav.includes('...(GENERATE_MOVIE_MUSE2_ENABLED'))
   const route = readFileSync(new URL('../server/routes/generateMovie.ts', import.meta.url), 'utf8')
@@ -166,12 +166,25 @@ test('backsound prosedural WAV valid + caption full movie + escape drawtext', ()
   assert.equal(escapeDrawtext("A: B'C%D"), "A\\: B\\'C\\%D")
 })
 
-test('route bible-ai + merge async ada, flag tetap OFF, tanpa potong saldo merge', () => {
+test('route bible-ai + merge async ada, flag ON, tanpa potong saldo merge', () => {
   const route = readFileSync(new URL('../server/routes/generateMovie.ts', import.meta.url), 'utf8')
   for (const kata of ["/bible-ai", "'/projects/:id/merge'", '/merge/:jobId/cancel', 'buatBibleLlm', 'mergeMovie', 'storeMedia']) {
     assert.ok(route.includes(kata), `route kehilangan ${kata}`)
   }
   assert.ok(route.includes('tanpa potong saldo'))
   const be = readFileSync(new URL('../server/lib/featureFlags.ts', import.meta.url), 'utf8')
-  assert.ok(be.includes('GENERATE_MOVIE_MUSE2_ENABLED = false'))
+  assert.ok(be.includes('GENERATE_MOVIE_MUSE2_ENABLED = true'))
+})
+
+test('charge movie: admin skip saldo, member tetap deduct nexavids Rp500, server /deduct admin exempt', () => {
+  const page = readFileSync(new URL('../src/pages/GenerateMoviePage.tsx', import.meta.url), 'utf8')
+  assert.ok(page.includes("const isAdmin = user?.role === 'admin'"))
+  assert.ok(page.includes('isAdmin\n      ? { usageId: null'))
+  assert.ok(page.includes("chargeNexabotWallet(token, mode === 'img' ? 'nexavids_img' : 'nexavids_i2v')"))
+  assert.ok(page.includes('refundNexabotWallet(token, charge.usageId)'))
+  const wallet = readFileSync(new URL('../server/routes/nexabotWallet.ts', import.meta.url), 'utf8')
+  const deduct = wallet.slice(wallet.indexOf("router.post('/deduct'"))
+  assert.ok(deduct.indexOf('isAdminUser(userId)') < deduct.indexOf('potongSaldoNexabotServer(userId, model, batch_id)'))
+  assert.ok(deduct.includes('deducted: 0'))
+  assert.ok(deduct.includes('usage_id: null'))
 })
