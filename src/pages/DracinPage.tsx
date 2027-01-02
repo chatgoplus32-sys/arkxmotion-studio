@@ -564,6 +564,9 @@ export default function DracinPage() {
   // reload); 'lokal' = blob di perangkat ini saja, wajib diunduh sekarang.
   const [omniMerged, setOmniMerged] = useState<{ url: string; scenes: number; lengkap: boolean; sumber: 'server' | 'lokal'; perluVerifikasi?: boolean } | null>(null);
   const dracinBatchIdRef = useRef<number | null>(null);
+  // Kunci idempotensi submit episode: sama untuk percobaan yang sama
+  // (double-click/retry/respons hilang), baru setelah batch berhasil.
+  const dracinClientBatchIdRef = useRef<string>('');
   // Semua fetch batch server WAJIB bertimeout: satu request status
   // yang menggantung pernah membekukan panel Affiliate selamanya
   // (guard poll tidak pernah lepas). Pola sama dicegah di sini.
@@ -1240,9 +1243,20 @@ export default function DracinPage() {
       // jangan dipasang ke tokoh baru walau id-nya sama.
       const tokohKini = dracinTokohRef.current.find((t) => t.id === tokoh.id);
       if (!tokohKini || sidikSheetDracin(tokohKini, urlReferensiWajahDracin(tokoh.id)) !== sidikAwal) {
+        // Sheet dibuang karena identitas berubah: member tidak menerima
+        // apa-apa, jadi tiketnya direfund (dulu saldo hangus diam-diam).
+        let refundBerhasil: boolean | null = null;
+        if (tiket != null && !admin) {
+          refundBerhasil = (await refundNexabotWallet(authToken, tiket).catch(() => null)) != null;
+        }
+        const catatanRefund = tiket == null || admin
+          ? ''
+          : refundBerhasil
+            ? ' Saldo sheet yang terbuang sudah dikembalikan.'
+            : ' Bila saldo sempat terpotong, pengembaliannya diproses otomatis — cek saldo sebelum membuat ulang.';
         setDracinSheetImages((prev) => ({
           ...prev,
-          [tokoh.id]: { url: '', loading: false, error: `Tokoh ${tokoh.nama} berubah selagi sheet dibuat, jadi sheet lama dibuang dan tidak terpasang. Buat ulang sheet untuk tokoh yang sekarang.` },
+          [tokoh.id]: { url: '', loading: false, error: `Tokoh ${tokoh.nama} berubah selagi sheet dibuat, jadi sheet lama dibuang dan tidak terpasang.${catatanRefund} Buat ulang sheet untuk tokoh yang sekarang.` },
         }));
         void muatWalletDracin();
         return;
@@ -1711,7 +1725,7 @@ export default function DracinPage() {
         setOmniBatchStatus(`${catatanServer ? 'Merge server gagal — menggabungkan lokal di perangkat ini. ' : ''}Mengunduh scene ${i + 1}/${urls.length} untuk digabung…`);
         files.push(await fetchVideoFile(urls[i], `scene_${i + 1}.mp4`));
       }
-      setOmniBatchStatus(`Menggabungkan semua scene + finishing ${labelFinishingDracin} (kompres tajam, audio native tanpa subtitle) via ffmpeg…`);
+      setOmniBatchStatus(`Menggabungkan semua scene + finishing ${labelFinishingDracin} (kompres tajam, audio native + subtitle Indonesia) via ffmpeg…`);
       const merged = await concatVideosFFmpeg(files, (msg) => setOmniBatchStatus(msg), dimensiFinishingDracin);
       const mergedUrl = URL.createObjectURL(merged);
       if (mergedVideoUrlRef.current) URL.revokeObjectURL(mergedVideoUrlRef.current);
@@ -1902,10 +1916,14 @@ export default function DracinPage() {
       // terpasang" di modal, jadi yang diperingatkan = yang dikirim.
       const { mediaByScene } = hitungMediaDracin(dracinScenes, fotoPerTokoh);
       setOmniBatchStatus('Membuat batch di server…');
+      if (!dracinClientBatchIdRef.current) {
+        dracinClientBatchIdRef.current = (globalThis.crypto?.randomUUID?.() || `dracin-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`);
+      }
       const res = await fetchBatchDracin('/api/dracin/batches', {
         method: 'POST',
         headers: { Authorization: `Bearer ${authToken}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          clientBatchId: dracinClientBatchIdRef.current,
           scenes: omniScenes.map((scene, idx) => {
             // Prompt dibangun ulang tepat sebelum submit: blok REFERENCE
             // IMAGES hanya menyebut media yang benar-benar terkirim
@@ -1953,6 +1971,7 @@ export default function DracinPage() {
       const data = await res.json().catch(() => null);
       if (!res.ok || !data?.batch) throw new Error(pesanServerDracin(data, `Gagal membuat batch (HTTP ${res.status})`));
       const batchId = data.batch.id as number;
+      dracinClientBatchIdRef.current = '';
       dracinBatchIdRef.current = batchId;
       try { localStorage.setItem('arkx-dracin.batchId', String(batchId)); } catch {}
       setOmniBatchStatus('Batch berjalan di server…');
@@ -2342,7 +2361,7 @@ export default function DracinPage() {
           <div className="bg-surface border border-border rounded-xl px-4 py-3 mb-6 flex flex-wrap gap-x-5 gap-y-2 text-xs text-muted-foreground">
             <span><strong className="text-foreground">Model:</strong> <code>ARKX Nxbot · Omni Flash 1.2</code></span>
             <span><strong className="text-foreground">API:</strong> Relay ARKX Nxbot (t2v/i2v)</span>
-            <span><strong className="text-foreground">Output:</strong> MP4 {labelFinishingDracin} · kompres tajam · bersih tanpa watermark · audio native tanpa subtitle</span>
+            <span><strong className="text-foreground">Output:</strong> MP4 {labelFinishingDracin} · kompres tajam · bersih tanpa watermark · audio native + subtitle Indonesia terbakar</span>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-5 mb-6">

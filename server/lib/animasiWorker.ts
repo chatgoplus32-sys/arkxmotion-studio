@@ -454,6 +454,8 @@ export interface AnimasiInput {
   musicDiGabungan?: boolean
   /** Drama Cina: konsistensi karakter selalu ditambahkan di prompt; tanpa TTS/subtitle. */
   mode?: 'animasi' | 'dracin'
+  /** Kunci idempotensi pembuatan batch dari klien (anti dobel-bayar). */
+  clientBatchId?: string
   /** Snapshot episode dracin (cerita/tokoh/lokasi/rencana/scenes) supaya
    *  form + panel bisa dibuka lagi sesudah reload/pindah perangkat —
    *  dulu hanya localStorage browser, reload mengosongkan tampilan. */
@@ -2526,8 +2528,23 @@ async function gabungkanSceneDanSimpan(
     const outPath = pathMod.join(dir, 'merged.mp4')
     const opsiFfmpeg = { signal: kontrol.signal, tenggatPadaMs: kontrol.tenggatPadaMs, timeoutMs: DEADLINE_MERGE_MS }
     if (input.mode === 'dracin') {
-      // Dracin selalu finishing re-encode 1080 (satu scene pun).
-      await gabungVideoDracinDariFile(inputPaths, outPath, input.aspectRatio, opsiFfmpeg)
+      // Dracin selalu finishing re-encode 1080 (satu scene pun) +
+      // subtitle Indonesia dibakar dari timestamp dialog/narasi snapshot
+      // episode (bukan teks gambar model). Scene yang digabung bisa
+      // subset, jadi cue dipetakan lewat idx scene aslinya.
+      const epScenes = Array.isArray((input.episode as any)?.scenes) ? (input.episode as any).scenes : []
+      const subtitlePerScene = scenes.map((row) => {
+        const ep = epScenes[row.idx]
+        if (!ep) return []
+        const dialog = (Array.isArray(ep.lines) ? ep.lines : []).map((l: any) => ({
+          start: Number(l?.start) || 0, end: Number(l?.end) || 0, text: String(l?.text || ''),
+        }))
+        const narasi = (Array.isArray(ep.narasi) ? ep.narasi : []).map((n: any) => ({
+          start: Number(n?.start) || 0, end: Number(n?.end) || 0, text: String(n?.text || ''), narasi: true,
+        }))
+        return [...dialog, ...narasi].sort((a, b) => a.start - b.start)
+      })
+      await gabungVideoDracinDariFile(inputPaths, outPath, input.aspectRatio, { ...opsiFfmpeg, subtitlePerScene })
     } else if (input.musicUrl && input.musicDiGabungan) {
       let musicPath = ''
       try {

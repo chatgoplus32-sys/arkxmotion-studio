@@ -205,6 +205,85 @@ export interface SceneFinishingDracin {
   adaAudio: boolean
 }
 
+export interface CueSubtitleDracin {
+  start: number
+  end: number
+  text: string
+  narasi?: boolean
+}
+
+const waktuAss = (detikKe: number): string => {
+  const t = Math.max(0, detikKe)
+  const jam = Math.floor(t / 3600)
+  const menit = Math.floor((t % 3600) / 60)
+  const detikSisa = t % 60
+  return `${jam}:${String(menit).padStart(2, '0')}:${detikSisa.toFixed(2).padStart(5, '0')}`
+}
+
+const teksAssAman = (teks: string, maksPerBaris: number): string => {
+  const bersih = String(teks || '').replace(/[{}<>\\]/g, '').replace(/\s+/g, ' ').trim()
+  const kata = bersih.split(' ').filter(Boolean)
+  const baris: string[] = []
+  let kini = ''
+  for (const k of kata) {
+    if (kini && (kini + ' ' + k).length > maksPerBaris) { baris.push(kini); kini = k }
+    else kini = kini ? kini + ' ' + k : k
+  }
+  if (kini) baris.push(kini)
+  return baris.slice(0, 2).join('\\N')
+}
+
+/**
+ * ASS subtitle Drama Cina dari timestamp dialog/narasi snapshot episode.
+ * Offset tiap scene dihitung dari durasi scene hasil probe (bukan asumsi
+ * 15 detik), jadi subtitle tetap sinkron walau scene upstream meleset.
+ * Dialog putih tebal outline hitam; narasi miring kuning pucat.
+ */
+export function buatAssSubtitleDracin(
+  subtitlePerScene: CueSubtitleDracin[][],
+  durasiPerScene: number[],
+  aspectRatio: AspekDracin,
+): string {
+  const { width, height } = dimensiFinishingDracin(aspectRatio)
+  const vertikal = aspectRatio !== '16:9'
+  const ukuran = vertikal ? 56 : 44
+  const marginBawah = vertikal ? 260 : 70
+  const maksPerBaris = vertikal ? 26 : 42
+  const kepala = [
+    '[Script Info]',
+    'ScriptType: v4.00+',
+    `PlayResX: ${width}`,
+    `PlayResY: ${height}`,
+    'WrapStyle: 2',
+    '',
+    '[V4+ Styles]',
+    'Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding',
+    `Style: Dialog,Arial,${ukuran},&H00FFFFFF,&H000000FF,&H00000000,&H64000000,-1,0,0,0,100,100,0,0,1,4,2,2,60,60,${marginBawah},1`,
+    `Style: Narasi,Arial,${Math.round(ukuran * 0.85)},&H00B8E6FF,&H000000FF,&H00000000,&H64000000,-1,-1,0,0,100,100,0,0,1,4,2,2,60,60,${marginBawah},1`,
+    '',
+    '[Events]',
+    'Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text',
+  ]
+  const events: string[] = []
+  let offset = 0
+  subtitlePerScene.forEach((cues, i) => {
+    const durasiScene = Math.max(0.01, durasiPerScene[i] || 15)
+    for (const cue of cues || []) {
+      const teks = teksAssAman(cue.text, maksPerBaris)
+      if (!teks) continue
+      const mulai = offset + Math.min(Math.max(0, cue.start || 0), durasiScene)
+      const selesai = offset + Math.min(Math.max(cue.end || 0, (cue.start || 0) + 0.4), durasiScene)
+      if (selesai <= mulai) continue
+      events.push(`Dialogue: 0,${waktuAss(mulai)},${waktuAss(selesai)},${cue.narasi ? 'Narasi' : 'Dialog'},,0,0,0,,${teks}`)
+    }
+    offset += durasiScene
+  })
+  return [...kepala, ...events, ''].join('\n')
+}
+
+const escapePathFilter = (filePath: string): string =>
+  filePath.replace(/\\/g, '/').replace(/:/g, '\\:').replace(/'/g, "\\'")
+
 export function dimensiFinishingDracin(aspectRatio: AspekDracin): { width: number; height: number } {
   return aspectRatio === '16:9' ? { width: 1920, height: 1080 } : { width: 1080, height: 1920 }
 }
@@ -221,7 +300,7 @@ const detik = (n: number) => Math.max(0.01, n).toFixed(3)
  * bergeser antar-scene; scene tanpa audio diisi anullsrc sepanjang scene.
  * Sesudah concat (hard cut): loudnorm dialog + kunci ulang total durasi.
  */
-export function filterFinishingDracin(scenes: SceneFinishingDracin[], aspectRatio: AspekDracin): string {
+export function filterFinishingDracin(scenes: SceneFinishingDracin[], aspectRatio: AspekDracin, subtitlePath?: string): string {
   if (!scenes.length) throw new Error('Finishing dracin butuh minimal 1 scene')
   const { width, height } = dimensiFinishingDracin(aspectRatio)
   const bagian: string[] = []
@@ -249,6 +328,7 @@ export function filterFinishingDracin(scenes: SceneFinishingDracin[], aspectRati
   const total = detik(scenes.reduce((s, x) => s + Math.max(0.01, x.durasiDetik), 0))
   const pasangan = scenes.map((_, i) => `[v${i}][a${i}]`).join('')
   bagian.push(`${pasangan}concat=n=${scenes.length}:v=1:a=1[vcat][acat]`)
+  if (subtitlePath) bagian.push(`[vcat]ass='${escapePathFilter(subtitlePath)}'[vout]`)
   bagian.push(
     `[acat]highpass=f=80,loudnorm=I=-14:TP=-1.5:LRA=11,` +
     `aresample=48000:async=1:first_pts=0,aformat=sample_fmts=fltp:sample_rates=48000:channel_layouts=stereo,` +
@@ -263,13 +343,14 @@ export function argsFinishingDracin(
   outputPath: string,
   scenes: SceneFinishingDracin[],
   aspectRatio: AspekDracin,
+  subtitlePath?: string,
 ): string[] {
   if (inputPaths.length !== scenes.length) throw new Error('Jumlah input dan scene finishing dracin tidak sama')
   const args: string[] = []
   for (const p of inputPaths) args.push('-protocol_whitelist', 'file,crypto,pipe', '-i', p)
   args.push(
-    '-filter_complex', filterFinishingDracin(scenes, aspectRatio),
-    '-map', '[vcat]', '-map', '[aout]',
+    '-filter_complex', filterFinishingDracin(scenes, aspectRatio, subtitlePath),
+    '-map', subtitlePath ? '[vout]' : '[vcat]', '-map', '[aout]',
     '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '19',
     '-maxrate', '3200k', '-bufsize', '6400k',
     '-profile:v', 'high', '-level', '4.2', '-pix_fmt', 'yuv420p',
@@ -305,17 +386,32 @@ async function probeSceneDracin(file: string, opsi: OpsiProsesFfmpeg = {}): Prom
  * buffer scene sekaligus tanpa batas. Probe sekuensial (bukan
  * Promise.all) supaya proses ffprobe juga berbatas satu.
  */
+export interface OpsiFinishingDracin extends OpsiProsesFfmpeg {
+  /** Cue subtitle per scene (sejajar inputPaths); dibakar ke video. */
+  subtitlePerScene?: CueSubtitleDracin[][]
+}
+
 export async function gabungVideoDracinDariFile(
   inputPaths: string[],
   outputPath: string,
   aspectRatio: AspekDracin = '9:16',
-  opsi: OpsiProsesFfmpeg = {},
+  opsi: OpsiFinishingDracin = {},
 ): Promise<void> {
   if (!inputPaths.length) throw new Error('Finishing dracin butuh minimal 1 scene')
   const scenes: SceneFinishingDracin[] = []
   for (const p of inputPaths) scenes.push(await probeSceneDracin(p, opsi))
-  await ffmpeg(argsFinishingDracin(inputPaths, outputPath, scenes, aspectRatio),
-    { timeoutMs: opsi.timeoutMs ?? 600_000, signal: opsi.signal, tenggatPadaMs: opsi.tenggatPadaMs })
+  let subtitlePath: string | undefined
+  const adaCue = (opsi.subtitlePerScene || []).some((cues) => (cues || []).some((c) => String(c.text || '').trim()))
+  if (adaCue) {
+    subtitlePath = path.join(path.dirname(outputPath), `subtitle-dracin-${Date.now()}.ass`)
+    await fsp.writeFile(subtitlePath, buatAssSubtitleDracin(opsi.subtitlePerScene!, scenes.map((x) => x.durasiDetik), aspectRatio), 'utf8')
+  }
+  try {
+    await ffmpeg(argsFinishingDracin(inputPaths, outputPath, scenes, aspectRatio, subtitlePath),
+      { timeoutMs: opsi.timeoutMs ?? 600_000, signal: opsi.signal, tenggatPadaMs: opsi.tenggatPadaMs })
+  } finally {
+    if (subtitlePath) await fsp.rm(subtitlePath, { force: true }).catch(() => {})
+  }
 }
 
 /**
@@ -325,7 +421,7 @@ export async function gabungVideoDracinDariFile(
  * Varian buffer dipertahankan untuk pemanggil lama/tes; worker merge
  * memakai varian file di atas.
  */
-export async function gabungVideoDracin(buffers: Buffer[], aspectRatio: AspekDracin = '9:16', opsi: OpsiProsesFfmpeg = {}): Promise<Buffer> {
+export async function gabungVideoDracin(buffers: Buffer[], aspectRatio: AspekDracin = '9:16', opsi: OpsiFinishingDracin = {}): Promise<Buffer> {
   if (!buffers.length) throw new Error('Finishing dracin butuh minimal 1 scene')
   const dir = await tmpdir('arkx-dracin-finishing-')
   try {
