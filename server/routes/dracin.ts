@@ -420,7 +420,9 @@ router.post('/batches', authenticateToken, requireProDracin, (req: AuthRequest, 
       useFixedVoice: false,
       voice: '',
       delivery: 'natural',
-      subtitle: true,
+      // Default subtitle terbakar; member boleh mematikan (mis. mau
+      // tambah subtitle sendiri di editor).
+      subtitle: req.body?.subtitle !== false,
       subStyle: 'karaoke',
       subPosition: 'bottom',
       subColor: SHORTS_SUB_COLORS.includes(String(req.body?.subColor || '') as any) ? String(req.body.subColor) : '#FFD400',
