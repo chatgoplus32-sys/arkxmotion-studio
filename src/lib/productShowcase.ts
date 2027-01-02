@@ -12,9 +12,11 @@
  * prompt dan naskah disusun dari isian form supaya konsisten dan bisa
  * dites.
  *
- * Batas jujur: teks promo tampil sebagai subtitle karaoke yang sinkron
- * suara, bukan overlay grafis harga coret; musik latar dari upload
- * member (tanpa file = audio ambient bawaan model).
+ * Overlay harga coret/badge diskon/CTA digambar halaman di pratinjau
+ * dan dibakar ke file unduhan di browser (ffmpeg.wasm); field
+ * overlayPromo juga dikirim ke server supaya worker bisa membakarnya
+ * permanen. Musik latar dari upload member (tanpa file = audio
+ * ambient bawaan model).
  */
 
 export const DURASI_SHOWCASE = [15, 30] as const
@@ -183,11 +185,19 @@ export function persenDiskon(form: FormShowcase): number {
   return Math.round((1 - promo / coret) * 100)
 }
 
+/** Batas kata voice-over per scene 15 detik (pipeline memotong di 33). */
+export const MAKS_KATA_NASKAH_SHOWCASE = 33
+
+const hitungKata = (teks: string) => teks.trim().split(/\s+/).filter(Boolean).length
+const potongKata = (teks: string, maks: number) =>
+  teks.trim().split(/\s+/).filter(Boolean).slice(0, Math.max(0, maks)).join(' ')
+
 /**
- * Naskah voice-over natural gaya kreator affiliate santai, disusun
- * deterministik dari form. Bahasa Indonesia; bahasa lain diterjemahkan
- * instruksi di halaman lewat label bahasa (naskah dasar tetap sama
- * strukturnya — lihat batas jujur di halaman).
+ * Naskah voice-over hook-first gaya kreator affiliate: 2 detik pertama
+ * masalah/penasaran (bukan "Kenalin"), lalu keunggulan, harga, CTA.
+ * Anggaran kata per bagian: hook ≤9, harga+CTA dicadangkan utuh di
+ * akhir, keunggulan yang dipotong bila total melewati 33 kata/scene —
+ * harga dan CTA tidak pernah terpotong batas pipeline.
  */
 export function naskahShowcase(form: FormShowcase, durasi: unknown): string[] {
   const coret = angkaHarga(form.hargaCoret)
@@ -196,15 +206,23 @@ export function naskahShowcase(form: FormShowcase, durasi: unknown): string[] {
   const unggul = form.keunggulan.length ? form.keunggulan.join(', ') : 'kualitasnya premium'
   const hargaKalimat = promo
     ? diskon
-      ? `Lagi diskon ${bilangan(diskon)} persen loh, dari ${hargaDibaca(coret)} jadi cuma ${hargaDibaca(promo)}.`
+      ? `Diskon ${bilangan(diskon)} persen, dari ${hargaDibaca(coret)} jadi cuma ${hargaDibaca(promo)}.`
       : `Harganya cuma ${hargaDibaca(promo)} aja.`
     : ''
+  const cta = form.cta
+  const hook = potongKata(`Stop scroll, ${form.nama} ini lagi viral!`, 9)
+  const susun = (pembuka: string, tengah: string, penutup: string[]) => {
+    const cadangan = penutup.reduce((n, t) => n + hitungKata(t), 0)
+    const sisa = MAKS_KATA_NASKAH_SHOWCASE - hitungKata(pembuka) - cadangan
+    const tengahPas = sisa > 0 ? potongKata(tengah, sisa).replace(/[,;]+$/, '') + '.' : ''
+    return [pembuka, tengahPas, ...penutup].filter(Boolean).join(' ')
+  }
   if (durasiShowcaseValid(durasi) === 15) {
-    return [[`Kenalin, ${form.nama}! ${unggul}.`, hargaKalimat, form.cta].filter(Boolean).join(' ')]
+    return [susun(hook, `Soalnya ${unggul}`, [hargaKalimat, cta].filter(Boolean))]
   }
   return [
-    `Kenalin, ${form.nama}! Lihat detailnya, ${unggul}.`,
-    [hargaKalimat, form.cta].filter(Boolean).join(' '),
+    susun(hook, `Lihat detailnya, ${unggul}`, []),
+    susun('Mumpung lagi promo, jangan sampai kehabisan.', unggul, [hargaKalimat, cta].filter(Boolean)),
   ]
 }
 
@@ -219,6 +237,87 @@ export function teksPromoShowcase(form: FormShowcase): string[] {
     diskon ? `Diskon ${diskon}% Hari Ini` : '',
     form.cta,
   ].filter(Boolean)
+}
+
+export interface OverlayPromoShowcase {
+  hargaCoret: string
+  hargaPromo: string
+  diskonPersen: number
+  badgeDiskon: string
+  cta: string
+  /** Baris teks overlay siap bakar (server/klien), urut tampil. */
+  teks: string[]
+}
+
+/**
+ * Data overlay harga coret + badge diskon + CTA dari form. Dikirim ke
+ * server sebagai field `overlayPromo` pada payload batch dan dipakai
+ * halaman untuk pratinjau + bakar overlay saat unduh.
+ */
+export function overlayPromoShowcase(form: FormShowcase): OverlayPromoShowcase {
+  const coret = angkaHarga(form.hargaCoret)
+  const promo = angkaHarga(form.hargaPromo)
+  const diskon = persenDiskon(form)
+  const overlay: OverlayPromoShowcase = {
+    hargaCoret: coret ? formatHargaRingkas(coret) : '',
+    hargaPromo: promo ? formatHargaRingkas(promo) : '',
+    diskonPersen: diskon,
+    badgeDiskon: diskon ? `-${diskon}%` : '',
+    cta: form.cta,
+    teks: [],
+  }
+  overlay.teks = [
+    overlay.badgeDiskon ? `DISKON ${diskon}%` : '',
+    coret && promo ? `${overlay.hargaCoret} → ${overlay.hargaPromo}` : overlay.hargaPromo,
+    form.cta,
+  ].filter(Boolean)
+  return overlay
+}
+
+/** Caption + hashtag + CTA siap salin untuk TikTok/Shopee/Reels. */
+export function captionShowcase(form: FormShowcase): string {
+  const overlay = overlayPromoShowcase(form)
+  const tagDariNama = form.nama.toLowerCase().replace(/[^a-z0-9\s]/g, '').split(/\s+/).filter((k) => k.length > 2).slice(0, 3)
+  const baris = [
+    `${form.nama} lagi viral, jangan sampai kehabisan! 🔥`,
+    form.keunggulan.length ? `✅ ${form.keunggulan.join(' · ')}` : '',
+    overlay.hargaPromo
+      ? `💰 ${overlay.hargaCoret ? `${overlay.hargaCoret} → ` : ''}${overlay.hargaPromo}${overlay.diskonPersen ? ` (diskon ${overlay.diskonPersen}%)` : ''}`
+      : '',
+    `👉 ${form.cta}`,
+    '',
+    ['#racunshopee', '#tiktokshop', '#affiliate', '#promohariini', ...tagDariNama.map((k) => `#${k}`)].join(' '),
+  ]
+  return baris.filter((b, i) => b || i === baris.length - 2).join('\n')
+}
+
+/** Nama file unduhan dari nama produk: "sepatu-running-ringan-showcase-15detik.mp4". */
+export function namaFileShowcase(nama: string, durasiDetik: number): string {
+  const slug = String(nama || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60) || 'produk'
+  return `${slug}-showcase-${durasiDetik}detik.mp4`
+}
+
+export interface TemplateShowcase {
+  form: FormShowcase
+  gaya: string
+  rasio: RasioShowcase
+  durasi: DurasiShowcase
+}
+
+/** Template produk tersimpan supaya Generate Lagi tidak mulai dari kosong. */
+export function serialisasiTemplateShowcase(t: TemplateShowcase): string {
+  return JSON.stringify({ form: bersihkanFormShowcase(t.form), gaya: gayaShowcase(t.gaya).id, rasio: rasioShowcase(t.rasio), durasi: durasiShowcaseValid(t.durasi) })
+}
+
+export function parseTemplateShowcase(mentah: unknown): TemplateShowcase | null {
+  try {
+    const data = typeof mentah === 'string' ? JSON.parse(mentah) : mentah
+    if (!data || typeof data !== 'object') return null
+    const form = bersihkanFormShowcase((data as any).form || {})
+    if (!form.nama) return null
+    return { form, gaya: gayaShowcase((data as any).gaya).id, rasio: rasioShowcase((data as any).rasio), durasi: durasiShowcaseValid((data as any).durasi) }
+  } catch { return null }
 }
 
 export interface SceneShowcase {
@@ -242,9 +341,16 @@ export function susunSceneShowcase(
   const rasio = rasioShowcase(opsi.rasio)
   const naskah = naskahShowcase(form, opsi.durasi)
   const dasar =
-    `${gaya.preset} The exact product from the reference photo, identical shape, colors, ` +
-    `materials and branding, centered as the hero. No people, no hands, no extra products, ` +
-    `no text, no letters, no watermark, no logo overlay. Compose for a ${rasio} ${rasio === '9:16' ? 'portrait' : 'landscape'} frame, product fully inside the safe area.`
+    `${gaya.preset} PRODUCT CONSISTENCY (strict): the exact same product as the reference photo in every frame — ` +
+    `identical shape, proportions, colors, materials, finish and packaging, centered as the hero. ` +
+    `Preserve all printed packaging text, brand name, logo and label EXACTLY as in the reference photo: ` +
+    `same spelling, same position, sharp and readable, never redrawn, warped, mirrored or replaced. ` +
+    `Do not add any new text, price tags, captions, subtitles, stickers or graphic overlays to the video. ` +
+    `No people, no faces, no hands, no extra products, no watermark. ` +
+    `Negative prompt: morphing product, changing logo, garbled label text, deformed packaging, ` +
+    `extra items, duplicate product, blurry label, distorted proportions. ` +
+    `Compose for a ${rasio} ${rasio === '9:16' ? 'portrait' : 'landscape'} frame, product fully inside the safe area, ` +
+    `leaving the lower third calmer for price/CTA overlay.`
   const gerakan =
     durasiShowcaseValid(opsi.durasi) === 15
       ? [

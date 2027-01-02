@@ -2,8 +2,14 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import {
+  MAKS_KATA_NASKAH_SHOWCASE,
   angkaHarga,
+  captionShowcase,
   estimasiBiayaShowcase,
+  namaFileShowcase,
+  overlayPromoShowcase,
+  parseTemplateShowcase,
+  serialisasiTemplateShowcase,
   formatHargaRingkas,
   hargaDibaca,
   jumlahSceneShowcase,
@@ -55,7 +61,7 @@ test('naskah natural + teks promo bertahap dari form', () => {
   assert.equal(persenDiskon(ok.form), 50)
   const naskah15 = naskahShowcase(ok.form, 15)
   assert.equal(naskah15.length, 1)
-  assert.match(naskah15[0], /diskon lima puluh persen/)
+  assert.match(naskah15[0], /Diskon lima puluh persen/)
   assert.match(naskah15[0], /seratus empat puluh sembilan ribu/)
   assert.match(naskah15[0], /keranjang kuning/)
   assert.equal(naskahShowcase(ok.form, 30).length, 2)
@@ -73,8 +79,12 @@ test('scene deterministik: orbit 360, zoom detail, hero, produk konsisten, tanpa
   assert.match(s15[0].video_prompt, /360-degree orbit/)
   assert.match(s15[0].video_prompt, /macro zoom/)
   assert.match(s15[0].video_prompt, /hero shot/)
-  assert.match(s15[0].video_prompt, /exact product from the reference photo/)
-  assert.match(s15[0].video_prompt, /no text/)
+  assert.match(s15[0].video_prompt, /exact same product as the reference photo/)
+  assert.match(s15[0].video_prompt, /Do not add any new text/)
+  assert.match(s15[0].video_prompt, /Preserve all printed packaging text/)
+  assert.match(s15[0].video_prompt, /never redrawn, warped, mirrored/)
+  assert.match(s15[0].video_prompt, /Negative prompt: morphing product, changing logo, garbled label text/)
+  assert.doesNotMatch(s15[0].video_prompt, /same face|hairstyle|outfit/i)
   assert.match(s15[0].video_prompt, /9:16 portrait/)
   const s30 = susunSceneShowcase(ok.form, { gaya: 'studio-bersih', rasio: '16:9', durasi: 30, voiceOn: false })
   assert.equal(s30.length, 2)
@@ -110,4 +120,57 @@ test('halaman: form lengkap, pipeline batch existing, hasil Play/DOWNLOAD/Delete
   assert.ok(PAGE.includes('retry-scene'), 'coba lagi tanpa potong ulang')
   assert.ok(PAGE.includes('audio ambient bawaan model'), 'musik dijelaskan jujur')
   assert.equal(PAGE.split('removeItem(KUNCI_BATCH)').length - 1, 2, 'kunci hanya dilepas hapus/batch hilang, hasil bertahan reload')
+})
+
+
+test('naskah hook-first: tanpa Kenalin, harga+CTA utuh walau keunggulan panjang', () => {
+  const ok = validasiFormShowcase({
+    nama: 'Serum Wajah Glowing Premium Edisi Terbatas',
+    hargaCoret: '299rb', hargaPromo: '149rb',
+    keunggulan: ['Mencerahkan dalam tujuh hari pemakaian rutin setiap pagi dan malam hari', 'Kandungan niacinamide dan vitamin c dosis tinggi untuk semua jenis kulit', 'Sudah BPOM dan halal aman untuk ibu hamil dan menyusui sekalipun'],
+    cta: 'Klik keranjang kuningnya sekarang!',
+  }, true)
+  assert.ok(ok.ok)
+  if (!ok.ok) return
+  for (const durasi of [15, 30]) {
+    const scenes = naskahShowcase(ok.form, durasi)
+    for (const scene of scenes) {
+      assert.doesNotMatch(scene, /Kenalin/)
+      assert.ok(scene.trim().split(/\s+/).length <= MAKS_KATA_NASKAH_SHOWCASE, scene)
+    }
+    assert.match(scenes[scenes.length - 1], /keranjang kuningnya sekarang!$/, 'CTA utuh di akhir scene terakhir')
+  }
+  assert.match(naskahShowcase(ok.form, 15)[0], /^Stop scroll/)
+  assert.match(naskahShowcase(ok.form, 15)[0], /seratus empat puluh sembilan ribu/)
+})
+
+test('overlay promo, caption, nama file, template dari form', () => {
+  const ok = validasiFormShowcase(FORM, true)
+  assert.ok(ok.ok)
+  if (!ok.ok) return
+  const overlay = overlayPromoShowcase(ok.form)
+  assert.equal(overlay.hargaCoret, 'Rp299rb')
+  assert.equal(overlay.hargaPromo, 'Rp149rb')
+  assert.equal(overlay.badgeDiskon, '-50%')
+  assert.deepEqual(overlay.teks, ['DISKON 50%', 'Rp299rb → Rp149rb', 'Klik keranjang kuningnya sekarang!'])
+  const caption = captionShowcase(ok.form)
+  assert.match(caption, /Sepatu Running Ringan/)
+  assert.match(caption, /Rp299rb → Rp149rb \(diskon 50%\)/)
+  assert.match(caption, /#racunshopee/)
+  assert.match(caption, /Klik keranjang kuning/)
+  assert.equal(namaFileShowcase('Sepatu Running Ringan!', 15), 'sepatu-running-ringan-showcase-15detik.mp4')
+  const t = parseTemplateShowcase(serialisasiTemplateShowcase({ form: ok.form, gaya: 'lifestyle', rasio: '16:9', durasi: 30 }))
+  assert.ok(t && t.form.nama === ok.form.nama && t.gaya === 'lifestyle' && t.durasi === 30)
+  assert.equal(parseTemplateShowcase('bukan json'), null)
+})
+
+test('halaman: overlay tampil+terbakar unduhan, caption salin, template, wallet asli, panduan foto', () => {
+  assert.ok(PAGE.includes('overlayPromo: overlayPromoShowcase(validasi.form)'), 'payload overlay ke server')
+  assert.ok(PAGE.includes('DOWNLOAD + OVERLAY') && PAGE.includes('unduhDenganOverlay'), 'overlay dibakar saat unduh')
+  assert.ok(PAGE.includes('badgeDiskon') && PAGE.includes('line-through'), 'pratinjau badge + harga coret')
+  assert.ok(PAGE.includes('Salin Caption') && PAGE.includes('captionShowcase'))
+  assert.ok(PAGE.includes('KUNCI_TEMPLATE') && PAGE.includes('parseTemplateShowcase'))
+  assert.ok(PAGE.includes('fetchNexabotWallet'), 'harga/saldo asli')
+  assert.ok(PAGE.includes('label/logo menghadap kamera'), 'panduan foto')
+  assert.ok(!PAGE.includes('pastikanKarakterKonsisten'), 'tanpa instruksi wajah orang')
 })
