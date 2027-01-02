@@ -1419,7 +1419,7 @@ test('master microdrama: prompt video 6 frame bersih hard cut, speaker lock, aud
     'HARD CUT at', 'NEVER morph, dissolve, crossfade',
     'Frame 1 (0–', 'Frame 6 (', 'wide establishing shot',
     'extreme close-up closing reaction',
-    'maximum 3 lines', 'ONLY the exact words inside the quotes',
+    'maximum 4 lines', 'ONLY the exact words inside the quotes',
     'SPEAKER LOCK', 'keeps the mouth closed', 'NO off-screen voices',
     'Nobody speaks while crying or sobbing',
     'maximum 2 lines', 'NOBODY lip-syncs the voiceover',
@@ -1501,7 +1501,7 @@ test('master microdrama: prompt rencana + scene membawa pakem 6 frame hard cut',
       'MASTER MICRODRAMA', 'storyboard BERSIH tepat 6 frame',
       'SANGAT berbeda', 'TIDAK ada teks/caption',
       'HARD CUT', 'BUKAN morph, dissolve, fade, atau one continuous shot',
-      'Narasi voiceover MAKS 2', 'dialog MAKS 3 baris',
+      'Narasi voiceover MAKS 1', 'Dialog 3-4 baris',
       'HANYA kata persis', 'Speaker lock', 'mulut tokoh lain tertutup',
       'TIDAK di-lip-sync', 'Tidak bicara sambil menangis',
       'Tanpa suara luar layar', 'tanpa subtitle',
@@ -1593,4 +1593,28 @@ test('alur jelas: validasi rencana menolak scene tanpa pemicu/perubahan, tanpa l
   assert.ok(validasiRencanaDracin(tanpaLapisan, TOKOH.slice(0, 2)).some((m) => /lapisan_rahasia kosong/.test(m)))
   const lompat: DracinRencana = { ...RENCANA, scenes: RENCANA.scenes.map((sc) => sc.no === 3 ? { ...sc, masuk: 'Besoknya di pasar tradisional yang ramai sekali.' } : sc) }
   assert.ok(validasiRencanaDracin(lompat, TOKOH.slice(0, 2)).some((m) => /scene 3: masuk tidak menyambung keluar scene 2/.test(m)))
+})
+
+
+test('kualitas dracin Indonesia: dialog padat 4 baris, narasi hanya bingkai, voice lock + visual premium', () => {
+  const sceneTengah: DracinScene = {
+    ...SCENE,
+    no: 3,
+    narasi: [],
+    lines: [
+      { who: 'c1', start: 0, end: 2.8, text: 'Surat ini membuktikan aku pewarisnya!', deliveryEn: 'furious, controlled' },
+      { who: 'c2', start: 3.2, end: 6, text: 'Kamu tidak tahu bahaya di baliknya.', deliveryEn: 'cold warning' },
+      { who: 'c1', start: 6.4, end: 9.2, text: 'Bahaya apa? Kamu yang merebut hakku!', deliveryEn: 'accusing' },
+      { who: 'c2', start: 9.6, end: 12.8, text: 'Dewan menunggu. Sekali melangkah, tidak bisa mundur.', deliveryEn: 'grave' },
+    ],
+  }
+  assert.deepEqual(validasiSceneDracin(sceneTengah), [], 'scene tengah tanpa narasi dengan 4 baris dialog harus valid')
+  const prompt = susunPromptVideoDracinBaru(sceneTengah, LOKASI, TOKOH, '9:16')
+  for (const penanda of ['VOICE LOCK', 'exact same Indonesian voice in every scene', 'premium micro-drama production value', 'glamorous status-contrast', 'upscale Indonesian sets', 'shallow depth of field', '85mm reaction close-ups']) {
+    assert.ok(prompt.includes(penanda), `prompt kualitas harus memuat: ${penanda}`)
+  }
+  const cerita = { judul: 'Istri Pewaris', genre: 'Drama', settingEn: 'modern Jakarta', sinopsis: 'Sari dihina mertua.' }
+  const promptScene = promptSceneDracin(cerita, TOKOH.slice(0, 2), RENCANA, [3], '')
+  assert.ok(promptScene.includes('scene 2-5 array kosong'), 'narasi scene tengah harus dikosongkan')
+  assert.ok(promptScene.includes('DIALOG ADALAH MESINNYA'), 'dialog harus jadi mesin cerita')
 })

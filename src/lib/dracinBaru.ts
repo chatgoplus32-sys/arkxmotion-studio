@@ -14,8 +14,9 @@
  * - Master microdrama per adegan 15 detik: storyboard BERSIH tepat
  *   6 frame visual yang sangat berbeda (tanpa teks/caption di frame),
  *   hard cut antar-frame sesuai cut list per detik (bukan morph/
- *   dissolve/one continuous shot), narasi maks 2, dialog persis maks
- *   3 baris, speaker lock satu pembicara, narasi voiceover tidak
+ *   dissolve/one continuous shot), narasi hanya pembuka scene 1 dan
+ *   penutup scene 6, dialog padat maks 4 baris, speaker lock satu
+ *   pembicara, narasi voiceover tidak
  *   di-lip-sync, tanpa bicara sambil menangis, tanpa suara luar layar,
  *   audio mulai detik 0, musik ducking jauh di bawah suara.
  * - Kontinuitas: tiap adegan mulai dari frame akhir (end state) adegan
@@ -40,10 +41,10 @@ export const DRACIN_JUMLAH_FRAME = 6
 /** Narasi voiceover maks 2 per scene (pembuka + closing). */
 export const DRACIN_MAKS_NARASI = 2
 export const DRACIN_MAKS_TOKOH = 3
-/** Budget bicara per adegan 15 detik: maks 10 detik bicara, ~25 kata. */
-export const DRACIN_MAKS_BARIS_DIALOG = 3
-export const DRACIN_MAKS_KATA_DIALOG = 25
-export const DRACIN_MAKS_DETIK_BICARA = 10
+/** Budget bicara per adegan 15 detik: maks 12 detik bicara, ~30 kata. Dialog adalah mesin dracin, narasi hanya bingkai episode. */
+export const DRACIN_MAKS_BARIS_DIALOG = 4
+export const DRACIN_MAKS_KATA_DIALOG = 30
+export const DRACIN_MAKS_DETIK_BICARA = 12
 export const DRACIN_JEDA_MIN_ANTAR_BARIS = 0.4
 /** Toleransi kontiguitas beats, mengikuti BBU (0,11 detik). */
 export const DRACIN_TOLERANSI_BEAT = 0.11
@@ -601,7 +602,8 @@ export function susunPromptVideoDracinBaru(
           return `${formatDetik(l.start)}–${formatDetik(l.end)} s: ${pembicara ? pembicara.nama : l.who} speaks${l.deliveryEn ? ` (${ganti(l.deliveryEn)})` : ''}: "${ganti(l.text)}"`
         })
         .join('\n') +
-      `\nSPEAKER RULE / SPEAKER LOCK: only that speaker's lips move/voice is heard; every other character keeps the mouth closed and looks at the speaker. NO off-screen voices. Nobody speaks while crying or sobbing — steady breath first.`
+      `\nSPEAKER RULE / SPEAKER LOCK: only that speaker's lips move/voice is heard; every other character keeps the mouth closed and looks at the speaker. NO off-screen voices. Nobody speaks while crying or sobbing — steady breath first.
+VOICE LOCK: exact same Indonesian voice in every scene, same pitch/timbre/pace, distinct per character. Never swap voices.`
     : `DIALOGUE: none. All characters keep their mouths closed. No character voices and no off-screen voices.`
   const narasi = (scene.narasi || []).length
     ? `NARRATOR VOICEOVER (maximum ${DRACIN_MAKS_NARASI} lines; native Bahasa Indonesia narrator voice, NOT a character/off-screen voice; ONLY the exact words in quotes):\n` +
@@ -668,7 +670,7 @@ export function susunPromptVideoDracinBaru(
     `MASTER STORYBOARD (strict): exactly ${DRACIN_JUMLAH_FRAME} clean storyboard frames in ${durasi} seconds, aspect ratio ${rasio}. Follow ONLY the frame list below; frame numbers NEVER rendered. Every frame visually VERY different (shot size/angle/focus), NO text or caption — NO burned-in text, timecode, timestamp, name labels, lower thirds, HUD, fps counter, camera overlay, watermark or subtitles. Instant HARD CUT at the listed second — NEVER morph, dissolve, crossfade, fade in/out, or one continuous shot. Camera stable; any push-in slow and steady, face geometry unchanged (no morph, warp or stretch). No looping; location never changes.${closingScene6}`,
     `CONTINUITY LOCK (every scene): each character keeps the EXACT same face, hairstyle, hair color, body and outfit ${kunciSheet}, unless the story plan explicitly says the character changes clothes and the action shows it; do not move to a different place/room/background without a story reason.`,
     `CAUSE AND EFFECT LOCK: nobody suddenly starts talking. Frame 1 shows this scene's trigger${scene.pemicuVisual ? ` — ${ganti(scene.pemicuVisual)}` : ' (object, arrival, phone or event)'} — and the first line reacts directly to it. Short functional dialogue, clear turns, listener face-reaction between lines before answering; eyelines at the speaker/trigger, never the camera.${scene.perubahan ? ` Changed by the end: ${ganti(scene.perubahan)}` : ''}`,
-    `SPOKEN LANGUAGE LOCK + STYLE: native Bahasa Indonesia only, NO subtitles; all characters Indonesian. Photorealistic live-action Indonesian ${rasio === '9:16' ? 'vertical' : 'landscape'} short drama (TikTok/Reels), faces/upper bodies dominant, role-true consistent costumes, bright clean light, stable camera, expressive reaction close-ups, 24 fps; dramatic hook in the first 3 seconds, one turn (${ganti(scene.turn || scene.purpose || '')}), held cliffhanger.`,
+    `SPOKEN LANGUAGE LOCK + STYLE: native Bahasa Indonesia only, NO subtitles; all characters Indonesian. Photorealistic live-action Indonesian ${rasio === '9:16' ? 'vertical' : 'landscape'} short drama (TikTok/Reels), premium micro-drama production value, faces/upper bodies dominant, glamorous status-contrast costumes, upscale Indonesian sets, bright clean light, shallow depth of field, 85mm reaction close-ups, slow push-in on reveal, stable camera, natural skin, 24 fps; dramatic hook in the first 3 seconds, one turn (${ganti(scene.turn || scene.purpose || '')}), held cliffhanger.`,
     bagianReferensi,
     `LOCATION (locked, identical every scene; same layout/objects/colors/lighting): ${namaLokasi} — ${deskripsiLokasi} Keep it visible every frame; never a cafe/generic interior instead. Shop signs and glass lettering stay blurred and completely unreadable. REALISTIC PROPS: natural hands; a stamp or seal ONLY pressed on a paper document — never on skin, a hand or any body part; documents blank, folded or face-down, no readable writing.`,
     `ON SCREEN: only ${namaCast.join(' and ') || 'the cast'}, ALL of them must appear together in Frame 1; later frames may isolate speaker/listener/prop. No other people.`,
@@ -848,10 +850,10 @@ export function validasiSceneDracin(
   if (!teksPunyaKataDracin(scene.aksi)) masalah.push('aksi fisik kosong (scene tidak boleh cuma ngomong)')
   if (!teksPunyaKataDracin(scene.turn)) masalah.push('turn kosong (tiap scene wajib satu pembalikan/info flip)')
   const narasi = Array.isArray(scene.narasi) ? scene.narasi : []
-  if (!narasi.length) masalah.push('narasi voice over kosong (wajib ada narator Bahasa Indonesia)')
+  if (!narasi.length && (scene.no === 1 || scene.no === DRACIN_JUMLAH_SCENE)) masalah.push('narasi voice over kosong (scene 1 pembuka dan scene 6 penutup wajib ada narator Bahasa Indonesia; scene tengah dialog saja)')
   if (narasi.length > DRACIN_MAKS_NARASI) masalah.push(`narasi maksimal ${DRACIN_MAKS_NARASI} baris per scene (pembuka + closing)`)
   const kataNarasi = narasi.reduce((n, x) => n + hitungKataDracin(x.text || ''), 0)
-  if (kataNarasi > 20) masalah.push(`narasi ${kataNarasi} kata, maksimal 20 kata per scene`)
+  if (kataNarasi > 12) masalah.push(`narasi ${kataNarasi} kata, maksimal 12 kata per scene (narasi bingkai, bukan pengganti dialog)`)
   narasi.forEach((n, i) => {
     if (!teksPunyaKataDracin(n.text)) masalah.push(`narasi ${i + 1}: teks kosong/tanpa kata (hanya tanda baca tidak bisa dinarasikan)`)
     if (!(Number(n.start) >= 0 && Number(n.end) > Number(n.start) && Number(n.end) <= durasi)) masalah.push(`narasi ${i + 1}: waktu harus di dalam 0-${durasi} detik`)
@@ -971,7 +973,7 @@ export function potongKataDracin(teks: string, maks: number): string {
  *   berbeda ditegaskan di prompt); beats > 6: pasangan bersebelahan
  *   terpendek digabung teksnya utuh. Durasi dibagi proporsional
  *   (minimal 1 dtk/frame) kontigu 0→durasi, hard cut di tiap batas.
- * - narasi (maks 2, total 20 kata) + dialog (maks 3, total 25 kata)
+ * - narasi (maks 2, total 12 kata) + dialog (maks 4, total 30 kata)
  *   dijadwal ulang sesuai urutan start aslinya MULAI DETIK 0 (tanpa
  *   intro hening), jendela = kata/2,5 dtk (+0,3 dialog), jeda
  *   antar-suara 0,4 dtk, semua berakhir ≤ durasi-0,5.
@@ -1023,10 +1025,10 @@ export function normalisasiSceneDracin(scene: DracinScene, durasi: number = DRAC
   })
 
   // Anggaran suara total: narasi + dialog + jeda harus muat sebelum 14,5 dtk.
-  // Narasi dipotong maks 10 kata dan dialog menyesuaikan, supaya jadwal
+  // Narasi dipotong maks 8 kata dan dialog menyesuaikan, supaya jadwal
   // ulang tidak pernah meluber (fixture kegagalan live: narasi 17 kata +
   // dialog 25 kata mustahil muat dalam 15 detik).
-  const kataNarasiAwal = Math.min(10, (Array.isArray(scene.narasi) ? scene.narasi : [])
+  const kataNarasiAwal = Math.min(8, (Array.isArray(scene.narasi) ? scene.narasi : [])
     .reduce((n, x) => n + hitungKataDracin(x?.text || ''), 0))
   let sisaKataDialog = Math.max(8, Math.min(
     DRACIN_MAKS_KATA_DIALOG,
@@ -1042,7 +1044,7 @@ export function normalisasiSceneDracin(scene: DracinScene, durasi: number = DRAC
       return { ...l, text }
     })
     .filter((l) => l.text)
-  let sisaKataNarasi = 10
+  let sisaKataNarasi = 8
   const narasi = (Array.isArray(scene.narasi) ? scene.narasi : [])
     .filter((n) => n && teksPunyaKataDracin(n.text))
     .sort((a, b) => Number(a.start) - Number(b.start))
@@ -1172,11 +1174,11 @@ const GAYA_TIKTOK_DRACIN = `GAYA DRAMA PENDEK VERTIKAL (WAJIB — alur drama Cin
 - Mesin cerita: balas dendam + pembalikan status/kelas + identitas tersembunyi. Trope: istri dihina ternyata pewaris/CEO, suami miskin ternyata miliarder, menantu diremehkan ternyata pemilik perusahaan, pernikahan kontrak CEO dingin, mertua jahat, dokumen/warisan, tes DNA, rekaman bukti.
 - Episode 6 scene x 15 detik, ritme hook→eskalasi→reveal→cliffhanger, satu turn tiap scene (~15 detik): S1 hook penghinaan/krisis 0-5 detik SEKALIGUS perkenalan jelas — penonton langsung paham siapa tokohnya, relasinya, di mana, dan apa taruhannya (lewat staging/properti/dialog/narasi, bukan ceramah), plus petunjuk rahasia tokoh utama yang HANYA penonton lihat/dengar (mis. pewaris kaya tersembunyi) sementara tokoh lain belum tahu; S2 tekanan naik dengan sebab-akibat jelas dari S1; S3 turn bukti; S4 power flip; S5 konfrontasi emosi puncak; S6 cliffhanger besar berhenti SEBELUM jawaban + narasi penutup DI DALAM cerita — narator/tokoh DILARANG menyebut Part 2, episode berikutnya, atau mengajak menyaksikan; lanjut part urusan UI. Opening tiba-tiba tanpa konteks = GAGAL, walau hook-nya keras.
 - Tiap scene: satu turn, tujuan emosi jelas, AKSI FISIK terlihat (berdiri, menampar meja, menyobek kontrak, menunjukkan ponsel/dokumen, berlutut, pergi, menahan tangan), reaksi close-up, properti penanda status (kontrak, cincin, kartu, ponsel, mobil, seragam vs jas). Scene yang cuma orang ngomong = GAGAL.
-- NARASI VOICE OVER Bahasa Indonesia wajib: narator membuka hook, menjembatani info/lompatan, menutup cliffhanger. Dialog tokoh pendek tajam sehari-hari, satu baris satu emosi.
+- DIALOG ADALAH MESINNYA: 3-4 baris dialog pendek tajam per scene, saling memotong emosi (tuduhan, bantahan, reveal, ancaman/keputusan), satu baris satu emosi, kata-kata yang bisa dikutip penonton. NARASI hanya bingkai episode: 1 kalimat hook di scene 1 dan 1 kalimat cliffhanger di scene 6. Scene 2-5 TANPA narasi, kecuali lompatan waktu yang tidak bisa ditunjukkan visual. Narasi tidak boleh menjelaskan yang sudah terlihat.
 - Sebab-akibat wajib, satu info baru per scene, rahasia tidak dibuka dua kali, tokoh hanya tahu yang sudah ia lihat/dengar.
 - ALUR JELAS (pola dracin laku, WAJIB semua genre): tokoh TIDAK PERNAH tiba-tiba bicara. Setiap scene dibuka PEMICU VISUAL yang terlihat kamera (benda di tangan/meja, ponsel berdering, orang datang, dokumen dibuka, kejadian di depan mata, atau ingatan yang dibangun adegan sebelumnya) dan baris dialog pertama adalah REAKSI atas pemicu itu. Dialog pendek fungsional, giliran bicara jelas, di antara baris ada jeda reaksi wajah pendengar (menunduk, menyilangkan tangan, menahan napas, tertawa kecil) sebelum ia menjawab; arah pandang (eyeline) selalu ke lawan bicara/pemicu, bukan ke kamera. Scene berikutnya adalah AKIBAT langsung scene sebelumnya, dan tiap scene mengubah pengetahuan tokoh atau status hubungan — bukan sekadar ganti latar/kostum.
 - RAHASIA BERLAPIS: satu rahasia identitas tokoh utama dibuka BERTAHAP lewat bukti visual, telepon, ingatan, dan sapaan orang yang mengenalnya; tokoh lain punya alasan masuk akal untuk belum tahu. Cliffhanger akhir episode adalah KESENJANGAN PENGETAHUAN (siapa yang sudah tahu rahasia ini dan siapa yang belum), bukan sekadar kejadian menggantung.
-- VISUAL: vertikal 9:16, wajah + badan atas dominan dan terbaca di layar ponsel; kostum mengikuti peran/konteks adegan (jas CEO, gaun keluarga, pakaian kerja) dan konsisten per tokoh; lokasi menandai fungsi adegan (kerja/rahasia, keluarga, romansa, darurat); cahaya terang bersih, wajah jelas; kamera stabil, emosi dimainkan potongan close-up reaksi, bukan gerakan kamera rumit.
+- VISUAL KELAS DRACIN, TETAP INDONESIA: vertikal 9:16, wajah + badan atas dominan dan terbaca di layar ponsel. Dunia tokoh dibuat naik kelas seperti dracin laku tetapi tetap Indonesia: mansion/rumah keluarga konglomerat Jakarta, ballroom hotel bintang lima, kantor CEO lantai atas, ruang rapat dewan, rumah sakit VIP, butik/gaun gala, mobil mewah sebagai penanda status. Kostum glamor dan kontras statusnya jelas (gaun/jas mahal vs seragam/pakaian sederhana) dan konsisten per tokoh. Cahaya sinematik terang bersih, kulit natural, latar sedikit blur (shallow depth of field), close-up reaksi 85mm, push-in pelan saat reveal. Hindari rasa sinetron datar: jangan set kafe/warung/kos generik kecuali cerita memang menuntutnya, jangan pencahayaan flat, jangan tokoh berdiri sejajar menghadap kamera seperti foto keluarga.
 - Pola unggulan CEO nikah paksa: CEO dipaksa kakek/keluarga menikah, dikira menolak ternyata jatuh cinta pandangan pertama, istri yang diremehkan keluarga dibela dan dimanjakan di depan semua orang — tetap dengan pemicu visual, sebab-akibat, dan rahasia berlapis di atas; cerita orisinal, jangan menyalin tokoh/dialog drama mana pun.`
 
 /**
@@ -1188,11 +1190,11 @@ const GAYA_TIKTOK_DRACIN = `GAYA DRAMA PENDEK VERTIKAL (WAJIB — alur drama Cin
 const MASTER_MICRODRAMA_DRACIN = `MASTER MICRODRAMA (WAJIB, tanpa kecuali):
 - Tiap scene 15 detik = storyboard BERSIH tepat 6 frame visual yang SANGAT berbeda (ukuran shot, sudut kamera, fokus berubah tiap frame: wide semua cast → medium close-up pelaku/pembicara → close-up reaksi pendengar → insert tangan/properti kunci → over-the-shoulder dua tokoh sisi berlawanan → extreme close-up closing ditahan). Di dalam frame TIDAK ada teks/caption apa pun: jangan tulis dialog, narasi, subtitle, nomor frame, atau label di deskripsi visual frame.
 - Antar-frame HARD CUT instan di batas detik cut list — BUKAN morph, dissolve, fade, atau one continuous shot. Push-in hanya pelan dan stabil, tanpa morph/warp wajah.
-- Narasi voiceover MAKS 2 kalimat (pembuka + closing), dialog MAKS 3 baris pendek per 15 detik; yang diucapkan HANYA kata persis di field lines/narasi, tanpa improvisasi/tambahan. Speaker lock: satu pembicara, mulut tokoh lain tertutup rapat. Narasi voiceover TIDAK di-lip-sync (semua mulut tertutup). Tidak bicara sambil menangis/tersedu (tenang dulu, baru bicara jernih). Tanpa suara luar layar. Dialog Bahasa Indonesia native, tanpa subtitle.
+- Narasi voiceover MAKS 1 kalimat dan hanya di scene 1 (pembuka) atau scene 6 (closing), scene tengah dialog saja. Dialog 3-4 baris pendek padat per 15 detik; yang diucapkan HANYA kata persis di field lines/narasi, tanpa improvisasi/tambahan. Speaker lock: satu pembicara, mulut tokoh lain tertutup rapat. Narasi voiceover TIDAK di-lip-sync (semua mulut tertutup). Tidak bicara sambil menangis/tersedu (tenang dulu, baru bicara jernih). Tanpa suara luar layar. Dialog Bahasa Indonesia native, tanpa subtitle.
 - Audio mulai detik 0 tanpa intro hening (suara pertama tepat di 0); musik ducking jauh di bawah suara.
 - Properti realistis: papan toko/kaca blur tidak terbaca; cap/stempel hanya di kertas dokumen, tidak pernah di kulit/tangan; dokumen kosong/terlipat/tertutup tanpa tulisan terbaca.
 - PEMICU SEBELUM DIALOG: frame 1 memperlihatkan pemicu visual scene (benda/kejadian/orang datang/ingatan dari adegan sebelumnya) dan baris pertama adalah reaksi atasnya — dilarang tokoh membuka mulut tanpa sebab yang terlihat. Antar-baris dialog ada jeda reaksi wajah pendengar; eyeline konsisten ke lawan bicara/pemicu.
-- VISUAL BERSIH: wajah + badan atas dominan (vertikal 9:16), cahaya terang bersih, kostum sesuai peran/konteks dan konsisten per tokoh, lokasi sesuai fungsi adegan, kamera stabil di dalam frame, emosi lewat close-up reaksi.
+- VISUAL BERSIH KELAS DRACIN: wajah + badan atas dominan (vertikal 9:16), set Indonesia kelas atas sesuai fungsi adegan, kostum glamor kontras status dan konsisten per tokoh, cahaya sinematik terang bersih, latar blur dangkal, close-up reaksi 85mm, push-in pelan saat reveal, kamera stabil di dalam frame.
 - Closing scene 6: ekspresi tokoh penentu keputusan TEGAS, dagu tegak, mata kering tanpa air mata, ditahan sampai frame terakhir.`
 
 export function promptIdeCeritaDracin(seed?: DracinSeedIde): string {
@@ -1317,7 +1319,7 @@ ATURAN RANTAI CERITA:
 - "scenes" berisi tepat ${DRACIN_JUMLAH_SCENE} item, bernomor 1 sampai ${DRACIN_JUMLAH_SCENE}, purpose persis: ${DRACIN_PURPOSE_SCENE.join(' → ')}. Tulis "masuk" scene berikutnya dengan mengulang kata kunci "keluar" scene sebelumnya supaya rantai sebab-akibatnya eksplisit dan terukur.
 - Tiap scene wajib punya "masuk" (keadaan cerita + pertanyaan yang dibawa dari scene sebelumnya), "info_baru" (SATU-SATUNYA info baru yang boleh terbuka di scene ini), dan "keluar" (keputusan/akibat yang menjadi pintu masuk scene berikutnya). "masuk" scene berikutnya harus melanjutkan "keluar" scene sebelumnya — tulis rantai itu secara eksplisit, jangan melompat.
 - Pertanyaan di akhir satu scene dijawab atau dibayar sebagian di awal scene berikutnya sebelum pertanyaan baru dibuka. Info yang sudah terbuka tidak boleh dibuka lagi seolah baru. Tokoh hanya boleh bertindak berdasarkan yang sudah ia dengar/lihat.
-- Satu scene adalah satu momen sederhana yang bisa dimainkan dalam ${DRACIN_DURASI_SCENE} detik sebagai ${DRACIN_JUMLAH_FRAME} frame visual sangat berbeda: satu lokasi, satu beat aksi utama yang bisa dipecah jadi 6 frame (wide, close-up pelaku, reaksi pendengar, insert properti, dua tokoh sisi berlawanan, extreme close-up closing), narasi maks ${DRACIN_MAKS_NARASI} kalimat, 2 atau 3 baris dialog pendek persis dari minimal 2 pembicara, suara pertama di detik 0. Tanpa lompatan waktu di dalam scene, tanpa kerumunan. Hanya anggota cast yang tampil di layar, dan cast tiap scene minimal 2 tokoh.
+- Satu scene adalah satu momen sederhana yang bisa dimainkan dalam ${DRACIN_DURASI_SCENE} detik sebagai ${DRACIN_JUMLAH_FRAME} frame visual sangat berbeda: satu lokasi, satu beat aksi utama yang bisa dipecah jadi 6 frame (wide, close-up pelaku, reaksi pendengar, insert properti, dua tokoh sisi berlawanan, extreme close-up closing), narasi hanya scene 1 dan 6 (maks 1 kalimat), 3 atau 4 baris dialog pendek padat persis dari minimal 2 pembicara, suara pertama di detik 0. Tanpa lompatan waktu di dalam scene, tanpa kerumunan. Hanya anggota cast yang tampil di layar, dan cast tiap scene minimal 2 tokoh.
 - Tiap "beat" WAJIB mengandung hook 3 detik pertama scene itu DAN micro-cliffhanger di akhir scene-nya yang lahir dari akibat scene itu — penonton TikTok harus paham situasinya dalam 3 detik dan penasaran di detik terakhir.
 - Lokasi sesedikit mungkin: 1 sampai 2 (maksimal 3). Pindah lokasi hanya bila "masuk" scene itu menjelaskan perpindahan tempat/waktunya; tokoh tidak boleh tiba-tiba berada di tempat lain tanpa sebab. Deskripsikan tiap lokasi SEKALI di sini; dipakai ulang tanpa berubah oleh setiap scene di lokasi itu. Lokasi yang sama di waktu berbeda harus jadi entri lokasi sendiri.
 - location description_en: Bahasa Inggris, 50 sampai 80 kata, set fisik yang tetap: tata letak, arsitektur, bahan, warna, furnitur dan properti dengan posisi tetapnya, posisi jendela dan pintu, sumber dan kualitas cahaya, waktu, cuaca. Tanpa orang. Papan toko/kaca hanya blur tidak terbaca; tanpa gulungan, poster, buku, spanduk, atau layar bertulisan terbaca; dokumen kosong/terlipat, cap/stempel hanya di kertas.
@@ -1397,17 +1399,17 @@ Untuk tiap scene yang ditulis, kembalikan objek dengan field ini:
 - "blocking_en": 1 atau 2 kalimat: posisi tiap tokoh di layar (kiri layar, kanan layar, depan, belakang), arah hadap, dan arah pandang. Sebut siapa bicara ke siapa dan pastikan arah pandang setiap pendengar mengarah ke pembicara.
 - "pemicu_visual" dan "perubahan": salin dari rencana scene ini (boleh diperjelas visualnya, jangan diganti). Frame 1 WAJIB memperlihatkan pemicu_visual itu dan baris dialog pertama adalah reaksi langsung atasnya.
 - "beats": TEPAT ${DRACIN_JUMLAH_FRAME} item {"start":0,"end":2.5,"en":"..."} = 6 frame storyboard BERSIH yang nyambung dari 0 sampai tepat ${durasi} dengan hard cut di tiap batas. Tiap "en" HANYA visual terlihat (present tense sederhana, framing frame itu disebut eksplisit) — TANPA teks/caption/dialog/narasi di dalam frame. Frame 1 wide semua cast + pemicu_visual terlihat jelas + HOOK sekaligus jawaban/reaksi atas akhir scene sebelumnya; Frame 2 medium close-up pelaku/pembicara; Frame 3 close-up reaksi pendengar sudut berbeda; Frame 4 insert tangan/properti kunci; Frame 5 over-the-shoulder dua tokoh sisi berlawanan; Frame 6 extreme close-up closing pose micro-cliffhanger ditahan (scene 6: ekspresi tegas, dagu tegak, mata kering tanpa air mata).
-- "lines": 2 sampai ${DRACIN_MAKS_BARIS_DIALOG} item dari minimal 2 pembicara berbeda {"who":"c1","start":1.0,"end":3.4,"text":"baris dialog Bahasa Indonesia sehari-hari yang pendek dan tajam, satu baris satu emosi, KALIMAT UTUH berakhir . ! atau ? — dilarang dialog terpotong/menggantung seperti \"Kalian yakin\" tanpa kelanjutan, dan dilarang tanda baca ganda seperti !.","delivery_en":"nada bicara, contoh quiet and trembling"}. MAKS ${DRACIN_MAKS_BARIS_DIALOG} baris per 15 detik dan HANYA kata persis di "text" yang boleh diucapkan (tanpa improvisasi). Susun sebagai percakapan: baris pertama reaksi/jawaban atas scene sebelumnya, baris berikutnya info_baru atau keputusan scene ini, baris terakhir (bila ada) pertanyaan/reveal yang menggantung. Speaker lock satu pembicara, mulut lain tertutup; tidak bicara sambil menangis/tersedu; tanpa suara luar layar; Bahasa Indonesia native tanpa subtitle.
+- "lines": 3 sampai ${DRACIN_MAKS_BARIS_DIALOG} item dari minimal 2 pembicara berbeda {"who":"c1","start":1.0,"end":3.4,"text":"baris dialog Bahasa Indonesia sehari-hari yang pendek dan tajam, satu baris satu emosi, KALIMAT UTUH berakhir . ! atau ? — dilarang dialog terpotong/menggantung seperti \"Kalian yakin\" tanpa kelanjutan, dan dilarang tanda baca ganda seperti !.","delivery_en":"nada bicara, contoh quiet and trembling"}. MAKS ${DRACIN_MAKS_BARIS_DIALOG} baris per 15 detik dan HANYA kata persis di "text" yang boleh diucapkan (tanpa improvisasi). Susun sebagai percakapan: baris pertama reaksi/jawaban atas scene sebelumnya, baris berikutnya info_baru atau keputusan scene ini, baris terakhir (bila ada) pertanyaan/reveal yang menggantung. Speaker lock satu pembicara, mulut lain tertutup; tidak bicara sambil menangis/tersedu; tanpa suara luar layar; Bahasa Indonesia native tanpa subtitle.
 - "emosi": tujuan emosi scene (dari rencana)
 - "aksi": aksi fisik utama terlihat (dari rencana, diperjelas)
 - "turn": pembalikan scene ini (dari rencana)
-- "narasi": 1 sampai ${DRACIN_MAKS_NARASI} item (MAKS ${DRACIN_MAKS_NARASI}: pembuka + closing) {"start":0,"end":2.5,"text":"narasi voice over Bahasa Indonesia, hanya kata persis ini yang dinarasikan"} — scene 1 narasi hook pembuka, scene 6 narasi penutup cliffhanger DI DALAM cerita (pertanyaan/ancaman yang belum terjawab, DILARANG menyebut Part 2/episode berikutnya/saksikan), scene lain menjembatani info. Narator BOLEH menyebut nama tokoh (mis. "Bu Ratna tersenyum dingin.") — itu wajar dan tidak perlu dihindari. Maks total 20 kata, TIDAK tumpang tindih dialog, mulut semua tokoh tertutup dan TIDAK ada yang lip-sync saat narasi voiceover.
+- "narasi": scene 1 dan 6 tepat 1 item, scene 2-5 array kosong [] kecuali lompatan waktu yang tidak bisa divisualkan {"start":0,"end":2.5,"text":"narasi voice over Bahasa Indonesia, hanya kata persis ini yang dinarasikan"} — scene 1 narasi hook pembuka, scene 6 narasi penutup cliffhanger DI DALAM cerita (pertanyaan/ancaman yang belum terjawab, DILARANG menyebut Part 2/episode berikutnya/saksikan). Narator BOLEH menyebut nama tokoh (mis. "Bu Ratna tersenyum dingin."). Maks total 8 kata, TIDAK tumpang tindih dialog, mulut semua tokoh tertutup dan TIDAK ada yang lip-sync saat narasi voiceover.
 - "end_state_en": frame akhir yang tepat: siapa di mana, memegang benda apa, postur dan ekspresi micro-cliffhanger yang ditahan (scene berikutnya mulai dari sini)
 
 ATURAN:
 1. Tepat ${durasi} detik, tidak ada sisa, tepat ${DRACIN_JUMLAH_FRAME} frame storyboard bersih visual sangat berbeda dengan hard cut antar-frame (bukan morph/dissolve/one continuous shot). Frame 1 mulai di 0 dengan aksi + audio sudah berjalan (tanpa fade-in, tanpa intro hening, tanpa setup kosong) — 3 detik pertama adalah hook yang membuat penonton berhenti scroll. Frame 6 berakhir di ${durasi} pada pose micro-cliffhanger yang ditahan, tanpa fade-out, tanpa waktu kosong, tanpa aksi berulang atau looping.
 2. Budget bicara: total waktu bicara maksimal ${DRACIN_MAKS_DETIK_BICARA} detik. Maksimal 2,5 kata per detik, sekitar ${DRACIN_MAKS_KATA_DIALOG} kata total. Jendela tiap baris harus cukup untuk panjangnya dibagi kecepatan itu ditambah 0,3 dtk. Baris tidak tumpang tindih dan berjarak minimal ${DRACIN_JEDA_MIN_ANTAR_BARIS} dtk. Tiap baris berakhir paling lambat ${durasi - 0.5} dtk.
-   TEMPLATE WAKTU AMAN (ikuti pola angka ini persis, sesuaikan isi saja): beats 6 frame 0-2,5, 2,5-5, 5-7,5, 7,5-10, 10-12,5, 12,5-15 (hard cut di 2,5/5/7,5/10/12,5); suara pertama WAJIB mulai tepat di 0 — narasi pembuka 0-2,4 (maks 6 kata) lalu dialog 2,8-6,0, 6,4-9,6, 10,0-13,2 (maks 8 kata/baris), narasi closing bila ada 13,6-14,4 (maks 2 kata); ATAU bila tanpa narasi pembuka, dialog baris 1 mulai 0-3,2. Musik ducking jauh di bawah suara. Jangan mengarang timestamp lain.
+   TEMPLATE WAKTU AMAN (ikuti pola angka ini persis, sesuaikan isi saja): beats 6 frame 0-2,5, 2,5-5, 5-7,5, 7,5-10, 10-12,5, 12,5-15 (hard cut di 2,5/5/7,5/10/12,5); suara pertama WAJIB mulai tepat di 0 — scene 1 narasi pembuka 0-2,0 (maks 5 kata) lalu dialog 2,4-5,0, 5,4-8,0, 8,4-11,0, 11,4-14,0 (maks 6 kata/baris); scene tengah tanpa narasi dialog 0-2,8, 3,2-6,0, 6,4-9,2, 9,6-12,8 lalu reaksi ditahan; scene 6 dialog 0-2,8, 3,2-6,0, 6,4-9,2 lalu narasi closing 9,6-11,6 dan pose cliffhanger ditahan tanpa suara baru sampai 15. Musik ducking jauh di bawah suara. Jangan mengarang timestamp lain.
 3. Speaker lock: satu pembicara dalam satu waktu, hanya bibirnya yang bergerak; pendengar mulutnya tertutup rapat dan bereaksi hanya dengan mata, kepala, atau tangan. Tanpa suara luar layar. Tidak ada yang bicara sambil menangis/tersedu.
 4. Hanya cast scene itu yang tampil: tidak ada orang lain, tanpa orang latar. Semua anggota cast terlihat bersama di Frame 1; frame berikutnya boleh mengisolasi pembicara/pendengar/properti.
 5. KONTINUITAS WAJIB: wajah, rambut, dan BUSANA tiap tokoh sama persis di semua scene mengikuti character sheet — dilarang mengganti busana/rambut/wajah antar scene kecuali rencana cerita memang merencanakan ganti busana dan beat menyebutkannya. Lokasi terkunci sesuai rencana; dilarang pindah tempat/ruangan/latar tanpa alasan cerita di beat. Dilarang teks overlay, timecode, label nama, watermark di frame.
