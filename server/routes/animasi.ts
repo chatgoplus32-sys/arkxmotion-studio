@@ -13,6 +13,7 @@ import db from '../db.js'
 import { authenticateToken, AuthRequest } from '../middleware/auth.js'
 import { getLicenseState } from '../lib/license.js'
 import { antrekanFinishingUlangScene, antrekanMergeBatch, antrekanUlangSceneBatch, batchAktifUntukMode, kickAnimasiBatch, type AnimasiInput } from '../lib/animasiWorker.js'
+import { normalisasiOverlayPromoShowcase } from '../lib/ffmpegServer.js'
 import { buatVoiceoverNexabot, NEXABOT_TTS_VOICE_SET } from '../lib/nexabotNaturalTts.js'
 import { SHORTS_SUB_COLORS } from '../lib/shortsWorker.js'
 import { cekSaldoUntukGenerate } from './nexabotWallet.js'
@@ -216,6 +217,11 @@ router.post('/batches', authenticateToken, requireProAnimasi, (req: AuthRequest,
       duration: DURASI_SCENE,
       musicDiGabungan: true,
       mode: modeShowcase ? 'showcase' : 'animasi',
+      // Overlay promo hanya showcase, tervalidasi+tersanitasi server;
+      // dibakar worker saat finishing supaya file unduhan permanen.
+      ...(modeShowcase && normalisasiOverlayPromoShowcase(req.body?.overlayPromo)
+        ? { overlayPromo: normalisasiOverlayPromoShowcase(req.body?.overlayPromo)! }
+        : {}),
     }
 
     // Cek saldo total di muka (N scene x Rp150; admin/Unlimited/Booster

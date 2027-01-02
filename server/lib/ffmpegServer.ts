@@ -308,6 +308,98 @@ export function buatAssSubtitleDracin(
   return [...kepala, ...events, ''].join('\n')
 }
 
+
+/** Overlay promo Product Showcase yang dibakar SERVER saat finishing. */
+export interface OverlayPromoShowcaseServer {
+  hargaCoret: string
+  hargaPromo: string
+  diskonPersen: number
+  badgeDiskon: string
+  cta: string
+  teks: string[]
+}
+
+const teksOverlayAman = (v: unknown, maks: number): string =>
+  String(typeof v === 'string' ? v : '')
+    .replace(/[{}<>\\\u0000-\u001f\u007f]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, maks)
+
+/**
+ * Normalisasi + sanitasi overlayPromo dari klien/batch tersimpan.
+ * Teks jahat (tag ASS, newline, kontrol) dibuang, panjang dibatasi,
+ * diskon dikunci 0-99. Null bila tidak ada isi yang layak tampil.
+ */
+export function normalisasiOverlayPromoShowcase(raw: unknown): OverlayPromoShowcaseServer | null {
+  if (!raw || typeof raw !== 'object') return null
+  const r = raw as Record<string, unknown>
+  const diskonMentah = Number(r.diskonPersen)
+  const diskonPersen = Number.isFinite(diskonMentah) ? Math.min(99, Math.max(0, Math.round(diskonMentah))) : 0
+  const overlay: OverlayPromoShowcaseServer = {
+    hargaCoret: teksOverlayAman(r.hargaCoret, 24),
+    hargaPromo: teksOverlayAman(r.hargaPromo, 24),
+    diskonPersen,
+    badgeDiskon: teksOverlayAman(r.badgeDiskon, 12) || (diskonPersen ? `-${diskonPersen}%` : ''),
+    cta: teksOverlayAman(r.cta, 80),
+    teks: (Array.isArray(r.teks) ? r.teks : []).slice(0, 4).map((t) => teksOverlayAman(t, 80)).filter(Boolean),
+  }
+  if (!overlay.hargaCoret && !overlay.hargaPromo && !overlay.badgeDiskon && !overlay.cta) return null
+  return overlay
+}
+
+/**
+ * ASS overlay promo affiliator: badge diskon merah kiri-atas (di bawah
+ * area UI atas TikTok), blok harga kiri-bawah di atas zona keranjang
+ * kuning/subtitle, CTA pill hijau. Tampil sepanjang video.
+ */
+export function buatAssOverlayPromoShowcase(
+  overlay: OverlayPromoShowcaseServer,
+  aspectRatio: AspekDracin,
+  durasiDetik: number,
+): string {
+  const { width, height } = dimensiFinishingDracin(aspectRatio)
+  const vertikal = aspectRatio !== '16:9'
+  const akhir = waktuAss(Math.max(0.5, durasiDetik))
+  const kepala = [
+    '[Script Info]',
+    'ScriptType: v4.00+',
+    `PlayResX: ${width}`,
+    `PlayResY: ${height}`,
+    'WrapStyle: 2',
+    '',
+    '[V4+ Styles]',
+    'Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding',
+    // Badge: kotak merah, teks putih, kiri-atas aman dari UI atas.
+    `Style: BadgeDiskon,Arial,${vertikal ? 64 : 52},&H00FFFFFF,&H000000FF,&H000000FF,&H000000FF,-1,0,0,0,100,100,1,0,3,16,0,7,44,44,${vertikal ? 150 : 60},1`,
+    // Harga coret putih dicoret, di atas harga promo.
+    `Style: HargaCoret,Arial,${vertikal ? 52 : 42},&H00FFFFFF,&H000000FF,&H00000000,&H90000000,-1,0,0,-1,100,100,1,0,1,5,2,1,48,240,${vertikal ? 650 : 340},1`,
+    // Harga promo kuning besar mencolok.
+    `Style: HargaPromo,Arial,${vertikal ? 96 : 76},&H0000D4FF,&H000000FF,&H00000000,&H90000000,-1,0,0,0,100,100,1,0,1,7,3,1,48,240,${vertikal ? 450 : 170},1`,
+    // CTA pill hijau di atas zona keranjang kuning TikTok.
+    `Style: CtaPromo,Arial,${vertikal ? 46 : 38},&H00FFFFFF,&H000000FF,&H0037A816,&H0037A816,-1,0,0,0,100,100,1,0,3,14,0,1,48,240,${vertikal ? 350 : 90},1`,
+    '',
+    '[Events]',
+    'Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text',
+  ]
+  // Posisi eksplisit \pos + \an7: margin ASS bertabrakan antar-event
+  // dan libass menggesernya, urutan harga jadi kacau.
+  const pos = vertikal
+    ? { badge: [44, 150], coret: [48, 1170], promo: [48, 1250], cta: [48, 1420] }
+    : { badge: [44, 56], coret: [56, 640], promo: [56, 710], cta: [56, 850] }
+  const tag = (p: number[]) => `{\\an7\\pos(${p[0]},${p[1]})}`
+  const events: string[] = []
+  const badge = teksAssAman(overlay.badgeDiskon, 12, 1)
+  if (badge) events.push(`Dialogue: 2,${waktuAss(0)},${akhir},BadgeDiskon,,0,0,0,,${tag(pos.badge)} ${badge} `)
+  const coret = teksAssAman(overlay.hargaCoret, 24, 1)
+  if (coret) events.push(`Dialogue: 2,${waktuAss(0)},${akhir},HargaCoret,,0,0,0,,${tag(pos.coret)}${coret}`)
+  const promo = teksAssAman(overlay.hargaPromo, 24, 1)
+  if (promo) events.push(`Dialogue: 2,${waktuAss(0)},${akhir},HargaPromo,,0,0,0,,${tag(pos.promo)}${promo}`)
+  const cta = teksAssAman(overlay.cta, vertikal ? 30 : 44, 2)
+  if (cta) events.push(`Dialogue: 2,${waktuAss(0)},${akhir},CtaPromo,,0,0,0,,${tag(pos.cta)} ${cta} `)
+  return [...kepala, ...events, ''].join('\n')
+}
+
 const escapePathFilter = (filePath: string): string =>
   filePath.replace(/\\/g, '/').replace(/:/g, '\\:').replace(/'/g, "\\'")
 
@@ -490,6 +582,9 @@ export interface GabungVideoOpts extends OpsiProsesFfmpeg {
   /** Musik latar sebagai file di disk (varian merge worker). */
   musicPath?: string
   musicVolume?: number
+  /** Overlay promo showcase dibakar server ke hasil gabungan. */
+  overlayPromo?: OverlayPromoShowcaseServer | null
+  aspectRatio?: AspekDracin
 }
 
 /** Filter musik gabungan: loop, fade in/out, ducking di bawah narator, normalize=0. */
@@ -524,7 +619,9 @@ export async function gabungVideoDariFile(
   try {
     const listPath = path.join(dir, 'list.txt')
     await fsp.writeFile(listPath, inputPaths.map((p) => `file '${p.replace(/'/g, "'\\''")}'`).join('\n') + '\n')
-    const rawPath = opts.music || opts.musicPath ? path.join(dir, 'merged-raw.mp4') : outputPath
+    const overlay = normalisasiOverlayPromoShowcase(opts.overlayPromo)
+    const perluFinishing = Boolean(opts.music || opts.musicPath || overlay)
+    const rawPath = perluFinishing ? path.join(dir, 'merged-raw.mp4') : outputPath
     const batas = { timeoutMs: opts.timeoutMs ?? 600_000, signal: opts.signal, tenggatPadaMs: opts.tenggatPadaMs }
     try {
       await ffmpeg(['-f', 'concat', '-safe', '0', '-protocol_whitelist', 'file,crypto,pipe', '-i', listPath, '-c', 'copy', '-movflags', '+faststart', rawPath], batas)
@@ -538,22 +635,45 @@ export async function gabungVideoDariFile(
         '-c:a', 'aac', '-b:a', '128k', '-movflags', '+faststart', rawPath,
       ], batas)
     }
-    if (!opts.music && !opts.musicPath) return
+    if (!perluFinishing) return
+    const total = await durasiVideoFile(rawPath, opts)
+    // Overlay promo dibakar server (ASS): file unduhan permanen ber-
+    // overlay, tidak bergantung ffmpeg.wasm browser yang bisa gagal.
+    let overlayPath = ''
+    if (overlay) {
+      overlayPath = path.join(dir, 'overlay-promo.ass')
+      await fsp.writeFile(overlayPath, buatAssOverlayPromoShowcase(overlay, opts.aspectRatio === '16:9' ? '16:9' : '9:16', total), 'utf8')
+    }
+    const filterVideo = overlayPath ? `[0:v]ass='${escapePathFilter(overlayPath)}'[vout]` : ''
+    if (!opts.music && !opts.musicPath) {
+      await ffmpeg([
+        '-protocol_whitelist', 'file,crypto,pipe', '-i', rawPath,
+        '-filter_complex', filterVideo,
+        '-map', '[vout]', '-map', '0:a?',
+        '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '19', '-pix_fmt', 'yuv420p',
+        '-c:a', 'aac', '-b:a', '160k',
+        '-movflags', '+faststart', outputPath,
+      ], batas)
+      return
+    }
     // Musik SEKALI di gabungan: kontinu antar-scene (tidak restart tiap
     // 15 detik), fade in/out, ducking sidechain di bawah narator.
+    // Overlay (bila ada) dibakar dalam pass yang sama.
     let musicPath = opts.musicPath || ''
     if (!musicPath) {
       musicPath = path.join(dir, 'music')
       await fsp.writeFile(musicPath, opts.music!)
     }
-    const total = await durasiVideoFile(rawPath, opts)
     await ffmpeg([
       '-protocol_whitelist', 'file,crypto,pipe', '-i', rawPath,
       '-stream_loop', '-1', '-protocol_whitelist', 'file,crypto,pipe', '-i', musicPath,
-      '-filter_complex', filterMusikGabungan(total, opts.musicVolume ?? 0.16),
-      '-map', '0:v', '-map', '[aout]',
+      '-filter_complex', [filterVideo, filterMusikGabungan(total, opts.musicVolume ?? 0.16)].filter(Boolean).join(';'),
+      '-map', overlayPath ? '[vout]' : '0:v', '-map', '[aout]',
       '-t', total.toFixed(3),
-      '-c:v', 'copy', '-c:a', 'aac', '-b:a', '128k',
+      ...(overlayPath
+        ? ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '19', '-pix_fmt', 'yuv420p']
+        : ['-c:v', 'copy']),
+      '-c:a', 'aac', '-b:a', '128k',
       '-movflags', '+faststart', outputPath,
     ], batas)
   } finally {
@@ -564,7 +684,7 @@ export async function gabungVideoDariFile(
 /** Gabung beberapa video scene jadi satu MP4 (copy dulu, re-encode bila beda codec).
  *  Varian buffer untuk pemanggil lama/tes; worker merge memakai file. */
 export async function gabungVideo(buffers: Buffer[], opts: GabungVideoOpts = {}): Promise<Buffer> {
-  if (buffers.length === 1 && !opts.music && !opts.musicPath) return buffers[0]
+  if (buffers.length === 1 && !opts.music && !opts.musicPath && !normalisasiOverlayPromoShowcase(opts.overlayPromo)) return buffers[0]
   const dir = await tmpdir('arkx-animasi-merge-')
   try {
     const inputPaths: string[] = []
