@@ -311,11 +311,18 @@ router.post('/batches', authenticateToken, requireProDracin, (req: AuthRequest, 
     if (batchAktifUntukMode(userId, 'dracin')) return gagal(res, 429, 'Masih ada episode Drama Cina yang sedang diproses — tunggu selesai atau hentikan dulu.')
 
     const scenesRaw = Array.isArray(req.body?.scenes) ? req.body.scenes : []
-    if (scenesRaw.length !== JUMLAH_SCENE) {
-      return gagal(res, 400, `Drama Cina harus tepat ${JUMLAH_SCENE} scene per episode (diterima ${scenesRaw.length}).`)
+    // Dua format sah: scene 6x15 detik (hemat) atau storyboard
+    // 18 shot x 5 detik (kualitas, hard-cut hasil edit ffmpeg).
+    const formatStoryboard = req.body?.format === 'storyboard'
+    const jumlahWajib = formatStoryboard ? JUMLAH_SCENE * 3 : JUMLAH_SCENE
+    const durasiWajib = formatStoryboard ? 5 : DURASI_SCENE
+    if (scenesRaw.length !== jumlahWajib) {
+      return gagal(res, 400, formatStoryboard
+        ? `Mode storyboard Drama Cina harus tepat ${jumlahWajib} shot per episode (diterima ${scenesRaw.length}).`
+        : `Drama Cina harus tepat ${JUMLAH_SCENE} scene per episode (diterima ${scenesRaw.length}).`)
     }
-    if (Number(req.body?.duration) !== DURASI_SCENE) {
-      return gagal(res, 400, `Durasi tiap scene Drama Cina harus tepat ${DURASI_SCENE} detik.`)
+    if (Number(req.body?.duration) !== durasiWajib) {
+      return gagal(res, 400, `Durasi tiap ${formatStoryboard ? 'shot' : 'scene'} Drama Cina harus tepat ${durasiWajib} detik.`)
     }
     // Snapshot episode (bila dikirim) jadi konteks validasi dialog:
     // nama tokoh + baris dialog per scene. Bentuk rusak = abaikan
@@ -345,7 +352,7 @@ router.post('/batches', authenticateToken, requireProDracin, (req: AuthRequest, 
       if (voiceover.length > MAKS_VOICEOVER) {
         return gagal(res, 400, `Dialog/voiceover scene ${i + 1} terlalu panjang (${voiceover.length} karakter, maks ${MAKS_VOICEOVER.toLocaleString('id-ID')}). Persingkat dialog scene itu lalu coba lagi — dialog tidak dipotong otomatis.`)
       }
-      const episodeScene = Array.isArray(epMentah?.scenes) ? epMentah.scenes[i] : undefined
+      const episodeScene = Array.isArray(epMentah?.scenes) ? epMentah.scenes[formatStoryboard ? Math.floor(i / 3) : i] : undefined
       if (sceneDialogDracin(prompt, episodeScene)) {
         if (!voiceover) {
           return gagal(res, 400, `Scene ${i + 1} adalah scene dialog tetapi dialog/voiceover-nya kosong. Isi dialog scene itu (mis. Sari: "…") lalu coba lagi.`)
@@ -370,9 +377,9 @@ router.post('/batches', authenticateToken, requireProDracin, (req: AuthRequest, 
     // Booster gratis sesuai logika potong per scene worker) supaya batch
     // tidak dibuat lalu mati di tengah karena saldo habis.
     const barisUser = db.prepare('SELECT role FROM users WHERE id = ?').get(userId) as { role: string } | undefined
-    const cekSaldo = cekSaldoUntukGenerate(userId, 'i2v', JUMLAH_SCENE, {
+    const cekSaldo = cekSaldoUntukGenerate(userId, 'i2v', jumlahWajib, {
       admin: barisUser?.role === 'admin',
-      label: `${JUMLAH_SCENE} scene Drama Cina`,
+      label: `${jumlahWajib} ${formatStoryboard ? 'shot storyboard' : 'scene'} Drama Cina`,
     })
     if (!cekSaldo.ok) {
       return gagal(res, 402, cekSaldo.error, { balance: cekSaldo.balance, required: cekSaldo.required })
@@ -420,7 +427,8 @@ router.post('/batches', authenticateToken, requireProDracin, (req: AuthRequest, 
       musicUrl: '',
       musicVolume: 0.16,
       karakterUrl: '',
-      duration: DURASI_SCENE,
+      duration: durasiWajib,
+      format: formatStoryboard ? 'storyboard' : 'scene',
       mode: 'dracin',
       ...(clientBatchId ? { clientBatchId } : {}),
       mediaByScene,

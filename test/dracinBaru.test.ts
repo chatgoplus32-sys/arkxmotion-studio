@@ -12,6 +12,8 @@ import {
   DRACIN_TROPE_KATALOG,
   promptTokohDracin,
   susunPromptVideoDracinBaru,
+  susunPromptShotDracin,
+  pecahSceneJadiShotDracin,
   validasiRencanaDracin,
   validasiSceneDracin,
   normalisasiSceneDracin,
@@ -1617,4 +1619,29 @@ test('kualitas dracin Indonesia: dialog padat 4 baris, narasi hanya bingkai, voi
   const promptScene = promptSceneDracin(cerita, TOKOH.slice(0, 2), RENCANA, [3], '')
   assert.ok(promptScene.includes('scene 2-5 array kosong'), 'narasi scene tengah harus dikosongkan')
   assert.ok(promptScene.includes('DIALOG ADALAH MESINNYA'), 'dialog harus jadi mesin cerita')
+})
+
+
+test('storyboard per shot: scene 15 detik pecah 3 shot 5 detik, dialog masuk jendelanya', () => {
+  const scenePadat: DracinScene = {
+    ...SCENE,
+    narasi: [{ start: 0, end: 2, text: 'Tiga tahun ia dihina.' }],
+    lines: [
+      { who: 'c1', start: 2.4, end: 4.8, text: 'Kamu bukan siapa-siapa!', deliveryEn: 'furious' },
+      { who: 'c2', start: 5.4, end: 8, text: 'Jaga mulutmu di rumah ini.', deliveryEn: 'cold' },
+      { who: 'c1', start: 10.4, end: 13, text: 'Surat ini membuktikan aku pewarisnya!', deliveryEn: 'triumphant' },
+    ],
+  }
+  const shots = pecahSceneJadiShotDracin(scenePadat)
+  assert.equal(shots.length, 3)
+  assert.equal(shots[0].narasi.length, 1)
+  assert.equal(shots[0].lines.length, 1)
+  assert.equal(shots[1].lines[0].start, 0.4, 'timestamp digeser ke jendela shot')
+  assert.equal(shots[2].lines[0].text, 'Surat ini membuktikan aku pewarisnya!')
+  const prompt = susunPromptShotDracin(scenePadat, LOKASI, TOKOH, '9:16', 1, ['c1', 'c2'])
+  assert.ok(prompt.includes('ONE continuous 5-second shot'), 'satu shot sinambung')
+  assert.ok(prompt.includes('NO hard cut'), 'tanpa hard-cut di dalam klip')
+  assert.ok(prompt.includes('Jaga mulutmu di rumah ini.'), 'dialog shot ini masuk')
+  assert.ok(!prompt.includes('Kamu bukan siapa-siapa'), 'dialog shot lain tidak bocor')
+  assert.ok(prompt.includes('VOICE LOCK'), 'suara dikunci antar-shot')
 })
