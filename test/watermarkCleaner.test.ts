@@ -34,6 +34,8 @@ import {
   alphaMapLembutWatermark,
   alphaMapCampuranWatermark,
   pilihPlanStrukturWatermark,
+  pilihPlanFrameWatermark,
+  inpaintOutlineSiluetPadaFrame,
   biayaOutlineBandWatermark,
   regionBlurSparkleWatermark,
   AMBANG_OUTLIER_STRUKTUR_WATERMARK,
@@ -1277,5 +1279,133 @@ test('struktur terang: encode antara t=0,5 memilih campuran, bayang lebih tipis 
       `${nama} t=0,5: sisa maks ${maeRoi(hasil, asli).maks} level abu`)
     assert.notEqual(terpilih.alphaMap, plan.alphaMap,
       `${nama} t=0,5: bukan ujung tajam`)
+  }
+})
+
+// ── Insiden bayang meja kayu 2 Jan 2027 sore ─────────────────────────
+// Kucing ilmuwan di meja kayu bertekstur + tabung kaca: frame tidak
+// memicu jalur struktur terang (outlier 0,00-0,05), jadi poles lama
+// (blur residual + inpaint outline) selalu jalan dan menggambar
+// patch diamond halus di atas serat kayu. Simulasi per frame
+// sekarang memilih varian alpha + poles dengan penalti selisih
+// energi tekstur ROI vs cincin luarnya.
+function frameKayuSintetis(W: number, H: number): Uint8Array {
+  const f = new Uint8Array(W * H * 4)
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const i = (y * W + x) * 4
+      const papan = Math.floor(y / 64) % 2
+      let v = 88 + papan * 14 + Math.sin(x * 0.11 + y * 0.7) * 7
+        + Math.sin(y * 2.3 + x * 0.013) * 6 + ((x * 7 + y * 13) % 17 - 8) * 0.7
+      if (y % 64 < 3) v -= 26
+      let r = v * 1.18, g = v * 0.86, b = v * 0.55
+      const d = Math.abs(y - (1152 + (x - 600) * -0.06))
+      if (d < 7) { const k = 1 - d / 7; r += 70 * k; g += 75 * k; b += 70 * k }
+      const d2 = Math.abs(y - (1196 + (x - 600) * 0.04))
+      if (d2 < 3) { r += 40; g += 42; b += 40 }
+      f[i] = Math.min(255, r); f[i + 1] = Math.min(255, g); f[i + 2] = Math.min(255, b); f[i + 3] = 255
+    }
+  }
+  return f
+}
+
+test('meja kayu bertekstur: simulasi frame mematikan poles yang menggambar patch diamond', async () => {
+  const W = 720
+  const H = 1280
+  const plan = planGeometriOmniWatermark(W, H, await buatPlanKatalogGemini(W, H))
+  assert.ok(plan)
+  const maeRoi = (f: Uint8Array, asli: Uint8Array) => {
+    let j = 0
+    let n = 0
+    for (let y = plan.y - 8; y < plan.y + plan.height + 8; y++) {
+      for (let x = plan.x - 8; x < plan.x + plan.width + 8; x++) {
+        const i = (y * W + x) * 4
+        for (let c = 0; c < 3; c++) { j += Math.abs(f[i + c] - asli[i + c]); n++ }
+      }
+    }
+    return j / n
+  }
+  for (const encodeLembut of [false, true]) {
+    const asli = frameKayuSintetis(W, H)
+    const mentah = new Uint8Array(asli)
+    tempelSparkle(mentah, W, plan,
+      encodeLembut ? alphaMapLembutWatermark(plan.alphaMap, plan.width) : plan.alphaMap, 0.6)
+    const analisis = analisisGainRobustWatermark(mentah, W, plan)
+    assert.ok(analisis && analisis.outlierPositif <= AMBANG_OUTLIER_STRUKTUR_WATERMARK,
+      `kayu bukan struktur terang: outlier ${analisis?.outlierPositif}`)
+    const terpilih = pilihPlanFrameWatermark(mentah, W, plan)
+    const hasil = new Uint8Array(mentah)
+    applyReverseAlphaToFrame(hasil, W, terpilih)
+    if (terpilih.polesOutline !== false) inpaintOutlineSiluetPadaFrame(hasil, W, terpilih)
+    repairContourPadaFrame(hasil, W, terpilih)
+    // Cara lama: alpha katalog + blur residual + inpaint selalu.
+    const lama = new Uint8Array(mentah)
+    const planLama = { ...plan }
+    const analisisLama = analisisGainRobustWatermark(lama, W, planLama)
+    if (analisisLama) planLama.alphaGain = Math.max(0.05, Math.min(1.15, analisisLama.gain))
+    applyReverseAlphaToFrame(lama, W, planLama)
+    inpaintOutlineSiluetPadaFrame(lama, W, planLama)
+    repairContourPadaFrame(lama, W, planLama)
+    assert.ok(maeRoi(hasil, asli) < maeRoi(lama, asli) * 0.8,
+      `kayu encodeLembut=${encodeLembut}: MAE pilihan ${maeRoi(hasil, asli)} < 80% cara lama ${maeRoi(lama, asli)}`)
+    assert.equal(terpilih.polesOutline, false,
+      `kayu encodeLembut=${encodeLembut}: inpaint outline mati di tekstur kayu`)
+    assert.equal(terpilih.blurResidual, false,
+      `kayu encodeLembut=${encodeLembut}: blur residual mati di tekstur kayu`)
+  }
+})
+
+test('geminiKhusus: video meja kayu bersih exact, bukan patch diamond', { skip: !ADA_FFMPEG }, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'arkx-wm-kayu-'))
+  try {
+    const W = 720
+    const H = 1280
+    const plan = planGeometriOmniWatermark(W, H, await buatPlanKatalogGemini(W, H))
+    assert.ok(plan)
+    const markedFile = path.join(dir, 'kayu-marked.mp4')
+    const enc = spawn('ffmpeg', [
+      '-v', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', `${W}x${H}`, '-r', '12', '-i', 'pipe:0',
+      '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '14', '-pix_fmt', 'yuv420p', markedFile,
+    ])
+    for (let n = 0; n < 36; n++) {
+      const f = frameKayuSintetis(W, H)
+      tempelSparkle(f, W, plan, plan.alphaMap, 0.6)
+      if (!enc.stdin.write(f)) await new Promise<void>((r) => enc.stdin.once('drain', () => r()))
+    }
+    enc.stdin.end()
+    await new Promise<void>((r) => enc.on('close', () => r()))
+    const hasil = await cleanVideoWatermark(fs.readFileSync(markedFile), { bergerak: true, geminiKhusus: true })
+    assert.equal(hasil.applied, true)
+    assert.equal(hasil.via, 'gemini-exact', `exact, bukan seam blur: ${hasil.reason}`)
+    assert.equal(hasil.terverifikasi, true, `terverifikasi: ${hasil.reason}`)
+    const outFile = path.join(dir, 'kayu-hasil.mp4')
+    fs.writeFileSync(outFile, hasil.buffer)
+    const frameHasil = new Uint8Array(execFileSync('ffmpeg', [
+      '-v', 'error', '-ss', '1.5', '-i', outFile,
+      '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'rgba', 'pipe:1',
+    ], { maxBuffer: 50 * 1024 * 1024 }))
+    const asli = frameKayuSintetis(W, H)
+    let j = 0
+    let n = 0
+    let bandJ = 0
+    let bandN = 0
+    for (let y = plan.y - 8; y < plan.y + plan.height + 8; y++) {
+      for (let x = plan.x - 8; x < plan.x + plan.width + 8; x++) {
+        const i = (y * W + x) * 4
+        for (let c = 0; c < 3; c++) { j += Math.abs(frameHasil[i + c] - asli[i + c]); n++ }
+        const dd = Math.abs(x - 600) + Math.abs(y - 1160)
+        if (dd >= 17 && dd <= 27) {
+          let s = 0
+          for (let c = 0; c < 3; c++) s += Math.abs(frameHasil[i + c] - asli[i + c])
+          bandJ += s / 3; bandN++
+        }
+      }
+    }
+    // Cara lama terukur MAE ROI 4,26 pita 5,86 pada video yang sama;
+    // pilihan simulasi menurunkannya ke ~2,74 pita ~2,17.
+    assert.ok(j / n < 3.2, `MAE ROI hasil vs asli ${j / n}`)
+    assert.ok(bandJ / bandN < 3, `MAE pita outline hasil vs asli ${bandJ / bandN}`)
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
   }
 })
