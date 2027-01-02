@@ -874,6 +874,22 @@ router.post('/deduct', authenticateToken, (req: AuthRequest, res: Response) => {
     if (!userId) return res.status(401).json({ error: 'Unauthorized' })
 
     const { model, batch_id } = req.body ?? {}
+    // Admin bebas saldo di semua jalur ARKX Nxbot (pola Image to Video/
+    // Edit Image + tiket relay server): jangan potong saldo Nxbot admin
+    // yang memang bisa Rp0. Upstream premium tetap dibayar pool server.
+    if (isAdminUser(userId)) {
+      const walletUserId = walletUserIdFor(userId)
+      return res.json({
+        balance: ensureBalanceRow(walletUserId),
+        deducted: 0,
+        usage_id: null,
+        unlimited: true,
+        expires_at: null,
+        premium_deducted: 0,
+        premium_credits: premiumCredits(walletUserId),
+        admin: true,
+      })
+    }
     const potong = potongSaldoNexabotServer(userId, model, batch_id)
     // (lihat catatan di affiliateBulkWorker: `=== false`, bukan `!x.ok`.)
     if (potong.ok === false) {

@@ -36,6 +36,7 @@ async function urlKeDataUri(url: string): Promise<string> {
 
 export default function GenerateMoviePage() {
   const token = useAuthStore((s) => s.token)
+  const user = useAuthStore((s) => s.user)
   const [projects, setProjects] = useState<any[]>([])
   const [project, setProject] = useState<any | null>(null)
   const [busy, setBusy] = useState('')
@@ -67,8 +68,14 @@ export default function GenerateMoviePage() {
     if (!token) throw new Error('Login dulu.')
     const lib = await import('@/lib/nexabot')
     const wallet = await fetchNexabotWallet(token).catch(() => null)
-    const charge = await chargeNexabotWallet(token, mode === 'img' ? 'nexavids_img' : 'nexavids_i2v')
-    const auth: any = wallet?.server_key?.available
+    // Pola ARKXVids live (Image to Video/Edit Image): admin skip saldo,
+    // relay server membebaskan tiket untuk admin (upstream tetap 0,5 PC
+    // dari pool server). Member tetap /deduct Rp500/Premium Credit.
+    const isAdmin = user?.role === 'admin'
+    const charge = isAdmin
+      ? { usageId: null as number | null }
+      : await chargeNexabotWallet(token, mode === 'img' ? 'nexavids_img' : 'nexavids_i2v')
+    const auth: any = wallet?.server_key?.available || isAdmin
       ? { master: true, ticket: charge.usageId }
       : { apiKey: lib.getNexabotApiKey() || undefined, ticket: charge.usageId }
     try {
