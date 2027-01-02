@@ -1728,9 +1728,9 @@ export default function DracinPage() {
   // Satu job video dari sebuah prompt scene (charge → submit → poll → save).
   // Mengurus saldonya sendiri: di-refund bila gagal.
   // Gabung lokal (fallback bila tidak ada batch server / merge server
-  // gagal). JUJUR: ffmpeg.wasm browser tidak membakar subtitle/thumbnail
+  // gagal). JUJUR: ffmpeg.wasm browser tidak membakar subtitle
   // (libass+font tidak terjamin di core wasm) — hasil lokal TANPA
-  // subtitle dan TANPA kartu judul; versi lengkap hanya dari merge
+  // subtitle; versi lengkap hanya dari merge
   // server. Status/UI wajib menyebut itu, bukan mengklaim sebaliknya.
   const mergeBatchVideosLokal = async (urls: string[], catatanServer = '') => {
     if (urls.length < 2) return;
@@ -1743,7 +1743,7 @@ export default function DracinPage() {
         setOmniBatchStatus(`${catatanServer ? 'Merge server gagal — menggabungkan lokal di perangkat ini. ' : ''}Mengunduh scene ${i + 1}/${urls.length} untuk digabung…`);
         files.push(await fetchVideoFile(urls[i], `scene_${i + 1}.mp4`));
       }
-      setOmniBatchStatus(`Menggabungkan semua scene + finishing ${labelFinishingDracin} (kompres tajam, audio native, TANPA subtitle & thumbnail — merge lokal) via ffmpeg di perangkat ini…`);
+      setOmniBatchStatus(`Menggabungkan semua scene + finishing ${labelFinishingDracin} (kompres tajam, audio native, TANPA subtitle — merge lokal) via ffmpeg di perangkat ini…`);
       const merged = await concatVideosFFmpeg(files, (msg) => setOmniBatchStatus(msg), dimensiFinishingDracin);
       const mergedUrl = URL.createObjectURL(merged);
       if (mergedVideoUrlRef.current) URL.revokeObjectURL(mergedVideoUrlRef.current);
@@ -1751,8 +1751,8 @@ export default function DracinPage() {
       const lengkap = urls.length >= DRACIN_JUMLAH_SCENE;
       setOmniMerged({ url: mergedUrl, scenes: urls.length, lengkap, sumber: 'lokal' });
       setOmniBatchStatus(lengkap
-        ? `Gabungan lokal ${urls.length} scene selesai di perangkat ini — finishing ${labelFinishingDracin}, ${urls.length * 15} detik, TANPA subtitle & thumbnail. Unduh MP4-nya sekarang; gabungan lokal tidak tersimpan di server. Untuk versi lengkap ber-subtitle + thumbnail, tekan Merge Ulang di Server.`
-        : `Gabungan lokal sebagian ${urls.length} dari ${DRACIN_JUMLAH_SCENE} scene selesai di perangkat ini — finishing ${labelFinishingDracin}, episode belum selesai, TANPA subtitle & thumbnail. Unduh MP4-nya sekarang; gabungan lokal tidak tersimpan di server.`);
+        ? `Gabungan lokal ${urls.length} scene selesai di perangkat ini — finishing ${labelFinishingDracin}, ${urls.length * 15} detik, TANPA subtitle. Unduh MP4-nya sekarang; gabungan lokal tidak tersimpan di server. Untuk versi lengkap ber-subtitle, tekan Merge Ulang di Server.`
+        : `Gabungan lokal sebagian ${urls.length} dari ${DRACIN_JUMLAH_SCENE} scene selesai di perangkat ini — finishing ${labelFinishingDracin}, episode belum selesai, TANPA subtitle. Unduh MP4-nya sekarang; gabungan lokal tidak tersimpan di server.`);
     } catch (e: any) {
       tampilErrorDracin(`${catatanServer ? `Merge server gagal (${catatanServer}). ` : ''}Video per scene berhasil dibuat, tetapi gabungan lokal juga gagal: ${e?.message || e}. Masing-masing scene bisa diunduh terpisah di bawah.`, 'batch');
       setOmniBatchStatus('');
@@ -2814,7 +2814,7 @@ export default function DracinPage() {
             </div>
           )}
           {(loadingOmniBatch || mergingBatch) && <div role="status" aria-live="polite" className="mt-4 bg-primary/10 border border-indigo-100 rounded-xl p-4 text-sm text-indigo-800"><p className="font-bold flex items-center gap-2"><Loader2 className="w-4 h-4 animate-spin" />{omniBatchStatus || 'Memproses…'}{dracinBatchIdRef.current && !mergeLokalBerjalan && (loadingOmniBatch || mergingBatch) && <button type="button" onClick={() => void hentikanBatchDracin()} className="ml-2 inline-flex min-h-[28px] items-center rounded-lg border border-rose-300 bg-white px-2.5 text-[11px] font-bold text-rose-700 hover:bg-rose-50">Berhenti</button>}</p><p className="text-xs mt-2 leading-relaxed">{mergeLokalBerjalan
-              ? 'Gabungan dibuat lokal di perangkat ini TANPA subtitle & thumbnail (keduanya hanya dari merge server) — jangan tutup tab sampai selesai, lalu unduh MP4-nya; hasil gabungan lokal tidak tersimpan di server.'
+              ? 'Gabungan dibuat lokal di perangkat ini TANPA subtitle (subtitle hanya dari merge server) — jangan tutup tab sampai selesai, lalu unduh MP4-nya; hasil gabungan lokal tidak tersimpan di server.'
               : mergingBatch && !loadingOmniBatch
                 ? 'Gabungan dibuat di server — setelah selesai hasilnya tersimpan di server dan bisa diunduh lagi setelah reload.'
                 : 'Batch berjalan di server — tab boleh ditutup, progres tersimpan di server dan bisa disambung lagi setelah reload. Tiap scene dipotong sendiri; yang gagal otomatis direfund.'}</p></div>}
@@ -2897,12 +2897,12 @@ export default function DracinPage() {
               )}
               {omniMerged.sumber === 'lokal' && (
                 <div className="mt-2 rounded-xl border border-amber-300 bg-amber-50 px-3 py-2.5">
-                  <p className="text-xs font-bold text-amber-900">Gabungan lokal ini TANPA subtitle dan TANPA thumbnail judul.</p>
-                  <p className="text-[11px] text-amber-800/90 mt-1 leading-relaxed">Subtitle Indonesia terbakar + kartu thumbnail hanya dibuat merge server. Gabungan lokal juga tidak tersimpan di server — unduh MP4-nya sekarang, atau buat versi lengkapnya di server (tanpa potong saldo).</p>
+                  <p className="text-xs font-bold text-amber-900">Gabungan lokal ini TANPA subtitle.</p>
+                  <p className="text-[11px] text-amber-800/90 mt-1 leading-relaxed">Subtitle Indonesia terbakar hanya dibuat merge server. Gabungan lokal juga tidak tersimpan di server — unduh MP4-nya sekarang, atau buat versi lengkapnya di server (tanpa potong saldo).</p>
                   {dracinBatchIdRef.current && authToken && (
                     <button type="button" onClick={() => void gabungkanBatchDracin()} disabled={loadingOmniBatch || mergingBatch} className="mt-2 inline-flex items-center gap-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:bg-secondary disabled:text-muted-foreground text-white text-xs font-bold px-4 py-2.5">
                       {mergingBatch ? <Loader2 className="w-4 h-4 animate-spin" /> : <Video className="w-4 h-4" />}
-                      Merge Ulang di Server (subtitle + thumbnail)
+                      Merge Ulang di Server (subtitle)
                     </button>
                   )}
                 </div>
