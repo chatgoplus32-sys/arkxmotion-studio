@@ -103,6 +103,17 @@ export interface FormShowcase {
   cta: string
 }
 
+export const HOOK_SHOWCASE = [
+  { id: 'viral', label: 'Viral', desc: 'Stop scroll, lagi viral' },
+  { id: 'problem', label: 'Problem', desc: 'Masalah yang dirasakan' },
+  { id: 'penasaran', label: 'Penasaran', desc: 'Rahasia / kok bisa' },
+] as const
+export type HookShowcase = (typeof HOOK_SHOWCASE)[number]['id']
+export const HOOK_SHOWCASE_DEFAULT: HookShowcase = 'viral'
+export function hookShowcase(id: unknown): HookShowcase {
+  return HOOK_SHOWCASE.some((h) => h.id === id) ? (id as HookShowcase) : HOOK_SHOWCASE_DEFAULT
+}
+
 export const CTA_SHOWCASE_DEFAULT = 'Klik keranjang kuningnya sekarang!'
 export const MAKS_KEUNGGULAN = 3
 
@@ -199,7 +210,7 @@ const potongKata = (teks: string, maks: number) =>
  * akhir, keunggulan yang dipotong bila total melewati 33 kata/scene —
  * harga dan CTA tidak pernah terpotong batas pipeline.
  */
-export function naskahShowcase(form: FormShowcase, durasi: unknown): string[] {
+export function naskahShowcase(form: FormShowcase, durasi: unknown, hookId: unknown = HOOK_SHOWCASE_DEFAULT): string[] {
   const coret = angkaHarga(form.hargaCoret)
   const promo = angkaHarga(form.hargaPromo)
   const diskon = persenDiskon(form)
@@ -210,7 +221,12 @@ export function naskahShowcase(form: FormShowcase, durasi: unknown): string[] {
       : `Harganya cuma ${hargaDibaca(promo)} aja.`
     : ''
   const cta = form.cta
-  const hook = potongKata(`Stop scroll, ${form.nama} ini lagi viral!`, 9)
+  const hookTeks = hookShowcase(hookId) === 'problem'
+    ? `Masih bingung cari yang beneran ngefek? Coba ${form.nama}!`
+    : hookShowcase(hookId) === 'penasaran'
+      ? `Kok bisa ${form.nama} ini hasilnya beda?`
+      : `Stop scroll, ${form.nama} ini lagi viral!`
+  const hook = potongKata(hookTeks, 9)
   const susun = (pembuka: string, tengah: string, penutup: string[]) => {
     const cadangan = penutup.reduce((n, t) => n + hitungKata(t), 0)
     const sisa = MAKS_KATA_NASKAH_SHOWCASE - hitungKata(pembuka) - cadangan
@@ -303,11 +319,13 @@ export interface TemplateShowcase {
   gaya: string
   rasio: RasioShowcase
   durasi: DurasiShowcase
+  hook?: HookShowcase
+  voice?: string
 }
 
 /** Template produk tersimpan supaya Generate Lagi tidak mulai dari kosong. */
 export function serialisasiTemplateShowcase(t: TemplateShowcase): string {
-  return JSON.stringify({ form: bersihkanFormShowcase(t.form), gaya: gayaShowcase(t.gaya).id, rasio: rasioShowcase(t.rasio), durasi: durasiShowcaseValid(t.durasi) })
+  return JSON.stringify({ form: bersihkanFormShowcase(t.form), gaya: gayaShowcase(t.gaya).id, rasio: rasioShowcase(t.rasio), durasi: durasiShowcaseValid(t.durasi), hook: hookShowcase(t.hook), voice: String(t.voice || '') })
 }
 
 export function parseTemplateShowcase(mentah: unknown): TemplateShowcase | null {
@@ -316,7 +334,7 @@ export function parseTemplateShowcase(mentah: unknown): TemplateShowcase | null 
     if (!data || typeof data !== 'object') return null
     const form = bersihkanFormShowcase((data as any).form || {})
     if (!form.nama) return null
-    return { form, gaya: gayaShowcase((data as any).gaya).id, rasio: rasioShowcase((data as any).rasio), durasi: durasiShowcaseValid((data as any).durasi) }
+    return { form, gaya: gayaShowcase((data as any).gaya).id, rasio: rasioShowcase((data as any).rasio), durasi: durasiShowcaseValid((data as any).durasi), hook: hookShowcase((data as any).hook), voice: String((data as any).voice || '') }
   } catch { return null }
 }
 
@@ -335,11 +353,11 @@ export interface SceneShowcase {
  */
 export function susunSceneShowcase(
   form: FormShowcase,
-  opsi: { gaya: unknown; rasio: unknown; durasi: unknown; voiceOn: boolean },
+  opsi: { gaya: unknown; rasio: unknown; durasi: unknown; voiceOn: boolean; hook?: unknown },
 ): SceneShowcase[] {
   const gaya = gayaShowcase(opsi.gaya)
   const rasio = rasioShowcase(opsi.rasio)
-  const naskah = naskahShowcase(form, opsi.durasi)
+  const naskah = naskahShowcase(form, opsi.durasi, opsi.hook)
   const dasar =
     `${gaya.preset} PRODUCT CONSISTENCY (strict): the exact same product as the reference photo in every frame — ` +
     `identical shape, proportions, colors, materials, finish and packaging, centered as the hero. ` +
@@ -366,4 +384,36 @@ export function susunSceneShowcase(
     voiceover: opsi.voiceOn ? naskah[i] || '' : '',
     video_prompt: `${dasar} ${g}`,
   }))
+}
+
+/**
+ * Label biaya showcase yang jujur: harga per scene dari wallet server
+ * (admin bisa mengubahnya dari default Rp150, jadi Rp300 di layar
+ * berarti tarif server memang Rp300). Gratis (Unlimited/admin) tampil
+ * "Gratis", bukan estimasi rupiah + saldo Rp0 yang membingungkan.
+ */
+export function labelBiayaShowcase(opts: {
+  durasi: unknown
+  hargaPerScene: number
+  saldo: number | null
+  gratis: boolean
+  walletTermuat: boolean
+}): { tombol: string; keterangan: string; estimasiPerDurasi: (d: unknown) => string } {
+  const fmt = (n: number) => `Rp${n.toLocaleString('id-ID')}`
+  const harga = Math.max(0, Math.floor(Number(opts.hargaPerScene) || 0))
+  if (opts.gratis) {
+    return {
+      tombol: 'Gratis · paket aktif',
+      keterangan: 'Paket Unlimited/admin aktif — showcase ini gratis, saldo tidak terpotong.',
+      estimasiPerDurasi: () => 'Gratis',
+    }
+  }
+  const total = estimasiBiayaShowcase(opts.durasi, harga).total
+  return {
+    tombol: `estimasi ${fmt(total)}`,
+    keterangan: opts.walletTermuat && opts.saldo !== null
+      ? `Saldo kamu ${fmt(opts.saldo)} · harga ${fmt(harga)}/bagian 15 detik. Bagian yang gagal direfund otomatis.`
+      : `Harga ${fmt(harga)}/bagian 15 detik. Bagian yang gagal direfund otomatis.`,
+    estimasiPerDurasi: (d) => `estimasi ${fmt(estimasiBiayaShowcase(d, harga).total)}`,
+  }
 }

@@ -18,6 +18,8 @@ import {
   susunSceneShowcase,
   teksPromoShowcase,
   validasiFormShowcase,
+  labelBiayaShowcase,
+  hookShowcase,
 } from '../src/lib/productShowcase.ts'
 import { NAV_ITEMS, searchNav } from '../src/lib/navMenu.ts'
 
@@ -173,4 +175,41 @@ test('halaman: overlay tampil+terbakar unduhan, caption salin, template, wallet 
   assert.ok(PAGE.includes('fetchNexabotWallet'), 'harga/saldo asli')
   assert.ok(PAGE.includes('label/logo menghadap kamera'), 'panduan foto')
   assert.ok(!PAGE.includes('pastikanKarakterKonsisten'), 'tanpa instruksi wajah orang')
+})
+
+
+test('label biaya jujur: gratis tanpa saldo Rp0, berbayar sesuai tarif wallet', () => {
+  const gratis = labelBiayaShowcase({ durasi: 15, hargaPerScene: 300, saldo: 0, gratis: true, walletTermuat: true })
+  assert.equal(gratis.tombol, 'Gratis · paket aktif')
+  assert.ok(!gratis.keterangan.includes('Rp0'))
+  assert.equal(gratis.estimasiPerDurasi(30), 'Gratis')
+  const bayar = labelBiayaShowcase({ durasi: 15, hargaPerScene: 300, saldo: 37609, gratis: false, walletTermuat: true })
+  assert.equal(bayar.tombol, 'estimasi Rp300')
+  assert.match(bayar.keterangan, /Saldo kamu Rp37\.609/)
+  assert.equal(bayar.estimasiPerDurasi(30), 'estimasi Rp600')
+})
+
+test('varian hook viral/problem/penasaran + template hook/voice', () => {
+  const ok = validasiFormShowcase(FORM, true)
+  assert.ok(ok.ok); if (!ok.ok) return
+  assert.match(naskahShowcase(ok.form, 15, 'viral')[0], /Stop scroll/)
+  assert.match(naskahShowcase(ok.form, 15, 'problem')[0], /Masih bingung/)
+  assert.match(naskahShowcase(ok.form, 15, 'penasaran')[0], /Kok bisa/)
+  for (const h of ['viral', 'problem', 'penasaran'] as const) {
+    const n = naskahShowcase(ok.form, 15, h)[0]
+    assert.ok(n.split(/\s+/).length <= MAKS_KATA_NASKAH_SHOWCASE)
+    assert.match(n, /keranjang kuning/)
+  }
+  assert.equal(hookShowcase('ngawur'), 'viral')
+  const t = parseTemplateShowcase(serialisasiTemplateShowcase({ form: ok.form, gaya: 'lifestyle', rasio: '9:16', durasi: 15, hook: 'problem', voice: 'Kore' }))
+  assert.ok(t && t.hook === 'problem' && t.voice === 'Kore')
+})
+
+test('halaman: download server overlay, cover PNG, voice preview, hook', () => {
+  assert.ok(PAGE.includes('unduhHasilUtama') && PAGE.includes('hasilServerOverlay'), 'download utama hasil server')
+  assert.ok(PAGE.includes('COVER PNG') && PAGE.includes('unduhCover'))
+  assert.ok(PAGE.includes('NARASI_VOICE_OPTIONS') && PAGE.includes('/api/animasi/voice-preview'))
+  assert.ok(PAGE.includes('HOOK_SHOWCASE'))
+  assert.ok(PAGE.includes('labelBiayaShowcase'))
+  assert.ok(!PAGE.includes("Saldo kamu Rp0"), 'tanpa teks saldo membingungkan')
 })

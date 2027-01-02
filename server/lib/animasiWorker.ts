@@ -62,7 +62,7 @@ import { serverAccounts, serverCookieEligible } from './nexabotAccounts.js'
 import { recordSessionUsage } from './nexabotUpstreamUsage.js'
 import { nexabotSessionParallelism } from './nexabotQueueSettings.js'
 import { storeMedia, DISK_FILE_BASE, R2_OBJECT_BASE, UPLOAD_DIR, getR2Client, r2BucketName } from './mediaStorage.js'
-import { durasiWavDetik, gabungVideoDariFile, gabungVideoDracinDariFile, rencanaSuaraScene, tempelSuaraVideo } from './ffmpegServer.js'
+import { durasiWavDetik, gabungVideoDariFile, gabungVideoDracinDariFile, normalisasiOverlayPromoShowcase, rencanaSuaraScene, tempelSuaraVideo, type OverlayPromoShowcaseServer } from './ffmpegServer.js'
 import { buatVoiceoverNexabot } from './nexabotNaturalTts.js'
 import { buatAss } from './shortsWorker.js'
 import { cleanVideoWatermark, peringatanWatermarkBelumBersih } from './watermarkCleaner.js'
@@ -462,6 +462,8 @@ export interface AnimasiInput {
    *  form + panel bisa dibuka lagi sesudah reload/pindah perangkat —
    *  dulu hanya localStorage browser, reload mengosongkan tampilan. */
   episode?: unknown
+  /** Overlay promo showcase dibakar server saat finishing/merge. */
+  overlayPromo?: OverlayPromoShowcaseServer
 }
 
 interface BatchRow {
@@ -641,6 +643,9 @@ function bacaInput(batch: BatchRow): AnimasiInput {
     // dibaca dari sini saat merge. Tanpa ini subtitle tidak pernah
     // terbakar walau toggle nyala.
     episode: raw.episode && typeof raw.episode === 'object' ? raw.episode : undefined,
+    // Overlay promo WAJIB diteruskan (pelajaran bug subtitle dracin:
+    // field yang dibuang bacaInput tidak pernah sampai ke ffmpeg).
+    overlayPromo: mode === 'showcase' ? normalisasiOverlayPromoShowcase(raw.overlayPromo) ?? undefined : undefined,
   }
 }
 
@@ -2618,9 +2623,13 @@ async function gabungkanSceneDanSimpan(
       } catch (e: any) {
         throw new Error(`Musik latar gagal diunduh untuk hasil gabungan (${String(e?.message || e).slice(0, 140)}) — scene tetap selesai, periksa file musik lalu tekan Gabungkan lagi.`)
       }
-      await gabungVideoDariFile(inputPaths, outPath, { musicPath, musicVolume: input.musicVolume, ...opsiFfmpeg })
+      await gabungVideoDariFile(inputPaths, outPath, { musicPath, musicVolume: input.musicVolume, overlayPromo: input.mode === 'showcase' ? input.overlayPromo : undefined, aspectRatio: input.aspectRatio, ...opsiFfmpeg })
     } else {
-      await gabungVideoDariFile(inputPaths, outPath, opsiFfmpeg)
+      await gabungVideoDariFile(inputPaths, outPath, {
+        overlayPromo: input.mode === 'showcase' ? input.overlayPromo : undefined,
+        aspectRatio: input.aspectRatio,
+        ...opsiFfmpeg,
+      })
     }
     const stat = await fsp.stat(outPath)
     if (stat.size > MAKS_BUFFER_GABUNGAN_BYTES) {

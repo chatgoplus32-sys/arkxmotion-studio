@@ -121,3 +121,35 @@ test('merged_url showcase 1 scene tampil (musik terpasang di gabungan)', async (
   assert.equal(res.status, 200, JSON.stringify(data))
   assert.equal(data.batch.merged_url, 'https://cdn.test/merged.mp4')
 })
+
+test('overlay promo server: ASS badge+harga coret+promo+CTA, sanitasi teks jahat', async () => {
+  const { buatAssOverlayPromoShowcase, normalisasiOverlayPromoShowcase } = await import('../server/lib/ffmpegServer.ts')
+  const overlay = normalisasiOverlayPromoShowcase({
+    hargaCoret: 'Rp299rb', hargaPromo: 'Rp149rb', diskonPersen: 50,
+    badgeDiskon: '-50%', cta: 'Klik keranjang kuningnya sekarang!',
+    teks: ['DISKON 50%'],
+  })
+  assert.ok(overlay)
+  const ass = buatAssOverlayPromoShowcase(overlay!, '9:16', 15)
+  assert.ok(ass.includes('BadgeDiskon') && ass.includes('-50%'), 'badge diskon')
+  assert.ok(ass.includes('HargaCoret') && ass.includes('Rp299rb'), 'harga coret')
+  assert.ok(ass.includes('HargaPromo') && ass.includes('Rp149rb'), 'harga promo')
+  assert.ok(ass.includes('CtaPromo') && ass.includes('keranjang kuning'), 'CTA')
+  // Teks jahat: tag ASS, newline, kontrol, kepanjangan.
+  const jahat = normalisasiOverlayPromoShowcase({
+    hargaCoret: '{\\pos(0,0)}Rp999rb\nBarisBaru',
+    hargaPromo: 'Rp1rb' + 'x'.repeat(200),
+    diskonPersen: 9999,
+    badgeDiskon: '{\\an8}-99%',
+    cta: 'Klik {\\c&HFF&}sekarang\\Nsekarang',
+    teks: ['a'.repeat(500)],
+  })
+  assert.ok(jahat)
+  assert.equal(jahat!.diskonPersen, 99)
+  assert.ok(!/[{}<>\\]/.test(jahat!.hargaCoret + jahat!.badgeDiskon + jahat!.cta), 'tag ASS dibuang')
+  assert.ok(jahat!.hargaPromo.length <= 24 && jahat!.cta.length <= 80, 'panjang dibatasi')
+  const assJahat = buatAssOverlayPromoShowcase(jahat!, '9:16', 15)
+  assert.ok(!assJahat.includes('\\pos(0,0)') && !assJahat.includes('\\an8'), 'tidak ada injeksi ASS dari teks user')
+  assert.equal(normalisasiOverlayPromoShowcase(null), null)
+  assert.equal(normalisasiOverlayPromoShowcase({}), null, 'overlay kosong = null, batch jalan tanpa overlay')
+})

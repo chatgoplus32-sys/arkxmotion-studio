@@ -15,6 +15,10 @@ import {
   DURASI_SHOWCASE_DEFAULT,
   GAYA_SHOWCASE,
   GAYA_SHOWCASE_DEFAULT,
+  HOOK_SHOWCASE,
+  HOOK_SHOWCASE_DEFAULT,
+  hookShowcase,
+  labelBiayaShowcase,
   RASIO_SHOWCASE,
   RASIO_SHOWCASE_DEFAULT,
   captionShowcase,
@@ -34,7 +38,7 @@ import {
   type DurasiShowcase,
 } from '@/lib/productShowcase'
 import { keadaanBatchAnimation } from '@/lib/animationGenerator'
-import { DEFAULT_NARASI_VOICE, potongVoiceoverOmni, susunPromptVideoNarasiBebas } from '@/lib/omniScript'
+import { DEFAULT_NARASI_VOICE, NARASI_VOICE_OPTIONS, isNarasiVoiceId, potongVoiceoverOmni, susunPromptVideoNarasiBebas, type NarasiVoiceId } from '@/lib/omniScript'
 import { getFFmpeg } from '@/lib/ffmpeg-compress'
 import { fetchFile } from '@ffmpeg/util'
 import { uploadBlobToCdn } from '@/lib/cdn'
@@ -47,6 +51,7 @@ const KUNCI_TEMPLATE = 'arkx-product-showcase.template'
 
 export default function ProductShowcasePage() {
   const authToken = useAuthStore((state) => state.token)
+  const userRole = useAuthStore((state) => state.user?.role)
   const [foto, setFoto] = useState<File | null>(null)
   const [fotoPreview, setFotoPreview] = useState('')
   const [nama, setNama] = useState('')
@@ -58,6 +63,12 @@ export default function ProductShowcasePage() {
   const [rasio, setRasio] = useState(RASIO_SHOWCASE_DEFAULT)
   const [durasi, setDurasi] = useState<DurasiShowcase>(DURASI_SHOWCASE_DEFAULT)
   const [voiceOn, setVoiceOn] = useState(true)
+  const [hook, setHook] = useState(HOOK_SHOWCASE_DEFAULT)
+  const [voice, setVoice] = useState<NarasiVoiceId>(DEFAULT_NARASI_VOICE)
+  const [previewVoiceUrl, setPreviewVoiceUrl] = useState('')
+  const [memuatPreview, setMemuatPreview] = useState(false)
+  const [hasilServerOverlay, setHasilServerOverlay] = useState(false)
+  const videoHasilRef = useRef<HTMLVideoElement | null>(null)
   const [musikOn, setMusikOn] = useState(true)
   const [musik, setMusik] = useState<File | null>(null)
   const [namaHasil, setNamaHasil] = useState('')
@@ -138,6 +149,7 @@ export default function ProductShowcasePage() {
             if (pollRef.current) clearInterval(pollRef.current)
             pollRef.current = null
             setBerjalan(false)
+            setHasilServerOverlay(!!batch.merged_url && !!batch.input?.overlayPromo)
             setHasil({ url: batch.merged_url || scenes[0].final_url, durasi: 15 })
             setProgres(100)
             setError('')
@@ -194,6 +206,7 @@ export default function ProductShowcasePage() {
         pollRef.current = null
         setBerjalan(false)
         if (keadaan === 'sukses') {
+          setHasilServerOverlay(!!batch.input?.overlayPromo)
           setHasil({ url: batch.merged_url, durasi: total * 15 })
           setProgres(100)
           setError('')
@@ -221,7 +234,7 @@ export default function ProductShowcasePage() {
       if (t) {
         setNama(t.form.nama); setHargaCoret(t.form.hargaCoret); setHargaPromo(t.form.hargaPromo)
         setKeunggulan([t.form.keunggulan[0] || '', t.form.keunggulan[1] || '', t.form.keunggulan[2] || ''])
-        setCta(t.form.cta); setGaya(t.gaya); setRasio(t.rasio); setDurasi(t.durasi)
+        setCta(t.form.cta); setGaya(t.gaya); setRasio(t.rasio); setDurasi(t.durasi); setHook(hookShowcase(t.hook)); if (isNarasiVoiceId(t.voice)) setVoice(t.voice)
       }
     } catch { /* template opsional */ }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -280,7 +293,7 @@ export default function ProductShowcasePage() {
 
   const formMentah = { nama, hargaCoret, hargaPromo, keunggulan, cta }
   const validasiPratinjau = validasiFormShowcase(formMentah, true)
-  const naskahPratinjau = validasiPratinjau.ok ? naskahShowcase(validasiPratinjau.form, durasi).join(' ') : ''
+  const naskahPratinjau = validasiPratinjau.ok ? naskahShowcase(validasiPratinjau.form, durasi, hook).join(' ') : ''
   const teksPratinjau = validasiPratinjau.ok ? teksPromoShowcase(validasiPratinjau.form) : []
 
   const generate = async () => {
@@ -297,7 +310,7 @@ export default function ProductShowcasePage() {
     setNamaHasil(validasi.form.nama)
     setFormHasil(validasi.form)
     setRasioHasil(rasio)
-    try { localStorage.setItem(KUNCI_TEMPLATE, serialisasiTemplateShowcase({ form: validasi.form, gaya, rasio, durasi })) } catch {}
+    try { localStorage.setItem(KUNCI_TEMPLATE, serialisasiTemplateShowcase({ form: validasi.form, gaya, rasio, durasi, hook, voice })) } catch {}
     try {
       setStatus('Mengunggah foto produk…')
       const upFoto = await uploadBlobToCdn(foto, foto.name)
@@ -309,7 +322,7 @@ export default function ProductShowcasePage() {
         if (!up.ok || !up.url) throw new Error(up.error || 'Musik latar gagal diunggah.')
         musicUrl = up.url
       }
-      const scenesKirim = susunSceneShowcase(validasi.form, { gaya, rasio, durasi, voiceOn }).map((s) => ({
+      const scenesKirim = susunSceneShowcase(validasi.form, { gaya, rasio, durasi, voiceOn, hook }).map((s) => ({
         scene: s.scene,
         role: s.role,
         voiceover: voiceOn ? potongVoiceoverOmni(s.voiceover) : '',
@@ -327,7 +340,7 @@ export default function ProductShowcasePage() {
           aspectRatio: rasio,
           model: 'omni_flash',
           useFixedVoice: voiceOn,
-          voice: voiceOn ? DEFAULT_NARASI_VOICE : '',
+          voice: voiceOn ? voice : '',
           delivery: 'natural',
           subtitle: voiceOn,
           subStyle: 'karaoke',
@@ -346,7 +359,7 @@ export default function ProductShowcasePage() {
       const data = await res.json().catch(() => null)
       if (!res.ok || !data?.batch) throw new Error(data?.error || `Gagal membuat showcase (HTTP ${res.status})`)
       batchIdRef.current = data.batch.id
-      try { localStorage.setItem(KUNCI_BATCH, JSON.stringify({ batchId: data.batch.id, nama: validasi.form.nama, gaya, durasi, rasio, template: serialisasiTemplateShowcase({ form: validasi.form, gaya, rasio, durasi }) })) } catch {}
+      try { localStorage.setItem(KUNCI_BATCH, JSON.stringify({ batchId: data.batch.id, nama: validasi.form.nama, gaya, durasi, rasio, template: serialisasiTemplateShowcase({ form: validasi.form, gaya, rasio, durasi, hook, voice }) })) } catch {}
       pantau(data.batch.id)
     } catch (e: any) {
       setError(e?.message || 'Gagal membuat showcase.')
@@ -419,6 +432,59 @@ export default function ProductShowcasePage() {
   // Unduh dengan overlay harga/badge/CTA DIBAKAR ke video di browser:
   // gambar overlay PNG via canvas, tempel ffmpeg.wasm, re-encode.
   // Gagal di tengah jalan = unduh file asli + status jujur.
+  const unduhHasilUtama = async () => {
+    if (!hasil || mengunduh) return
+    // Hasil server (merged_url) sudah ber-overlay terbakar: unduh apa
+    // adanya, jangan bakar ulang di browser yang bisa gagal.
+    if (hasilServerOverlay) {
+      setMengunduh(true)
+      try {
+        const blob = await (await fetch(hasil.url)).blob()
+        const a = document.createElement('a')
+        a.href = URL.createObjectURL(blob)
+        a.download = namaFileShowcase(namaHasil || formHasil?.nama || 'produk', hasil.durasi)
+        a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000)
+        setStatus('Terunduh — overlay harga & CTA sudah terbakar dari server.')
+      } catch (e: any) { setError(`Unduhan gagal: ${e?.message || e}`) }
+      finally { setMengunduh(false) }
+      return
+    }
+    await unduhDenganOverlay()
+  }
+
+  const unduhCover = () => {
+    const video = videoHasilRef.current
+    if (!video || !hasil) return
+    const canvas = document.createElement('canvas')
+    canvas.width = video.videoWidth || 1080; canvas.height = video.videoHeight || 1920
+    const ctx = canvas.getContext('2d'); if (!ctx) return
+    try { ctx.drawImage(video, 0, 0, canvas.width, canvas.height) } catch { setError('Cover gagal diambil dari frame video (CORS). Putar videonya lalu coba lagi.'); return }
+    canvas.toBlob((blob) => {
+      if (!blob) return
+      const a = document.createElement('a')
+      a.href = URL.createObjectURL(blob)
+      a.download = namaFileShowcase(namaHasil || formHasil?.nama || 'produk', hasil.durasi).replace(/\.mp4$/, '-cover.png')
+      a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000)
+      setStatus('Cover PNG terunduh dari frame yang sedang tampil.')
+    }, 'image/png')
+  }
+
+  const dengarPreviewVoice = async () => {
+    if (!authToken || memuatPreview) return
+    setMemuatPreview(true); setError('')
+    try {
+      const res = await fetch('/api/animasi/voice-preview', {
+        method: 'POST', headers: { Authorization: `Bearer ${authToken}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ voice }),
+      })
+      if (!res.ok) { const d = await res.json().catch(() => null); throw new Error(d?.message || d?.error || `Preview gagal (HTTP ${res.status})`) }
+      const blob = await res.blob()
+      if (previewVoiceUrl) URL.revokeObjectURL(previewVoiceUrl)
+      setPreviewVoiceUrl(URL.createObjectURL(blob))
+    } catch (e: any) { setError(e?.message || 'Preview suara gagal.') }
+    finally { setMemuatPreview(false) }
+  }
+
   const unduhDenganOverlay = async () => {
     if (!hasil || mengunduh) return
     const namaFile = namaFileShowcase(namaHasil || formHasil?.nama || 'produk', hasil.durasi)
@@ -508,7 +574,8 @@ export default function ProductShowcasePage() {
   }
 
   const hargaPerScene = wallet?.price || NEXABOT_PRICE_FALLBACK
-  const estimasi = estimasiBiayaShowcase(durasi, hargaPerScene)
+  const gratisShowcase = !!wallet?.gratis || userRole === 'admin'
+  const labelBiaya = labelBiayaShowcase({ durasi, hargaPerScene, saldo: wallet ? wallet.balance : null, gratis: gratisShowcase, walletTermuat: !!wallet })
   const inputCls = 'w-full bg-background border border-border rounded-xl px-4 py-3.5 text-foreground font-medium placeholder:text-muted-foreground/70 focus:outline-none focus:ring-4 focus:ring-primary/20 focus:border-primary'
   const labelCls = 'block text-xs font-bold text-muted-foreground mb-2 uppercase tracking-wider'
 
@@ -594,11 +661,11 @@ export default function ProductShowcasePage() {
                 {DURASI_SHOWCASE.map((d) => (
                   <button key={d} type="button" role="radio" aria-checked={durasi === d} onClick={() => setDurasi(d)} disabled={berjalan} className={`rounded-xl border px-3 py-3 text-center transition-all disabled:opacity-60 ${durasi === d ? 'border-primary bg-primary/10 text-primary ring-2 ring-primary/20' : 'border-border bg-background text-muted-foreground hover:border-primary/50'}`}>
                     <span className="block text-lg font-extrabold leading-none">{d}s</span>
-                    <span className={`mt-1 block text-[11px] font-bold ${durasi === d ? 'text-primary/80' : 'text-muted-foreground/70'}`}>estimasi Rp{estimasiBiayaShowcase(d, hargaPerScene).total.toLocaleString('id-ID')}</span>
+                    <span className={`mt-1 block text-[11px] font-bold ${durasi === d ? 'text-primary/80' : 'text-muted-foreground/70'}`}>{labelBiaya.estimasiPerDurasi(d)}</span>
                   </button>
                 ))}
               </div>
-              <p className="text-[11px] text-muted-foreground/70 mt-1.5 leading-relaxed">Bagian yang gagal direfund otomatis. Paket Unlimited/admin gratis.{wallet ? (wallet.gratis ? ' Paketmu aktif — showcase ini gratis.' : ` Saldo kamu Rp${wallet.balance.toLocaleString('id-ID')}, harga Rp${wallet.price.toLocaleString('id-ID')}/bagian.`) : ''}</p>
+              <p className="text-[11px] text-muted-foreground/70 mt-1.5 leading-relaxed">{labelBiaya.keterangan}</p>
             </div>
             <div>
               <span className={labelCls}>Aspect Ratio</span>
@@ -616,6 +683,16 @@ export default function ProductShowcasePage() {
             </div>
           </div>
 
+          <span className={`${labelCls} mt-5`}>Gaya Hook Naskah</span>
+          <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-label="Gaya hook showcase">
+            {HOOK_SHOWCASE.map((h) => (
+              <button key={h.id} type="button" role="radio" aria-checked={hook === h.id} onClick={() => setHook(h.id)} disabled={berjalan} className={`rounded-xl border px-3 py-3 text-center transition-all disabled:opacity-60 ${hook === h.id ? 'border-primary bg-primary/10 text-primary ring-2 ring-primary/20' : 'border-border bg-background text-muted-foreground hover:border-primary/50'}`}>
+                <span className="block text-sm font-extrabold leading-none">{h.label}</span>
+                <span className="mt-1 block text-[11px] font-bold opacity-80">{h.desc}</span>
+              </button>
+            ))}
+          </div>
+
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-5 mt-5">
             <div>
               <label className="flex items-start gap-3 rounded-xl border border-border bg-background px-4 py-3 cursor-pointer">
@@ -625,6 +702,15 @@ export default function ProductShowcasePage() {
                   <span className="block text-[11px] text-muted-foreground leading-relaxed mt-0.5">Gaya kreator affiliate santai, subtitle karaoke sinkron suara berisi keunggulan, harga, dan CTA.</span>
                 </span>
               </label>
+              {voiceOn && (
+                <div className="mt-3 flex items-center gap-2">
+                  <select value={voice} onChange={(e) => { if (isNarasiVoiceId(e.target.value)) setVoice(e.target.value) }} disabled={berjalan} aria-label="Pilihan suara voice-over" className="min-w-0 flex-1 rounded-xl border border-border bg-background px-3 py-2.5 text-sm font-bold text-foreground">
+                    {NARASI_VOICE_OPTIONS.map((v) => <option key={v.id} value={v.id}>{v.label}</option>)}
+                  </select>
+                  <button type="button" onClick={() => void dengarPreviewVoice()} disabled={memuatPreview || berjalan} className="shrink-0 rounded-xl border border-border bg-card px-3 py-2.5 text-xs font-bold text-foreground hover:bg-accent disabled:opacity-50">{memuatPreview ? 'Memuat…' : '▶ Contoh'}</button>
+                </div>
+              )}
+              {voiceOn && previewVoiceUrl && <audio src={previewVoiceUrl} controls autoPlay className="mt-2 w-full" />}
               <p className="text-[11px] text-muted-foreground/70 mt-2">Naskah voice-over Bahasa Indonesia gaya kreator affiliate.</p>
             </div>
             <div>
@@ -660,7 +746,7 @@ export default function ProductShowcasePage() {
 
           <button type="button" onClick={() => void generate()} disabled={berjalan || !foto || !nama.trim()} className="mt-6 flex w-full items-center justify-center gap-2 rounded-xl bg-indigo-600 px-5 py-4 text-base font-extrabold text-white transition-colors hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50">
             {berjalan ? <Loader2 className="h-5 w-5 animate-spin" /> : <Rotate3d className="h-5 w-5" />}
-            {berjalan ? 'Generating…' : `Generate Showcase · ${durasi}s · estimasi Rp${estimasi.total.toLocaleString('id-ID')}`}
+            {berjalan ? 'Generating…' : `Generate Showcase · ${durasi}s · ${labelBiaya.tombol}`}
           </button>
           {status && <p className="mt-3 text-center text-sm font-semibold text-muted-foreground">{status}</p>}
           {berjalan && (
@@ -689,8 +775,8 @@ export default function ProductShowcasePage() {
             {hasil && (
               <div>
                 <div className={`relative mx-auto w-full ${rasioHasil === '9:16' ? 'max-w-sm' : ''}`}>
-                  <video src={hasil.url} controls playsInline className={`w-full rounded-xl bg-black ${rasioHasil === '9:16' ? 'aspect-[9/16]' : 'aspect-video'}`} />
-                  {overlayHasil && (overlayHasil.badgeDiskon || overlayHasil.hargaPromo) && (
+                  <video ref={videoHasilRef} src={hasil.url} controls playsInline crossOrigin="anonymous" className={`w-full rounded-xl bg-black ${rasioHasil === '9:16' ? 'aspect-[9/16]' : 'aspect-video'}`} />
+                  {!hasilServerOverlay && overlayHasil && (overlayHasil.badgeDiskon || overlayHasil.hargaPromo) && (
                     <div className="pointer-events-none absolute inset-0">
                       {overlayHasil.badgeDiskon && <span className="absolute right-3 top-3 rounded-full bg-red-600 px-3 py-1 text-sm font-black text-white shadow">{overlayHasil.badgeDiskon}</span>}
                       <div className="absolute inset-x-3 bottom-14 rounded-2xl bg-black/60 px-4 py-2.5 text-center">
@@ -712,7 +798,8 @@ export default function ProductShowcasePage() {
                 )}
                 <div className="mt-3 flex flex-wrap items-center gap-2">
                   <span className="inline-flex items-center gap-1.5 text-sm font-bold text-emerald-500"><PlayCircle className="h-5 w-5" /> Showcase siap — {hasil.durasi} detik · {rasioHasil}</span>
-                  <button type="button" onClick={() => void unduhDenganOverlay()} disabled={mengunduh} className="ml-auto inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-50">{mengunduh ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />} DOWNLOAD + OVERLAY</button>
+                  <button type="button" onClick={() => void unduhHasilUtama()} disabled={mengunduh} className="ml-auto inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-50">{mengunduh ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />} {hasilServerOverlay ? 'DOWNLOAD (OVERLAY SERVER)' : 'DOWNLOAD + OVERLAY'}</button>
+                  <button type="button" onClick={unduhCover} className="inline-flex items-center gap-2 rounded-xl border border-border bg-card px-4 py-2.5 text-xs font-bold text-foreground hover:bg-accent"><ImagePlus className="h-4 w-4" /> COVER PNG</button>
                   <button type="button" onClick={generateLagiFormBaru} className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-xs font-bold text-white hover:bg-indigo-700"><Rotate3d className="h-4 w-4" /> Generate Lagi</button>
                   <button type="button" onClick={hapusHasil} className="inline-flex items-center gap-2 rounded-xl border border-border bg-card px-4 py-2.5 text-xs font-bold text-muted-foreground hover:bg-accent"><Trash2 className="h-4 w-4" /> Delete</button>
                 </div>
