@@ -41,7 +41,7 @@ test('batch scene: dibuat & dipantau dari server, bisa disambung setelah reload'
 
 test('worker animasi: watermark dibersihkan & submit renderer ditolak diulang 3x', () => {
   const worker = readFileSync(path.join(ROOT, 'server/lib/animasiWorker.ts'), 'utf8')
-  assert.match(worker, /cleanVideoWatermark\(videoBuf\)/, 'hasil upstream harus dibersihkan sebelum disimpan')
+  assert.match(worker, /cleanVideoWatermark\(videoBuf,/, 'hasil upstream harus dibersihkan sebelum disimpan')
   assert.match(worker, /const MAKS_SUBMIT = 3/, 'batas retry submit harus 3 percobaan')
   assert.match(worker, /submitBisaDiulang\(submit\)/, 'penolakan mesin render harus masuk jalur retry')
   assert.match(worker, /ambiguous === true.*return false|ambiguous.*tidak boleh diulang/s, 'submit ambigu tidak boleh diulang (refund jalurnya)')
@@ -89,7 +89,7 @@ test('worker animasi server: potong per scene, refund, resume dari job tercatat'
   assert.match(worker, /autoRefundUsage\('nexabot_usage', 'nexabot_balance'/, 'refund worker harus idempoten')
   assert.match(worker, /submitNexabotOmniSession/, 'submit harus lewat sesi cookie pool seperti Affiliate')
   assert.match(worker, /upstream_job_id/, 'job upstream harus tercatat untuk resume setelah restart')
-  assert.match(worker, /gabungVideo\(buffers/, 'penggabungan harus di ffmpeg server')
+  assert.match(worker, /gabungVideoDariFile\(inputPaths, outPath/, 'penggabungan harus di ffmpeg server')
   assert.match(worker, /failsafe|export function startAnimasiWorker/, 'worker harus punya scheduler start')
   const routes = readFileSync(path.join(ROOT, 'server/routes/animasi.ts'), 'utf8')
   assert.match(routes, /retry-scene/, 'endpoint retry scene harus ada')
@@ -300,7 +300,7 @@ test('mode narasi bebas: musik latar dan caption hashtag tersedia', () => {
   assert.ok(PAGE.includes('Musik Latar (opsional)'), 'upload musik latar tidak ditemukan')
   assert.ok(PAGE.includes('musicUrl,'), 'musik harus diunggah & diteruskan ke batch server')
   const workerMusik = readFileSync(path.join(ROOT, 'server/lib/animasiWorker.ts'), 'utf8')
-  assert.ok(workerMusik.includes('gabungAnimasiDenganMusik'), 'musik harus dipasang sekali di gabungan')
+  assert.ok(workerMusik.includes('gabungkanSceneDanSimpan') && workerMusik.includes('musicPath'), 'musik harus dipasang sekali di gabungan')
   assert.ok(workerMusik.includes('musicDiGabungan'), 'flag musik gabungan harus ada')
   assert.ok(PAGE.includes('Caption + Hashtag siap posting'), 'panel caption tidak ditemukan')
   assert.ok(PAGE.includes('buatCaptionHashtag'), 'handler caption tidak ditemukan')

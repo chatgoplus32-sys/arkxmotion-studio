@@ -249,7 +249,7 @@ export function refundNexabotUsageId(usageId: number | null | undefined): Refund
   let restored = 0
   const ok = db.transaction(() => {
     const changed = db.prepare(
-      "UPDATE nexabot_usage SET status = 'refunded' WHERE id = ? AND status = 'used'",
+      "UPDATE nexabot_usage SET status = 'refunded', refund_credited_at = CURRENT_TIMESTAMP WHERE id = ? AND status = 'used'",
     ).run(usage.id)
     if ((changed.changes ?? 0) === 0) return false
     if (Number(usage.premium_credit) > 0) {

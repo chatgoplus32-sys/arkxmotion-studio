@@ -134,15 +134,22 @@ router.post('/batches', authenticateToken, requireProAnimasi, (req: AuthRequest,
     if (batchAktifUntukMode(userId, 'animasi')) return gagal(res, 429, 'Masih ada batch ARKX Animasi yang sedang diproses — tunggu selesai atau hentikan dulu.')
 
     // Batas server = batas UI (P0): scene hanya 3/4/6, durasi terkunci
-    // 15 detik/scene (Omni Lama tetap 10 detik di upstream), voiceover
-    // maks 250 karakter/33 kata. API langsung tidak bisa membuat
-    // 12 scene x 60 detik seharga flat per scene.
+    // 15 detik/scene, voiceover maks 250 karakter/33 kata. API langsung
+    // tidak bisa membuat 12 scene x 60 detik seharga flat per scene.
+    // Omni Lama (10 dtk) tidak lagi diterima untuk batch BARU Animasi/
+    // Narasi Bebas: voiceover 33 kata dirancang untuk 15 detik dan harga
+    // per scene sama Rp150, jadi model itu hanya memberi hasil lebih
+    // pendek dengan durasi tidak konsisten. Batch lama omni_lama yang
+    // sudah tersimpan tetap terbaca (GET) dan diproses worker apa adanya.
     const scenesRaw = Array.isArray(req.body?.scenes) ? req.body.scenes : []
     if (!JUMLAH_SCENE_SAH.includes(scenesRaw.length)) {
       return gagal(res, 400, `Jumlah scene harus 3, 4, atau 6 (diterima ${scenesRaw.length}).`)
     }
     if (req.body?.duration != null && Number(req.body.duration) !== DURASI_SCENE) {
       return gagal(res, 400, `Durasi tiap scene terkunci ${DURASI_SCENE} detik.`)
+    }
+    if (req.body?.model != null && req.body.model !== 'omni_flash') {
+      return gagal(res, 400, 'Model batch ARKX Animasi dikunci Omni Flash 1.2 (15 detik/scene). Omni Lama 10 detik tidak tersedia untuk Narasi Bebas karena voiceover 33 kata tidak muat dalam 10 detik.')
     }
     const scenes: Array<{ scene: number; role: string; voiceover: string; video_prompt: string }> = []
     for (let i = 0; i < scenesRaw.length; i++) {
@@ -182,7 +189,7 @@ router.post('/batches', authenticateToken, requireProAnimasi, (req: AuthRequest,
     const input: AnimasiInput = {
       scenes,
       aspectRatio: req.body?.aspectRatio === '16:9' ? '16:9' : '9:16',
-      model: req.body?.model === 'omni_lama' ? 'omni_lama' : 'omni_flash',
+      model: 'omni_flash',
       useFixedVoice,
       voice: useFixedVoice ? voice : '',
       delivery,

@@ -38,6 +38,7 @@ function lepasKlaimDanKembalikanSaldo(usageId: number, sebab: string) {
   if (hasil.refunded) {
     console.warn(`[runninghub-relay] ${sebab} — saldo dikembalikan otomatis: ${hasil.amount} unit`)
   }
+  return hasil
 }
 
 // ── Watermark Cleaner ─────────────────────────────────────────────────────
@@ -890,11 +891,15 @@ async function runRhWithPool(action: string, params: any, realRes: Response, usa
     return cap.flush()
   }
 
-  if (usageId) lepasKlaimDanKembalikanSaldo(usageId, 'semua kandidat token master gagal')
+  const hasilRefund = usageId ? lepasKlaimDanKembalikanSaldo(usageId, 'semua kandidat token master gagal') : null
   if (last && rhPoolVerdict(last) === 'saldo') {
+    // Klaim refund hanya bila hasil autoRefundUsage membuktikannya.
+    const terbukti = hasilRefund?.status === 'refunded' || hasilRefund?.status === 'already_refunded'
     return realRes.status(200).json({
       ok: false,
-      error: 'Semua token master RunningHub kehabisan power/saldo poin. Saldo Anda tidak terpotong (dikembalikan otomatis) — coba lagi nanti, atau hubungi admin untuk mengisi power pool RunningHub.',
+      error: terbukti
+        ? 'Semua token master RunningHub kehabisan power/saldo poin. Saldo Anda tidak terpotong (dikembalikan otomatis) — coba lagi nanti, atau hubungi admin untuk mengisi power pool RunningHub.'
+        : 'Semua token master RunningHub kehabisan power/saldo poin — coba lagi nanti, atau hubungi admin untuk mengisi power pool RunningHub.',
     })
   }
   return realRes.status(200).json(last ?? {

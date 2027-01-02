@@ -571,13 +571,19 @@ function terapkanTerminal(
       )
       .run(status, resultUrl ?? job.result_url, error.slice(0, 300), now, job.id)
     if (ubah.changes === 0) return false
+    // Hasil refund diperiksa sebelum pesan terminal mengklaim apa pun:
+    // klaim "saldo dikembalikan" hanya ditambahkan/dibiarkan bila refund
+    // terbukti (baru terjadi atau sudah terjadi sebelumnya).
+    let refundTerbukti: boolean | null = null
     if (job.provider === 'dirghi' && status === 'failed') {
       const owner = db.prepare('SELECT usage_id FROM dirghi_task_owner WHERE task_id = ?').get(job.job_id) as { usage_id?: number } | undefined
-      autoRefundUsage('dirghi_usage', 'dirghi_balance', owner?.usage_id)
+      const hasil = autoRefundUsage('dirghi_usage', 'dirghi_balance', owner?.usage_id)
+      refundTerbukti = hasil.status === 'refunded' || hasil.status === 'already_refunded'
     }
     if (job.provider === 'universeai' && status === 'failed') {
       const owner = db.prepare('SELECT usage_id FROM universeai_task_owner WHERE task_id = ?').get(job.job_id) as { usage_id?: number } | undefined
-      autoRefundUsage('universeai_usage', 'universeai_balance', owner?.usage_id)
+      const hasil = autoRefundUsage('universeai_usage', 'universeai_balance', owner?.usage_id)
+      refundTerbukti = hasil.status === 'refunded' || hasil.status === 'already_refunded'
     }
     // P0-10: refund otomatis juga untuk ARKX Nxbot/ARKX PSbot kunci-server yang gagal
     // terminal saat dipoll worker (sebelumnya hanya jalur resume klien yang
@@ -589,17 +595,40 @@ function terapkanTerminal(
       const ticket = db.prepare('SELECT usage_id FROM nexabot_charge_ticket WHERE job_id = ?').get(job.job_id) as { usage_id?: number } | undefined
       // Sadar-sumber: usage NexaVids yang dibayar Premium Credit kembali
       // sebagai kredit ke lot asalnya, bukan Rupiah.
-      refundNexabotUsageId(ticket?.usage_id)
+      const hasil = refundNexabotUsageId(ticket?.usage_id)
+      if (hasil.refunded === 1) {
+        refundTerbukti = true
+      } else if (ticket?.usage_id) {
+        // refunded=0 bisa berarti sudah direfund jalur lain (klaim sah)
+        // atau usage hilang — bedakan dari barisnya, bukan asumsi.
+        const usage = db.prepare('SELECT status, refund_credited_at FROM nexabot_usage WHERE id = ?').get(ticket.usage_id) as { status: string; refund_credited_at: string | null } | undefined
+        refundTerbukti = usage?.status === 'refunded' && !!usage.refund_credited_at
+      } else {
+        refundTerbukti = false
+      }
     }
     if (job.provider === 'posbot' && status === 'failed') {
       const ticket = db.prepare("SELECT usage_id FROM provider_charge_ticket WHERE provider = 'posbot' AND last_job_id = ?").get(job.job_id) as { usage_id?: number } | undefined
-      autoRefundUsage('posbot_usage', 'posbot_balance', ticket?.usage_id)
+      const hasil = autoRefundUsage('posbot_usage', 'posbot_balance', ticket?.usage_id)
+      refundTerbukti = hasil.status === 'refunded' || hasil.status === 'already_refunded'
+    }
+    let errorAkhir = error
+    if (status === 'failed' && refundTerbukti !== null) {
+      const mengklaimRefund = /saldo[^.]*?(direfund|dikembalikan)/i.test(errorAkhir)
+      if (refundTerbukti && !mengklaimRefund) {
+        errorAkhir = `${errorAkhir.replace(/[\s.]+$/, '')} — saldo dikembalikan otomatis.`
+      } else if (!refundTerbukti && mengklaimRefund) {
+        errorAkhir = `${errorAkhir.replace(/[\s.]+$/, '')} Catatan: saldo belum bisa dikembalikan otomatis — hubungi admin.`
+      }
+      if (errorAkhir !== error) {
+        db.prepare('UPDATE generation_job SET last_error = ? WHERE id = ?').run(errorAkhir.slice(0, 300), job.id)
+      }
     }
     const klaim = db
       .prepare(`UPDATE generation_job SET notified_at = ? WHERE id = ? AND notified_at IS NULL`)
       .run(now, job.id)
     if (klaim.changes === 0) return true
-    buatNotifikasiJob({ ...job, status, result_url: resultUrl ?? job.result_url, last_error: error })
+    buatNotifikasiJob({ ...job, status, result_url: resultUrl ?? job.result_url, last_error: errorAkhir })
     return true
   })()
 }
@@ -676,7 +705,7 @@ export function sweepTimedOutJobs(now = Date.now()): number {
   let n = 0
   for (const job of rows) {
     try {
-      if (terapkanTerminal(job, 'failed', null, 'Timeout: job tidak selesai dalam batas waktu — saldo dikembalikan otomatis.')) n += 1
+      if (terapkanTerminal(job, 'failed', null, 'Timeout: job tidak selesai dalam batas waktu.')) n += 1
     } catch (err) {
       console.error('[queue-worker] gagal menutup job timeout', job.provider, job.job_id, (err as Error)?.message || err)
     }

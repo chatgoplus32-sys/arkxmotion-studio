@@ -32,13 +32,13 @@ test('submit dracin resolution 1080, mode animasi lain tetap 720', () => {
 })
 
 test('merge otomatis worker + gabungBatchSelesai memakai finishing dracin; animasi lama tetap gabungVideo', () => {
-  // Dua jalur merge (otomatis di prosesBatch + endpoint Gabungkan) sama-sama
-  // bercabang mode dracin → gabungVideoDracin dengan aspek batch.
-  const cabang = workerSource.match(/input\.mode === 'dracin'\s*\n?\s*\? await gabungVideoDracin\(buffers, input\.aspectRatio\)/g) ?? []
-  assert.equal(cabang.length, 2)
-  // Jalur lama tidak hilang: animasi multi-scene tetap gabungVideo.
-  assert.match(workerSource, /: await gabungAnimasiDenganMusik\(buffers, input\)/)
-  assert.match(workerSource, /return gabungVideo\(buffers\)/)
+  // Satu antrean merge global dari disk untuk merge otomatis +
+  // manual: cabang dracin → gabungVideoDracinDariFile aspek batch,
+  // animasi → gabungVideoDariFile (musik sekali di gabungan).
+  assert.match(workerSource, /await gabungVideoDracinDariFile\(inputPaths, outPath, input\.aspectRatio/)
+  assert.match(workerSource, /await gabungVideoDariFile\(inputPaths, outPath/)
+  assert.match(workerSource, /gabungkanSceneDanSimpan\(semua, input, batch\.id\)/)
+  assert.match(workerSource, /gabungkanSceneDanSimpan\(selesai, input, batchId\)/)
 })
 
 test('dimensi finishing: 9:16 → 1080×1920, 16:9 → 1920×1080', () => {
@@ -154,7 +154,7 @@ test('integrasi ffmpeg kecil: 2 scene 720×1280 (satu mono, satu tanpa audio) �
 
 test('watermark dracin: remover khusus Gemini, gagal = gerbang keras tanpa final_url', () => {
   // Scene dracin dibersihkan mode bergerak (statis+bergerak), bukan plan tetap.
-  assert.match(workerSource, /cleanVideoWatermark\(videoBuf, \{ bergerak: true, geminiKhusus: true \}\)/, 'Animasi + Drama Cina remover khusus Gemini')
+  assert.match(workerSource, /cleanVideoWatermark\(videoBuf, \{ bergerak: true, geminiKhusus: true, signal \}\)/, 'Animasi + Drama Cina remover khusus Gemini')
   // Live 27Des hasil masih berwatermark: applied=false/tidak
   // terverifikasi tidak lagi jadi peringatan + simpan apa adanya.
   assert.match(workerSource, /!bersihWatermark \|\| !bersihWatermark\.applied \|\| \(bersihWatermark\.terverifikasi !== true && !seamDiblur\)/)
@@ -162,7 +162,7 @@ test('watermark dracin: remover khusus Gemini, gagal = gerbang keras tanpa final
   assert.match(workerSource, /status: 'error',\s+final_url: '',/)
   assert.doesNotMatch(workerSource, /Video tetap disimpan apa adanya/)
   // Merge hanya dari final_url bersih (bukan video_url mentah upstream).
-  assert.match(workerSource, /ambilBufferInternal\(x\.final_url, 180_000\)/)
+  assert.match(workerSource, /ambilBufferInternal\(scenes\[i\]\.final_url, Math\.min\(180_000, sisa\), MAKS_BUFFER_VIDEO_BYTES\)/)
   assert.doesNotMatch(workerSource, /ambilBuffer\(x\.video_url\)/)
 })
 

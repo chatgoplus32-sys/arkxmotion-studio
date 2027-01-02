@@ -599,11 +599,22 @@ async function proses(id: number, opts?: { rescue?: boolean }): Promise<void> {
     const pesan = String(err?.message || err).slice(0, 500)
     console.error(`[shorts] job ${id} gagal: ${pesan} (upstream ${String(row.upstream_job_id || 'belum ada')}${rescue ? ', mode rescue — refund tidak diulang' : ''})`)
     setJob(id, { status: 'failed', stage: 'Gagal', error: pesan })
+    // Klaim refund di notifikasi mengikuti HASIL autoRefundUsage, bukan
+    // diasumsikan: usage hilang/refund melempar = sebut apa adanya.
+    let catatanRefund = ''
     if (row.usage_id && !rescue) {
-      try { autoRefundUsage('nexabot_usage', 'nexabot_balance', row.usage_id) } catch { /* refund dicatat terpisah */ }
+      try {
+        const hasil = autoRefundUsage('nexabot_usage', 'nexabot_balance', row.usage_id)
+        catatanRefund = hasil.status === 'refunded' || hasil.status === 'already_refunded'
+          ? ' Saldo otomatis dikembalikan.'
+          : ' Saldo belum bisa dikembalikan otomatis — hubungi admin.'
+      } catch (e: any) {
+        console.error(`[shorts] refund job ${id} gagal:`, e?.message || e)
+        catatanRefund = ' Saldo belum bisa dikembalikan otomatis — hubungi admin.'
+      }
     }
     if (!rescue) {
-      notifikasi(row.user_id, false, `Short gagal dibuat: ${pesan}. Saldo otomatis dikembalikan.`, '/generate/shorts')
+      notifikasi(row.user_id, false, `Short gagal dibuat: ${pesan}.${catatanRefund}`, '/generate/shorts')
     }
   }
 }
@@ -665,8 +676,19 @@ export function pulihkanShortsJobs(): void {
       continue
     }
     setJob(m.id, { status: 'failed', stage: 'Gagal', error: 'Server restart saat proses berjalan' })
-    if (m.usage_id) { try { autoRefundUsage('nexabot_usage', 'nexabot_balance', m.usage_id) } catch { /* abaikan */ } }
-    notifikasi(m.user_id, false, 'Short gagal karena server restart. Saldo otomatis dikembalikan.', '/generate/shorts')
+    let catatanRefund = ''
+    if (m.usage_id) {
+      try {
+        const hasil = autoRefundUsage('nexabot_usage', 'nexabot_balance', m.usage_id)
+        catatanRefund = hasil.status === 'refunded' || hasil.status === 'already_refunded'
+          ? ' Saldo otomatis dikembalikan.'
+          : ' Saldo belum bisa dikembalikan otomatis — hubungi admin.'
+      } catch (e: any) {
+        console.error(`[shorts] refund job ${m.id} saat pemulihan gagal:`, e?.message || e)
+        catatanRefund = ' Saldo belum bisa dikembalikan otomatis — hubungi admin.'
+      }
+    }
+    notifikasi(m.user_id, false, `Short gagal karena server restart.${catatanRefund}`, '/generate/shorts')
   }
   const antre = db.prepare("SELECT id FROM shorts_job WHERE status = 'queued' ORDER BY id").all() as { id: number }[]
   for (const q of antre) kickShortsJob(q.id)

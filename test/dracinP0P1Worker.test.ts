@@ -168,14 +168,14 @@ test('penyapu: ambigu kedaluwarsa direfund + dibuka kunci, idempoten; yang segar
   assert.equal(sapuan.direfund, 1)
   assert.equal(statusUsage(usageBasi), 'refunded')
   assert.equal(saldo(), 100150)
-  assert.match(bacaScene(basi.sceneId).error, /sudah direfund otomatis/)
+  assert.match(bacaScene(basi.sceneId).error, /saldo scene ini direfund otomatis/)
   assert.equal(bacaPenandaScene(bacaScene(basi.sceneId).error), null, 'kunci terbuka')
   assert.equal(bacaPenandaScene(bacaScene(adminBasi.sceneId).error), null, 'admin dibuka tanpa refund')
   assert.equal(statusUsage(usageSegar), 'used', 'ambigu segar tetap ditahan')
   assert.ok(bacaPenandaScene(bacaScene(segar.sceneId).error))
 
   const lagi = sapuUsageYatimScene(SEKARANG)
-  assert.deepEqual(lagi, { direfund: 0, dibukaKunci: 0, yatimDirefund: 0 }, 'sapuan kedua no-op')
+  assert.deepEqual(lagi, { direfund: 0, dibukaKunci: 0, yatimDirefund: 0, holdTerminal: 0, eskalasiAdmin: 0 }, 'sapuan kedua no-op')
   assert.equal(saldo(), 100150, 'tidak refund dobel')
 })
 
@@ -199,13 +199,13 @@ test('penyapu: generating lease-basi berintent divonis ambigu (bukan refund lang
   assert.equal(statusUsage(usageMuda), 'used', 'usage muda bisa jadi jendela potong yang masih jalan')
 })
 
-test('penyapu tidak menyentuh scene berjob (rekonsiliasi job sama) walau tua', () => {
-  const usageId = buatUsage('used', 2 * 60 * 60_000)
+test('penyapu tidak menyentuh scene berjob dalam ambang hold (rekonsiliasi job sama)', () => {
+  const usageId = buatUsage('used', 10 * 60_000)
   const { sceneId } = buatScene({
     usage_id: usageId,
     upstream_job_id: 'job-1',
     error: 'Hasil gagal diunduh.',
-    umurSceneMs: 2 * 60 * 60_000,
+    umurSceneMs: 10 * 60_000,
   })
   sapuUsageYatimScene(SEKARANG)
   assert.equal(statusUsage(usageId), 'used')
@@ -270,7 +270,7 @@ test('kabel worker: ambigu tanpa refund, upayaDialog diteruskan, slot+catat upst
   assert.doesNotMatch(cabangAmbigu, /refund\(usageId\)/, 'cabang ambigu tidak boleh refund')
   assert.match(cabangAmbigu, /pesanAmbiguScene/)
   assert.match(src, /upayaSafety: upayaSafety \+ 1, upayaDialog/, 'rekursi safety meneruskan upayaDialog')
-  assert.match(src, /semaphoreFinalisasiGlobal\.ambil\(\)/)
+  assert.match(src, /semaphoreFinalisasiGlobal\.ambil\(opsi\)/)
   assert.match(src, /catatUsageUpstreamWorker\(batch\.user_id, accountId, 200\)/)
   assert.match(src, /sapuUsageYatimBerkala\(\)/, 'penyapu dipanggil dari tick worker')
   assert.doesNotMatch(src, /alasan: null \} as Awaited/, 'timeout verifikasi tidak lagi diklaim terverifikasi')

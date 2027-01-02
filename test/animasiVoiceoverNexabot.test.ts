@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url'
 import { ARKX_API_NEXABOT_TTS_VOICES } from '../shared/arkxApi.ts'
 import { NARASI_VOICE_OPTIONS } from '../src/lib/omniScript.ts'
 import { buatVoiceoverNexabot, konversiAudioKeWav } from '../server/lib/nexabotNaturalTts.ts'
+import { parseSubmitSuccess } from '../server/lib/arkxNexabot.ts'
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..')
 const baca = (rel: string) => readFileSync(path.join(ROOT, rel), 'utf8')
@@ -120,4 +121,34 @@ test('worker + route + UI Animasi tidak lagi memakai Gemini untuk voice-over', (
   assert.ok(page.includes('Script:</strong> API Gemini'), 'label UI menyebut script Gemini')
   assert.ok(!page.includes('omni-narasi-delivery'), 'pemilih delivery Gemini dihapus')
   assert.ok(!page.includes('kuota AI harian'), 'janji kuota Gemini untuk suara dihapus')
+})
+
+test('respons TTS sinkron tanpa job_id tetapi ber-URL hasil = completed, bukan ambigu', () => {
+  const kandidat: any = { laneKey: 'lane-uji', account: { id: 'akun-uji' } }
+  // Bentuk produksi nyata jalur browser VoiceOver: downloadUrl tanpa jobId.
+  for (const bentuk of [
+    { ok: true, downloadUrl: 'https://upstream.example/vo.mp3' },
+    { ok: true, download_url: 'https://upstream.example/vo.mp3' },
+    { ok: true, resultUrl: 'https://upstream.example/vo.mp3' },
+    { ok: true, result_url: 'https://upstream.example/vo.mp3' },
+  ]) {
+    const hasil = parseSubmitSuccess('job', bentuk, kandidat)
+    assert.equal(hasil?.ok, true, JSON.stringify(bentuk))
+    if (hasil?.ok) {
+      assert.equal(hasil.completed, true)
+      assert.equal(hasil.resultUrl, 'https://upstream.example/vo.mp3')
+      assert.equal(hasil.upstreamTaskId, '')
+    }
+  }
+  // 2xx tanpa job_id DAN tanpa URL hasil tetap ambigu (null -> SUBMIT_AMBIGUOUS).
+  assert.equal(parseSubmitSuccess('job', { ok: true }, kandidat), null)
+  assert.equal(parseSubmitSuccess('job', { ok: true, downloadUrl: 'bukan-url' }, kandidat), null)
+  assert.equal(parseSubmitSuccess('job', null, kandidat), null)
+  // Job async normal tidak berubah.
+  const job = parseSubmitSuccess('job', { ok: true, job_id: 'job-9' }, kandidat)
+  assert.equal(job?.ok, true)
+  if (job?.ok) {
+    assert.equal(job.upstreamTaskId, 'job-9')
+    assert.equal(job.completed, undefined)
+  }
 })

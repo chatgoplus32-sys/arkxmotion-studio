@@ -2470,6 +2470,10 @@ export interface OpsiBersihWatermark {
    *  terverifikasi:false + peringatan (bukan klaim bersih). Mengimplikasikan
    *  bergerak. */
   geminiKhusus?: boolean
+  /** Pembatalan deadline pemanggil SAJA: menghentikan antre slot /
+   *  membunuh child pembersih. Tidak mengubah ambang, geometri, plan,
+   *  atau fallback cleaning apa pun (cleaner terkunci). */
+  signal?: AbortSignal
 }
 
 export async function cleanVideoIfVideo(
@@ -3199,7 +3203,8 @@ const WM_CHILD_MAKS = (() => {
 let wmChildBerjalan = 0
 const wmChildAntre: (() => boolean)[] = []
 
-async function ambilSlotChild(): Promise<boolean> {
+async function ambilSlotChild(signal?: AbortSignal): Promise<boolean> {
+  if (signal?.aborted) return false
   if (wmChildBerjalan < WM_CHILD_MAKS) {
     wmChildBerjalan++
     return true
@@ -3209,10 +3214,13 @@ async function ambilSlotChild(): Promise<boolean> {
   const dapat = await new Promise<boolean>((resolve) => {
     let masihMenunggu = true
     const timer = setTimeout(() => { masihMenunggu = false; resolve(false) }, WM_CHILD_SLOT_WAIT_MS)
+    const onAbort = () => { masihMenunggu = false; clearTimeout(timer); resolve(false) }
+    signal?.addEventListener('abort', onAbort, { once: true })
     wmChildAntre.push(() => {
       if (!masihMenunggu) return false
       masihMenunggu = false
       clearTimeout(timer)
+      signal?.removeEventListener('abort', onAbort)
       resolve(true)
       return true
     })
@@ -3254,13 +3262,22 @@ async function cleanVideoWatermarkChild(
         {
           stdio: ['ignore', 'pipe', 'pipe'],
           env: { ...process.env, WM_IN_CHILD: '1' },
+          // Grup proses sendiri: abort/timeout membunuh child BESERTA
+          // ffmpeg cucunya, bukan meninggalkan proses yatim.
+          detached: true,
         },
       )
       let stdout = ''
       let stderr = ''
       // Batas proses FFmpeg di dalam child 10 menit per tahap; beri
       // margin untuk sampling + lintasan ulang geminiKhusus.
-      const timer = setTimeout(() => child.kill('SIGKILL'), opts?.geminiKhusus ? WM_CHILD_TIMEOUT_MS : BATAS_PROSES_MS * 3)
+      const bunuhChild = () => {
+        try { if (child.pid) process.kill(-child.pid, 'SIGKILL') } catch { try { child.kill('SIGKILL') } catch { /* sudah mati */ } }
+      }
+      const timer = setTimeout(bunuhChild, opts?.geminiKhusus ? WM_CHILD_TIMEOUT_MS : BATAS_PROSES_MS * 3)
+      const onAbort = () => bunuhChild()
+      if (opts?.signal?.aborted) bunuhChild()
+      else opts?.signal?.addEventListener('abort', onAbort, { once: true })
       child.stdout.on('data', (d) => { stdout += d.toString() })
       // Log diagnostik cleaner ([wm-refine]/[wm-verifikasi]/[wm-engine])
       // hidup di stderr child; tanpa diteruskan, kegagalan exact di
@@ -3276,9 +3293,10 @@ async function cleanVideoWatermarkChild(
           if (b.includes('[wm-')) console.warn(b.trim())
         }
       })
-      child.on('error', (e) => { clearTimeout(timer); reject(e) })
+      child.on('error', (e) => { clearTimeout(timer); opts?.signal?.removeEventListener('abort', onAbort); reject(e) })
       child.on('close', (code, signal) => {
         clearTimeout(timer)
+        opts?.signal?.removeEventListener('abort', onAbort)
         const barisTerakhir = stdout.trim().split('\n').filter(Boolean).pop() || ''
         try {
           resolve(JSON.parse(barisTerakhir) as HasilChildWatermark)
@@ -3318,9 +3336,16 @@ export async function cleanVideoWatermark(
   input: Buffer,
   opts?: OpsiBersihWatermark,
 ): Promise<CleanVideoResult> {
+  if (opts?.signal?.aborted) {
+    const reason = 'pembersihan watermark dibatalkan (deadline finalisasi habis)'
+    return { buffer: input, applied: false, via: 'none', reason,
+      ...(opts?.geminiKhusus ? { terverifikasi: false, peringatan: peringatanWatermarkBelumBersih(reason) } : {}) }
+  }
   if (!WM_CHILD_AKTIF) return cleanVideoWatermarkInternal(input, opts)
-  if (!(await ambilSlotChild())) {
-    const reason = `antre slot pembersih penuh >${WM_CHILD_SLOT_WAIT_MS / 1000} detik`
+  if (!(await ambilSlotChild(opts?.signal))) {
+    const reason = opts?.signal?.aborted
+      ? 'pembersihan watermark dibatalkan (deadline finalisasi habis)'
+      : `antre slot pembersih penuh >${WM_CHILD_SLOT_WAIT_MS / 1000} detik`
     return { buffer: input, applied: false, via: 'none', reason,
       ...(opts?.geminiKhusus ? { terverifikasi: false, peringatan: peringatanWatermarkBelumBersih(reason) } : {}) }
   }

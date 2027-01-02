@@ -112,6 +112,10 @@ before(() => {
     [5104, 'member4-autorefund@test.local'],
     [5105, 'member5-autorefund@test.local'],
     [5106, 'member6-autorefund@test.local'],
+    [5107, 'member7-autorefund@test.local'],
+    [5108, 'member8-autorefund@test.local'],
+    [5109, 'member9-autorefund@test.local'],
+    [5110, 'member10-autorefund@test.local'],
   ] as const) {
     jalankanSql(
       `INSERT OR IGNORE INTO users (id, email, password, name, role, approved) VALUES (?, ?, 'x', 'uji', 'user', 1)`,
@@ -185,8 +189,10 @@ test('autoRefundUsage: idempoten — pemanggilan ganda tidak menggandakan saldo'
   const kedua = autoRefundUsage('posbot_usage', 'posbot_balance', usageId)
   assert.equal(pertama.refunded, 1)
   assert.equal(pertama.amount, 1000)
+  assert.equal(pertama.status, 'refunded')
   assert.equal(kedua.refunded, 0, 'refund ganda harus no-op')
   assert.equal(kedua.amount, 0)
+  assert.equal(kedua.status, 'already_refunded', 'sudah refunded dibedakan dari tidak ditemukan')
   assert.equal(saldo('posbot', 5102), 51000, 'saldo tidak boleh bertambah dua kali')
 })
 
@@ -202,9 +208,9 @@ test('autoRefundUsage: usage cost 0 → usage refunded, saldo tetap', () => {
 
 test('autoRefundUsage: usage tidak ada / usageId tidak valid → aman, tanpa efek', () => {
   const sebelum = saldo('posbot', 5102)
-  assert.deepEqual(autoRefundUsage('posbot_usage', 'posbot_balance', null), { refunded: 0, amount: 0 })
-  assert.deepEqual(autoRefundUsage('posbot_usage', 'posbot_balance', NaN), { refunded: 0, amount: 0 })
-  assert.deepEqual(autoRefundUsage('posbot_usage', 'posbot_balance', 999999), { refunded: 0, amount: 0 })
+  assert.deepEqual(autoRefundUsage('posbot_usage', 'posbot_balance', null), { refunded: 0, amount: 0, status: 'invalid' })
+  assert.deepEqual(autoRefundUsage('posbot_usage', 'posbot_balance', NaN), { refunded: 0, amount: 0, status: 'invalid' })
+  assert.deepEqual(autoRefundUsage('posbot_usage', 'posbot_balance', 999999), { refunded: 0, amount: 0, status: 'not_found' })
   assert.equal(saldo('posbot', 5102), sebelum)
 })
 
@@ -223,4 +229,73 @@ test('429 tidak refund; refund manual klien tetap mengembalikan saldo tepat seka
   const tetap = autoRefundUsage('runninghub_usage', 'runninghub_balance', usageId)
   assert.equal(tetap.refunded, 0)
   assert.equal(saldo('runninghub', 5102), 101500, 'saldo tidak boleh bertambah dua kali')
+})
+
+test('autoRefundUsage: penanda refund_credited_at terisi bersama kreditnya', () => {
+  seedBalance('posbot', 5107, 5000)
+  const usageId = seedUsage('posbot', 5107, 1000)
+  const hasil = autoRefundUsage('posbot_usage', 'posbot_balance', usageId)
+  assert.equal(hasil.status, 'refunded')
+  const baris = bacaSql<{ status: string; refund_credited_at: string | null }>(
+    'SELECT status, refund_credited_at FROM posbot_usage WHERE id = ?', usageId,
+  )[0]
+  assert.equal(baris.status, 'refunded')
+  assert.ok(baris.refund_credited_at, 'penanda kredit harus terisi')
+  assert.equal(saldo('posbot', 5107), 6000)
+})
+
+test('autoRefundUsage: rekonsiliasi usage refunded yang saldonya belum masuk (crash jalur lama)', () => {
+  seedBalance('posbot', 5108, 5000)
+  const usageId = seedUsage('posbot', 5108, 1000)
+  // Simulasi crash lama: status sudah refunded, saldo belum masuk,
+  // penanda kosong — refund ulang dulu no-op dan uang hilang permanen.
+  jalankanSql("UPDATE posbot_usage SET status = 'refunded', refund_credited_at = NULL WHERE id = ?", usageId)
+  const hasil = autoRefundUsage('posbot_usage', 'posbot_balance', usageId)
+  assert.equal(hasil.refunded, 1)
+  assert.equal(hasil.amount, 1000)
+  assert.equal(hasil.status, 'refunded')
+  assert.equal(hasil.reconciled, true)
+  assert.equal(saldo('posbot', 5108), 6000, 'kredit tertinggal harus masuk tepat sekali')
+  const kedua = autoRefundUsage('posbot_usage', 'posbot_balance', usageId)
+  assert.equal(kedua.status, 'already_refunded')
+  assert.equal(saldo('posbot', 5108), 6000, 'rekonsiliasi tidak boleh menggandakan saldo')
+})
+
+test('autoRefundUsage: crash di tengah kredit membatalkan status juga (satu transaksi)', () => {
+  seedBalance('posbot', 5109, 5000)
+  const usageId = seedUsage('posbot', 5109, 1000)
+  // Trigger abort mensimulasikan crash/gagal tepat saat kredit saldo:
+  // tanpa transaksi, usage akan tertinggal refunded tanpa saldo.
+  jalankanSql(`CREATE TRIGGER gagal_kredit_uji BEFORE UPDATE ON posbot_balance
+               WHEN NEW.user_id = 5109 BEGIN SELECT RAISE(ABORT, 'crash uji'); END`)
+  try {
+    assert.throws(() => autoRefundUsage('posbot_usage', 'posbot_balance', usageId), /crash uji/)
+  } finally {
+    jalankanSql('DROP TRIGGER gagal_kredit_uji')
+  }
+  assert.equal(statusUsage('posbot', usageId), 'used', 'status harus ikut batal, bukan refunded tanpa saldo')
+  assert.equal(saldo('posbot', 5109), 5000)
+  const hasil = autoRefundUsage('posbot_usage', 'posbot_balance', usageId)
+  assert.equal(hasil.status, 'refunded')
+  assert.equal(saldo('posbot', 5109), 6000, 'refund ulang sesudah crash berhasil tepat sekali')
+})
+
+test('autoRefundUsage: baris saldo hilang tidak membuat kredit lenyap', () => {
+  const usageId = seedUsage('posbot', 5110, 1000)
+  const hasil = autoRefundUsage('posbot_usage', 'posbot_balance', usageId)
+  assert.equal(hasil.status, 'refunded')
+  assert.equal(saldo('posbot', 5110), 1000, 'kredit harus membuat baris saldo, bukan hilang')
+})
+
+test('autoRefundUsage: usage Premium Credit refunded tanpa penanda tidak direkonsiliasi sebagai Rupiah', () => {
+  jalankanSql('INSERT INTO nexabot_balance (user_id, balance) VALUES (?, ?)', 5110, 5000)
+  const info = jalankanSql(
+    "INSERT INTO nexabot_usage (user_id, model, cost, batch_id, status, premium_credit) VALUES (?, 'uji', 150, 'b-premium-uji', 'refunded', 4)",
+    5110,
+  )
+  const hasil = autoRefundUsage('nexabot_usage', 'nexabot_balance', Number(info.lastInsertRowid))
+  assert.equal(hasil.status, 'already_refunded')
+  assert.equal(hasil.amount, 0)
+  const baris = bacaSql<{ balance: number }>('SELECT balance FROM nexabot_balance WHERE user_id = ?', 5110)[0]
+  assert.equal(baris.balance, 5000, 'kompensasi Premium Credit tidak boleh dobel sebagai Rupiah')
 })

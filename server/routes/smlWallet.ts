@@ -165,11 +165,18 @@ router.post('/refund', authenticateToken, (req: AuthRequest, res: Response) => {
       return res.status(409).json({ error: gate.error })
     }
     // Conditional update makes refund idempotent under concurrent calls.
-    const changed = db.prepare("UPDATE sml_usage SET status = 'refunded' WHERE id = ? AND status = 'used'").run(usage.id)
-    if (changed.changes === 0) return res.status(404).json({ error: 'Usage not found' })
-    ensureBalance(walletUserId)
-    db.prepare('UPDATE sml_balance SET balance = balance + ?, updated_at = CURRENT_TIMESTAMP WHERE user_id = ?')
-      .run(usage.cost, walletUserId)
+    // Status + kredit + penanda refund_credited_at SATU transaksi:
+    // crash di antaranya tidak meninggalkan usage refunded tanpa saldo
+    // (rekonsiliasi autoRefundUsage membaca penanda itu).
+    const refunded = db.transaction(() => {
+      const changed = db.prepare("UPDATE sml_usage SET status = 'refunded', refund_credited_at = CURRENT_TIMESTAMP WHERE id = ? AND status = 'used'").run(usage.id)
+      if (changed.changes === 0) return false
+      ensureBalance(walletUserId)
+      db.prepare('UPDATE sml_balance SET balance = balance + ?, updated_at = CURRENT_TIMESTAMP WHERE user_id = ?')
+        .run(usage.cost, walletUserId)
+      return true
+    })()
+    if (!refunded) return res.status(404).json({ error: 'Usage not found' })
     logPaymentVerify({ source: 'sml-wallet', refTable: 'sml_usage', refId: usage.id, amount: usage.cost, action: 'client_refund' })
     res.json({ balance: ensureBalance(walletUserId), refunded: usage.cost })
   } catch (error) {

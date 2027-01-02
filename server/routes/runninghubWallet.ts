@@ -141,11 +141,18 @@ router.post('/refund', authenticateToken, (req: AuthRequest, res: Response) => {
 
     // Conditional update: dua panggilan bersamaan hanya satu yang berhasil
     // mengkredit (pola ARKX Drghi).
-    const changed = db.prepare("UPDATE runninghub_usage SET status = 'refunded' WHERE id = ? AND status = 'used'").run(usage.id)
-    if (changed.changes === 0) return res.status(404).json({ error: 'Usage not found' })
-    if (usage.cost > 0) {
-      db.prepare('UPDATE runninghub_balance SET balance = balance + ?, updated_at = CURRENT_TIMESTAMP WHERE user_id = ?').run(usage.cost, walletUserId)
-    }
+    // Status + kredit + penanda refund_credited_at SATU transaksi:
+    // crash di antaranya tidak meninggalkan usage refunded tanpa saldo
+    // (rekonsiliasi autoRefundUsage membaca penanda itu).
+    const refunded = db.transaction(() => {
+      const changed = db.prepare("UPDATE runninghub_usage SET status = 'refunded', refund_credited_at = CURRENT_TIMESTAMP WHERE id = ? AND status = 'used'").run(usage.id)
+      if (changed.changes === 0) return false
+      if (usage.cost > 0) {
+        db.prepare('UPDATE runninghub_balance SET balance = balance + ?, updated_at = CURRENT_TIMESTAMP WHERE user_id = ?').run(usage.cost, walletUserId)
+      }
+      return true
+    })()
+    if (!refunded) return res.status(404).json({ error: 'Usage not found' })
     logPaymentVerify({ source: 'runninghub-wallet', refTable: 'runninghub_usage', refId: usage.id, amount: usage.cost, action: 'client_refund' })
 
     const updated = db.prepare('SELECT balance FROM runninghub_balance WHERE user_id = ?').get(walletUserId) as { balance: number }

@@ -855,7 +855,7 @@ export function refundChargeForJob(usageId: number): { ok: boolean } {
     const ticket = db.prepare('SELECT state FROM nexabot_charge_ticket WHERE usage_id = ?').get(usageId) as { state: string } | undefined
     if (ticket?.state === 'consumed') return { ok: false }
     db.prepare("DELETE FROM nexabot_charge_ticket WHERE usage_id = ? AND state = 'reserved'").run(usageId)
-    const changed = db.prepare("UPDATE nexabot_usage SET status = 'refunded' WHERE id = ? AND status = 'used'").run(usageId)
+    const changed = db.prepare("UPDATE nexabot_usage SET status = 'refunded', refund_credited_at = CURRENT_TIMESTAMP WHERE id = ? AND status = 'used'").run(usageId)
     if (changed.changes === 0) return { ok: false }
     if (Number(usage.premium_credit) > 0) {
       restorePremiumUsage(usage)
@@ -946,7 +946,7 @@ router.post('/refund', authenticateToken, (req: AuthRequest, res: Response) => {
     // tidak pernah berubah tanpa saldo yang benar-benar kembali.
     let premiumRestored = 0
     const refunded = db.transaction(() => {
-      const changed = db.prepare("UPDATE nexabot_usage SET status = 'refunded' WHERE id = ? AND status = 'used'").run(usage.id)
+      const changed = db.prepare("UPDATE nexabot_usage SET status = 'refunded', refund_credited_at = CURRENT_TIMESTAMP WHERE id = ? AND status = 'used'").run(usage.id)
       if (changed.changes === 0) return false
       // Usage dari paket Unlimited ber-cost 0 → tidak ada yang perlu dikembalikan,
       // tapi tetap ditandai refunded supaya tidak dihitung sebagai generate sukses.

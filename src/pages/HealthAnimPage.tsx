@@ -213,7 +213,12 @@ const HealthAnimTool = () => {
   // Info diagnosa: model Gemini mana yang dipakai, berapa lama, atau pesan error aslinya.
   const [aiCallInfo, setAiCallInfo] = useState<{ status: 'ok' | 'error'; model: string; ms: number; pesan?: string; dicoba: string[] } | null>(null);
   const [omniConfirmOpen, setOmniConfirmOpen] = useState(false);
-  const [omniBatchModel, setOmniBatchModel] = useState<'omni_flash' | 'omni_lama'>('omni_flash');
+  // Model batch dikunci Omni Flash 1.2 (15 dtk/scene): Omni Lama 10 dtk
+  // disembunyikan dari Animasi/Narasi Bebas — voiceover maks 33 kata
+  // dirancang untuk 15 detik (tidak muat 10 detik) dan harganya sama
+  // Rp150/scene, jadi pilihan itu hanya memberi hasil lebih pendek
+  // dengan label durasi yang tidak konsisten. Batch lama model lama di
+  // server tetap terbaca/diproses worker seperti sebelumnya.
   const [loadingBridge, setLoadingBridge] = useState(false);
   const [omniConfirmMode, setOmniConfirmMode] = useState<'single' | 'batch'>('single');
   const omniVideoUrl = useRef('');
@@ -965,7 +970,7 @@ Aturan:
         if (!up.ok || !up.url) throw new Error(up.error || 'Musik latar gagal diunggah.');
         musicUrl = up.url;
       }
-      const durasiScene = omniBatchModel === 'omni_lama' ? 10 : 15;
+      const durasiScene = 15;
       const scenesToSend = omniScenes.map((scene) => {
         const promptDasar = pakaiSuaraTetap
           ? susunPromptVideoNarasiBebas(scene.video_prompt, durasiScene)
@@ -980,7 +985,7 @@ Aturan:
         body: JSON.stringify({
           scenes: scenesToSend,
           aspectRatio: omniAspectRatio,
-          model: omniBatchModel,
+          model: 'omni_flash',
           useFixedVoice: pakaiSuaraTetap,
           voice: voiceBatch || '',
           subtitle: pakaiSuaraTetap && omniSubtitle,
@@ -1983,16 +1988,9 @@ ATURAN MUTLAK:
                     {loadingScenes ? <Loader2 className="w-5 h-5 animate-spin" /> : <List className="w-5 h-5" />}
                     {loadingScenes ? `Menyusun ${omniSceneCount} scene…` : `Buat Narasi & Prompt ${omniSceneCount} Scene`}
                   </button>
-                  <div className="mt-3 flex items-center justify-between gap-3">
-                    <label htmlFor="omni-batch-model" className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">Model Batch</label>
-                    <select id="omni-batch-model" value={omniBatchModel} onChange={e => setOmniBatchModel(e.target.value as 'omni_flash' | 'omni_lama')} disabled={loadingOmni || loadingOmniBatch || mergingBatch} className="bg-background border border-border rounded-lg px-2 py-1.5 text-xs font-bold text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/20">
-                      <option value="omni_flash">Omni Flash 1.2 (15 dtk)</option>
-                      <option value="omni_lama">Omni Lama 10s</option>
-                    </select>
-                  </div>
                   <button onClick={omniScenes.length > 0 ? generateOmniBatch : generateOmniFlash} disabled={loadingScenes || loadingOmni || loadingOmniBatch || mergingBatch || (omniScenes.length > 0 ? false : omniMode === 'narasi' ? true : !omniIdea.trim())} className="w-full mt-3 py-3 border border-primary/30 bg-primary/10 hover:bg-primary/20 disabled:opacity-50 text-primary font-bold rounded-xl flex items-center justify-center gap-2 transition-all">
                     {loadingOmniBatch || loadingOmni ? <Loader2 className="w-5 h-5 animate-spin" /> : <Video className="w-5 h-5" />}
-                    {loadingOmniBatch ? 'Membuat video per scene…' : loadingOmni ? 'Membuat video di Google…' : omniScenes.length > 0 ? `Buat Video ${omniScenes.length} Scene · ${omniScenes.length * (omniBatchModel === 'omni_lama' ? 10 : 15)} Detik — Gabung Otomatis` : omniMode === 'narasi' ? 'Buat Narasi & Prompt dulu untuk membuat video' : 'Buat Video Omni Flash · 15 Detik'}
+                    {loadingOmniBatch ? 'Membuat video per scene…' : loadingOmni ? 'Membuat video di Google…' : omniScenes.length > 0 ? `Buat Video ${omniScenes.length} Scene · ${omniScenes.length * 15} Detik — Gabung Otomatis` : omniMode === 'narasi' ? 'Buat Narasi & Prompt dulu untuk membuat video' : 'Buat Video Omni Flash · 15 Detik'}
                   </button>
                   {omniMode === 'topik' && omniScenes.length > 0 && (
                     <button onClick={generateOmniFlash} disabled={loadingScenes || loadingOmni || loadingOmniBatch || mergingBatch || !omniIdea.trim()} className="w-full mt-2 py-2 text-[11px] text-muted-foreground hover:text-primary disabled:opacity-50 font-bold rounded-xl transition-colors">
@@ -2156,10 +2154,10 @@ ATURAN MUTLAK:
                   <section role="dialog" aria-modal="true" aria-labelledby="omni-confirm-title" aria-describedby="omni-confirm-note" className="w-full max-w-lg bg-card border border-border rounded-2xl shadow-2xl p-6 sm:p-8 anim-zoom-in max-h-[90vh] overflow-y-auto">
                     <div className="flex items-start justify-between gap-4 mb-4"><h3 id="omni-confirm-title" className="text-xl font-bold text-foreground">Konfirmasi generasi video</h3><button onClick={() => setOmniConfirmOpen(false)} aria-label="Tutup konfirmasi" className="p-1 rounded-lg text-muted-foreground hover:bg-accent"><X className="w-5 h-5" /></button></div>
                     <p id="omni-confirm-note" className="text-sm text-muted-foreground leading-relaxed mb-5">{omniConfirmMode === 'batch'
-                      ? <>Anda akan membuat <strong>{omniScenes.length} video (1 video per scene, masing-masing {omniBatchModel === 'omni_lama' ? 10 : 15} detik)</strong> lewat ARKX Nxbot, lalu menggabungkannya otomatis jadi <strong>satu video {omniScenes.length * (omniBatchModel === 'omni_lama' ? 10 : 15)} detik</strong> via ffmpeg. Total biaya <strong>Rp{(omniScenes.length * 150).toLocaleString('id-ID')}</strong> ({omniScenes.length} scene × Rp150) dipotong dari <strong>saldo ARKX Nxbot</strong> Anda per scene (gratis bila paket Unlimited / admin) dan dikembalikan otomatis untuk scene yang gagal.{omniScenesSource === 'narasi' ? <> Voice-over memakai <strong>satu suara Natural TTS NexaBot yang sama ({omniNarasiVoice})</strong> untuk semua scene, sudah termasuk harga scene — tidak ada potongan saldo tambahan dan tidak memakai kuota Gemini untuk suara. Script dari API Gemini, video dari Omni NexaBot.</> : null}</>
+                      ? <>Anda akan membuat <strong>{omniScenes.length} video (1 video per scene, masing-masing 15 detik)</strong> lewat ARKX Nxbot, lalu menggabungkannya otomatis jadi <strong>satu video {omniScenes.length * 15} detik</strong> via ffmpeg. Total biaya <strong>Rp{(omniScenes.length * 150).toLocaleString('id-ID')}</strong> ({omniScenes.length} scene × Rp150) dipotong dari <strong>saldo ARKX Nxbot</strong> Anda per scene (gratis bila paket Unlimited / admin) dan dikembalikan otomatis untuk scene yang gagal.{omniScenesSource === 'narasi' ? <> Voice-over memakai <strong>satu suara Natural TTS NexaBot yang sama ({omniNarasiVoice})</strong> untuk semua scene, sudah termasuk harga scene — tidak ada potongan saldo tambahan dan tidak memakai kuota Gemini untuk suara. Script dari API Gemini, video dari Omni NexaBot.</> : null}</>
                       : <>Anda akan membuat <strong>satu video 15 detik</strong> lewat ARKX Nxbot. Biaya dipotong dari <strong>saldo ARKX Nxbot</strong> Anda (gratis bila paket Unlimited aktif) dan dikembalikan otomatis bila gagal.</>}
                     </p>
-                    <dl className="bg-background border border-border rounded-xl p-4 space-y-2 text-sm mb-5"><div className="flex justify-between gap-3"><dt className="text-muted-foreground">Model</dt><dd className="font-bold text-foreground text-xs">ARKX Nxbot · {omniConfirmMode === 'batch' && omniBatchModel === 'omni_lama' ? 'Omni Lama 10s' : 'Omni Flash 1.2'}</dd></div><div className="flex justify-between gap-3"><dt className="text-muted-foreground">Output</dt><dd className="font-bold text-foreground">{omniConfirmMode === 'batch' ? `${omniScenes.length} video · ${omniScenes.length * (omniBatchModel === 'omni_lama' ? 10 : 15)} detik (digabung jadi 1)` : '1 video · 15 detik'}</dd></div>{omniConfirmMode === 'batch' ? <div className="flex justify-between gap-3"><dt className="text-muted-foreground">Total biaya</dt><dd className="font-bold text-foreground">Rp{(omniScenes.length * 150).toLocaleString('id-ID')} ({omniScenes.length} × Rp150)</dd></div> : null}<div className="flex justify-between gap-3"><dt className="text-muted-foreground">Format</dt><dd className="font-bold text-foreground">{omniAspectRatio} · 720p</dd></div>{omniConfirmMode === 'batch' && omniScenesSource === 'narasi' ? <div className="flex justify-between gap-3"><dt className="text-muted-foreground">Suara narator</dt><dd className="font-bold text-foreground">{omniNarasiVoice} · Natural TTS NexaBot · tetap</dd></div> : null}</dl>
+                    <dl className="bg-background border border-border rounded-xl p-4 space-y-2 text-sm mb-5"><div className="flex justify-between gap-3"><dt className="text-muted-foreground">Model</dt><dd className="font-bold text-foreground text-xs">ARKX Nxbot · Omni Flash 1.2</dd></div><div className="flex justify-between gap-3"><dt className="text-muted-foreground">Output</dt><dd className="font-bold text-foreground">{omniConfirmMode === 'batch' ? `${omniScenes.length} video · ${omniScenes.length * 15} detik (digabung jadi 1)` : '1 video · 15 detik'}</dd></div>{omniConfirmMode === 'batch' ? <div className="flex justify-between gap-3"><dt className="text-muted-foreground">Total biaya</dt><dd className="font-bold text-foreground">Rp{(omniScenes.length * 150).toLocaleString('id-ID')} ({omniScenes.length} × Rp150)</dd></div> : null}<div className="flex justify-between gap-3"><dt className="text-muted-foreground">Format</dt><dd className="font-bold text-foreground">{omniAspectRatio} · 720p</dd></div>{omniConfirmMode === 'batch' && omniScenesSource === 'narasi' ? <div className="flex justify-between gap-3"><dt className="text-muted-foreground">Suara narator</dt><dd className="font-bold text-foreground">{omniNarasiVoice} · Natural TTS NexaBot · tetap</dd></div> : null}</dl>
                     <p className="text-xs text-muted-foreground leading-relaxed mb-6">Topik dikirim ke ARKX Nxbot memakai kunci server. Tidak ada permintaan sebelum Anda menekan tombol lanjut di bawah, dan submit tidak diulang otomatis setelah job terbentuk.</p>
                     <div className="flex flex-col sm:flex-row gap-3"><button onClick={() => setOmniConfirmOpen(false)} className="px-4 py-3 border border-border rounded-xl text-muted-foreground hover:bg-accent font-bold">Batal</button><button onClick={() => omniConfirmMode === 'batch' ? confirmOmniBatch() : confirmOmniFlash()} className="flex-1 px-4 py-3 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl">{omniConfirmMode === 'batch' ? `Lanjutkan · Buat ${omniScenes.length} Scene` : 'Lanjutkan · Buat 15 Detik'}</button></div>
                   </section>

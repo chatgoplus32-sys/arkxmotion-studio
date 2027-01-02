@@ -113,3 +113,16 @@ test('P1 batas foto sama 8MB + scene bisa diedit + gaya subtitle dibuka', () => 
   assert.ok(PAGE.includes('subPosition: omniSubPosition'))
   assert.ok(PAGE.includes('subColor: omniSubColor'))
 })
+
+test('Omni Lama disembunyikan dari batch Animasi/Narasi Bebas, konsisten 15 detik', () => {
+  // Pilihan audit Paket 1: sembunyikan, bukan selaraskan — VO 33 kata
+  // dirancang untuk 15 detik dan harga sama Rp150/scene.
+  assert.ok(!PAGE.includes('omniBatchModel'), 'UI tidak menawarkan pilihan model batch')
+  assert.ok(!PAGE.includes("value=\"omni_lama\""), 'tidak ada opsi Omni Lama di UI')
+  assert.ok(PAGE.includes("model: 'omni_flash'"), 'payload batch selalu omni_flash')
+  assert.ok(PAGE.includes('omniScenes.length * 15'), 'tombol/modal/daftar konsisten x15 detik')
+  assert.ok(!PAGE.includes('? 10 : 15'), 'tidak ada hitungan durasi 10 detik tersisa')
+  assert.ok(ROUTE.includes("req.body.model !== 'omni_flash'"), 'server menolak model batch selain omni_flash')
+  assert.ok(ROUTE.includes("model: 'omni_flash'"), 'batch baru selalu tersimpan omni_flash')
+  assert.ok(ROUTE.includes('MAKS_KATA_VOICEOVER = 33'), 'batas VO 33 kata untuk 15 detik tetap')
+})

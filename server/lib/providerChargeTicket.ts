@@ -307,6 +307,6 @@ export function refundChargeTicketForJob(provider: ServerKeyProvider, jobId: str
   const row = db
     .prepare('SELECT usage_id, max_jobs FROM provider_charge_ticket WHERE provider = ? AND last_job_id = ? ORDER BY updated_at DESC LIMIT 1')
     .get(provider, jobId) as { usage_id: number; max_jobs: number } | undefined
-  if (!row || row.max_jobs !== 1) return { refunded: 0, amount: 0 }
+  if (!row || row.max_jobs !== 1) return { refunded: 0, amount: 0, status: 'not_found' }
   return autoRefundUsage(spec.usageTable, spec.balanceTable, row.usage_id)
 }

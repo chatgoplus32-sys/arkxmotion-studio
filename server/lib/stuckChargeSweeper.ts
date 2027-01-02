@@ -396,7 +396,7 @@ export async function sweepStuckCharges(deps: SweepDeps = {}): Promise<SweepSumm
         summary.refundedAmount += hasilTanpaJob.amount
         console.warn(`[stuck-charge] refund ${c.provider} usage=${c.usageId} user=${c.userId} (tanpa job id, batas waktu keras) — ${hasilTanpaJob.amount} unit dikembalikan`)
       } else {
-        summary.skipped.push({ provider: c.provider, usageId: c.usageId, lastJobId: null, reason: 'sudah-direfund' })
+        summary.skipped.push({ provider: c.provider, usageId: c.usageId, lastJobId: null, reason: hasilTanpaJob.status === 'already_refunded' ? 'sudah-direfund' : `refund-${hasilTanpaJob.status}` })
       }
       continue
     }
@@ -434,7 +434,7 @@ export async function sweepStuckCharges(deps: SweepDeps = {}): Promise<SweepSumm
           `job=${c.lastJobId} (${status}${batasKeras && status !== 'failed' && status !== 'not-found' ? ', batas waktu keras' : ''}) — ${hasil.amount} unit dikembalikan`,
         )
       } else {
-        summary.skipped.push({ provider: c.provider, usageId: c.usageId, lastJobId: c.lastJobId, reason: 'sudah-direfund' })
+        summary.skipped.push({ provider: c.provider, usageId: c.usageId, lastJobId: c.lastJobId, reason: hasil.status === 'already_refunded' ? 'sudah-direfund' : `refund-${hasil.status}` })
       }
       continue
     }
