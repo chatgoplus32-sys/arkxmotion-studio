@@ -3,7 +3,7 @@
  * pencarian menu, dan shortcut dashboard agar label tidak drift.
  * Label Bahasa Indonesia awam; rute tidak berubah.
  */
-import { AFFILIATE_AUTOMATION_ENABLED, ANIMATION_GENERATOR_ENABLED, CLONE_VOICE_ENABLED } from './featureFlags'
+import { AFFILIATE_AUTOMATION_ENABLED, ANIMATION_GENERATOR_ENABLED, CLONE_VOICE_ENABLED, GENERATE_MOVIE_MUSE2_ENABLED } from './featureFlags'
 
 export type NavGroupId = 'utama' | 'video' | 'gambar' | 'suara' | 'saldo' | 'lainnya' | 'lanjutan'
 
@@ -52,6 +52,9 @@ export const NAV_ITEMS: NavMenuItem[] = [
   { label: 'Motion Control', desc: 'Foto karakter bergerak mengikuti video contoh', href: '/generate/motion', icon: 'Video', group: 'video', pro: true, keywords: ['motion control', 'karakter ikuti gerakan', 'joget', 'menari', 'gerakan', 'dance'] },
   { label: 'Video Pendek', desc: 'Video vertikal untuk TikTok/Reels/Shorts', href: '/generate/shorts', icon: 'Clapperboard', group: 'video', pro: true, keywords: ['shorts', 'reels', 'tiktok', 'vertikal', 'shorts studio'] },
   { label: 'Drama Cina', desc: 'Buat video drama bersambung', href: '/generate/dracin', icon: 'Drama', group: 'video', pro: true, keywords: ['dracin', 'drama', 'sinetron'] },
+  ...(GENERATE_MOVIE_MUSE2_ENABLED
+    ? [{ label: 'Generate Movie Muse 2.0', desc: 'Series movie: character sheet, storyboard, video per part, full movie', href: '/generate/movie-muse2', icon: 'Clapperboard', group: 'video' as NavGroupId, pro: true, keywords: ['generate movie', 'muse 2.0', 'series', 'storyboard', 'character sheet', 'full movie'] }]
+    : []),
   { label: 'Video Narasi Otomatis', desc: 'Video cerita dari tema, naskah dulu baru bayar', href: '/generate/faceless', icon: 'BookOpenText', group: 'video', pro: true, keywords: ['faceless', 'narasi', 'cerita', 'tanpa wajah', 'motivasi', 'fakta'] },
   { label: 'Animasi Tulisan', desc: 'Animasi tulisan & grafik dari tema', href: '/generate/motion-grafis', icon: 'Type', group: 'video', pro: true, keywords: ['motion grafis', 'tulisan bergerak', 'grafik', 'edukasi'] },
   { label: 'Video Otomatis dari Ide', desc: 'Satu ide jadi video otomatis (AUTO Studio)', href: '/generate/video-edit', icon: 'Rocket', group: 'video', pro: true, keywords: ['auto studio', 'otomatis', 'edit video'] },

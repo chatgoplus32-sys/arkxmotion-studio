@@ -43,6 +43,7 @@ import nexabotSessionsAdminRoutes from './routes/nexabotSessionsAdmin.js'
 import shortsRoutes from './routes/shorts.js'
 import animasiRoutes from './routes/animasi.js'
 import dracinRoutes from './routes/dracin.js'
+import generateMovieRoutes from './routes/generateMovie.js'
 import publicSmlRoutes from './routes/publicSml.js'
 import publicMullerRoutes from './routes/publicMuller.js'
 import smlWalletRoutes from './routes/smlWallet.js'
@@ -303,6 +304,7 @@ app.use('/api/public/elevenlabs', elevenlabsRoutes)
 app.use('/api/shorts', shortsRoutes)
 app.use('/api/animasi', animasiRoutes)
 app.use('/api/dracin', dracinRoutes)
+app.use('/api/generate-movie', generateMovieRoutes)
 app.use('/api/public/sml', publicSmlRoutes)
 app.use('/api/public/muller', publicMullerRoutes)
 app.use('/api/sml', smlWalletRoutes)

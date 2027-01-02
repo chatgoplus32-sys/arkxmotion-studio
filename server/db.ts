@@ -1000,6 +1000,89 @@ db.exec(`
 `)
 db.exec(`CREATE INDEX IF NOT EXISTS idx_animasi_batch_user ON animasi_batch(user_id)`)
 db.exec(`CREATE INDEX IF NOT EXISTS idx_animasi_batch_scene_batch ON animasi_batch_scene(batch_id)`)
+// ─── Generate Movie Muse 2.0 (di balik flag GENERATE_MOVIE_MUSE2_ENABLED) ──
+// Project series + karakter + part. Tabel dibuat walau flag off (kosong,
+// tidak mengganggu tools lain); API menolak 503 selama flag mati.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS movie_project (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL,
+    title TEXT NOT NULL,
+    idea TEXT NOT NULL DEFAULT '',
+    genre TEXT NOT NULL DEFAULT 'action',
+    ratio TEXT NOT NULL DEFAULT '16:9',
+    total_parts INTEGER NOT NULL DEFAULT 5,
+    duration_sec INTEGER NOT NULL DEFAULT 30,
+    bible TEXT NOT NULL DEFAULT '',
+    thumbnail_url TEXT NOT NULL DEFAULT '',
+    merged_url TEXT NOT NULL DEFAULT '',
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (user_id) REFERENCES users(id)
+  )
+`)
+db.exec(`
+  CREATE TABLE IF NOT EXISTS movie_character (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    project_id INTEGER NOT NULL,
+    name TEXT NOT NULL,
+    role TEXT NOT NULL DEFAULT '',
+    appearance TEXT NOT NULL DEFAULT '',
+    outfit TEXT NOT NULL DEFAULT '',
+    power TEXT NOT NULL DEFAULT '',
+    palette TEXT NOT NULL DEFAULT '',
+    sheet_url TEXT NOT NULL DEFAULT '',
+    sheet_job_id TEXT NOT NULL DEFAULT '',
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (project_id) REFERENCES movie_project(id)
+  )
+`)
+db.exec(`
+  CREATE TABLE IF NOT EXISTS movie_part (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    project_id INTEGER NOT NULL,
+    part_no INTEGER NOT NULL,
+    title TEXT NOT NULL DEFAULT '',
+    synopsis TEXT NOT NULL DEFAULT '',
+    cliffhanger TEXT NOT NULL DEFAULT '',
+    storyboard_url TEXT NOT NULL DEFAULT '',
+    storyboard_job_id TEXT NOT NULL DEFAULT '',
+    master_prompt TEXT NOT NULL DEFAULT '',
+    video_url TEXT NOT NULL DEFAULT '',
+    video_job_id TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'draft' CHECK(status IN ('draft','storyboard','prompt','generating','done','failed')),
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE(project_id, part_no),
+    FOREIGN KEY (project_id) REFERENCES movie_project(id)
+  )
+`)
+db.exec(`CREATE INDEX IF NOT EXISTS idx_movie_project_user ON movie_project(user_id)`)
+db.exec(`CREATE INDEX IF NOT EXISTS idx_movie_character_project ON movie_character(project_id)`)
+db.exec(`CREATE INDEX IF NOT EXISTS idx_movie_part_project ON movie_part(project_id)`)
+db.exec(`
+  CREATE TABLE IF NOT EXISTS movie_merge_job (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    project_id INTEGER NOT NULL,
+    user_id INTEGER NOT NULL,
+    status TEXT NOT NULL DEFAULT 'queued' CHECK(status IN ('queued','running','done','failed','cancelled')),
+    progress INTEGER NOT NULL DEFAULT 0,
+    stage TEXT NOT NULL DEFAULT '',
+    error TEXT NOT NULL DEFAULT '',
+    backsound_mode TEXT NOT NULL DEFAULT 'auto',
+    custom_backsound_url TEXT NOT NULL DEFAULT '',
+    part_count INTEGER NOT NULL DEFAULT 0,
+    result_url TEXT NOT NULL DEFAULT '',
+    thumbnail_url TEXT NOT NULL DEFAULT '',
+    caption TEXT NOT NULL DEFAULT '',
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (project_id) REFERENCES movie_project(id)
+  )
+`)
+db.exec(`CREATE INDEX IF NOT EXISTS idx_movie_merge_project ON movie_merge_job(project_id)`)
+db.exec(`CREATE INDEX IF NOT EXISTS idx_movie_merge_user ON movie_merge_job(user_id)`)
 // State retry otomatis scene (safety/dialog) dipersist: dulu hanya di
 // memori rekursi worker, jadi restart di tengah retry safety membuat
 // scene 'generating' tanpa job/usage dan divonis "tidak bisa dilacak"
