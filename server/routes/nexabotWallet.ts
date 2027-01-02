@@ -69,7 +69,7 @@ import {
   NEXAVIDS_UNIT_PER_GENERATE,
 } from '../lib/nexabotPremium.js'
 import { logPaymentVerify, nextUniqueCode } from '../lib/qrisPayment.js'
-import { canClientRefund } from '../lib/refundGuard.js'
+import { canClientRefund, nilaiRefundSheetTerbuang, PENANDA_REFUND_SHEET_TERBUANG } from '../lib/refundGuard.js'
 import { createVelianpayPayment } from '../lib/velianpay.js'
 import { catatReservasiPromo, promoResponse, siapkanPromoTopup } from '../lib/promoTopup.js'
 import { clearNexabotLanes } from '../../shared/nexabotProxy.js'
@@ -971,6 +971,94 @@ router.post('/refund', authenticateToken, (req: AuthRequest, res: Response) => {
     })
   } catch (error) {
     console.error('ARKX Nxbot refund error:', error)
+    res.status(500).json({ error: 'Internal server error' })
+  }
+})
+
+
+// Refund KHUSUS character sheet Drama Cina yang terbuang (tokoh berubah
+// selagi sheet dibuat, hasil sukses upstream tapi dibuang UI). Refund
+// klien generik menolak tiket consumed (P0-10) — jalur ini sempit:
+// bukti job gambar COMPLETED dari server + model gambar + jendela 60
+// menit + kuota harian, idempoten lewat transisi usage + penanda.
+router.post('/refund-sheet-terbuang', authenticateToken, (req: AuthRequest, res: Response) => {
+  try {
+    const userId = req.user?.id
+    if (!userId) return res.status(401).json({ error: 'Unauthorized' })
+    const walletUserId = walletUserIdFor(userId)
+    const usageId = Number(req.body?.usage_id)
+    if (!Number.isInteger(usageId) || usageId <= 0) {
+      return res.status(400).json({ error: 'usage_id tiket sheet wajib diisi.' })
+    }
+    const penanda = `${PENANDA_REFUND_SHEET_TERBUANG}:${usageId}`
+
+    type Hasil = { status: number; body: Record<string, unknown> }
+    const proses = db.transaction((): Hasil => {
+      const usage = db.prepare(`
+        SELECT id, user_id, model, cost, status, batch_id, premium_credit, premium_lot_id, premium_lot_allocations,
+               CAST((julianday('now') - julianday(created_at)) * 86400000 AS INTEGER) AS age_ms
+        FROM nexabot_usage WHERE id = ?
+      `).get(usageId) as any
+      // Idempoten: refund sheet terbuang yang sama dipanggil ulang
+      // (retry jaringan) = sukses tanpa kredit kedua.
+      if (usage && usage.user_id === walletUserId && usage.status === 'refunded' && usage.batch_id === penanda) {
+        const bal = db.prepare('SELECT balance FROM nexabot_balance WHERE user_id = ?').get(walletUserId) as any
+        return { status: 200, body: { balance: bal?.balance ?? 0, refunded: 0, already_refunded: true } }
+      }
+      const tiket = db.prepare('SELECT user_id, state FROM nexabot_charge_ticket WHERE usage_id = ?').get(usageId) as any
+      const job = db.prepare(`
+        SELECT user_id, model, queue_status, result_url, payload_json
+        FROM nexabot_global_job WHERE charge_usage_id = ? ORDER BY id DESC LIMIT 1
+      `).get(usageId) as any
+      let payloadMode = ''
+      try { payloadMode = String(JSON.parse(job?.payload_json || '{}')?.mode || '').trim().toLowerCase() } catch { payloadMode = '' }
+      const jumlah24 = (db.prepare(`
+        SELECT COUNT(*) AS n FROM nexabot_usage
+        WHERE user_id = ? AND status = 'refunded' AND batch_id LIKE ?
+          AND created_at >= datetime('now', '-24 hours')
+      `).get(walletUserId, `${PENANDA_REFUND_SHEET_TERBUANG}:%`) as any)?.n ?? 0
+      const nilai = nilaiRefundSheetTerbuang({
+        usage: usage ? { userId: usage.user_id, model: usage.model, status: usage.status, ageMs: Number(usage.age_ms) } : null,
+        tiket: tiket ? { userId: tiket.user_id, state: tiket.state } : null,
+        job: job ? { userId: job.user_id, queueStatus: job.queue_status, model: job.model, payloadMode, adaHasil: Boolean(String(job.result_url || '').trim()) } : null,
+        walletUserId,
+        authUserId: userId,
+        jendelaMs: NEXABOT_REFUND_WINDOW_MS,
+        jumlahRefund24Jam: Number(jumlah24),
+      })
+      if (nilai.ok === false) return { status: nilai.status, body: { error: nilai.error } }
+
+      const changed = db.prepare(
+        "UPDATE nexabot_usage SET status = 'refunded', batch_id = ?, refund_credited_at = CURRENT_TIMESTAMP WHERE id = ? AND status = 'used'",
+      ).run(penanda, usageId)
+      if (changed.changes === 0) {
+        return { status: 409, body: { error: 'Tiket sheet ini sudah tidak berlaku (sudah direfund/dibatalkan).' } }
+      }
+      let premiumRestored = 0
+      if (Number(usage.premium_credit) > 0) {
+        premiumRestored = restorePremiumUsage(usage)
+      } else if (usage.cost > 0) {
+        db.prepare('UPDATE nexabot_balance SET balance = balance + ?, updated_at = CURRENT_TIMESTAMP WHERE user_id = ?')
+          .run(usage.cost, walletUserId)
+      }
+      const bal = db.prepare('SELECT balance FROM nexabot_balance WHERE user_id = ?').get(walletUserId) as any
+      return {
+        status: 200,
+        body: {
+          balance: bal?.balance ?? 0,
+          refunded: Number(usage.premium_credit) > 0 ? 0 : usage.cost,
+          premium_refunded_units: premiumRestored,
+          premium_credits: premiumCredits(walletUserId),
+        },
+      }
+    })
+    const hasil = proses.immediate()
+    if (hasil.status === 200 && !hasil.body.already_refunded) {
+      logPaymentVerify({ source: 'nexabot-wallet', refTable: 'nexabot_usage', refId: usageId, amount: Number(hasil.body.refunded) || 0, action: 'dracin_sheet_discarded_refund' })
+    }
+    return res.status(hasil.status).json(hasil.body)
+  } catch (error) {
+    console.error('ARKX Nxbot refund sheet terbuang error:', error)
     res.status(500).json({ error: 'Internal server error' })
   }
 })

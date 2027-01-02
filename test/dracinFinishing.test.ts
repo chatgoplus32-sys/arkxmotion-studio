@@ -213,3 +213,12 @@ test('subtitle dracin: ASS dari timestamp dialog+narasi, offset durasi probe, fi
     [{ durasiDetik: 15, adaAudio: true }, { durasiDetik: 14.5, adaAudio: true }], '9:16', '/tmp/subtitle-dracin.ass')
   assert.ok(args.includes('[vout]'), 'map video harus hasil subtitle')
 })
+
+
+test('subtitle dracin: dialog 12 kata tampil utuh 3 baris, ekor tidak terpotong', () => {
+  const teks = 'Kamu itu cuma menantu miskin yang tidak pantas di keluarga ini!'
+  const ass = buatAssSubtitleDracin([[{ start: 0, end: 5, text: teks }]], [15], '9:16')
+  const baris = ass.split('\n').find((l) => l.includes('menantu')) || ''
+  assert.ok(baris.includes('keluarga') && baris.includes('ini!'), `ekor subtitle harus utuh, dapat: ${baris}`)
+  assert.ok((baris.match(/\\\\N/g) || []).length <= 2, 'maks 3 baris subtitle')
+})

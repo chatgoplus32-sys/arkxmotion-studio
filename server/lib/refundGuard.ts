@@ -84,3 +84,68 @@ export function canClientRefund(provider: RefundGuardProvider, usageId: number):
   }
   return { ok: true }
 }
+
+// ─── Refund khusus character sheet Drama Cina yang terbuang ──────────────────
+//
+// Kasus sah: job gambar sheet SUKSES upstream (tiket consumed), tapi tokoh
+// berubah selagi sheet dibuat sehingga UI membuang hasilnya — member tidak
+// menerima apa-apa. Refund klien generik menolak tiket consumed (P0-10),
+// jadi jalur ini terpisah dan jauh lebih sempit. Bukti yang dituntut SEMUA
+// ditulis server, bukan klaim browser:
+//   - usage milik wallet pemanggil, model gambar (img/gpt-image), status
+//     'used', umur dalam jendela refund;
+//   - tiket charge state 'consumed' milik wallet yang sama;
+//   - job orchestrator (nexabot_global_job) dengan charge_usage_id = usage
+//     ini, milik user pemanggil, queue_status COMPLETED, hasil ada, dan
+//     model/payload-nya gambar.
+// Server tetap tidak bisa membuktikan sheet benar-benar dibuang (itu keadaan
+// UI), jadi penyalahgunaan ("sheet dipakai lalu klaim dibuang") dibatasi
+// kuota refund sheet terbuang per user per 24 jam + jendela umur sempit.
+// Idempoten: usage ditransisikan used→refunded sekali dengan penanda
+// batch_id khusus; panggilan ulang mengembalikan already_refunded.
+
+export const PENANDA_REFUND_SHEET_TERBUANG = 'dracin-sheet-terbuang'
+export const MAKS_REFUND_SHEET_TERBUANG_24JAM = 3
+
+export interface BuktiRefundSheetTerbuang {
+  usage: { userId: number; model: string | null; status: string; ageMs: number } | null
+  tiket: { userId: number; state: string } | null
+  job: { userId: number; queueStatus: string; model: string; payloadMode: string; adaHasil: boolean } | null
+  walletUserId: number
+  authUserId: number
+  jendelaMs: number
+  jumlahRefund24Jam: number
+}
+
+export type NilaiRefundSheetTerbuang =
+  | { ok: true }
+  | { ok: false; status: number; error: string }
+
+const modelGambarSheet = (model: string | null | undefined): boolean =>
+  /^(img|gpt-image|gpt_image|nano_banana|mai_image)/.test(String(model || '').trim().toLowerCase())
+
+export function nilaiRefundSheetTerbuang(b: BuktiRefundSheetTerbuang): NilaiRefundSheetTerbuang {
+  if (!b.usage || b.usage.userId !== b.walletUserId) {
+    return { ok: false, status: 404, error: 'Tiket sheet tidak ditemukan untuk akun ini.' }
+  }
+  if (!modelGambarSheet(b.usage.model)) {
+    return { ok: false, status: 400, error: 'Refund ini hanya untuk character sheet Drama Cina (generate gambar).' }
+  }
+  if (b.usage.status !== 'used') {
+    return { ok: false, status: 409, error: 'Tiket sheet ini sudah tidak berlaku (sudah direfund/dibatalkan).' }
+  }
+  if (b.usage.ageMs > b.jendelaMs) {
+    return { ok: false, status: 400, error: 'Refund sheet terbuang hanya berlaku dalam 60 menit setelah sheet dibuat. Hubungi admin bila saldo terpotong padahal sheet dibuang.' }
+  }
+  if (!b.tiket || b.tiket.userId !== b.walletUserId || b.tiket.state !== 'consumed') {
+    return { ok: false, status: 409, error: 'Job sheet belum terbukti selesai di server, jadi refund sheet terbuang belum bisa diproses.' }
+  }
+  if (!b.job || b.job.userId !== b.authUserId || b.job.queueStatus !== 'COMPLETED' || !b.job.adaHasil
+      || !(modelGambarSheet(b.job.model) || b.job.payloadMode === 'img')) {
+    return { ok: false, status: 409, error: 'Job sheet belum terbukti selesai sebagai gambar di server, jadi refund sheet terbuang belum bisa diproses.' }
+  }
+  if (b.jumlahRefund24Jam >= MAKS_REFUND_SHEET_TERBUANG_24JAM) {
+    return { ok: false, status: 429, error: `Batas refund sheet terbuang hari ini tercapai (maks ${MAKS_REFUND_SHEET_TERBUANG_24JAM} per 24 jam). Hubungi admin bila sheet benar-benar terbuang lagi.` }
+  }
+  return { ok: true }
+}

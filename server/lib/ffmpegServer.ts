@@ -258,7 +258,9 @@ export function buatAssSubtitleDracin(
   const vertikal = aspectRatio !== '16:9'
   const ukuran = vertikal ? 56 : 44
   const marginBawah = vertikal ? 260 : 70
-  const maksPerBaris = vertikal ? 26 : 42
+  // Dialog maks 12 kata/baris: 3 baris subtitle supaya ekor baris
+  // tidak terpotong diam-diam (2 baris x 26 karakter dulu memotongnya).
+  const maksPerBaris = vertikal ? 30 : 42
   const kepala = [
     '[Script Info]',
     'ScriptType: v4.00+',
@@ -290,7 +292,7 @@ export function buatAssSubtitleDracin(
   subtitlePerScene.forEach((cues, i) => {
     const durasiScene = Math.max(0.01, durasiPerScene[i] || 15)
     for (const cue of cues || []) {
-      const teks = teksAssAman(cue.text, maksPerBaris)
+      const teks = teksAssAman(cue.text, maksPerBaris, 3)
       if (!teks) continue
       const mulai = offset + Math.min(Math.max(0, cue.start || 0), durasiScene)
       const selesai = offset + Math.min(Math.max(cue.end || 0, (cue.start || 0) + 0.4), durasiScene)

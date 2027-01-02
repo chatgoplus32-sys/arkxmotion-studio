@@ -78,11 +78,17 @@ export async function validasiUrlEksternalPin(
   } catch {
     throw new UnduhAmanError('URL media tidak valid')
   }
-  // Same-origin aplikasi sendiri (final_url disk/R2 proxy) selalu boleh:
-  // itu file yang server sendiri simpan, bukan alamat pilihan member.
+  // Same-origin aplikasi sendiri hanya untuk prefix file media yang
+  // server sendiri simpan (final_url disk/R2 proxy). Path lain di
+  // origin sendiri (mis. /api/...) TIDAK dikecualikan: URL sheet
+  // pilihan member tidak boleh membuat worker menembak endpoint
+  // internal tanpa auth.
   if (opsi.appUrl) {
     try {
-      if (url.origin === new URL(opsi.appUrl).origin) return { url, addresses: [] }
+      const prefixMedia = ['/api/public/r2-file/', '/api/public/r2-object/']
+      if (url.origin === new URL(opsi.appUrl).origin
+        && prefixMedia.some((prefix) => url.pathname.startsWith(prefix))
+        && !url.username && !url.password) return { url, addresses: [] }
     } catch { /* appUrl rusak: lanjut validasi biasa */ }
   }
   if (url.protocol !== 'https:') {

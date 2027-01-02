@@ -790,6 +790,39 @@ export function bolehJobOtomatisBerikutnya(upayaSafety: number, upayaDialog: num
 }
 
 /**
+ * Plafon biaya retry per EPISODE/batch: total retry otomatis
+ * (safety + dialog) semua scene maks 6, jadi total job otomatis per
+ * episode maks 12 (6 awal + 6 retry), bukan 36. Retry manual member
+ * (berbayar, me-reset upaya scene itu) tidak dihitung di sini.
+ */
+export const MAKS_RETRY_OTOMATIS_PER_BATCH = 6
+
+/**
+ * Klaim satu jatah retry otomatis batch secara atomik: hitung total
+ * upaya semua scene + naikkan upaya scene ini dalam satu transaksi
+ * IMMEDIATE, jadi scene paralel tidak bisa sama-sama lolos plafon.
+ * Mengembalikan false bila plafon episode sudah tercapai (scene
+ * tidak di-retry otomatis lagi; refund member yang sudah terjadi
+ * tetap berlaku, tidak ada potong ulang).
+ */
+export function klaimRetryOtomatisBatch(batchId: number, sceneId: number, jenis: 'safety' | 'dialog'): boolean {
+  const kolom = jenis === 'safety' ? 'upaya_safety' : 'upaya_dialog'
+  const klaim = db.transaction((): boolean => {
+    const baris = db.prepare(
+      'SELECT COALESCE(SUM(COALESCE(upaya_safety,0) + COALESCE(upaya_dialog,0)), 0) AS total FROM animasi_batch_scene WHERE batch_id = ?',
+    ).get(batchId) as { total: number }
+    if (Number(baris.total) >= MAKS_RETRY_OTOMATIS_PER_BATCH) return false
+    db.prepare(`UPDATE animasi_batch_scene SET ${kolom} = COALESCE(${kolom},0) + 1, updated_at = CURRENT_TIMESTAMP WHERE id = ?`).run(sceneId)
+    return true
+  })
+  const boleh = klaim.immediate()
+  if (!boleh) {
+    console.warn(`[animasi-worker] plafon retry otomatis per episode tercapai batch ${batchId} (maks ${MAKS_RETRY_OTOMATIS_PER_BATCH} retry / ${MAKS_RETRY_OTOMATIS_PER_BATCH + 6} job) — scene ${sceneId} tidak di-retry otomatis lagi (${jenis})`)
+  }
+  return boleh
+}
+
+/**
  * Semaphore FIFO sederhana dengan timeout/abort antre: penunggu yang
  * timeout/abort dibuang dari antrean dan slot tidak bocor/berpindah ke
  * penunggu basi. Pelepas idempoten: panggil berkali-kali = satu pelepasan.
@@ -1619,7 +1652,17 @@ async function ambilMedia(url: string, label: string): Promise<{ media?: string;
       timeoutMs: 20_000,
       appUrl: APP_URL,
     }))
-    const mime = hasil.contentType || (label.toLowerCase().includes('musik') ? 'audio/mpeg' : 'image/jpeg')
+    // Whitelist MIME: content-type upstream tidak dipercaya mentah
+    // jadi data URI (text/html dsb. ditolak, bukan diteruskan).
+    const musik = label.toLowerCase().includes('musik')
+    const mimeMentah = String(hasil.contentType || '').toLowerCase()
+    const mimeSah = musik
+      ? /^audio\/(mpeg|mp3|wav|x-wav|ogg|mp4|aac)$/.test(mimeMentah)
+      : /^image\/(jpeg|png|webp|gif)$/.test(mimeMentah)
+    if (mimeMentah && !mimeSah) {
+      return { gagal: `${label} bukan berkas ${musik ? 'audio' : 'gambar'} yang sah (${mimeMentah})` }
+    }
+    const mime = mimeSah ? mimeMentah : (musik ? 'audio/mpeg' : 'image/jpeg')
     return { media: `data:${mime};base64,${hasil.buffer.toString('base64')}` }
   } catch (e: any) {
     if (e?.status) return { gagal: `${label} gagal diambil (HTTP ${e.status})` }
@@ -2345,7 +2388,7 @@ async function prosesScene(
           verifikasi.alasan = null
         }
       }
-      if (!verifikasi.ok && upayaDialog < 1 && bolehJobOtomatisBerikutnya(upayaSafety, upayaDialog) && !batchBerhenti(batch.id)) {
+      if (!verifikasi.ok && upayaDialog < 1 && bolehJobOtomatisBerikutnya(upayaSafety, upayaDialog) && !batchBerhenti(batch.id) && klaimRetryOtomatisBatch(batch.id, scene.id, 'dialog')) {
         lepaskanSlotDanBuffer()
         kontrolFinalisasi.batalkan('retry dialog otomatis')
         if (!refundBerhasil(refund(usageId)) && usageId) {
@@ -2457,7 +2500,7 @@ async function prosesScene(
     // pernah masuk jalur ini. Selama retry, status scene tetap
     // 'generating' dengan catatan retry (bukan error final) supaya UI
     // menampilkan scene sedang dicoba ulang otomatis.
-    if (!hasilSudahJadi && bolehPotongUlang && input.mode === 'dracin' && ditolakSafetyFilterDracin(pesanMentah) && upayaSafety < MAKS_RETRY_SAFETY_DRACIN && bolehJobOtomatisBerikutnya(upayaSafety, upayaDialog) && !batchBerhenti(batch.id)) {
+    if (!hasilSudahJadi && bolehPotongUlang && input.mode === 'dracin' && ditolakSafetyFilterDracin(pesanMentah) && upayaSafety < MAKS_RETRY_SAFETY_DRACIN && bolehJobOtomatisBerikutnya(upayaSafety, upayaDialog) && !batchBerhenti(batch.id) && klaimRetryOtomatisBatch(batch.id, scene.id, 'safety')) {
       lepaskanSlotDanBuffer()
       kontrolFinalisasi?.batalkan('retry safety otomatis')
       const promptAsli = promptOverrideTersimpan ?? amankanPromptAwalDracin(input.scenes[scene.idx]?.video_prompt ?? '')

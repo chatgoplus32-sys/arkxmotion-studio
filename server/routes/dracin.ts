@@ -18,8 +18,26 @@ import { antrekanFinishingUlangScene, antrekanUlangSceneBatch, batchAktifUntukMo
 import { SHORTS_SUB_COLORS } from '../lib/shortsWorker.js'
 import { cekSaldoUntukGenerate } from './nexabotWallet.js'
 import { bolehRetrySceneDracin, batchMasihMemprosesDracin, MAKS_PROMPT_SCENE_DRACIN } from '../../shared/dracinSafety.js'
+import { checkArkxRateLimit } from '../lib/arkxApi.js'
 
 const router = Router()
+
+/** clientBatchId sah: 8-80 karakter aman; selain itu dianggap tidak ada. */
+export function normalisasiClientBatchIdDracin(v: unknown): string {
+  const mentah = typeof v === 'string' ? v.trim() : ''
+  return /^[A-Za-z0-9_-]{8,80}$/.test(mentah) ? mentah : ''
+}
+
+/** Subtitle terbakar default nyala; hanya boolean false yang mematikan. */
+export function subtitleDracinDariBody(v: unknown): boolean {
+  return v !== false
+}
+
+/** Mode storyboard per shot sudah dihapus: batch baru format itu ditolak. */
+export function formatStoryboardDitolakDracin(v: unknown): boolean {
+  return v === 'storyboard'
+}
+
 /** Kontrak episode Drama Cina: tepat 6 scene × tepat 15 detik. */
 const JUMLAH_SCENE = 6
 const DURASI_SCENE = 15
@@ -45,6 +63,30 @@ function gagal(res: Response, status: number, pesan: string, extra: Record<strin
 }
 function gagalKode(res: Response, status: number, kode: string, pesan: string) {
   return res.status(status).json({ error: kode, message: pesan })
+}
+
+/** Error tak terduga: detail hanya ke log server, klien dapat pesan
+ *  generik (pesan DB/internal tidak bocor ke member). */
+function gagalInternal(res: Response, konteks: string, e: unknown, pesan: string, status = 500) {
+  console.error(`[dracin] ${konteks}:`, e)
+  return gagal(res, status, pesan)
+}
+
+/**
+ * Rate limit khusus Drama Cina per user (pola checkArkxRateLimit yang
+ * sama dengan route lain): pembuatan batch + aksi berat (retry/
+ * finishing/merge) dibatasi ketat, polling GET lebih longgar supaya
+ * UI yang memantau progres tidak kena.
+ */
+function rateLimitDracin(aksi: string, maksPerMenit: number) {
+  return (req: AuthRequest, res: Response, next: any) => {
+    const rl = checkArkxRateLimit(`dracin:${aksi}:${req.user?.id ?? 'anon'}`, maksPerMenit)
+    if (!rl.ok) {
+      res.setHeader('Retry-After', String(rl.retryAfterSeconds))
+      return gagal(res, 429, 'Terlalu banyak permintaan Drama Cina — coba lagi sebentar lagi.')
+    }
+    next()
+  }
 }
 
 /**
@@ -116,9 +158,14 @@ function normalisasiDraftUpdatedAt(v: unknown): number | string | undefined {
 }
 
 /** Peta tokohId → URL https dari berbagai bentuk kiriman klien (record atau array pasangan). */
+/** Maks entri peta sheet/foto per tokoh (tokoh sah maks 3; 20 longgar
+ *  untuk varian id, tapi input_json tidak bisa dibengkakkan ribuan URL). */
+const MAKS_ENTRI_PETA_TOKOH = 20
+
 function petaUrlTokoh(mentah: unknown): Record<string, string> {
   const hasil: Record<string, string> = {}
   const tambah = (id: unknown, nilai: unknown) => {
+    if (Object.keys(hasil).length >= MAKS_ENTRI_PETA_TOKOH) return
     const tokohId = String(id ?? '')
     if (!/^[A-Za-z0-9_-]{1,20}$/.test(tokohId) || hasil[tokohId]) return
     // Nilai bisa URL string atau objek sheet {url, sidik} dari state halaman.
@@ -226,10 +273,33 @@ function requireProDracin(req: AuthRequest, res: Response, next: any) {
   next()
 }
 
-function publik(row: any) {
+/** Input ringkas untuk daftar batch: judul + voiceover per scene saja
+ *  (dipakai Hasil Saya), tanpa snapshot episode/prompt penuh. */
+function inputRingkas(input: any): unknown {
+  if (!input || typeof input !== 'object') return null
+  return {
+    mode: input.mode,
+    aspectRatio: input.aspectRatio,
+    duration: input.duration,
+    subtitle: input.subtitle,
+    draft_updated_at: input.draft_updated_at ?? null,
+    scenes: Array.isArray(input.scenes)
+      ? input.scenes.map((x: any) => ({ scene: x?.scene, role: x?.role, voiceover: x?.voiceover || '' }))
+      : [],
+    episode: {
+      cerita: {
+        judul: input.episode?.cerita?.judul || input.episode?.cerita?.title || '',
+        title: input.episode?.cerita?.title || '',
+      },
+      episode: input.episode?.episode ?? null,
+    },
+  }
+}
+
+function publik(row: any, scenesSiap?: any[], opsi: { ringkas?: boolean } = {}) {
   let input: unknown = null
   try { input = row.input_json ? JSON.parse(row.input_json) : null } catch { input = null }
-  const scenes = db.prepare('SELECT * FROM animasi_batch_scene WHERE batch_id = ? ORDER BY idx').all(row.id) as any[]
+  const scenes = scenesSiap ?? db.prepare('SELECT * FROM animasi_batch_scene WHERE batch_id = ? ORDER BY idx').all(row.id) as any[]
   // Layak gabung = bersih exact ATAU seam-blur berlabel Peringatan,
   // sama seperti sceneLayakGabung worker dan paparan unduh per scene.
   // Menghitung bersih-exact saja menyembunyikan gabungan yang sah
@@ -258,7 +328,7 @@ function publik(row: any) {
     // dengan draft lokalnya sebelum memulihkan snapshot, supaya draft
     // Part 2 yang lebih baru tidak tertimpa snapshot batch lama.
     draft_updated_at: (input as any)?.draft_updated_at ?? (input as any)?.episode?.draft_updated_at ?? null,
-    input,
+    input: opsi.ringkas ? inputRingkas(input) : input,
     scenes: scenes.map((x) => {
       const seamDiblur = x.watermark_bersih !== 1 && String(x.error || '').startsWith('Peringatan: watermark')
       return {
@@ -288,18 +358,21 @@ function publik(row: any) {
 }
 
 function batchMilik(id: number, userId: number): any | null {
-  return (db.prepare('SELECT * FROM animasi_batch WHERE id = ? AND user_id = ?').get(id, userId) as any) || null
+  // Filter mode: batch ARKX Animasi milik sendiri tidak bisa diakses/
+  // di-retry/di-merge lewat route Drama Cina (dan sebaliknya).
+  return (db.prepare(
+    "SELECT * FROM animasi_batch WHERE id = ? AND user_id = ? AND json_extract(input_json, '$.mode') = 'dracin'",
+  ).get(id, userId) as any) || null
 }
 
-router.post('/batches', authenticateToken, requireProDracin, (req: AuthRequest, res: Response) => {
+router.post('/batches', authenticateToken, requireProDracin, rateLimitDracin('buat', 30), (req: AuthRequest, res: Response) => {
   try {
     const userId = req.user!.id
     // Idempotensi pembuatan batch: klien mengirim clientBatchId yang sama
     // untuk percobaan submit yang sama (double-click/retry jaringan/
     // respons hilang). Replay mengembalikan batch yang sudah dibuat,
     // bukan episode berbayar kedua.
-    const clientBatchIdMentah = typeof req.body?.clientBatchId === 'string' ? req.body.clientBatchId.trim() : ''
-    const clientBatchId = /^[A-Za-z0-9_-]{8,80}$/.test(clientBatchIdMentah) ? clientBatchIdMentah : ''
+    const clientBatchId = normalisasiClientBatchIdDracin(req.body?.clientBatchId)
     if (clientBatchId) {
       const sudahAda = db.prepare(
         "SELECT * FROM animasi_batch WHERE user_id = ? AND json_extract(input_json, '$.mode') = 'dracin' AND json_extract(input_json, '$.clientBatchId') = ? ORDER BY id DESC LIMIT 1",
@@ -315,7 +388,7 @@ router.post('/batches', authenticateToken, requireProDracin, (req: AuthRequest, 
     // 18 shot x 5 detik (kualitas, hard-cut hasil edit ffmpeg).
     // Mode storyboard per shot sudah dihapus dari produk: batch BARU
     // format storyboard ditolak; batch lama tetap bisa digabung worker.
-    if (req.body?.format === 'storyboard') {
+    if (formatStoryboardDitolakDracin(req.body?.format)) {
       return gagal(res, 400, 'Mode storyboard per shot sudah tidak tersedia. Gunakan format scene 6 × 15 detik.')
     }
     const formatStoryboard = false
@@ -427,7 +500,7 @@ router.post('/batches', authenticateToken, requireProDracin, (req: AuthRequest, 
       delivery: 'natural',
       // Default subtitle terbakar; member boleh mematikan (mis. mau
       // tambah subtitle sendiri di editor).
-      subtitle: req.body?.subtitle !== false,
+      subtitle: subtitleDracinDariBody(req.body?.subtitle),
       subStyle: 'karaoke',
       subPosition: 'bottom',
       subColor: SHORTS_SUB_COLORS.includes(String(req.body?.subColor || '') as any) ? String(req.body.subColor) : '#FFD400',
@@ -462,10 +535,16 @@ router.post('/batches', authenticateToken, requireProDracin, (req: AuthRequest, 
           ...(draftUpdatedAt !== undefined ? { draft_updated_at: draftUpdatedAt } : {}),
         }
         try {
-          if (!epMentah) return pelengkap
-          const utuh = { ...epMentah, ...pelengkap }
-          return JSON.stringify(utuh).length <= 300_000 ? utuh : pelengkap
-        } catch { return pelengkap }
+          // Pelengkap sendiri dibatasi: peta sheet/foto sudah maks
+          // 20 entri, tapi mediaByScene + URL panjang tetap dicek
+          // supaya input_json tidak membengkak lewat jalur ringkas.
+          const pelengkapAman = JSON.stringify(pelengkap).length <= 100_000
+            ? pelengkap
+            : { aspectRatio, rasio: aspectRatio, ...(draftUpdatedAt !== undefined ? { draft_updated_at: draftUpdatedAt } : {}) }
+          if (!epMentah) return pelengkapAman
+          const utuh = { ...epMentah, ...pelengkapAman }
+          return JSON.stringify(utuh).length <= 300_000 ? utuh : pelengkapAman
+        } catch { return { aspectRatio, rasio: aspectRatio } }
       })(),
     }
 
@@ -502,11 +581,11 @@ router.post('/batches', authenticateToken, requireProDracin, (req: AuthRequest, 
     kickAnimasiBatch()
     res.status(201).json({ batch: publik(batchMilik(batchId, userId)) })
   } catch (e: any) {
-    gagal(res, 500, e?.message || 'Gagal membuat batch')
+    gagalInternal(res, 'buat batch', e, 'Gagal membuat batch Drama Cina — coba lagi sebentar lagi.')
   }
 })
 
-router.get('/batches', authenticateToken, requireProDracin, (req: AuthRequest, res: Response) => {
+router.get('/batches', authenticateToken, requireProDracin, rateLimitDracin('list', 60), (req: AuthRequest, res: Response) => {
   // Filter mode di SQL SEBELUM LIMIT (tabel dipakai bersama ARKX
   // Animasi): dulu 20 batch terakhir diambil lalu disaring di JS,
   // jadi batch animasi yang lebih baru bisa mendorong episode Drama
@@ -514,16 +593,34 @@ router.get('/batches', authenticateToken, requireProDracin, (req: AuthRequest, r
   const rows = db.prepare(
     "SELECT * FROM animasi_batch WHERE user_id = ? AND json_extract(input_json, '$.mode') = 'dracin' ORDER BY id DESC LIMIT 20",
   ).all(req.user!.id) as any[]
-  res.json({ batches: rows.map(publik) })
+  // Scene semua batch dalam SATU query (dulu N+1: 20 query scene).
+  const scenesPerBatch = new Map<number, any[]>()
+  if (rows.length) {
+    const penanda = rows.map(() => '?').join(',')
+    const semuaScene = db.prepare(
+      `SELECT * FROM animasi_batch_scene WHERE batch_id IN (${penanda}) ORDER BY batch_id, idx`,
+    ).all(...rows.map((r) => r.id)) as any[]
+    for (const sc of semuaScene) {
+      const daftar = scenesPerBatch.get(sc.batch_id) || []
+      daftar.push(sc)
+      scenesPerBatch.set(sc.batch_id, daftar)
+    }
+  }
+  // Payload ringkas untuk daftar; batch TERBARU tetap utuh karena
+  // halaman Drama Cina memulihkan snapshot episode dari batches[0]
+  // sesudah reload/pindah perangkat. Detail per batch tetap utuh.
+  res.json({
+    batches: rows.map((row, i) => publik(row, scenesPerBatch.get(row.id) || [], { ringkas: i > 0 })),
+  })
 })
 
-router.get('/batches/:id', authenticateToken, requireProDracin, (req: AuthRequest, res: Response) => {
+router.get('/batches/:id', authenticateToken, requireProDracin, rateLimitDracin('poll', 240), (req: AuthRequest, res: Response) => {
   const row = batchMilik(Number(req.params.id), req.user!.id)
   if (!row) return gagal(res, 404, 'Batch tidak ditemukan')
   res.json({ batch: publik(row) })
 })
 
-router.post('/batches/:id/stop', authenticateToken, requireProDracin, (req: AuthRequest, res: Response) => {
+router.post('/batches/:id/stop', authenticateToken, requireProDracin, rateLimitDracin('aksi', 60), (req: AuthRequest, res: Response) => {
   const id = Number(req.params.id)
   if (!batchMilik(id, req.user!.id)) return gagal(res, 404, 'Batch tidak ditemukan')
   db.prepare("UPDATE animasi_batch SET status = 'stopping', updated_at = CURRENT_TIMESTAMP WHERE id = ? AND status IN ('queued','running')").run(id)
@@ -531,7 +628,7 @@ router.post('/batches/:id/stop', authenticateToken, requireProDracin, (req: Auth
   res.json({ batch: publik(batchMilik(id, req.user!.id)) })
 })
 
-router.post('/batches/:id/retry-scene', authenticateToken, requireProDracin, (req: AuthRequest, res: Response) => {
+router.post('/batches/:id/retry-scene', authenticateToken, requireProDracin, rateLimitDracin('aksi', 60), (req: AuthRequest, res: Response) => {
   try {
     const userId = req.user!.id
     const id = Number(req.params.id)
@@ -574,11 +671,11 @@ router.post('/batches/:id/retry-scene', authenticateToken, requireProDracin, (re
     kickAnimasiBatch()
     res.json({ batch: publik(batchMilik(id, userId)), retry_mode: antre.rencana })
   } catch (e: any) {
-    gagal(res, 500, e?.message || 'Gagal mengulang scene')
+    gagalInternal(res, 'retry scene', e, 'Gagal mengulang scene — coba lagi sebentar lagi.')
   }
 })
 
-router.post('/batches/:id/finishing-ulang', authenticateToken, requireProDracin, (req: AuthRequest, res: Response) => {
+router.post('/batches/:id/finishing-ulang', authenticateToken, requireProDracin, rateLimitDracin('aksi', 60), (req: AuthRequest, res: Response) => {
   try {
     const userId = req.user!.id
     const id = Number(req.params.id)
@@ -593,11 +690,11 @@ router.post('/batches/:id/finishing-ulang', authenticateToken, requireProDracin,
     kickAnimasiBatch()
     res.json({ batch: publik(batchMilik(id, userId)), retry_mode: antre.rencana })
   } catch (e: any) {
-    gagal(res, 500, e?.message || 'Gagal finishing ulang scene')
+    gagalInternal(res, 'finishing ulang', e, 'Gagal finishing ulang scene — coba lagi sebentar lagi.')
   }
 })
 
-router.post('/batches/:id/merge', authenticateToken, requireProDracin, (req: AuthRequest, res: Response) => {
+router.post('/batches/:id/merge', authenticateToken, requireProDracin, rateLimitDracin('aksi', 60), (req: AuthRequest, res: Response) => {
   try {
     const id = Number(req.params.id)
     const row = batchMilik(id, req.user!.id)
@@ -610,7 +707,7 @@ router.post('/batches/:id/merge', authenticateToken, requireProDracin, (req: Aut
     if (antre.ok === false) return gagal(res, antre.status, antre.error)
     res.status(202).json({ batch: publik(batchMilik(id, req.user!.id)), merge_status: antre.merge_status })
   } catch (e: any) {
-    gagal(res, 400, e?.message || 'Gagal menggabung scene')
+    gagalInternal(res, 'merge', e, 'Gagal menggabung scene — coba lagi sebentar lagi.', 400)
   }
 })
 

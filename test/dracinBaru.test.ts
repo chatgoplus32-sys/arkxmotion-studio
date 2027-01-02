@@ -9,6 +9,9 @@ import {
   DRACIN_JUMLAH_SCENE,
   DRACIN_JUMLAH_FRAME,
   DRACIN_MAKS_NARASI,
+  DRACIN_MAKS_KATA_PER_BARIS_DIALOG,
+  jadwalFrameSinkronDialogDracin,
+  hitungKataDracin,
   DRACIN_TROPE_KATALOG,
   promptTokohDracin,
   susunPromptVideoDracinBaru,
@@ -96,7 +99,7 @@ const SCENE: DracinScene = {
   emosi: 'malu berubah marah',
   aksi: 'menampar meja dan membuka surat warisan',
   turn: 'surat membuktikan Sari pewaris',
-  narasi: [{ start: 10.5, end: 13, text: 'Tiga tahun ia dihina. Malam ini semua berubah.' }],
+  narasi: [{ start: 10.5, end: 13, text: 'Tiga tahun ia dihina di rumah itu.' }],
   shotEn: 'Medium two-shot, eye level, slow push-in.',
   blockingEn: '{c1} sits screen-left facing {c2}, who stands screen-right and looks at {c1}.',
   beats: [
@@ -721,7 +724,7 @@ test('revisi Episode 1: 4 error validasi live ternormalisasi tanpa tekan ulang',
   assert.deepEqual(validasiSceneDracin(s5), [], 'tanda baca ganda harus ternormalisasi valid')
   assert.ok(s5.lines.every((l) => !/[!?]\./.test(l.text)), 'tanda baca ganda harus hilang')
 
-  // Scene 2 jeda setelah narator terlalu pendek — dijadwal ulang >= 0,4 dtk.
+  // Scene 2 narasi scene tengah DIBUANG normalisasi (narasi hanya 1/6).
   const s2 = bangunSceneDracin({
     no: 2,
     beats: [{ start: 0, end: 7, en: '{c2} snatches the envelope from {c1}.' }, { start: 7, end: 15, en: '{c1} reaches for it, blocked.' }],
@@ -733,9 +736,9 @@ test('revisi Episode 1: 4 error validasi live ternormalisasi tanpa tekan ulang',
     emosi: 'terpojok', aksi: 'merebut amplop', turn: 'amplop dirampas',
   }, RENCANA.scenes[1], tokohEp1)
   assert.ok(s2)
-  assert.deepEqual(validasiSceneDracin(s2), [], 'jeda narator pendek harus ternormalisasi valid')
-  const jedaNarator = s2.lines[0].start - s2.narasi![0].end
-  assert.ok(jedaNarator >= 0.39, `jeda sesudah narator harus >= 0,4 dtk, dapat ${jedaNarator}`)
+  assert.deepEqual(validasiSceneDracin(s2), [], 'narasi scene tengah dibuang harus ternormalisasi valid')
+  assert.deepEqual(s2.narasi, [], 'narasi scene 2 harus dibuang')
+  assert.equal(s2.lines[0].start, 0, 'dialog scene tengah mulai detik 0 tanpa narator')
 })
 
 test('revisi Episode 1: dialog terpotong ditolak, narasi meta ditolak mentah', () => {
@@ -1312,7 +1315,7 @@ test('P1: integrasi prompt realistis 4000-10000 karakter, dialog-sentris di depa
     emosi: 'malu berubah menjadi marah dan berani, Bu Ratna kaget, Bima panik',
     aksi: 'Rina berdiri di panggung menunjukkan akta perusahaan, Bu Ratna menunjuk marah, Bima berlutut menangis memegang kaki Rina',
     turn: 'akta membuktikan Rina pewaris tunggal perusahaan keluarga',
-    narasi: [{ start: 0, end: 2.4, text: 'Malam ini, yang dihina berdiri paling tinggi.' }],
+    narasi: [],
     shotEn: 'Medium close-up at eye level with vertical composition, slow push-in from the red carpet toward the stage, faces large in frame and the chandeliers visible above.',
     blockingEn: '{c1} stands center stage holding the deed with both hands facing the room; {c3} stands screen-left below the stage pointing up at {c1}; {c2} kneels screen-right at the stage steps looking up at {c1}, both listeners keeping their mouths closed.',
     beats: [
@@ -1324,9 +1327,9 @@ test('P1: integrasi prompt realistis 4000-10000 karakter, dialog-sentris di depa
       { start: 12.5, end: 15, en: 'Extreme close-up: {c1} holds her cold stare in a held cliffhanger pose.' },
     ],
     lines: [
-      { who: 'c1', start: 2.8, end: 6, text: 'Mulai malam ini, perusahaan ini milik saya!', deliveryEn: 'firm and ringing across the ballroom' },
-      { who: 'c3', start: 6.4, end: 9.6, text: 'Tidak mungkin! Kamu cuma menantu miskin!', deliveryEn: 'shrill and panicking' },
-      { who: 'c2', start: 10, end: 13.2, text: 'Rina, tolong maafkan aku, jangan usir kami!', deliveryEn: 'begging through tears' },
+      { who: 'c1', start: 0, end: 3.2, text: 'Mulai malam ini, perusahaan ini milik saya!', deliveryEn: 'firm and ringing across the ballroom' },
+      { who: 'c3', start: 3.6, end: 6.8, text: 'Tidak mungkin! Kamu cuma menantu miskin!', deliveryEn: 'shrill and panicking' },
+      { who: 'c2', start: 7.2, end: 10.4, text: 'Rina, tolong maafkan aku, jangan usir kami!', deliveryEn: 'begging through tears' },
     ],
     endStateEn: '{c1} stands center stage holding the deed with both hands, cold stare into camera; {c2} kneels at the steps gripping her skirt hem; {c3} stands pale below the stage, handbag clutched to her chest.',
   }
@@ -1338,7 +1341,7 @@ test('P1: integrasi prompt realistis 4000-10000 karakter, dialog-sentris di depa
   assert.ok(urutan.every((posisi) => posisi >= 0), 'DIALOG LOCK/DIALOGUE/NARRATOR/STAGE/AUDIO/NEGATIVE harus ada')
   assert.ok(urutan.every((posisi, i) => i === 0 || urutan[i - 1] < posisi), 'urutan prompt dialog-sentris: lock, dialog, narator, panggung, audio, negative')
   for (const baris of sceneRealistis.lines) assert.ok(prompt.includes(`"${baris.text}"`), `dialog utuh: ${baris.text}`)
-  assert.ok(prompt.includes('"Malam ini, yang dihina berdiri paling tinggi."'), 'narasi utuh')
+  assert.ok(prompt.includes('NARRATOR VOICEOVER: none in this scene.'), 'scene tengah tanpa narasi')
   assert.ok(prompt.includes('soft dramatic Indonesian short-drama background score'), 'audio utuh')
   assert.ok(prompt.trimEnd().endsWith('friendly chat.') || prompt.includes('NO cafe, NO coffee shop'), 'negative prompt anti-kafe utuh di akhir')
   assert.ok(prompt.slice(urutan[3]).includes('subtitles'), 'negative prompt tidak terpotong')
@@ -1411,7 +1414,7 @@ test('prompt video scene 1: opening clarity + petunjuk hanya penonton', () => {
 
 test('master microdrama: prompt video 6 frame bersih hard cut, speaker lock, audio 0, ducking', () => {
   assert.equal(DRACIN_JUMLAH_FRAME, 6)
-  assert.equal(DRACIN_MAKS_NARASI, 2)
+  assert.equal(DRACIN_MAKS_NARASI, 1)
   const prompt = susunPromptVideoDracinBaru({ ...SCENE, no: 6 }, LOKASI, TOKOH, '9:16')
   for (const penanda of [
     'MASTER STORYBOARD', 'exactly 6 clean storyboard frames',
@@ -1422,7 +1425,7 @@ test('master microdrama: prompt video 6 frame bersih hard cut, speaker lock, aud
     'maximum 4 lines', 'ONLY the exact words inside the quotes',
     'SPEAKER LOCK', 'keeps the mouth closed', 'NO off-screen voices',
     'Nobody speaks while crying or sobbing',
-    'maximum 2 lines', 'NOBODY lip-syncs the voiceover',
+    'maximum 1 line, 1 sentence only', 'NOBODY lip-syncs the voiceover',
     'native Bahasa Indonesia', 'NO subtitles',
     'CLOSING EXPRESSION (scene 6, Frame 6)', 'chin raised', 'dry eyes', 'no tears',
     'slow and steady', 'no morph, warp or stretch',
@@ -1472,7 +1475,7 @@ test('master microdrama: normalisasi beats <6 dibelah, >6 digabung utuh, suara m
   })
 })
 
-test('master microdrama: validasi menolak beats bukan 6, narasi >2, suara tidak mulai 0', () => {
+test('master microdrama: validasi menolak beats bukan 6, narasi >1, suara tidak mulai 0', () => {
   const tigaFrame: DracinScene = { ...SCENE, beats: SCENE.beats.slice(0, 3) }
   assert.ok(validasiSceneDracin(tigaFrame).some((m) => /tepat 6 frame storyboard/.test(m)))
   const narasiBanyak: DracinScene = {
@@ -1483,7 +1486,7 @@ test('master microdrama: validasi menolak beats bukan 6, narasi >2, suara tidak 
       { start: 10.5, end: 11.7, text: 'Kalimat ketiga penutup.' },
     ],
   }
-  assert.ok(validasiSceneDracin(narasiBanyak).some((m) => /narasi maksimal 2/.test(m)))
+  assert.ok(validasiSceneDracin(narasiBanyak).some((m) => /narasi maksimal 1/.test(m)))
   const hening: DracinScene = {
     ...SCENE,
     lines: SCENE.lines.map((l) => ({ ...l, start: l.start + 2, end: l.end + 2 })),
@@ -1620,3 +1623,97 @@ test('kualitas dracin Indonesia: dialog padat 4 baris, narasi hanya bingkai, voi
 })
 
 
+
+
+test('cut list sinkron dialog: cut hanya di jeda antar-baris, reaksi di jeda, closing sesudah suara terakhir', () => {
+  const suara = [
+    { start: 0, end: 2.8 }, { start: 3.2, end: 6 }, { start: 6.4, end: 9.2 }, { start: 9.6, end: 12.8 },
+  ]
+  const batas = jadwalFrameSinkronDialogDracin(suara, 15)
+  assert.equal(batas.length, 7)
+  assert.equal(batas[0], 0)
+  assert.equal(batas[6], 15)
+  for (let i = 1; i < 6; i++) {
+    assert.ok(batas[i] - batas[i - 1] >= 1, `frame ${i} minimal 1 dtk`)
+    assert.ok(!suara.some((x) => batas[i] > x.start + 0.01 && batas[i] < x.end - 0.01),
+      `cut ${batas[i]} tidak boleh di tengah kalimat`)
+  }
+  // Frame 3 (reaksi, mulai batas[2]) dan 4 (insert, batas[3]) tidak mulai
+  // tepat saat baris berikutnya bicara — mereka duduk di jeda.
+  assert.ok(!suara.some((x) => Math.abs(x.start - batas[2]) < 0.01), 'frame reaksi mulai di jeda')
+  assert.ok(batas[5] >= 12.8, 'frame closing sesudah suara terakhir')
+  // Normalisasi memakai jadwal sinkron yang sama untuk beats.
+  const scene = normalisasiSceneDracin({
+    ...SCENE, no: 3, narasi: [],
+    lines: [
+      { who: 'c1', start: 0, end: 2.8, text: 'Surat ini membuktikan aku pewarisnya!', deliveryEn: 'firm' },
+      { who: 'c2', start: 3.2, end: 6, text: 'Tidak mungkin, kamu pasti memalsukannya!', deliveryEn: 'shocked' },
+      { who: 'c1', start: 6.4, end: 9.2, text: 'Baca namanya baik-baik, itu namaku.', deliveryEn: 'cold' },
+      { who: 'c2', start: 9.6, end: 12.8, text: 'Kalau begitu rapat dewan malam ini milikmu.', deliveryEn: 'defeated' },
+    ],
+  })
+  assert.equal(scene.beats.length, 6)
+  const jendela = scene.lines.map((l) => ({ start: l.start, end: l.end }))
+  for (const b of scene.beats.slice(1)) {
+    assert.ok(!jendela.some((x) => b.start > x.start + 0.01 && b.start < x.end - 0.01),
+      `beat mulai ${b.start} tidak boleh memotong tengah dialog`)
+  }
+  assert.deepEqual(validasiSceneDracin(scene), [])
+})
+
+test('narasi: hanya scene 1/6, 1 kalimat; scene tengah dibuang, validator menolak mentah', () => {
+  const tengah = normalisasiSceneDracin({ ...SCENE, no: 4 })
+  assert.deepEqual(tengah.narasi, [], 'narasi scene 4 dibuang normalisasi')
+  assert.ok(validasiSceneDracin({ ...SCENE, no: 4 }).some((m) => /narasi hanya boleh di scene 1 dan 6/.test(m)))
+  const duaKalimat = { ...SCENE, narasi: [{ start: 10.5, end: 13, text: 'Tiga tahun ia dihina. Malam ini semua berubah.' }] }
+  assert.ok(validasiSceneDracin(duaKalimat).some((m) => /maksimal 1 kalimat/.test(m)))
+  const dinormalisasi = normalisasiSceneDracin(duaKalimat)
+  assert.equal(dinormalisasi.narasi!.length, 1)
+  assert.ok(!dinormalisasi.narasi![0].text.includes('Malam ini'), 'kalimat kedua narasi dibuang')
+  const duaBaris = { ...SCENE, narasi: [...SCENE.narasi!, { start: 13.4, end: 14.4, text: 'Semua akan berubah.' }] }
+  assert.ok(validasiSceneDracin(duaBaris).some((m) => /narasi maksimal 1 baris/.test(m)))
+  // Scene 1: narasi pembuka maks 5 kata, anggaran dialog tetap ≥24 kata.
+  const s1 = normalisasiSceneDracin({
+    ...SCENE,
+    narasi: [{ start: 0, end: 3, text: 'Tiga tahun lamanya ia dihina mertuanya setiap hari.' }],
+    lines: [
+      { who: 'c3', start: 3.4, end: 6, text: 'Parasit miskin seperti kamu tidak pantas tinggal di keluarga ini!', deliveryEn: 'shouting' },
+      { who: 'c1', start: 6.4, end: 9, text: 'Suatu hari Ibu akan menyesal menghina saya seperti ini.', deliveryEn: 'trembling' },
+      { who: 'c3', start: 9.4, end: 12, text: 'Pergi sekarang juga dari rumah ini sebelum pengawal datang!', deliveryEn: 'cold' },
+      { who: 'c1', start: 12.4, end: 14.4, text: 'Baik, dengar kata-kataku, rumah ini milikku!', deliveryEn: 'firm' },
+    ],
+    cast: ['c1', 'c3'],
+  })
+  assert.ok(hitungKataDracin(s1.narasi![0].text) <= 5, 'narasi pembuka maks 5 kata')
+  const kataDialog = s1.lines.reduce((n, l) => n + hitungKataDracin(l.text), 0)
+  assert.ok(kataDialog >= 22, `dialog scene 1 tidak terpangkas narasi (anggaran 24), dapat ${kataDialog} kata`)
+})
+
+test('dialog maks 12 kata per baris: normalisasi memotong adil, validator menolak mentah', () => {
+  assert.equal(DRACIN_MAKS_KATA_PER_BARIS_DIALOG, 12)
+  const panjang = 'Kamu itu cuma menantu miskin yang tidak pantas tinggal di rumah keluarga besar ini selamanya!'
+  const mentah: DracinScene = {
+    ...SCENE, no: 3, narasi: [],
+    lines: [
+      { who: 'c2', start: 0, end: 6, text: panjang, deliveryEn: 'shouting' },
+      { who: 'c1', start: 6.4, end: 10, text: 'Suatu hari Bapak akan menyesal.', deliveryEn: 'trembling' },
+    ],
+  }
+  assert.ok(validasiSceneDracin(mentah).some((m) => /maksimal 12 kata per baris/.test(m)))
+  const hasil = normalisasiSceneDracin(mentah)
+  for (const l of hasil.lines) {
+    assert.ok(hitungKataDracin(l.text) <= 12, `baris "${l.text}" maks 12 kata`)
+  }
+  assert.deepEqual(validasiSceneDracin(hasil), [])
+  // Alokasi adil: 4 baris panjang, baris reveal terakhir tidak habis.
+  const padat = normalisasiSceneDracin({
+    ...SCENE, no: 5, narasi: [],
+    lines: [0, 1, 2, 3].map((i) => ({
+      who: i % 2 ? 'c1' : 'c2', start: i * 3.4, end: i * 3.4 + 3,
+      text: 'Kata satu dua tiga empat lima enam tujuh delapan sembilan sepuluh sebelas duabelas.',
+      deliveryEn: 'firm',
+    })),
+  })
+  assert.ok(padat.lines.every((l) => hitungKataDracin(l.text) >= 6),
+    `semua baris kebagian kata, dapat ${padat.lines.map((l) => hitungKataDracin(l.text)).join(',')}`)
+})
