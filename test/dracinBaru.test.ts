@@ -118,6 +118,7 @@ const RENCANA: DracinRencana = {
   premisTrope: 'Istri dihina ternyata pewaris perusahaan keluarga.',
   lukaTokoh: 'Sari bertahun-tahun dianggap tidak pantas di keluarga Rizky.',
   rahasia: 'Sari pewaris sebenarnya; Rizky tahu, Sari belum tahu.',
+  lapisanRahasia: 'Scene 1 penonton lihat nama di amplop; scene 3 Sari tahu ia pewaris; scene 5 alasan Rizky terbuka; siapa menunggu di dewan belum terbuka.',
   musuhDekat: 'Rizky, suaminya sendiri, menyimpan surat keluarga Sari.',
   acaraTenggat: 'Rapat dewan malam ini menentukan pewaris perusahaan.',
   janjiCerita: 'Sari yang dihina akan mengambil kembali hak dan statusnya.',
@@ -132,12 +133,12 @@ const RENCANA: DracinRencana = {
   payoff: 'Sari mengambil alih perusahaan dan memilih tetap bersama Rizky.',
   locations: [LOKASI],
   scenes: [
-    { no: 1, locationId: 'L1', cast: ['c1', 'c2'], beat: 'Sari menatap Rizky di kafe, surat keluarga di meja.', purpose: 'hook penghinaan', emosi: 'malu dan marah', aksi: 'menampar meja dan menunjukkan surat', turn: 'surat keluarga muncul', masuk: 'Sari menuntut jawaban soal keluarganya.', perkenalan: 'Sari istri Rizky di kafe Jakarta; taruhannya status dan perusahaan keluarga.', petunjukRahasia: 'Penonton melihat nama Sari di amplop surat keluarga, Rizky belum sadar Sari melihatnya.', infoBaru: 'Rizky menyimpan surat keluarga Sari.', keluar: 'Sari memegang surat, belum berani membuka.' },
-    { no: 2, locationId: 'L1', cast: ['c1', 'c2'], beat: 'Rizky melarang Sari membuka surat itu sekarang.', purpose: 'tekanan naik', emosi: 'terpojok', aksi: 'menahan tangan Sari', turn: 'harga membuka surat naik', masuk: 'Sari memegang surat, belum berani membuka.', infoBaru: 'Membuka surat sekarang membahayakan Sari.', keluar: 'Sari membuka surat karena merasa dibohongi.' },
-    { no: 3, locationId: 'L1', cast: ['c1', 'c2'], beat: 'Isi surat membalik makna: nama Sari adalah pewaris.', purpose: 'turn bukti', emosi: 'kaget', aksi: 'membuka surat di depan Rizky', turn: 'nama Sari pewaris', masuk: 'Sari membuka surat karena merasa dibohongi.', infoBaru: 'Nama Sari tercatat sebagai pewaris.', keluar: 'Sari menuduh Rizky merebut haknya.' },
-    { no: 4, locationId: 'L1', cast: ['c1', 'c2'], beat: 'Konfrontasi: Sari menuntut Rizky pergi.', purpose: 'power flip', emosi: 'marah berbalik berani', aksi: 'berdiri dan menunjuk pintu', turn: 'Sari berbalik menguasai ruangan', masuk: 'Sari menuduh Rizky merebut haknya.', infoBaru: 'Rizky menolak pergi tanpa menjelaskan alasannya.', keluar: 'Sari memberi pilihan: jujur sekarang atau selesai.' },
-    { no: 5, locationId: 'L1', cast: ['c1', 'c2'], beat: 'Rizky mengaku menyembunyikan kebenaran demi melindungi Sari.', purpose: 'konfrontasi puncak', emosi: 'haru dan marah', aksi: 'menunjukkan rekaman di ponsel', turn: 'identitas nyaris terbongkar penuh', masuk: 'Sari memberi pilihan: jujur sekarang atau selesai.', infoBaru: 'Rizky menyembunyikan surat atas pesan ibu Sari.', keluar: 'Sari memutuskan mengambil haknya.' },
-    { no: 6, locationId: 'L1', cast: ['c1', 'c2'], beat: 'Sari menyatakan mengambil alih perusahaan, lalu telepon dewan masuk.', purpose: 'cliffhanger part 2', emosi: 'tegang', aksi: 'menggenggam surat dan pergi', turn: 'dewan menuntut datang malam ini', masuk: 'Sari memutuskan mengambil haknya.', infoBaru: 'Dewan perusahaan menuntut Sari datang malam ini.', keluar: 'Sari menggenggam surat dan menatap Rizky.' },
+    { no: 1, locationId: 'L1', cast: ['c1', 'c2'], beat: 'Sari menatap Rizky di kafe, surat keluarga di meja.', purpose: 'hook penghinaan', emosi: 'malu dan marah', aksi: 'menampar meja dan menunjukkan surat', turn: 'surat keluarga muncul', masuk: 'Sari menuntut jawaban soal keluarganya.', perkenalan: 'Sari istri Rizky di kafe Jakarta; taruhannya status dan perusahaan keluarga.', petunjukRahasia: 'Penonton melihat nama Sari di amplop surat keluarga, Rizky belum sadar Sari melihatnya.', infoBaru: 'Rizky menyimpan surat keluarga Sari.', pemicuVisual: 'Amplop surat keluarga di meja, nama Sari terlihat penonton.', perubahan: 'Penonton tahu ada rahasia surat; Sari curiga.', keluar: 'Sari memegang surat, belum berani membuka.' },
+    { no: 2, locationId: 'L1', cast: ['c1', 'c2'], beat: 'Rizky melarang Sari membuka surat itu sekarang.', purpose: 'tekanan naik', emosi: 'terpojok', aksi: 'menahan tangan Sari', turn: 'harga membuka surat naik', masuk: 'Sari memegang surat, belum berani membuka.', infoBaru: 'Membuka surat sekarang membahayakan Sari.', pemicuVisual: 'Tangan Sari menyentuh amplop surat, Rizky menahannya.', perubahan: 'Sari tahu membuka surat berisiko; kepercayaan retak.', keluar: 'Sari membuka surat karena merasa dibohongi.' },
+    { no: 3, locationId: 'L1', cast: ['c1', 'c2'], beat: 'Isi surat membalik makna: nama Sari adalah pewaris.', purpose: 'turn bukti', emosi: 'kaget', aksi: 'membuka surat di depan Rizky', turn: 'nama Sari pewaris', masuk: 'Sari membuka surat karena merasa dibohongi.', infoBaru: 'Nama Sari tercatat sebagai pewaris.', pemicuVisual: 'Amplop surat dibuka, nama pewaris terlihat.', perubahan: 'Sari tahu ia pewaris; statusnya berbalik.', keluar: 'Sari menuduh Rizky merebut haknya.' },
+    { no: 4, locationId: 'L1', cast: ['c1', 'c2'], beat: 'Konfrontasi: Sari menuntut Rizky pergi.', purpose: 'power flip', emosi: 'marah berbalik berani', aksi: 'berdiri dan menunjuk pintu', turn: 'Sari berbalik menguasai ruangan', masuk: 'Sari menuduh Rizky merebut haknya.', infoBaru: 'Rizky menolak pergi tanpa menjelaskan alasannya.', pemicuVisual: 'Sari berdiri menunjuk pintu sambil memegang surat.', perubahan: 'Rizky kehilangan kuasa; Sari memegang kendali.', keluar: 'Sari memberi pilihan: jujur sekarang atau selesai.' },
+    { no: 5, locationId: 'L1', cast: ['c1', 'c2'], beat: 'Rizky mengaku menyembunyikan kebenaran demi melindungi Sari.', purpose: 'konfrontasi puncak', emosi: 'haru dan marah', aksi: 'menunjukkan rekaman di ponsel', turn: 'identitas nyaris terbongkar penuh', masuk: 'Sari memberi pilihan: jujur sekarang atau selesai.', infoBaru: 'Rizky menyembunyikan surat atas pesan ibu Sari.', pemicuVisual: 'Ponsel Rizky memutar rekaman suara ibu Sari.', perubahan: 'Sari tahu Rizky melindunginya; hubungan berubah.', keluar: 'Sari memutuskan mengambil haknya.' },
+    { no: 6, locationId: 'L1', cast: ['c1', 'c2'], beat: 'Sari menyatakan mengambil alih perusahaan, lalu telepon dewan masuk.', purpose: 'cliffhanger part 2', emosi: 'tegang', aksi: 'menggenggam surat dan pergi', turn: 'dewan menuntut datang malam ini', masuk: 'Sari memutuskan mengambil haknya.', infoBaru: 'Dewan perusahaan menuntut Sari datang malam ini.', pemicuVisual: 'Ponsel Sari berdering, nama dewan perusahaan muncul.', perubahan: 'Dewan tahu Sari pewaris; Sari belum tahu siapa menunggu.', keluar: 'Sari menggenggam surat dan menatap Rizky.' },
   ],
 }
 
@@ -518,8 +519,8 @@ test('alur cerita: episode lanjutan mengunci lokasi dan membawa ringkasan+bible 
   assert.ok(prompt.includes('menjawab/membayar cliffhanger akhir episode sebelumnya'), 'scene 1 lanjutan harus membayar cliffhanger lama dulu')
 })
 
-test('konsep Indonesia: katalog trope 10 + tokoh Indonesia + validasi anti cuma-ngomong', () => {
-  assert.equal(DRACIN_TROPE_KATALOG.length, 10)
+test('konsep Indonesia: katalog trope 11 + tokoh Indonesia + validasi anti cuma-ngomong', () => {
+  assert.equal(DRACIN_TROPE_KATALOG.length, 11)
   const tokohPrompt = promptTokohDracin({ judul: 'Suami Miskinku Ternyata CEO', genre: 'Balas dendam', settingEn: 'modern Jakarta office', sinopsis: 'Suami diremehkan ternyata CEO.' })
   assert.ok(tokohPrompt.includes('tokoh utama Indonesia'))
   assert.ok(!tokohPrompt.includes('Han Chinese'))
@@ -1556,4 +1557,40 @@ test('regresi 27Des: state retry safety/dialog dipersist untuk resume restart', 
   assert.ok(db.includes('upaya_safety') && db.includes('prompt_override'), 'kolom state retry ada')
   assert.ok(worker.includes('upaya_safety: upayaSafety + 1, upaya_dialog: upayaDialog, prompt_override: promptLembut'), 'retry safety dipersist sebelum rekursi')
   assert.ok(worker.includes('scene.prompt_override'), 'resume membaca prompt tersimpan')
+})
+
+test('alur jelas: prompt ide/rencana/scene/video membawa pemicu, sebab-akibat, rahasia berlapis, visual bersih', () => {
+  const ide = promptIdeCeritaDracin({ kataKunci: 'CEO dipaksa nikah' })
+  assert.ok(ide.includes('PEMICU VISUAL') && ide.includes('RAHASIA BERLAPIS') && ide.includes('KESENJANGAN PENGETAHUAN'))
+  assert.ok(ide.includes('CEO dipaksa kakek/keluarga menikah') && ide.includes('jangan menyalin tokoh/dialog'))
+  assert.ok(DRACIN_TROPE_KATALOG[0].id === 'ceo-dipaksa-nikah')
+  const cerita = { judul: 'Istri Kecil CEO', genre: 'Romansa CEO', settingEn: 'modern Jakarta mansion', sinopsis: 'CEO dipaksa menikah, istri diremehkan keluarga.' }
+  const rencanaPrompt = promptRencanaDracin(cerita, TOKOH.slice(0, 2))
+  for (const kunci of ['lapisan_rahasia', 'pemicu_visual', 'perubahan', 'mengulang kata kunci "keluar"']) {
+    assert.ok(rencanaPrompt.includes(kunci), `prompt rencana memuat ${kunci}`)
+  }
+  const scenePrompt = promptSceneDracin(cerita, TOKOH.slice(0, 2), RENCANA, [1, 2, 3], '')
+  assert.ok(scenePrompt.includes('DIALOG BERSABAB') && scenePrompt.includes('pemicu_visual terlihat jelas'))
+  assert.ok(scenePrompt.includes(RENCANA.scenes[0].pemicuVisual), 'pemicu rencana diteruskan ke penulis scene')
+  assert.ok(scenePrompt.includes('Lapisan rahasia'), 'jadwal lapisan diteruskan ke penulis scene')
+  const video = susunPromptVideoDracinBaru(
+    { ...SCENE, pemicuVisual: 'Ponsel di meja berdering, nama kakek muncul di layar.', perubahan: 'Sari tahu kakek yang memaksa pernikahan ini.' },
+    LOKASI, TOKOH.slice(0, 2), '9:16',
+  )
+  assert.ok(video.includes('CAUSE AND EFFECT LOCK') && video.includes('nobody suddenly starts talking'))
+  assert.ok(video.includes('Ponsel di meja berdering'), 'pemicu spesifik masuk prompt video')
+  assert.ok(video.includes('faces/upper bodies dominant') && video.includes('bright clean light'))
+  assert.ok(video.includes('eyelines at the speaker/trigger'))
+})
+
+test('alur jelas: validasi rencana menolak scene tanpa pemicu/perubahan, tanpa lapisan, dan lompatan alur', () => {
+  assert.deepEqual(validasiRencanaDracin(RENCANA, TOKOH.slice(0, 2)), [], 'rencana berantai tetap lolos')
+  const tanpaPemicu: DracinRencana = { ...RENCANA, scenes: RENCANA.scenes.map((sc) => sc.no === 2 ? { ...sc, pemicuVisual: '' } : sc) }
+  assert.ok(validasiRencanaDracin(tanpaPemicu, TOKOH.slice(0, 2)).some((m) => /scene 2: pemicu_visual kosong/.test(m)))
+  const tanpaPerubahan: DracinRencana = { ...RENCANA, scenes: RENCANA.scenes.map((sc) => sc.no === 4 ? { ...sc, perubahan: '' } : sc) }
+  assert.ok(validasiRencanaDracin(tanpaPerubahan, TOKOH.slice(0, 2)).some((m) => /scene 4: perubahan kosong/.test(m)))
+  const tanpaLapisan: DracinRencana = { ...RENCANA, lapisanRahasia: '' }
+  assert.ok(validasiRencanaDracin(tanpaLapisan, TOKOH.slice(0, 2)).some((m) => /lapisan_rahasia kosong/.test(m)))
+  const lompat: DracinRencana = { ...RENCANA, scenes: RENCANA.scenes.map((sc) => sc.no === 3 ? { ...sc, masuk: 'Besoknya di pasar tradisional yang ramai sekali.' } : sc) }
+  assert.ok(validasiRencanaDracin(lompat, TOKOH.slice(0, 2)).some((m) => /scene 3: masuk tidak menyambung keluar scene 2/.test(m)))
 })
