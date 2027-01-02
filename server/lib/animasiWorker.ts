@@ -630,12 +630,17 @@ function bacaInput(batch: BatchRow): AnimasiInput {
     musicUrl: String(raw.musicUrl || ''),
     musicVolume: Math.min(0.4, Math.max(0.05, Number(raw.musicVolume) || 0.16)),
     karakterUrl: String(raw.karakterUrl || ''),
-    // Durasi scene terkunci 15 detik (Omni Lama 10 detik di upstream);
-    // batch lama berdurasi lain tidak lagi bisa menyelundup lewat input.
-    duration: 15,
+    // Durasi terkunci per format: scene 15 detik, storyboard lama
+    // 5 detik. Batch berdurasi lain tidak bisa menyelundup lewat input.
+    duration: raw.format === 'storyboard' ? 5 : 15,
+    format: raw.format === 'storyboard' ? 'storyboard' : 'scene',
     musicDiGabungan: raw.musicDiGabungan === true,
     mode: raw.mode === 'dracin' ? 'dracin' : 'animasi',
     mediaByScene: Array.isArray(raw.mediaByScene) ? raw.mediaByScene : undefined,
+    // Snapshot episode WAJIB diteruskan: cue subtitle + thumbnail judul
+    // dibaca dari sini saat merge. Tanpa ini subtitle tidak pernah
+    // terbakar walau toggle nyala.
+    episode: raw.episode && typeof raw.episode === 'object' ? raw.episode : undefined,
   }
 }
 
@@ -2543,19 +2548,30 @@ async function gabungkanSceneDanSimpan(
         // timestamp digeser ke awal shot.
         const jendelaMulai = storyboard ? (row.idx % 3) * 5 : 0
         const dalamJendela = (start: number) => !storyboard || (start >= jendelaMulai && start < jendelaMulai + 5)
+        const namaTokoh = new Map<string, string>(
+          (Array.isArray((input.episode as any)?.tokoh) ? (input.episode as any).tokoh : [])
+            .map((t: any) => [String(t?.id || ''), String(t?.nama || '')]),
+        )
+        const gantiPlaceholder = (teks: string) => teks.replace(/\{(c\d+)\}/g, (m, id) => namaTokoh.get(id) || m)
         const dialog = (Array.isArray(ep.lines) ? ep.lines : [])
           .filter((l: any) => dalamJendela(Number(l?.start) || 0))
           .map((l: any) => ({
-            start: (Number(l?.start) || 0) - jendelaMulai, end: (Number(l?.end) || 0) - jendelaMulai, text: String(l?.text || ''),
+            start: (Number(l?.start) || 0) - jendelaMulai, end: (Number(l?.end) || 0) - jendelaMulai, text: gantiPlaceholder(String(l?.text || '')),
           }))
         const narasi = (Array.isArray(ep.narasi) ? ep.narasi : [])
           .filter((n: any) => dalamJendela(Number(n?.start) || 0))
           .map((n: any) => ({
-            start: (Number(n?.start) || 0) - jendelaMulai, end: (Number(n?.end) || 0) - jendelaMulai, text: String(n?.text || ''), narasi: true,
+            start: (Number(n?.start) || 0) - jendelaMulai, end: (Number(n?.end) || 0) - jendelaMulai, text: gantiPlaceholder(String(n?.text || '')), narasi: true,
           }))
         return [...dialog, ...narasi].sort((a, b) => a.start - b.start)
       })
-      await gabungVideoDracinDariFile(inputPaths, outPath, input.aspectRatio, { ...opsiFfmpeg, subtitlePerScene })
+      // Thumbnail kartu judul di awal: hanya bila merge menyertakan
+      // scene pertama episode (subset tengah tidak diberi kartu).
+      const judulThumbnail = String((input.episode as any)?.cerita?.judul || '').trim()
+      const thumbnail = judulThumbnail && scenes.some((row) => row.idx === 0)
+        ? { judul: judulThumbnail, episode: Number((input.episode as any)?.episode) || 1 }
+        : undefined
+      await gabungVideoDracinDariFile(inputPaths, outPath, input.aspectRatio, { ...opsiFfmpeg, subtitlePerScene, thumbnail })
     } else if (input.musicUrl && input.musicDiGabungan) {
       let musicPath = ''
       try {
