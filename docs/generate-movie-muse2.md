@@ -1,7 +1,8 @@
 # Generate Movie Muse 2.0 — audit, rancangan, status lokal
 
-Status: implementasi lokal di balik flag `GENERATE_MOVIE_MUSE2_ENABLED=false`
-(frontend + backend). Belum push/PR/merge/deploy. Belum tes generate live.
+Status: flag `GENERATE_MOVIE_MUSE2_ENABLED=true` (frontend + backend),
+dibuka 2027-01-02 atas persetujuan user untuk admin + member Pro,
+dengan tes live project kecil (1 part 30 detik) sesudah deploy.
 
 ## Audit Muse 2.0 (kode, 2027-01-02)
 
