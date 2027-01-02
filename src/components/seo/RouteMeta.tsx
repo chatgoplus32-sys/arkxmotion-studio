@@ -35,6 +35,11 @@ const PUBLIC_META: Record<string, RouteMeta> = {
     description:
       'Buat video AI sinematik, animasi, film, musik & konten kreatif otomatis dengan ARKXMotion Studio. Cukup upload video ngomong atau foto produk — AI menyusun caption, b-roll, transisi & CTA otomatis.',
   },
+  '/affiliator': {
+    title: 'Video Produk untuk Affiliator TikTok & Shopee — ARKXMotion Studio',
+    description:
+      'Foto produk jadi video jualan 15 detik lengkap dengan voice-over, badge diskon, harga coret, dan CTA keranjang kuning. Tanpa syuting, tanpa pegang produknya. Untuk affiliator TikTok & Shopee.',
+  },
   '/login': {
     title: 'Login — ARKXMotion Studio',
     description: `Masuk ke ARKXMotion Studio untuk mulai generate video AI dari ${PROVIDER_COUNT} provider dalam satu dashboard.`,
