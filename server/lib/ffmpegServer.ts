@@ -272,8 +272,9 @@ export function buatAssSubtitleDracin(
     'Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding',
     `Style: Dialog,Arial,${ukuran},&H00FFFFFF,&H000000FF,&H00000000,&H64000000,-1,0,0,0,100,100,0,0,1,4,2,2,60,60,${marginBawah},1`,
     `Style: Narasi,Arial,${Math.round(ukuran * 0.85)},&H00B8E6FF,&H000000FF,&H00000000,&H64000000,-1,-1,0,0,100,100,0,0,1,4,2,2,60,60,${marginBawah},1`,
-    `Style: JudulThumbnail,Arial,${vertikal ? 92 : 76},&H00FFFFFF,&H000000FF,&H00000000,&H80000000,-1,0,0,0,100,100,1,0,1,6,3,5,70,70,0,1`,
-    `Style: EpisodeThumbnail,Arial,${vertikal ? 54 : 44},&H0000D4FF,&H000000FF,&H00000000,&H80000000,-1,0,0,0,100,100,4,0,1,5,2,5,70,70,${vertikal ? 340 : 220},1`,
+    `Style: KickerThumbnail,Arial,${vertikal ? 40 : 34},&H0000D4FF,&H000000FF,&H00000000,&H80000000,-1,0,0,0,100,100,10,0,1,4,2,5,70,70,${vertikal ? 430 : 300},1`,
+    `Style: JudulThumbnail,Arial,${vertikal ? 104 : 84},&H00FFFFFF,&H000000FF,&H00000000,&H90000000,-1,0,0,0,100,100,2,0,1,7,4,5,60,60,0,1`,
+    `Style: EpisodeThumbnail,Arial,${vertikal ? 52 : 42},&H00101010,&H000000FF,&H0000D4FF,&H0000D4FF,-1,0,0,0,100,100,6,0,3,14,0,5,70,70,${vertikal ? 420 : 290},1`,
     '',
     '[Events]',
     'Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text',
@@ -281,11 +282,14 @@ export function buatAssSubtitleDracin(
   const events: string[] = []
   const durasiThumbnail = thumbnail?.judul?.trim() ? (thumbnail.durasiDetik ?? DURASI_THUMBNAIL_DRACIN) : 0
   if (durasiThumbnail > 0 && thumbnail) {
-    const judulAss = teksAssAman(thumbnail.judul, vertikal ? 18 : 30, 4)
+    const judulAss = teksAssAman(thumbnail.judul.toUpperCase(), vertikal ? 16 : 28, 4)
     if (judulAss) {
+      // Logo cerita: kicker + ornamen emas, judul kapital besar di
+      // tengah, badge EPISODE emas di bawahnya.
+      events.push(`Dialogue: 1,${waktuAss(0)},${waktuAss(durasiThumbnail)},KickerThumbnail,,0,0,0,,DRAMA PENDEK\\N— ◆ —`)
       events.push(`Dialogue: 1,${waktuAss(0)},${waktuAss(durasiThumbnail)},JudulThumbnail,,0,0,0,,${judulAss}`)
       const labelEpisode = thumbnail.episode && thumbnail.episode > 0 ? `EPISODE ${Math.floor(thumbnail.episode)}` : 'EPISODE 1'
-      events.push(`Dialogue: 1,${waktuAss(0)},${waktuAss(durasiThumbnail)},EpisodeThumbnail,,0,0,0,,${labelEpisode}`)
+      events.push(`Dialogue: 1,${waktuAss(0)},${waktuAss(durasiThumbnail)},EpisodeThumbnail,,0,0,0,, ${labelEpisode} `)
     }
   }
   let offset = durasiThumbnail
@@ -336,7 +340,7 @@ export function filterFinishingDracin(scenes: SceneFinishingDracin[], aspectRati
       `[vthumbSrc]trim=duration=${detik(durasiThumbnail)},setpts=PTS-STARTPTS,` +
       `scale=trunc(iw*sar/2)*2:ih:flags=lanczos,setsar=1,` +
       `scale=${width}:${height}:force_original_aspect_ratio=increase:flags=lanczos,` +
-      `crop=${width}:${height},boxblur=24:2,eq=brightness=-0.28:saturation=1.15,` +
+      `crop=${width}:${height},boxblur=6:1,eq=brightness=-0.22:contrast=1.08:saturation=1.25,vignette=PI/4.2,` +
       `fps=24,format=yuv420p[vthumb]`,
       `anullsrc=channel_layout=stereo:sample_rate=48000,atrim=0:${detik(durasiThumbnail)},asetpts=PTS-STARTPTS[athumb]`,
     )
