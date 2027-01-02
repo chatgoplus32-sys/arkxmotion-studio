@@ -141,11 +141,12 @@ export default function ProductShowcasePage() {
         if (batch.input?.aspectRatio) setRasioHasil(rasioShowcase(batch.input.aspectRatio))
         setAdaGagal(gagal > 0)
         setSemuaSelesai(total >= 1 && selesai === total)
-        // 15 detik = 1 scene. Tanpa musik: hasil langsung scene bersih.
-        // Dengan musik: tunggu hasil gabungan (musik dipasang di sana).
+        // 15 detik = 1 scene. Tanpa musik & tanpa overlay: hasil
+        // langsung scene bersih. Dengan musik/overlay promo: tunggu
+        // hasil gabungan server (musik + overlay dibakar di sana).
         if (total === 1 && scenes[0]?.status === 'done' && scenes[0]?.final_url) {
-          const adaMusik = !!batch.input?.musicUrl
-          if (!adaMusik || batch.merged_url) {
+          const perluGabung = !!batch.input?.musicUrl || !!batch.input?.overlayPromo
+          if (!perluGabung || batch.merged_url) {
             if (pollRef.current) clearInterval(pollRef.current)
             pollRef.current = null
             setBerjalan(false)
@@ -173,7 +174,7 @@ export default function ProductShowcasePage() {
             if (pollRef.current) clearInterval(pollRef.current)
             pollRef.current = null
             setBerjalan(false)
-            setError(batch.merge_error || 'Showcase selesai dibuat, tetapi musik belum terpasang. Tekan Selesaikan Hasil untuk mencoba lagi.')
+            setError(batch.merge_error || 'Showcase selesai dibuat, tetapi musik/overlay belum terpasang. Tekan Selesaikan Hasil untuk mencoba lagi.')
             setStatus('')
           } else {
             setStatus('Menambah suara, subtitle & musik… halaman boleh ditinggal.')
