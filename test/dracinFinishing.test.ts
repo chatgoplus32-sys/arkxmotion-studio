@@ -15,6 +15,7 @@ import { promisify } from 'node:util'
 import { fileURLToPath } from 'node:url'
 import {
   argsFinishingDracin,
+  buatAssSubtitleDracin,
   dimensiFinishingDracin,
   filterFinishingDracin,
   gabungVideoDracin,
@@ -176,7 +177,7 @@ test('download dracin hanya final bersih: route tidak menyerahkan video_url ment
   // Peringatan scene done tampil (amber), termasuk peringatan gabungan.
   assert.match(page, /b\.status === 'done' && b\.error/)
   assert.match(page, /ada scene yang watermark-nya belum berhasil dibersihkan/)
-  assert.match(page, /bersih tanpa watermark · audio native tanpa subtitle/)
+  assert.match(page, /bersih tanpa watermark · audio native \+ subtitle Indonesia terbakar/)
 })
 
 test('cleaner bergerak punya verifikasi akhir: sisa terdeteksi ditutup blur, dicatat seam-area', () => {
@@ -184,4 +185,31 @@ test('cleaner bergerak punya verifikasi akhir: sisa terdeteksi ditutup blur, dic
   assert.match(cleaner, /sampelPlanBergerak\(sumber, info, 12\)/)
   assert.match(cleaner, /sisa watermark terdeteksi di \$\{sisa\.length\} sampel verifikasi akhir/)
   assert.match(cleaner, /verifikasi akhir bersih/)
+})
+
+
+test('subtitle dracin: ASS dari timestamp dialog+narasi, offset durasi probe, filter ass terbakar', () => {
+  const ass = buatAssSubtitleDracin(
+    [
+      [{ start: 0, end: 2, text: 'Tiga tahun ia dihina.', narasi: true }, { start: 2.4, end: 5, text: 'Kamu bukan siapa-siapa di rumah ini!' }],
+      [{ start: 0, end: 3, text: 'Surat ini membuktikan aku pewarisnya!' }],
+    ],
+    [15, 14.5],
+    '9:16',
+  )
+  assert.match(ass, /PlayResX: 1080/)
+  assert.match(ass, /Style: Dialog,Arial,56/)
+  assert.match(ass, /Dialogue: 0,0:00:00\.00,0:00:02\.00,Narasi/)
+  assert.match(ass, /Kamu bukan siapa-siapa/)
+  // Scene 2 mulai sesudah durasi probe scene 1 (15 dtk), bukan asumsi lain.
+  assert.match(ass, /Dialogue: 0,0:00:15\.00,0:00:18\.00,Dialog.*pewarisnya/)
+  const filter = filterFinishingDracin(
+    [{ durasiDetik: 15, adaAudio: true }, { durasiDetik: 14.5, adaAudio: true }],
+    '9:16',
+    '/tmp/subtitle-dracin.ass',
+  )
+  assert.match(filter, /\[vcat\]ass='\/tmp\/subtitle-dracin\.ass'\[vout\]/)
+  const args = argsFinishingDracin(['a.mp4', 'b.mp4'], 'out.mp4',
+    [{ durasiDetik: 15, adaAudio: true }, { durasiDetik: 14.5, adaAudio: true }], '9:16', '/tmp/subtitle-dracin.ass')
+  assert.ok(args.includes('[vout]'), 'map video harus hasil subtitle')
 })

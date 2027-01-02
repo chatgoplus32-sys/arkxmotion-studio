@@ -1,6 +1,7 @@
 // ─── Drama Cina: antrean batch di server ────────────────────────────────────
 // Memakai mesin worker yang sama dengan ARKX Animasi (animasi_batch), dengan
-// mode 'dracin': tanpa TTS/subtitle, dialog + lip sync dari model video,
+// mode 'dracin': tanpa TTS, dialog + lip sync dari model video, subtitle
+// Indonesia dibakar di finishing dari timestamp dialog snapshot,
 // foto referensi per tokoh per scene (mediaByScene).
 // POST /batches                 → buat batch
 // GET  /batches                 → daftar milik user
@@ -293,6 +294,18 @@ function batchMilik(id: number, userId: number): any | null {
 router.post('/batches', authenticateToken, requireProDracin, (req: AuthRequest, res: Response) => {
   try {
     const userId = req.user!.id
+    // Idempotensi pembuatan batch: klien mengirim clientBatchId yang sama
+    // untuk percobaan submit yang sama (double-click/retry jaringan/
+    // respons hilang). Replay mengembalikan batch yang sudah dibuat,
+    // bukan episode berbayar kedua.
+    const clientBatchIdMentah = typeof req.body?.clientBatchId === 'string' ? req.body.clientBatchId.trim() : ''
+    const clientBatchId = /^[A-Za-z0-9_-]{8,80}$/.test(clientBatchIdMentah) ? clientBatchIdMentah : ''
+    if (clientBatchId) {
+      const sudahAda = db.prepare(
+        "SELECT * FROM animasi_batch WHERE user_id = ? AND json_extract(input_json, '$.mode') = 'dracin' AND json_extract(input_json, '$.clientBatchId') = ? ORDER BY id DESC LIMIT 1",
+      ).get(userId, clientBatchId) as any
+      if (sudahAda) return res.status(200).json({ batch: publik(sudahAda), idempotentReplay: true })
+    }
     // Satu episode Drama Cina aktif per user; batch ARKX Animasi yang
     // berjalan tidak memblokir Drama Cina (lane kosong harus terisi).
     if (batchAktifUntukMode(userId, 'dracin')) return gagal(res, 429, 'Masih ada episode Drama Cina yang sedang diproses — tunggu selesai atau hentikan dulu.')
@@ -400,7 +413,7 @@ router.post('/batches', authenticateToken, requireProDracin, (req: AuthRequest, 
       useFixedVoice: false,
       voice: '',
       delivery: 'natural',
-      subtitle: false,
+      subtitle: true,
       subStyle: 'karaoke',
       subPosition: 'bottom',
       subColor: SHORTS_SUB_COLORS.includes(String(req.body?.subColor || '') as any) ? String(req.body.subColor) : '#FFD400',
@@ -409,6 +422,7 @@ router.post('/batches', authenticateToken, requireProDracin, (req: AuthRequest, 
       karakterUrl: '',
       duration: DURASI_SCENE,
       mode: 'dracin',
+      ...(clientBatchId ? { clientBatchId } : {}),
       mediaByScene,
       ...(draftUpdatedAt !== undefined ? { draft_updated_at: draftUpdatedAt } : {}),
       // Snapshot episode untuk pemulihan sesudah reload/pindah
@@ -440,14 +454,36 @@ router.post('/batches', authenticateToken, requireProDracin, (req: AuthRequest, 
       })(),
     }
 
-    const buat = db.transaction(() => {
+    // Cek aktif + cek idempoten + insert dalam SATU transaksi IMMEDIATE:
+    // dua submit paralel tidak bisa sama-sama lolos cek lalu membuat dua
+    // episode berbayar.
+    const buat = db.transaction((): { batchId: number; replay: boolean } => {
+      if (clientBatchId) {
+        const sudahAda = db.prepare(
+          "SELECT id FROM animasi_batch WHERE user_id = ? AND json_extract(input_json, '$.mode') = 'dracin' AND json_extract(input_json, '$.clientBatchId') = ? ORDER BY id DESC LIMIT 1",
+        ).get(userId, clientBatchId) as any
+        if (sudahAda) return { batchId: Number(sudahAda.id), replay: true }
+      }
+      if (batchAktifUntukMode(userId, 'dracin')) {
+        const e = new Error('batch-aktif') as Error & { kodeDracin?: string }
+        e.kodeDracin = 'batch-aktif'
+        throw e
+      }
       const info = db.prepare('INSERT INTO animasi_batch (user_id, input_json) VALUES (?, ?)').run(userId, JSON.stringify(input))
       const batchId = Number(info.lastInsertRowid)
       const ins = db.prepare('INSERT INTO animasi_batch_scene (batch_id, idx) VALUES (?, ?)')
       scenes.forEach((_, i) => ins.run(batchId, i))
-      return batchId
+      return { batchId, replay: false }
     })
-    const batchId = buat()
+    let hasilBuat: { batchId: number; replay: boolean }
+    try {
+      hasilBuat = buat.immediate()
+    } catch (e: any) {
+      if (e?.kodeDracin === 'batch-aktif') return gagal(res, 429, 'Masih ada episode Drama Cina yang sedang diproses — tunggu selesai atau hentikan dulu.')
+      throw e
+    }
+    const batchId = hasilBuat.batchId
+    if (hasilBuat.replay) return res.status(200).json({ batch: publik(batchMilik(batchId, userId)), idempotentReplay: true })
     kickAnimasiBatch()
     res.status(201).json({ batch: publik(batchMilik(batchId, userId)) })
   } catch (e: any) {
