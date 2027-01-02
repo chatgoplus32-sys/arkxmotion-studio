@@ -637,7 +637,7 @@ function bacaInput(batch: BatchRow): AnimasiInput {
     musicDiGabungan: raw.musicDiGabungan === true,
     mode: raw.mode === 'dracin' ? 'dracin' : 'animasi',
     mediaByScene: Array.isArray(raw.mediaByScene) ? raw.mediaByScene : undefined,
-    // Snapshot episode WAJIB diteruskan: cue subtitle + thumbnail judul
+    // Snapshot episode WAJIB diteruskan: cue subtitle
     // dibaca dari sini saat merge. Tanpa ini subtitle tidak pernah
     // terbakar walau toggle nyala.
     episode: raw.episode && typeof raw.episode === 'object' ? raw.episode : undefined,
@@ -2608,13 +2608,7 @@ async function gabungkanSceneDanSimpan(
           }))
         return [...dialog, ...narasi].sort((a, b) => a.start - b.start)
       })
-      // Thumbnail kartu judul di awal: hanya bila merge menyertakan
-      // scene pertama episode (subset tengah tidak diberi kartu).
-      const judulThumbnail = String((input.episode as any)?.cerita?.judul || '').trim()
-      const thumbnail = judulThumbnail && scenes.some((row) => row.idx === 0)
-        ? { judul: judulThumbnail, episode: Number((input.episode as any)?.episode) || 1 }
-        : undefined
-      await gabungVideoDracinDariFile(inputPaths, outPath, input.aspectRatio, { ...opsiFfmpeg, subtitlePerScene, thumbnail })
+      await gabungVideoDracinDariFile(inputPaths, outPath, input.aspectRatio, { ...opsiFfmpeg, subtitlePerScene })
     } else if (input.musicUrl && input.musicDiGabungan) {
       let musicPath = ''
       try {
