@@ -1084,6 +1084,7 @@ export default function LandingPage() {
               <li><a href="#showcase" className="text-white/65 transition hover:text-white">Karya</a></li>
               <li><a href="#pricing" className="text-white/65 transition hover:text-white">Harga</a></li>
               <li><a href="#faq" className="text-white/65 transition hover:text-white">FAQ</a></li>
+              <li><Link to="/affiliator" className="text-white/65 transition hover:text-white">Untuk Affiliator</Link></li>
             </ul>
           </nav>
           <nav aria-label="Legal">

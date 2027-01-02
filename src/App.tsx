@@ -22,6 +22,7 @@ import { useToastStore } from '@/stores/toastStore'
 // Masing-masing di-import dinamis di dalam useEffect di bawah, setelah mount.
 
 import LandingPage from '@/pages/LandingPage'
+import AffiliatorLandingPage from '@/pages/AffiliatorLandingPage'
 import LoginPage from '@/pages/Login'
 import RegisterPage from '@/pages/Register'
 import RegisterStatusPage from '@/pages/RegisterStatus'
@@ -378,6 +379,7 @@ export default function App() {
         <RouteMeta />
         <Routes>
         <Route path="/" element={<LandingPage />} />
+        <Route path="/affiliator" element={<AffiliatorLandingPage />} />
         <Route path="/login" element={<LoginPage />} />
         <Route path="/register" element={<RegisterPage />} />
         <Route path="/register-status" element={<RegisterStatusPage />} />
