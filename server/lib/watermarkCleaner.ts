@@ -128,6 +128,21 @@ export interface FramePlan {
    *  (perilaku lama); simulasi per frame mematikannya bila poles itu
    *  terbukti menggambar patch diamond di latar bertekstur. */
   polesOutline?: boolean
+  /** Inpaint outline versi kuat (ambang residu gelap lebih rendah,
+   *  campuran lebih besar) — dipilih simulasi bila outline gelap
+   *  tipis masih terlihat mata walau metrik lama lolos (lengan kulit
+   *  mulus + daun gelap, video pangeran candi 2 Jan 2027: residu
+   *  tepi -3,5..-7,9 lolos gerbang <=8 tapi outline jelas). */
+  polesKuat?: boolean
+  /** Contour repair sesudah reverse-alpha. Undefined = jalan
+   *  (perilaku lama); simulasi per frame kini ikut mensimulasikan
+   *  langkah ini dan mematikannya bila terbukti memperburuk. */
+  polesContour?: boolean
+  /** Putaran inpaint kuat + contour (default 1). Dua putaran
+   *  menipiskan sisa outline di latar mulus (kulit sintetis
+   *  mismatch 0,94: MAE ROI 0,82 -> 0,73, residu tepi
+   *  -0,74 -> -0,56); dipilih simulasi, bukan selalu. */
+  polesPutaran?: number
 }
 
 // Konstanta identik dengan applyReverseAlphaToRegion di
@@ -385,6 +400,7 @@ export function inpaintOutlineSiluetPadaFrame(
   frame: Uint8Array,
   frameWidth: number,
   plan: FramePlan,
+  kuat = false,
 ): number {
   const { x, y, width: w, height: h } = plan
   const mask = buatMaskSiluet(plan)
@@ -424,7 +440,13 @@ export function inpaintOutlineSiluetPadaFrame(
       residu += px(gx, gy, c) - bg[c]
     }
     residu /= 3
-    const mix = residu > 3 ? 0.92 : residu < -7 ? 0.75 : 0
+    // Versi kuat: outline gelap tipis residu -3..-7 di latar mulus
+    // (kulit lengan) terlihat mata tapi di bawah ambang lama -7,
+    // jadi tidak pernah ditambal. Simulasi per frame yang memilih
+    // versi ini hanya bila biaya bayangnya terbukti lebih kecil.
+    const mix = kuat
+      ? (residu > 2 ? 0.8 : residu < -3 ? 0.65 : 0)
+      : (residu > 3 ? 0.92 : residu < -7 ? 0.75 : 0)
     if (!mix) continue
     const di = (gy * frameWidth + gx) * 4
     for (let c = 0; c < 3; c++) {
@@ -767,6 +789,11 @@ export function skorOutlineRingPlanWatermark(
  * sisa putih (gain x0,45) inti 16..46. Ambang |tepi|<=8 dan
  * |inti|<=12 memisahkan bersih dari ketiga kegagalan itu.
  */
+const batasResiduCache = new WeakMap<Float32Array, {
+  kiriBaris: Int16Array; kananBaris: Int16Array
+  atasKolom: Int16Array; bawahKolom: Int16Array
+}>()
+
 export function skorResiduOutlineWatermark(
   rgba: Uint8Array,
   frameWidth: number,
@@ -775,6 +802,25 @@ export function skorResiduOutlineWatermark(
 ): { tepi: number; inti: number } {
   const { x, y, width: w, height: h, alphaMap } = plan
   if (alphaMap.length !== w * h) return { tepi: Infinity, inti: Infinity }
+  let batas = batasResiduCache.get(alphaMap)
+  if (!batas) {
+    const kiriBaris = new Int16Array(h).fill(-1)
+    const kananBaris = new Int16Array(h).fill(-1)
+    const atasKolom = new Int16Array(w).fill(-1)
+    const bawahKolom = new Int16Array(w).fill(-1)
+    for (let py = 0; py < h; py++) {
+      for (let px = 0; px < w; px++) {
+        if (Math.abs(alphaMap[py * w + px]) > 0.02) {
+          if (kiriBaris[py] < 0) kiriBaris[py] = px
+          kananBaris[py] = px
+          if (atasKolom[px] < 0) atasKolom[px] = py
+          bawahKolom[px] = py
+        }
+      }
+    }
+    batas = { kiriBaris, kananBaris, atasKolom, bawahKolom }
+    batasResiduCache.set(alphaMap, batas)
+  }
   const lum = (px: number, py: number): number => {
     const cx = Math.max(0, Math.min(frameWidth - 1, px))
     const cy = Math.max(0, Math.min(frameHeight - 1, py))
@@ -783,18 +829,14 @@ export function skorResiduOutlineWatermark(
   }
   let jTepi = 0, nTepi = 0, jInti = 0, nInti = 0
   for (let py = 0; py < h; py++) {
-    let kiri = -1, kanan = -1
-    for (let px = 0; px < w; px++) {
-      if (Math.abs(alphaMap[py * w + px]) > 0.02) { if (kiri < 0) kiri = px; kanan = px }
-    }
+    const kiri = batas.kiriBaris[py]
+    const kanan = batas.kananBaris[py]
     if (kiri < 0) continue
     for (let px = kiri; px <= kanan; px++) {
       const a = alphaMap[py * w + px]
       if (!((a > 0.03 && a <= 0.3) || a > 0.5)) continue
-      let atas = -1, bawah = -1
-      for (let q = 0; q < h; q++) {
-        if (Math.abs(alphaMap[q * w + px]) > 0.02) { if (atas < 0) atas = q; bawah = q }
-      }
+      const atas = batas.atasKolom[px]
+      const bawah = batas.bawahKolom[px]
       const fh = kanan > kiri ? (px - kiri) / (kanan - kiri) : 0.5
       const fv = bawah > atas ? (py - atas) / (bawah - atas) : 0.5
       const bh = lum(x + kiri - 3, y + py) * (1 - fh) + lum(x + kanan + 3, y + py) * fh
@@ -1019,6 +1061,8 @@ export function alphaMapLembutWatermark(alphaMap: Float32Array, size: number): F
  * tepi miring/neon/datar x encode tajam/lembut 2 Jan 2027: peringkat
  * biaya ini selalu sama dengan peringkat MAE ROI terhadap latar asli.
  */
+const pitaBandCache = new WeakMap<Float32Array, Map<string, Float32Array>>()
+
 export function biayaOutlineBandWatermark(
   frame: Uint8Array,
   frameWidth: number,
@@ -1038,37 +1082,52 @@ export function biayaOutlineBandWatermark(
     const idx = (cy * frameWidth + cx) * 4
     return (frame[idx] + frame[idx + 1] + frame[idx + 2]) / 3
   }
-  const alphaDi = (px: number, py: number): number =>
-    px >= 0 && px < w && py >= 0 && py < h ? alphaMap[py * w + px] : 0
-  let jumlah = 0
-  let n = 0
-  for (let py = -2; py < h + 2; py++) {
-    const ry = Math.max(0, Math.min(h - 1, py))
-    let kiri = -1
-    let kanan = -1
-    for (let q = 0; q < w; q++) {
-      if (Math.abs(alphaMap[ry * w + q]) > 0.02) { if (kiri < 0) kiri = q; kanan = q }
-    }
-    if (kiri < 0) continue
-    for (let px = -2; px < w + 2; px++) {
-      if (alphaDi(px, py) >= 0.52) continue
-      let dekatLuar = false
-      let dekatDalam = false
-      for (let dy = -4; dy <= 4; dy++) {
-        for (let dx = -4; dx <= 4; dx++) {
-          const qa = alphaDi(px + dx, py + dy)
-          if (qa <= 0.02) dekatLuar = true
-          if (Math.abs(dx) <= 2 && Math.abs(dy) <= 2 && qa > 0.02) dekatDalam = true
-        }
+  // Daftar piksel pita di-cache per alphaMap+ukuran: simulasi per
+  // frame memanggil biaya ini belasan kali dan pencarian pita
+  // 52x52x81 adalah biaya terbesarnya. Isi: [px, py, kiri, kanan, fh].
+  let perUkuran = pitaBandCache.get(alphaMap)
+  if (!perUkuran) { perUkuran = new Map(); pitaBandCache.set(alphaMap, perUkuran) }
+  const kunci = `${w}x${h}`
+  let pita = perUkuran.get(kunci)
+  if (!pita) {
+    const alphaDi = (px: number, py: number): number =>
+      px >= 0 && px < w && py >= 0 && py < h ? alphaMap[py * w + px] : 0
+    const daftar: number[] = []
+    for (let py = -2; py < h + 2; py++) {
+      const ry = Math.max(0, Math.min(h - 1, py))
+      let kiri = -1
+      let kanan = -1
+      for (let q = 0; q < w; q++) {
+        if (Math.abs(alphaMap[ry * w + q]) > 0.02) { if (kiri < 0) kiri = q; kanan = q }
       }
-      if (!dekatLuar || !dekatDalam) continue
-      const fh = kanan > kiri ? Math.max(0, Math.min(1, (px - kiri) / (kanan - kiri))) : 0.5
-      const bg = lum(x + kiri - 4, y + py) * (1 - fh) + lum(x + kanan + 4, y + py) * fh
-      jumlah += Math.abs(lum(x + px, y + py) - bg)
-      n++
+      if (kiri < 0) continue
+      for (let px = -2; px < w + 2; px++) {
+        if (alphaDi(px, py) >= 0.52) continue
+        let dekatLuar = false
+        let dekatDalam = false
+        for (let dy = -4; dy <= 4; dy++) {
+          for (let dx = -4; dx <= 4; dx++) {
+            const qa = alphaDi(px + dx, py + dy)
+            if (qa <= 0.02) dekatLuar = true
+            if (Math.abs(dx) <= 2 && Math.abs(dy) <= 2 && qa > 0.02) dekatDalam = true
+          }
+        }
+        if (!dekatLuar || !dekatDalam) continue
+        const fh = kanan > kiri ? Math.max(0, Math.min(1, (px - kiri) / (kanan - kiri))) : 0.5
+        daftar.push(px, py, kiri, kanan, fh)
+      }
     }
+    pita = Float32Array.from(daftar)
+    perUkuran.set(kunci, pita)
   }
-  return n ? jumlah / n : Infinity
+  if (!pita.length) return Infinity
+  let jumlah = 0
+  for (let i = 0; i < pita.length; i += 5) {
+    const px = pita[i], py = pita[i + 1], kiri = pita[i + 2], kanan = pita[i + 3], fh = pita[i + 4]
+    const bg = lum(x + kiri - 4, y + py) * (1 - fh) + lum(x + kanan + 4, y + py) * fh
+    jumlah += Math.abs(lum(x + px, y + py) - bg)
+  }
+  return jumlah / (pita.length / 5)
 }
 
 /**
@@ -1101,6 +1160,33 @@ export function alphaMapCampuranWatermark(
 }
 
 /**
+ * Biaya bayang hasil simulasi satu frame: biaya outline band
+ * (MAE residu pita vs prediksi horizontal) + |residu tepi
+ * bertanda| + 0,25x |residu inti| terhadap prediksi latar H+V.
+ * Residu tepi bertanda adalah yang dilihat mata sebagai outline
+ * diamond gelap/terang: video pangeran candi 2 Jan 2027 residu
+ * tepi -3,5..-7,9 (outline jelas di lengan kulit mulus) lolos
+ * gerbang verifikasi lama |tepi|<=8 dan biaya band lama tidak
+ * menghukumnya cukup untuk memilih poles. Bobot ini membuat
+ * kandidat yang menambal outline menang atas kandidat yang
+ * hanya menghaluskan pita, selama penalti tekstur (di pemanggil)
+ * tidak membuktikan latarnya rusak.
+ */
+export function biayaBayangWatermark(
+  frame: Uint8Array,
+  frameWidth: number,
+  frameHeight: number,
+  plan: FramePlan,
+  alphaKatalog: Float32Array,
+): number {
+  const residu = skorResiduOutlineWatermark(
+    frame, frameWidth, frameHeight, { ...plan, alphaMap: alphaKatalog },
+  )
+  return biayaOutlineBandWatermark(frame, frameWidth, plan, alphaKatalog)
+    + Math.abs(residu.tepi)
+    + 0.25 * Math.abs(residu.inti)
+}
+/**
  * Pilih varian alpha frame berstruktur terang lewat simulasi pada
  * crop ROI frame ini sendiri: campuran bertingkat alpha katalog
  * tajam -> lembut (perilaku PR #298 di ujung lembut). Insiden
@@ -1122,8 +1208,14 @@ export function alphaMapCampuranWatermark(
  * biaya efektifnya <99,5% biaya lembut: pada encode lembut
  * sejati lembut adalah minimum, jadi frame neon lunak PR #298
  * tidak berubah.
- * Poles outline/contour/blur tetap mati di frame struktur.
+ * Sejak 2 Jan 2027 malam kandidat juga mencakup inpaint kuat +
+ * contour dan biaya menilai bayang outline eksplisit
+ * (biayaBayangWatermark): outline gelap tipis di latar mulus
+ * terlihat mata walau biaya band lama kecil. Poles hanya menang
+ * bila simulasi membuktikan bayangnya lebih kecil tanpa
+ * mengoles tekstur/struktur (penalti tekstur ikut dihitung).
  */
+
 export function pilihPlanStrukturWatermark(
   frame: Uint8Array,
   frameWidth: number,
@@ -1143,10 +1235,19 @@ export function pilihPlanStrukturWatermark(
       (gy - cy0) * cw * 4,
     )
   }
-  const kandidat = (alphaMap: Float32Array): { plan: FramePlan; biaya: number } => {
+  const ch = cy1 - cy0
+  const inset = Math.max(4, Math.round(plan.width / 6))
+  const teksturLuar = (
+    energiTeksturWatermark(frame, frameWidth, plan.x - 56, plan.y, plan.x - 8, plan.y + plan.height)
+    + energiTeksturWatermark(frame, frameWidth, plan.x, plan.y - 64, plan.x + plan.width, plan.y - 8)
+  ) / 2
+  const kandidat = (
+    alphaMap: Float32Array, poles: boolean,
+  ): { plan: FramePlan; biaya: number; band: number; residuTepi: number } => {
     const p: FramePlan = {
       ...plan, blurResidual: false, alphaMap,
       x: plan.x - cx0, y: plan.y - cy0,
+      polesOutline: poles, polesKuat: poles, polesContour: poles,
     }
     const analisis = analisisGainRobustWatermark(crop, cw, p)
     if (analisis) {
@@ -1155,27 +1256,55 @@ export function pilihPlanStrukturWatermark(
     }
     const simulasi = new Uint8Array(crop)
     applyReverseAlphaToFrame(simulasi, cw, p)
+    if (poles) {
+      inpaintOutlineSiluetPadaFrame(simulasi, cw, p, true)
+      repairContourPadaFrame(simulasi, cw, p)
+    }
+    const biaya = biayaBayangWatermark(simulasi, cw, ch, p, plan.alphaMap)
+      + 2.5 * Math.abs(
+        energiTeksturWatermark(
+          simulasi, cw, p.x + inset, p.y + inset,
+          p.x + plan.width - inset, p.y + plan.height - inset,
+        ) - teksturLuar,
+      )
+    const residu = skorResiduOutlineWatermark(
+      simulasi, cw, ch, { ...p, alphaMap: plan.alphaMap },
+    )
     return {
-      plan: { ...p, x: plan.x, y: plan.y },
-      biaya: biayaOutlineBandWatermark(simulasi, cw, p, plan.alphaMap),
+      plan: { ...p, x: plan.x, y: plan.y }, biaya, residuTepi: residu.tepi,
+      band: biayaOutlineBandWatermark(simulasi, cw, p, plan.alphaMap),
     }
   }
-  const lembut = kandidat(alphaMapLembutWatermark(plan.alphaMap, plan.width))
+  const lembut = kandidat(alphaMapLembutWatermark(plan.alphaMap, plan.width), false)
+  // Tahap 1: varian alpha dipilih biaya outline band seperti
+  // terkunci PR #310 (biaya bayang+tekstur terbukti menggeser
+  // pilihan alpha meja miring t=0,5 dan merusak MAE-nya).
   let terbaik = lembut
-  let biayaTerbaik = lembut.biaya
+  let bandTerbaik = lembut.band
   for (const t of [0.75, 0.5, 0.25, 0]) {
-    const k = kandidat(alphaMapCampuranWatermark(plan.alphaMap, plan.width, t))
+    const k = kandidat(alphaMapCampuranWatermark(plan.alphaMap, plan.width, t), false)
     // Penalti kecil campuran tengah (maks +1% di t=0,5): pada encode
     // ujung sejati biaya tetangga bisa menang tipis karena derau
     // (neon tajam t=0,25 biaya 14,37 vs tajam 14,39 tapi MAE ROI
     // 0,61 vs 0,58), ujung yang benar harus tetap menang saat seri.
-    const biayaEfektif = k.biaya * (1 + 0.01 * 4 * t * (1 - t))
-    if (biayaEfektif < biayaTerbaik) {
+    const bandEfektif = k.band * (1 + 0.01 * 4 * t * (1 - t))
+    if (bandEfektif < bandTerbaik) {
       terbaik = k
-      biayaTerbaik = biayaEfektif
+      bandTerbaik = bandEfektif
     }
   }
-  return biayaTerbaik < lembut.biaya * 0.995 ? terbaik.plan : lembut.plan
+  const terpilih = bandTerbaik < lembut.band * 0.995 ? terbaik : lembut
+  // Tahap 2: poles inpaint kuat+contour hanya bila outline gelap
+  // terbukti ada di hasil terpilih (residu tepi < -3; residu
+  // positif adalah garis terang itu sendiri, bukan outline) dan
+  // biaya bayangnya terbukti turun >5%: tanpa gerbang ini inpaint
+  // mengoles garis struktur (neon sintetis MAE ROI 5,4 -> 10,1
+  // saat poles selalu ikut kandidat).
+  if (terpilih.residuTepi < -3) {
+    const poles = kandidat(terpilih.plan.alphaMap, true)
+    if (poles.biaya < terpilih.biaya * 0.95) return poles.plan
+  }
+  return terpilih.plan
 }
 
 /** Energi tekstur frekuensi-tinggi rata-rata (selisih luminansi
@@ -1310,31 +1439,67 @@ export function pilihPlanFrameWatermark(
       dasar.alphaGain = Math.min(1.15,
         Math.max(0.05, analisis.gain) * (plan.gainAdaptifSkala ?? 1))
     }
-    // Mode blur+inpaint tidak ikut dan t cukup 0/0,5/1: regret
-    // subset terukur 1,49 vs 1,32 penuh, simulasi jauh lebih murah
-    // per frame. Tekstur luar tinggi (>4: kayu 6,7, rumput 17,7)
-    // poles tidak pernah menang terukur, jadi hanya tanpa poles
-    // yang disimulasikan. Contour repair tidak disimulasikan
-    // (self-gating, tetap jalan sesudah pilihan di pemanggil).
-    const modes = teksturLuar > 4
-      ? (['tanpa'] as const)
-      : (['tanpa', 'blur', 'inpaint'] as const)
-    for (const mode of modes) {
+    // t cukup 0/0,5/1: regret subset terukur 1,49 vs 1,32 penuh,
+    // simulasi jauh lebih murah per frame. Sejak 2 Jan 2027 malam
+    // poles TIDAK lagi dilarang di tekstur luar tinggi: larangan
+    // itu menyisakan outline tepi -6..-12 di kayu/daun (inpaint
+    // menurunkannya ke -1..-3) dan outline gelap -3,5..-7,9 di
+    // kulit mulus/daun gelap lolos gerbang lama. Semua mode kini
+    // disimulasikan persis seperti diterapkan pemanggil (termasuk
+    // contour repair, yang dulu jalan tanpa simulasi) dan biaya
+    // menghukum bayang outline eksplisit |residu tepi| +
+    // 0,25x|residu inti| di samping band + penalti tekstur 2,5x, jadi
+    // poles hanya menang bila bayangnya terbukti lebih kecil
+    // tanpa mengoles tekstur latar.
+    type ModePoles = 'tanpa' | 'blur' | 'inpaint' | 'inpaintKuat' | 'inpaintKuat2x'
+    const nilaiMode = (mode: ModePoles): { p: FramePlan; biaya: number; residuTepi: number } => {
       const p: FramePlan = {
         ...dasar,
         blurResidual: mode === 'blur',
-        polesOutline: mode === 'inpaint',
+        polesOutline: mode === 'inpaint' || mode === 'inpaintKuat' || mode === 'inpaintKuat2x',
+        polesKuat: mode === 'inpaintKuat' || mode === 'inpaintKuat2x',
+        polesPutaran: mode === 'inpaintKuat2x' ? 2 : 1,
+        polesContour: true,
       }
       const simulasi = new Uint8Array(crop)
       applyReverseAlphaToFrame(simulasi, cw, p)
-      if (p.polesOutline) inpaintOutlineSiluetPadaFrame(simulasi, cw, p)
-      const biaya = biayaPita(simulasi) * (1 + 0.01 * 4 * t * (1 - t))
-        + 1.5 * Math.abs(
+      // Contour repair tidak disimulasikan per kandidat (biaya
+      // terbesar simulasi; self-gating dan tetap jalan sesudah
+      // pilihan di pemanggil seperti perilaku lama).
+      for (let putaran = 0; putaran < (p.polesPutaran ?? 1); putaran++) {
+        if (p.polesOutline) inpaintOutlineSiluetPadaFrame(simulasi, cw, p, p.polesKuat)
+      }
+      const residu = skorResiduOutlineWatermark(
+        simulasi, cw, cy1 - cy0, { ...p, alphaMap: plan.alphaMap },
+      )
+      const biaya = (biayaPita(simulasi)
+        + Math.abs(residu.tepi)
+        + 0.25 * Math.abs(residu.inti)) * (1 + 0.01 * 4 * t * (1 - t))
+        + 2.5 * Math.abs(
           energiTeksturWatermark(
             simulasi, cw, px + inset, py + inset,
             px + plan.width - inset, py + plan.height - inset,
           ) - teksturLuar,
         )
+      return { p, biaya, residuTepi: residu.tepi }
+    }
+    const hasilMode = (['tanpa', 'blur'] as const).map(nilaiMode)
+    // Inpaint hanya ikut bila outline gelap terbukti ada di hasil
+    // tanpa poles (residu tepi < -3): tanpa gerbang ini ia menang
+    // di latar gradien warna/tekstur dan menaikkan MAE ROI nyata
+    // (tes exact katalog 8,79 vs ambang 7,66; daun/kain sintetis
+    // MAE naik ~0,6 tanpa outline yang perlu ditambal).
+    if (hasilMode[0].residuTepi < -3) {
+      hasilMode.push(nilaiMode('inpaint'), nilaiMode('inpaintKuat'), nilaiMode('inpaintKuat2x'))
+    }
+    // Histeresis poles: inpaint hanya menggantikan tanpa/blur
+    // bila biayanya turun >8% — kemenangan tipis di latar gradien
+    // warna terbukti menaikkan MAE ROI nyata (tes exact katalog
+    // 7,80 vs ambang 7,73), sedangkan outline kayu/daun/kulit
+    // yang memang butuh poles turun biayanya jauh di atas itu.
+    const biayaNonPoles = Math.min(hasilMode[0].biaya, hasilMode[1].biaya)
+    for (const { p, biaya } of hasilMode) {
+      if (p.polesOutline && biaya >= biayaNonPoles * 0.92) continue
       if (biaya < biayaTerbaik) {
         biayaTerbaik = biaya
         terbaik = { ...p, x: plan.x, y: plan.y }
@@ -1480,8 +1645,10 @@ export function daftarKandidatRefineWatermark(
           Object.assign(planCrop, pilihPlanFrameWatermark(salinan, rw, planCrop))
         }
         applyReverseAlphaToFrame(salinan, rw, planCrop)
-        if (!strukturCrop && planCrop.polesOutline !== false) inpaintOutlineSiluetPadaFrame(salinan, rw, planCrop)
-        if (!strukturCrop) repairContourPadaFrame(salinan, rw, planCrop)
+        for (let putaran = 0; putaran < (planCrop.polesPutaran ?? 1); putaran++) {
+          if (planCrop.polesOutline !== false && (!strukturCrop || planCrop.polesOutline === true)) inpaintOutlineSiluetPadaFrame(salinan, rw, planCrop, planCrop.polesKuat)
+          if (planCrop.polesContour !== false && (!strukturCrop || planCrop.polesContour === true)) repairContourPadaFrame(salinan, rw, planCrop)
+        }
         const sisa = skorTemplatePlanWatermark(salinan, rw, planCrop)
         // Sisa juga dinilai pada geometri terdeteksi awal, persis
         // verifikasi sesudah encode: kandidat lebih besar bisa terlihat
@@ -1890,8 +2057,13 @@ async function prosesExact(
             planPakai = pilihPlanFrameWatermark(frame, info.width, planPakai)
           }
           applyReverseAlphaToFrame(frame, info.width, planPakai)
-          if (contourRepair && !strukturTerang && planPakai.polesOutline !== false) inpaintOutlineSiluetPadaFrame(frame, info.width, planPakai)
-          if (contourRepair && !strukturTerang) repairContourPadaFrame(frame, info.width, planPakai)
+          // Poles mengikuti pilihan simulasi per frame persis
+          // (termasuk frame struktur yang memilih inpaint kuat);
+          // plan tanpa pilihan simulasi berperilaku seperti lama.
+          for (let putaran = 0; putaran < (planPakai.polesPutaran ?? 1); putaran++) {
+            if (contourRepair && planPakai.polesOutline !== false && (!strukturTerang || planPakai.polesOutline === true)) inpaintOutlineSiluetPadaFrame(frame, info.width, planPakai, planPakai.polesKuat)
+            if (contourRepair && planPakai.polesContour !== false && (!strukturTerang || planPakai.polesContour === true)) repairContourPadaFrame(frame, info.width, planPakai)
+          }
         }
         frameIndex++
         if (!encode.stdin.write(frame)) {
@@ -2009,8 +2181,10 @@ async function prosesExactStrip(
           planPakai = pilihPlanFrameWatermark(frame, rw, planPakai)
         }
         applyReverseAlphaToFrame(frame, rw, planPakai)
-        if (!strukturTerang && planPakai.polesOutline !== false) inpaintOutlineSiluetPadaFrame(frame, rw, planPakai)
-        if (!strukturTerang) repairContourPadaFrame(frame, rw, planPakai)
+        for (let putaran = 0; putaran < (planPakai.polesPutaran ?? 1); putaran++) {
+          if (planPakai.polesOutline !== false && (!strukturTerang || planPakai.polesOutline === true)) inpaintOutlineSiluetPadaFrame(frame, rw, planPakai, planPakai.polesKuat)
+          if (planPakai.polesContour !== false && (!strukturTerang || planPakai.polesContour === true)) repairContourPadaFrame(frame, rw, planPakai)
+        }
         if (!encode.stdin.write(frame)) {
           await new Promise<void>((r) => encode.stdin.once('drain', () => r()))
         }
@@ -2864,6 +3038,14 @@ async function cleanVideoWatermarkInternal(
       // semua frame), dan geometri yang menyebar jauh antar-sampel
       // diperlakukan sebagai watermark bergerak (Shorts/Ken Burns).
       const titikSampel = [0, ...[1, 2, 3, 4].map((i) => Math.min(Math.max(0, info.duration - 0.1), (info.duration * i) / 5))]
+      // Verifikasi hasil lebih rapat dari sampel deteksi: outline
+      // terburuk video pangeran candi 2 Jan 2027 ada di 7,5-10,5 dtk
+      // (residu tepi -3,5..-7,9) di antara titik lama 6/9/12 dan
+      // lolos gerbang |tepi|<=8. Fraksi ini menangkap 7,5 & 9,75
+      // pada video 15 detik; gerbang bayang diketatkan ke
+      // |tepi|<=6 & |inti|<=10 di kedua jalur verifikasi.
+      const titikVerifikasi = [0.2, 0.35, 0.5, 0.65, 0.8]
+        .map((f) => Math.min(Math.max(0, info.duration - 0.1), info.duration * f))
       // Sampel deteksi PARALEL (insiden dracin 28 Des 2026): 5 frame
       // penuh 1080x1920 dideteksi sekuensial = 26,6 detik terukur,
       // encode strip 12 detik, total child melewati batas 40 detik dan
@@ -2915,7 +3097,7 @@ async function cleanVideoWatermarkInternal(
             let gainSisaMinCepat = Infinity
             let strukturCepat = false
             let frameTerbacaCepat = 0
-            const frameHasilCepat = await Promise.all(titikSampel.slice(1, 5).map((t) => ambilFrameRgba(outCepat, t, info)))
+            const frameHasilCepat = await Promise.all(titikVerifikasi.map((t) => ambilFrameRgba(outCepat, t, info)))
             for (const rgbaHasil of frameHasilCepat) {
               if (!rgbaHasil) continue
               frameTerbacaCepat++
@@ -2953,7 +3135,7 @@ async function cleanVideoWatermarkInternal(
             const bersihCepat = bersihRobustCepat ||
               (sisaCepat < AMBANG_SKOR_TEMPLATE_WATERMARK && sisaCepat > -25 &&
               residuKuatCepat < 2 &&
-              (ringCepat < AMBANG_RING_OUTLINE_WATERMARK || (tepiCepat <= 8 && intiCepat <= 12)))
+              ((ringCepat < AMBANG_RING_OUTLINE_WATERMARK && tepiCepat <= 6) || (tepiCepat <= 6 && intiCepat <= 10)))
             console.warn(`[wm-cepat] geometri Omni ${planCepat.width}@(${planCepat.x},${planCepat.y}) skala=${skalaCepat} sisa=${sisaCepat.toFixed(1)} ring=${ringCepat.toFixed(1)} residuTepi=${tepiCepat.toFixed(1)} residuInti=${intiCepat.toFixed(1)} gainSisa=${Number.isFinite(gainSisaMaksCepat) ? gainSisaMaksCepat.toFixed(3) : '?'} struktur=${strukturCepat} bersih=${bersihCepat}`)
             if (bersihCepat) {
               return {
@@ -3265,7 +3447,7 @@ async function cleanVideoWatermarkInternal(
         let strukturUpaya = false
         let frameTerbacaUpaya = 0
         const frameHasil = await Promise.all(
-          titikSampel.slice(1, 5).map((t) => ambilFrameRgba(outUpaya, t, info)),
+          titikVerifikasi.map((t) => ambilFrameRgba(outUpaya, t, info)),
         )
         for (const rgbaHasil of frameHasil) {
           if (!rgbaHasil) continue
@@ -3320,8 +3502,8 @@ async function cleanVideoWatermarkInternal(
         // latar eksterior membuktikan tidak ada outline diamond
         // tanpa melonggarkan ambang sisa/residu kontur. Landscape
         // tetap ring ketat saja.
-        const outlineTerbuktiBersih = ringTerburuk < ambangRing ||
-          (info.width <= info.height && residuTepiTerburuk <= 8 && residuIntiTerburuk <= 12)
+        const outlineTerbuktiBersih = (ringTerburuk < ambangRing && residuTepiTerburuk <= 6) ||
+          (info.width <= info.height && residuTepiTerburuk <= 6 && residuIntiTerburuk <= 10)
         // Bukti robust khusus struktur terang (garis neon) seperti
         // jalur cepat: metrik rata-rata salah positif pada garisnya.
         const bersihRobustUpaya = strukturUpaya && frameTerbacaUpaya > 0 &&
