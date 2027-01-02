@@ -220,7 +220,7 @@ const waktuAss = (detikKe: number): string => {
   return `${jam}:${String(menit).padStart(2, '0')}:${detikSisa.toFixed(2).padStart(5, '0')}`
 }
 
-const teksAssAman = (teks: string, maksPerBaris: number): string => {
+const teksAssAman = (teks: string, maksPerBaris: number, maksBaris = 2): string => {
   const bersih = String(teks || '').replace(/[{}<>\\]/g, '').replace(/\s+/g, ' ').trim()
   const kata = bersih.split(' ').filter(Boolean)
   const baris: string[] = []
@@ -230,7 +230,7 @@ const teksAssAman = (teks: string, maksPerBaris: number): string => {
     else kini = kini ? kini + ' ' + k : k
   }
   if (kini) baris.push(kini)
-  return baris.slice(0, 2).join('\\N')
+  return baris.slice(0, maksBaris).join('\\N')
 }
 
 /**
@@ -239,10 +239,20 @@ const teksAssAman = (teks: string, maksPerBaris: number): string => {
  * 15 detik), jadi subtitle tetap sinkron walau scene upstream meleset.
  * Dialog putih tebal outline hitam; narasi miring kuning pucat.
  */
+export interface ThumbnailDracin {
+  judul: string
+  episode?: number
+  /** Durasi kartu judul di awal video gabungan (detik). */
+  durasiDetik?: number
+}
+
+export const DURASI_THUMBNAIL_DRACIN = 2
+
 export function buatAssSubtitleDracin(
   subtitlePerScene: CueSubtitleDracin[][],
   durasiPerScene: number[],
   aspectRatio: AspekDracin,
+  thumbnail?: ThumbnailDracin,
 ): string {
   const { width, height } = dimensiFinishingDracin(aspectRatio)
   const vertikal = aspectRatio !== '16:9'
@@ -260,12 +270,23 @@ export function buatAssSubtitleDracin(
     'Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding',
     `Style: Dialog,Arial,${ukuran},&H00FFFFFF,&H000000FF,&H00000000,&H64000000,-1,0,0,0,100,100,0,0,1,4,2,2,60,60,${marginBawah},1`,
     `Style: Narasi,Arial,${Math.round(ukuran * 0.85)},&H00B8E6FF,&H000000FF,&H00000000,&H64000000,-1,-1,0,0,100,100,0,0,1,4,2,2,60,60,${marginBawah},1`,
+    `Style: JudulThumbnail,Arial,${vertikal ? 92 : 76},&H00FFFFFF,&H000000FF,&H00000000,&H80000000,-1,0,0,0,100,100,1,0,1,6,3,5,70,70,0,1`,
+    `Style: EpisodeThumbnail,Arial,${vertikal ? 54 : 44},&H0000D4FF,&H000000FF,&H00000000,&H80000000,-1,0,0,0,100,100,4,0,1,5,2,5,70,70,${vertikal ? 340 : 220},1`,
     '',
     '[Events]',
     'Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text',
   ]
   const events: string[] = []
-  let offset = 0
+  const durasiThumbnail = thumbnail?.judul?.trim() ? (thumbnail.durasiDetik ?? DURASI_THUMBNAIL_DRACIN) : 0
+  if (durasiThumbnail > 0 && thumbnail) {
+    const judulAss = teksAssAman(thumbnail.judul, vertikal ? 18 : 30, 4)
+    if (judulAss) {
+      events.push(`Dialogue: 1,${waktuAss(0)},${waktuAss(durasiThumbnail)},JudulThumbnail,,0,0,0,,${judulAss}`)
+      const labelEpisode = thumbnail.episode && thumbnail.episode > 0 ? `EPISODE ${Math.floor(thumbnail.episode)}` : 'EPISODE 1'
+      events.push(`Dialogue: 1,${waktuAss(0)},${waktuAss(durasiThumbnail)},EpisodeThumbnail,,0,0,0,,${labelEpisode}`)
+    }
+  }
+  let offset = durasiThumbnail
   subtitlePerScene.forEach((cues, i) => {
     const durasiScene = Math.max(0.01, durasiPerScene[i] || 15)
     for (const cue of cues || []) {
@@ -300,14 +321,28 @@ const detik = (n: number) => Math.max(0.01, n).toFixed(3)
  * bergeser antar-scene; scene tanpa audio diisi anullsrc sepanjang scene.
  * Sesudah concat (hard cut): loudnorm dialog + kunci ulang total durasi.
  */
-export function filterFinishingDracin(scenes: SceneFinishingDracin[], aspectRatio: AspekDracin, subtitlePath?: string): string {
+export function filterFinishingDracin(scenes: SceneFinishingDracin[], aspectRatio: AspekDracin, subtitlePath?: string, thumbnail?: ThumbnailDracin): string {
   if (!scenes.length) throw new Error('Finishing dracin butuh minimal 1 scene')
   const { width, height } = dimensiFinishingDracin(aspectRatio)
   const bagian: string[] = []
+  const durasiThumbnail = thumbnail?.judul?.trim() ? (thumbnail.durasiDetik ?? DURASI_THUMBNAIL_DRACIN) : 0
+  if (durasiThumbnail > 0) {
+    // Kartu judul/thumbnail: frame scene pertama diblur + digelapkan,
+    // judul + label episode dibakar via ASS di atasnya.
+    bagian.push(`[0:v]split=2[vthumbSrc][vsrc0]`)
+    bagian.push(
+      `[vthumbSrc]trim=duration=${detik(durasiThumbnail)},setpts=PTS-STARTPTS,` +
+      `scale=trunc(iw*sar/2)*2:ih:flags=lanczos,setsar=1,` +
+      `scale=${width}:${height}:force_original_aspect_ratio=increase:flags=lanczos,` +
+      `crop=${width}:${height},boxblur=24:2,eq=brightness=-0.28:saturation=1.15,` +
+      `fps=24,format=yuv420p[vthumb]`,
+      `anullsrc=channel_layout=stereo:sample_rate=48000,atrim=0:${detik(durasiThumbnail)},asetpts=PTS-STARTPTS[athumb]`,
+    )
+  }
   scenes.forEach((scene, i) => {
     const d = detik(scene.durasiDetik)
     bagian.push(
-      `[${i}:v]trim=duration=${d},setpts=PTS-STARTPTS,` +
+      `${durasiThumbnail > 0 && i === 0 ? '[vsrc0]' : `[${i}:v]`}trim=duration=${d},setpts=PTS-STARTPTS,` +
       `scale=trunc(iw*sar/2)*2:ih:flags=lanczos,setsar=1,` +
       `scale=${width}:${height}:force_original_aspect_ratio=decrease:flags=lanczos,` +
       `pad=${width}:${height}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=24,` +
@@ -325,9 +360,9 @@ export function filterFinishingDracin(scenes: SceneFinishingDracin[], aspectRati
       )
     }
   })
-  const total = detik(scenes.reduce((s, x) => s + Math.max(0.01, x.durasiDetik), 0))
-  const pasangan = scenes.map((_, i) => `[v${i}][a${i}]`).join('')
-  bagian.push(`${pasangan}concat=n=${scenes.length}:v=1:a=1[vcat][acat]`)
+  const total = detik(durasiThumbnail + scenes.reduce((s, x) => s + Math.max(0.01, x.durasiDetik), 0))
+  const pasangan = (durasiThumbnail > 0 ? '[vthumb][athumb]' : '') + scenes.map((_, i) => `[v${i}][a${i}]`).join('')
+  bagian.push(`${pasangan}concat=n=${scenes.length + (durasiThumbnail > 0 ? 1 : 0)}:v=1:a=1[vcat][acat]`)
   if (subtitlePath) bagian.push(`[vcat]ass='${escapePathFilter(subtitlePath)}'[vout]`)
   bagian.push(
     `[acat]highpass=f=80,loudnorm=I=-14:TP=-1.5:LRA=11,` +
@@ -344,12 +379,13 @@ export function argsFinishingDracin(
   scenes: SceneFinishingDracin[],
   aspectRatio: AspekDracin,
   subtitlePath?: string,
+  thumbnail?: ThumbnailDracin,
 ): string[] {
   if (inputPaths.length !== scenes.length) throw new Error('Jumlah input dan scene finishing dracin tidak sama')
   const args: string[] = []
   for (const p of inputPaths) args.push('-protocol_whitelist', 'file,crypto,pipe', '-i', p)
   args.push(
-    '-filter_complex', filterFinishingDracin(scenes, aspectRatio, subtitlePath),
+    '-filter_complex', filterFinishingDracin(scenes, aspectRatio, subtitlePath, thumbnail),
     '-map', subtitlePath ? '[vout]' : '[vcat]', '-map', '[aout]',
     '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '19',
     '-maxrate', '3200k', '-bufsize', '6400k',
@@ -389,6 +425,8 @@ async function probeSceneDracin(file: string, opsi: OpsiProsesFfmpeg = {}): Prom
 export interface OpsiFinishingDracin extends OpsiProsesFfmpeg {
   /** Cue subtitle per scene (sejajar inputPaths); dibakar ke video. */
   subtitlePerScene?: CueSubtitleDracin[][]
+  /** Kartu thumbnail judul + episode di awal video gabungan. */
+  thumbnail?: ThumbnailDracin
 }
 
 export async function gabungVideoDracinDariFile(
@@ -402,12 +440,13 @@ export async function gabungVideoDracinDariFile(
   for (const p of inputPaths) scenes.push(await probeSceneDracin(p, opsi))
   let subtitlePath: string | undefined
   const adaCue = (opsi.subtitlePerScene || []).some((cues) => (cues || []).some((c) => String(c.text || '').trim()))
-  if (adaCue) {
+  const adaThumbnail = Boolean(opsi.thumbnail?.judul?.trim())
+  if (adaCue || adaThumbnail) {
     subtitlePath = path.join(path.dirname(outputPath), `subtitle-dracin-${Date.now()}.ass`)
-    await fsp.writeFile(subtitlePath, buatAssSubtitleDracin(opsi.subtitlePerScene!, scenes.map((x) => x.durasiDetik), aspectRatio), 'utf8')
+    await fsp.writeFile(subtitlePath, buatAssSubtitleDracin(opsi.subtitlePerScene || [], scenes.map((x) => x.durasiDetik), aspectRatio, opsi.thumbnail), 'utf8')
   }
   try {
-    await ffmpeg(argsFinishingDracin(inputPaths, outputPath, scenes, aspectRatio, subtitlePath),
+    await ffmpeg(argsFinishingDracin(inputPaths, outputPath, scenes, aspectRatio, subtitlePath, opsi.thumbnail),
       { timeoutMs: opsi.timeoutMs ?? 600_000, signal: opsi.signal, tenggatPadaMs: opsi.tenggatPadaMs })
   } finally {
     if (subtitlePath) await fsp.rm(subtitlePath, { force: true }).catch(() => {})

@@ -313,7 +313,12 @@ router.post('/batches', authenticateToken, requireProDracin, (req: AuthRequest, 
     const scenesRaw = Array.isArray(req.body?.scenes) ? req.body.scenes : []
     // Dua format sah: scene 6x15 detik (hemat) atau storyboard
     // 18 shot x 5 detik (kualitas, hard-cut hasil edit ffmpeg).
-    const formatStoryboard = req.body?.format === 'storyboard'
+    // Mode storyboard per shot sudah dihapus dari produk: batch BARU
+    // format storyboard ditolak; batch lama tetap bisa digabung worker.
+    if (req.body?.format === 'storyboard') {
+      return gagal(res, 400, 'Mode storyboard per shot sudah tidak tersedia. Gunakan format scene 6 × 15 detik.')
+    }
+    const formatStoryboard = false
     const jumlahWajib = formatStoryboard ? JUMLAH_SCENE * 3 : JUMLAH_SCENE
     const durasiWajib = formatStoryboard ? 5 : DURASI_SCENE
     if (scenesRaw.length !== jumlahWajib) {
