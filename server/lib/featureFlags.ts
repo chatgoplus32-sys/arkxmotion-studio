@@ -26,7 +26,10 @@ export const CREATEPULSE_ENABLED = false
 
 /**
  * Generate Movie Muse 2.0 — cermin GENERATE_MOVIE_MUSE2_ENABLED di
- * src/lib/featureFlags.ts. Dibuka 2027-01-02 atas persetujuan user. Saat false, seluruh
- * /api/generate-movie menjawab 503 sebelum auth/potong saldo.
+ * src/lib/featureFlags.ts. Dibuka 2027-01-02 untuk tes live, disembunyikan
+ * lagi 2027-01-02 atas keputusan user (fitur terasa berat). Saat false,
+ * seluruh /api/generate-movie menjawab 503 sebelum auth/potong saldo.
+ * Kode dan data movie tidak dihapus; hidupkan lagi set true di kedua flag
+ * lalu deploy.
  */
-export const GENERATE_MOVIE_MUSE2_ENABLED = true
+export const GENERATE_MOVIE_MUSE2_ENABLED = false
