@@ -13,7 +13,7 @@ import ProRoute from '@/components/auth/ProRoute'
 import { ToastContainer } from '@/components/ui/Toast'
 import { ErrorBoundary } from '@/components/ErrorBoundary'
 import { lazyWithRetry } from '@/lib/lazyWithRetry'
-import { AFFILIATE_AUTOMATION_ENABLED, ANIMATION_GENERATOR_ENABLED, CLONE_VOICE_ENABLED } from '@/lib/featureFlags'
+import { AFFILIATE_AUTOMATION_ENABLED, ANIMATION_GENERATOR_ENABLED, CLONE_VOICE_ENABLED, GENERATE_MOVIE_MUSE2_ENABLED } from '@/lib/featureFlags'
 import { initChunkErrorInterceptor } from '@/lib/chunkInterceptor'
 import { useProviderManager } from '@/stores/providerManager'
 import { useToastStore } from '@/stores/toastStore'
@@ -122,6 +122,7 @@ const HealthAnimPage = lazyWithRetry(() => import('@/pages/HealthAnimPage'))
 const AnimationGeneratorPage = lazyWithRetry(() => import('@/pages/AnimationGeneratorPage'))
 const ProductShowcasePage = lazyWithRetry(() => import('@/pages/ProductShowcasePage'))
 const DracinPage = lazyWithRetry(() => import('@/pages/DracinPage'))
+const GenerateMoviePage = lazyWithRetry(() => import('@/pages/GenerateMoviePage'))
 const AffiliateAutomationPage = lazyWithRetry(() => import('@/pages/AffiliateAutomation'))
 const ShortsStudioPage = lazyWithRetry(() => import('@/pages/ShortsStudio'))
 const FeaturePausedPage = lazyWithRetry(() => import('@/pages/FeaturePaused'))
@@ -460,6 +461,7 @@ export default function App() {
                         <Route path="/generate/image-to-video" element={<ImageToVideoPage />} />
                         <Route path="/generate/video-edit" element={<ProRoute><StudioRedirectPage /></ProRoute>} />
                          <Route path="/generate/dracin" element={<ProRoute><DracinPage /></ProRoute>} />
+                        <Route path="/generate/movie-muse2" element={GENERATE_MOVIE_MUSE2_ENABLED ? <ProRoute><GenerateMoviePage /></ProRoute> : <FeaturePausedPage title="Generate Movie Muse 2.0 belum dibuka" description="Tools series movie ini masih disiapkan. Project dan hasil generate kamu yang lain tetap tersimpan aman." />} />
                          <Route path="/generate/arkx-health" element={<ProRoute><HealthAnimPage /></ProRoute>} />
                          <Route path="/generate/product-showcase" element={<ProRoute><ProductShowcasePage /></ProRoute>} />
                          <Route path="/generate/animation-generator" element={ANIMATION_GENERATOR_ENABLED ? <ProRoute><AnimationGeneratorPage /></ProRoute> : <FeaturePausedPage title="Animation Generator sedang dinonaktifkan sementara" description="Fitur Animation Generator ditutup sementara. Hasil yang sudah pernah kamu buat tetap tersimpan, dan fitur Animasi lain tetap berjalan seperti biasa." />} />

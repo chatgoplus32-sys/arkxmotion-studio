@@ -24,3 +24,10 @@ export const AFFILIATE_AUTOMATION_ENABLED = false
  */
 export const CREATEPULSE_ENABLED = false
 
+/**
+ * Generate Movie Muse 2.0 — cermin GENERATE_MOVIE_MUSE2_ENABLED di
+ * src/lib/featureFlags.ts. Saat false, seluruh /api/generate-movie
+ * menjawab 503 sebelum auth/potong saldo. Set true di kedua flag untuk
+ * menghidupkan (setelah gerbang deploy + tes live disetujui user).
+ */
+export const GENERATE_MOVIE_MUSE2_ENABLED = false
