@@ -310,3 +310,41 @@ export function refundChargeTicketForJob(provider: ServerKeyProvider, jobId: str
   if (!row || row.max_jobs !== 1) return { refunded: 0, amount: 0, status: 'not_found' }
   return autoRefundUsage(spec.usageTable, spec.balanceTable, row.usage_id)
 }
+
+/**
+ * Refund job gagal final berdasarkan catatan pemilik server
+ * (`provider_job_owner.usage_id`, ditulis relay saat submit diterima) —
+ * dipakai watcher generik Seavi/Kie yang memfinalisasi job walau tab
+ * member sudah ditutup. Lebih tepat daripada tiket `last_job_id` (job
+ * ini persis job yang gagal), tetapi guard multi-job tetap berlaku:
+ * usage yang membayar >1 job tidak direfund penuh otomatis karena job
+ * lain dari usage yang sama bisa saja sukses (aturan sweeper yang sama).
+ *
+ * `usageId: null` = job tanpa potongan (admin) — pemanggil tidak boleh
+ * mengklaim refund maupun memperingatkan soal saldo.
+ */
+export function refundProviderJobOwnerUsage(
+  provider: ServerKeyProvider, jobId: string,
+): { usageId: number | null; hasil: AutoRefundHasil | null } {
+  const spec = PROVIDER_SPECS[provider]
+  let owner: { usage_id: number | null } | undefined
+  try {
+    owner = db.prepare(
+      'SELECT usage_id FROM provider_job_owner WHERE provider = ? AND job_id = ?',
+    ).get(provider, jobId) as { usage_id: number | null } | undefined
+  } catch { /* tabel owner belum ada: jatuh ke tiket di bawah */ }
+  const usageId = owner?.usage_id != null ? Number(owner.usage_id) : null
+  if (usageId == null) {
+    // Job lama sebelum owner mencatat usage_id: tiket last_job_id masih
+    // bisa membuktikan pasangan usage↔job (guard 1-job di dalamnya).
+    const viaTiket = refundChargeTicketForJob(provider, jobId)
+    return { usageId: null, hasil: viaTiket.status === 'not_found' ? null : viaTiket }
+  }
+  const tiket = db.prepare(
+    'SELECT max_jobs FROM provider_charge_ticket WHERE provider = ? AND usage_id = ?',
+  ).get(provider, usageId) as { max_jobs: number } | undefined
+  if (tiket && tiket.max_jobs !== 1) {
+    return { usageId, hasil: { refunded: 0, amount: 0, status: 'not_found' } }
+  }
+  return { usageId, hasil: autoRefundUsage(spec.usageTable, spec.balanceTable, usageId) }
+}

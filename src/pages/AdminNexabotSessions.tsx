@@ -28,6 +28,10 @@ interface SessionRow {
   lastErrorAt: number | null
   lastErrorCode: string | null
   credentialFingerprint: string
+  creditBalance?: number | null
+  creditCheckedAt?: number | null
+  packageExpiresAt?: number | null
+  unlimitedActive?: boolean | null
   availableSlots?: number
   activeJobs?: number
   completedJobs?: number
@@ -98,7 +102,7 @@ export default function AdminNexabotSessions() {
     <PageContent>
       <PageHeader
         title="Nexabot Sessions"
-        desc="Empat akun Nexabot untuk antrean generate global. Kredensial tidak pernah ditampilkan di sini."
+        desc="Akun pool Nexabot untuk antrean generate global — yang paling dekat kedaluwarsa dipakai dulu. Kredensial tidak pernah ditampilkan di sini."
         actions={
           <Button variant="outline" onClick={() => void muat()} disabled={loading}>
             <RefreshCw className={cn('h-4 w-4', loading && 'animate-spin')} /> Muat ulang
@@ -133,6 +137,15 @@ export default function AdminNexabotSessions() {
                 <dt className="text-muted-foreground">Slot tersedia</dt><dd className="font-semibold">{session?.availableSlots ?? '—'} / {session?.verifiedConcurrencyLimit ?? 1}</dd>
                 <dt className="text-muted-foreground">Job aktif</dt><dd className="font-semibold">{session?.activeJobs ?? 0}</dd>
                 <dt className="text-muted-foreground">Selesai / gagal</dt><dd className="font-semibold">{session?.completedJobs ?? 0} / <span className="text-red-300">{session?.failedJobs ?? 0}</span></dd>
+                <dt className="text-muted-foreground">Kredit (probe)</dt>
+                <dd className={cn('font-semibold', session?.creditBalance != null && session.creditBalance <= 5 && !session?.unlimitedActive && 'text-amber-300')}>
+                  {session?.creditBalance == null ? 'belum terbaca' : session.creditBalance}
+                  {session?.unlimitedActive ? ' · Unlimited aktif' : ''}
+                </dd>
+                <dt className="text-muted-foreground">Paket sampai</dt>
+                <dd className={cn(session?.packageExpiresAt != null && session.packageExpiresAt - Date.now() < 48 * 60 * 60 * 1000 && 'font-semibold text-amber-300')}>
+                  {session?.packageExpiresAt == null ? 'belum terbaca' : waktu(session.packageExpiresAt)}
+                </dd>
                 <dt className="text-muted-foreground">Sukses terakhir</dt><dd className="flex items-center gap-1"><Clock className="h-3 w-3" /> {waktu(session?.lastSuccessAt ?? null)}</dd>
                 <dt className="text-muted-foreground">Error terakhir</dt><dd className="text-amber-300">{session?.lastErrorCode ? `${session.lastErrorCode}${session.lastSuccessAt && session.lastErrorAt && session.lastSuccessAt > session.lastErrorAt ? ' (sudah pulih)' : ''}` : '—'}</dd>
                 <dt className="text-muted-foreground">Sidik jari akun</dt><dd className="font-mono text-[11px]">{session?.credentialFingerprint || '—'}</dd>

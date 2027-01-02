@@ -25,6 +25,7 @@
  *    ringan, kritis uang/lisensi, dan harus hidup selama API hidup.
  */
 import { startQueueWorker } from './queueWorker.js'
+import { startProviderJobWatcher } from './providerJobWatcher.js'
 import { startNexabotOrchestrator } from './nexabotOrchestratorWorker.js'
 import { pulihkanShortsJobs, kickQueuedShortsJobs } from './shortsWorker.js'
 import { startAffiliateBulkWorker } from './affiliateBulkWorker.js'
@@ -103,6 +104,10 @@ export function startBackgroundWorkers(): void {
   // dipoll worker (kuncinya hanya ada di browser) — statusnya dilanjutkan
   // alur resume klien.
   startQueueWorker()
+  // Watcher generik Seavi/Kie: semai job berkunci server dari
+  // provider_job_owner ke antrean di atas, supaya tab yang ditutup tetap
+  // difinalisasi/dinotifikasi/direfund server (providerJobWatcher.ts).
+  startProviderJobWatcher()
   // Orchestrator empat session Nexabot. Default mati
   // (NEXABOT_ORCHESTRATOR_ENABLED); job yang sudah berjalan tetap
   // dituntaskan saat flag dimatikan.

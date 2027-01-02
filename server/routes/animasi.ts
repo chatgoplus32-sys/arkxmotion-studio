@@ -12,8 +12,8 @@ import { Router, Response, NextFunction } from 'express'
 import db from '../db.js'
 import { authenticateToken, AuthRequest } from '../middleware/auth.js'
 import { getLicenseState } from '../lib/license.js'
-import { antrekanFinishingUlangScene, antrekanMergeBatch, antrekanUlangSceneBatch, batchAktifUntukMode, kickAnimasiBatch, type AnimasiInput } from '../lib/animasiWorker.js'
-import { buatVoiceoverNexabot, NEXABOT_TTS_VOICE_SET } from '../lib/nexabotNaturalTts.js'
+import { antrekanFinishingUlangScene, antrekanMergeBatch, antrekanUlangSceneBatch, batchAktifUntukMode, kickAnimasiBatch, preflightMusikAnimasi, type AnimasiInput } from '../lib/animasiWorker.js'
+import { buatCachePreviewVoice, buatVoiceoverNexabot, NEXABOT_TTS_VOICE_SET } from '../lib/nexabotNaturalTts.js'
 import { SHORTS_SUB_COLORS } from '../lib/shortsWorker.js'
 import { cekSaldoUntukGenerate } from './nexabotWallet.js'
 
@@ -131,7 +131,7 @@ function batchMilik(id: number, userId: number): any | null {
   ).get(id, userId) as any) || null
 }
 
-router.post('/batches', authenticateToken, requireProAnimasi, (req: AuthRequest, res: Response) => {
+router.post('/batches', authenticateToken, requireProAnimasi, async (req: AuthRequest, res: Response) => {
   try {
     const userId = req.user!.id
     // Satu batch Animasi aktif per user; episode Drama Cina yang berjalan
@@ -209,6 +209,22 @@ router.post('/batches', authenticateToken, requireProAnimasi, (req: AuthRequest,
       musicDiGabungan: true,
     }
 
+    // Preflight musik SEBELUM batch dibuat/dibayar: URL musik yang
+    // dikirim tetapi tidak valid https dulu diam-diam dibuang (user
+    // mengira ada musik), dan file rusak/kedaluwarsa baru ketahuan
+    // saat merge sesudah semua scene dibayar. Sekarang ditolak jelas
+    // di sini — belum ada batch, belum ada potongan saldo.
+    if (req.body?.musicUrl && !input.musicUrl) {
+      return gagal(res, 400, 'URL musik latar tidak valid (harus https) — periksa file musiknya, batch belum dibuat dan saldo belum dipotong.')
+    }
+    if (input.musicUrl) {
+      try {
+        await preflightMusikAnimasi(input.musicUrl)
+      } catch (e: any) {
+        return gagal(res, 422, e?.message || 'Musik latar tidak lolos pemeriksaan — ganti file musiknya, batch belum dibuat dan saldo belum dipotong.')
+      }
+    }
+
     // Cek saldo total di muka (N scene x Rp150; admin/Unlimited/Booster
     // gratis sesuai logika potong per scene worker) — batch tidak dibuat
     // lalu mati di tengah karena saldo hanya cukup sebagian scene.
@@ -220,6 +236,11 @@ router.post('/batches', authenticateToken, requireProAnimasi, (req: AuthRequest,
     if (!cekSaldo.ok) {
       return gagal(res, 402, cekSaldo.error, { balance: cekSaldo.balance, required: cekSaldo.required })
     }
+
+    // Preflight musik di atas async: cek batch aktif diulang tepat
+    // sebelum INSERT supaya dua POST bersamaan tidak sama-sama lolos
+    // gerbang satu-batch-aktif (dobel bayar).
+    if (batchAktifUntukMode(userId, 'animasi')) return gagal(res, 429, 'Masih ada batch ARKX Animasi yang sedang diproses — tunggu selesai atau hentikan dulu.')
 
     const buat = db.transaction(() => {
       const info = db.prepare('INSERT INTO animasi_batch (user_id, input_json) VALUES (?, ?)').run(userId, JSON.stringify(input))
@@ -301,20 +322,51 @@ router.post('/batches/:id/finishing-ulang', authenticateToken, requireProAnimasi
   }
 })
 
-router.post('/batches/:id/merge', authenticateToken, requireProAnimasi, (req: AuthRequest, res: Response) => {
+router.post('/batches/:id/merge', authenticateToken, requireProAnimasi, async (req: AuthRequest, res: Response) => {
   try {
     const id = Number(req.params.id)
-    if (!batchMilik(id, req.user!.id)) return gagal(res, 404, 'Batch tidak ditemukan')
+    const row = batchMilik(id, req.user!.id)
+    if (!row) return gagal(res, 404, 'Batch tidak ditemukan')
     if (adaBatchAktifLain(req.user!.id, id)) return gagal(res, 429, PESAN_BATCH_AKTIF_LAIN)
+    // Anti jalan buntu musik: merge gagal karena musik tidak memaksa
+    // bayar ulang scene — gabung tanpa musik, atau ganti musik
+    // (di-preflight dulu) lalu gabung. Scene selesai tidak disentuh.
+    const tanpaMusik = req.body?.tanpaMusik === true
+    const musicUrlBaruMentah = typeof req.body?.musicUrl === 'string' ? req.body.musicUrl.trim() : ''
+    let musicUrlBaru = ''
+    if (!tanpaMusik && musicUrlBaruMentah) {
+      musicUrlBaru = urlHttps(musicUrlBaruMentah)
+      if (!musicUrlBaru) {
+        return gagal(res, 400, 'URL musik pengganti tidak valid (harus https) — scene selesai tidak perlu dibayar ulang, periksa file musiknya atau gabungkan tanpa musik.')
+      }
+      try {
+        await preflightMusikAnimasi(musicUrlBaru)
+      } catch (e: any) {
+        return gagal(res, 422, e?.message || 'Musik pengganti tidak lolos pemeriksaan — gabungkan tanpa musik atau pilih file lain, scene tidak perlu dibayar ulang.')
+      }
+    } else if (!tanpaMusik) {
+      // Gabung ulang musik yang sama: preflight dulu supaya kegagalan
+      // musik langsung jelas + opsi keluarnya, bukan antre merge yang
+      // gagal lagi di background tanpa jalan keluar.
+      let inputLama: any = null
+      try { inputLama = JSON.parse(row.input_json || '{}') } catch { inputLama = null }
+      const musikLama = typeof inputLama?.musicUrl === 'string' ? inputLama.musicUrl : ''
+      if (musikLama && inputLama?.musicDiGabungan === true) {
+        try {
+          await preflightMusikAnimasi(musikLama)
+        } catch (e: any) {
+          return gagal(res, 422, `Musik latar batch ini tidak bisa dipakai lagi (${String(e?.message || e).slice(0, 200)}) Scene tetap selesai dan tidak perlu dibayar ulang — gabungkan tanpa musik, atau ganti musiknya lalu gabungkan lagi.`, { code: 'musik_gagal' })
+        }
+      }
+    }
     // Background sama seperti Drama Cina: 202 + polling, tanpa timeout.
-    const antre = antrekanMergeBatch(id)
+    const antre = antrekanMergeBatch(id, { tanpaMusik, musicUrlBaru: musicUrlBaru || undefined })
     if (antre.ok === false) return gagal(res, antre.status, antre.error)
     res.status(202).json({ batch: publik(batchMilik(id, req.user!.id)), merge_status: antre.merge_status })
   } catch (e: any) {
     gagal(res, 400, e?.message || 'Gagal menggabung scene')
   }
 })
-
 
 // Preview suara narator Narasi Bebas: Natural TTS NexaBot yang sama dengan
 // voice-over batch (bukan Gemini). Teks contoh TETAP di server dan rate
@@ -324,32 +376,43 @@ router.post('/batches/:id/merge', authenticateToken, requireProAnimasi, (req: Au
 const PREVIEW_RATE_WINDOW_MS = 10 * 60 * 1000
 const PREVIEW_RATE_LIMIT = 6
 const previewRateBuckets = new Map<number, { start: number; count: number }>()
+// Cache preview per voice (teks contoh tetap): preview berulang voice
+// yang sama tidak submit TTS baru dan tidak membakar lane NexaBot;
+// rate limit hanya untuk cache miss. Admin = member Pro.
+const cachePreviewVoice = buatCachePreviewVoice()
 router.post('/voice-preview', authenticateToken, requireProAnimasi, async (req: AuthRequest, res: Response) => {
   const voice = teks(req.body?.voice, 60)
   if (!NEXABOT_TTS_VOICE_SET.has(voice)) {
     return gagal(res, 400, 'Pilih voice narator Natural TTS NexaBot yang valid dulu')
   }
   const userId = req.user!.id
-  const now = Date.now()
-  const bucket = previewRateBuckets.get(userId)
-  if (!bucket || now - bucket.start >= PREVIEW_RATE_WINDOW_MS) {
-    previewRateBuckets.set(userId, { start: now, count: 1 })
-  } else if (bucket.count >= PREVIEW_RATE_LIMIT) {
-    return gagal(res, 429, 'Preview suara terlalu sering — tunggu sebentar lalu coba lagi.')
-  } else {
-    bucket.count += 1
-  }
   try {
-    const wav = await buatVoiceoverNexabot(
-      `Halo, ini contoh suara ${voice} dari Natural TTS NexaBot. Suara ini akan dipakai tetap untuk semua scene narasi kamu.`,
-      voice,
-    )
+    const { wav, dariCache } = await cachePreviewVoice.ambil(voice, async () => {
+      // Hanya cache miss yang kena rate limit + submit TTS baru.
+      const now = Date.now()
+      const bucket = previewRateBuckets.get(userId)
+      if (!bucket || now - bucket.start >= PREVIEW_RATE_WINDOW_MS) {
+        previewRateBuckets.set(userId, { start: now, count: 1 })
+      } else if (bucket.count >= PREVIEW_RATE_LIMIT) {
+        const e = new Error('Preview suara terlalu sering — tunggu sebentar lalu coba lagi.') as Error & { status?: number }
+        e.status = 429
+        throw e
+      } else {
+        bucket.count += 1
+      }
+      return buatVoiceoverNexabot(
+        `Halo, ini contoh suara ${voice} dari Natural TTS NexaBot. Suara ini akan dipakai tetap untuk semua scene narasi kamu.`,
+        voice,
+      )
+    })
     res.setHeader('Content-Type', 'audio/wav')
     res.setHeader('Content-Length', String(wav.byteLength))
     res.setHeader('Cache-Control', 'no-store, private')
     res.setHeader('X-Content-Type-Options', 'nosniff')
+    res.setHeader('X-Preview-Cache', dariCache ? 'hit' : 'miss')
     res.send(wav)
   } catch (e: any) {
+    if (e?.status === 429) return gagal(res, 429, e.message)
     gagal(res, 502, e?.message || 'Preview suara NexaBot Natural TTS gagal dibuat.')
   }
 })

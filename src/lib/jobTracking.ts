@@ -167,6 +167,11 @@ export async function resumePendingGenerationJobs(): Promise<void> {
     // potongan yang justru sedang dipakai antrean server (kasus nyata
     // 23 Des 2026: extend gagal "Tiket pembayaran sudah tidak berlaku").
     if (Number(job.server_poll) === 1) continue
+    // Job Seavi/Kie disemai watcher server dari provider_job_owner dan
+    // difinalisasi server (hasil + notifikasi + refund). Browser tidak
+    // punya jalur resume untuknya — mengklaimnya di sini hanya membuat
+    // barisnya nyangkut 'processing' tanpa ada yang memoll.
+    if (job.provider === 'seavi' || job.provider === 'kie') continue
     const key = keyOf(job.provider, job.job_id)
     if (aktif.has(key)) continue
     aktif.add(key)

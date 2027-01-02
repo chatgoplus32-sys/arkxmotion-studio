@@ -44,6 +44,8 @@ test('tabel dan indeks orchestrator tersedia setelah db diimpor', async () => {
     'health_status', 'verified_concurrency_limit', 'expiration_status', 'enabled', 'paused',
     'last_authenticated_at', 'last_success_at', 'last_error_at', 'last_error_code',
     'created_at', 'updated_at',
+    // Hasil probe kredit/paket terakhir (routing expiry-first).
+    'credit_balance', 'credit_checked_at', 'package_expires_at', 'unlimited_active',
   ])
   for (const col of ['lock_token', 'job_id', 'lease_until', 'heartbeat_at']) {
     assert.ok(cols('nexabot_session_lock').includes(col), `kolom ${col} harus ada`)

@@ -16,7 +16,14 @@ import { authenticateToken, AuthRequest } from '../middleware/auth.js'
 const router = Router()
 router.use(authenticateToken)
 
-const PROVIDERS = new Set(['nexabot', 'posbot', 'dirghi', 'universeai'])
+// seavi/kie: barisnya disemai watcher server dari provider_job_owner
+// (providerJobWatcher.ts), bukan dicatat klien — provider-nya tetap harus
+// dikenal di sini supaya Antrean bisa menghapus/menandai barisnya. Klien
+// TIDAK boleh track/claim provider ini: memegang jobId saja bukan bukti
+// kepemilikan, dan baris generation_job hasil klaim akan menerima
+// result_url + notifikasi job orang lain dari watcher.
+const PROVIDERS = new Set(['nexabot', 'posbot', 'dirghi', 'universeai', 'seavi', 'kie'])
+const PROVIDER_WATCHER_SERVER = new Set(['seavi', 'kie'])
 /** Job lebih tua dari ini dianggap basi dan tidak ditawarkan untuk resume. */
 export const RESUME_MAX_AGE_MS = 24 * 60 * 60 * 1000
 /**
@@ -75,7 +82,7 @@ router.post('/', (req: AuthRequest, res: Response) => {
   if (!userId) return
   const provider = String(req.body?.provider || '')
   const jobId = String(req.body?.jobId || '').trim()
-  if (!PROVIDERS.has(provider) || !jobId) {
+  if (!PROVIDERS.has(provider) || !jobId || PROVIDER_WATCHER_SERVER.has(provider)) {
     return res.status(400).json({ error: 'provider/jobId tidak valid' })
   }
   const now = Date.now()
@@ -186,7 +193,11 @@ router.post('/claim/:provider/:jobId', (req: AuthRequest, res: Response) => {
   if (!userId) return
   const provider = String(req.params.provider || '')
   const jobId = String(req.params.jobId || '')
-  if (!PROVIDERS.has(provider) || !jobId) return res.status(400).json({ error: 'provider/jobId tidak valid' })
+  // Job watcher server tidak diklaim tab: klaim mengubahnya jadi
+  // 'processing' dan menunda poll watcher sampai TTL klaim habis.
+  if (!PROVIDERS.has(provider) || !jobId || PROVIDER_WATCHER_SERVER.has(provider)) {
+    return res.status(400).json({ error: 'provider/jobId tidak valid' })
+  }
   try {
     const now = Date.now()
     const hasil = db

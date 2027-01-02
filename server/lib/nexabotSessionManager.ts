@@ -45,6 +45,13 @@ export interface SessionView {
   lastErrorAt: number | null
   lastErrorCode: string | null
   credentialFingerprint: string
+  /** Saldo kredit biasa dari probe terakhir; null = belum terbaca. */
+  creditBalance: number | null
+  creditCheckedAt: number | null
+  /** Masa berlaku paket (epoch ms) dari probe terakhir; null = tak terbaca. */
+  packageExpiresAt: number | null
+  /** Paket Unlimited terbaca aktif pada probe terakhir; null = tak ada sinyal. */
+  unlimitedActive: boolean | null
 }
 
 interface Credentials { secret: string; apiKey: string }
@@ -141,6 +148,10 @@ export function listSessions(): SessionView[] {
       lastErrorAt: row.last_error_at ?? null,
       lastErrorCode: row.last_error_code ?? null,
       credentialFingerprint: credentialFingerprint(credentials.secret || credentials.apiKey),
+      creditBalance: row.credit_balance == null ? null : Number(row.credit_balance),
+      creditCheckedAt: row.credit_checked_at ?? null,
+      packageExpiresAt: row.package_expires_at ?? null,
+      unlimitedActive: row.unlimited_active == null ? null : !!row.unlimited_active,
     }
   })
 }
@@ -167,9 +178,50 @@ export function setHealth(id: string, status: string, code?: string): void {
  */
 export function markSessionSuccess(id: string): void {
   const now = Date.now()
+  // Sukses satu job tidak menghidupkan lagi akun yang probe terakhirnya
+  // kredit habis tanpa Unlimited aktif: job itu bisa saja disubmit
+  // sebelum kreditnya menyentuh nol. Health akun seperti itu hanya
+  // pulih lewat probe berikutnya yang membaca kredit kembali ada.
   db.prepare(
-    'UPDATE nexabot_session SET last_success_at = ?, health_status = ?, updated_at = ? WHERE id = ?',
-  ).run(now, 'VALID', now, id)
+    `UPDATE nexabot_session
+     SET last_success_at = ?,
+         health_status = CASE
+           WHEN credit_balance IS NOT NULL AND credit_balance <= 0
+                AND (COALESCE(unlimited_active, 0) = 0
+                     OR (package_expires_at IS NOT NULL AND package_expires_at <= ?))
+           THEN health_status ELSE 'VALID' END,
+         updated_at = ?
+     WHERE id = ?`,
+  ).run(now, now, now, id)
+}
+
+/**
+ * Simpan hasil probe kredit/paket terakhir. Field yang tidak terbaca
+ * (null) tidak menimpa nilai lama: probe yang body-nya tidak memuat
+ * masa berlaku tidak boleh menghapus expiry yang sudah diketahui,
+ * karena routing mengurutkan akun dari yang paling dekat kedaluwarsa.
+ */
+export function recordProbeKredit(
+  id: string,
+  hasil: { creditBalance: number | null; packageExpiresAt: number | null; unlimitedActive: boolean | null },
+  now = Date.now(),
+): void {
+  db.prepare(
+    `UPDATE nexabot_session
+     SET credit_balance = COALESCE(?, credit_balance),
+         credit_checked_at = CASE WHEN ? IS NOT NULL THEN ? ELSE credit_checked_at END,
+         package_expires_at = COALESCE(?, package_expires_at),
+         unlimited_active = COALESCE(?, unlimited_active),
+         updated_at = ?
+     WHERE id = ?`,
+  ).run(
+    hasil.creditBalance,
+    hasil.creditBalance, now,
+    hasil.packageExpiresAt,
+    hasil.unlimitedActive == null ? null : hasil.unlimitedActive ? 1 : 0,
+    now,
+    id,
+  )
 }
 
 export function setAvailability(id: string, enabled: boolean, paused: boolean): void {

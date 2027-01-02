@@ -115,13 +115,19 @@ async function runScenario(members: number, opts: { unhealthy?: string; midRunUn
     }
     await worker.dispatchTick()
     assertConcurrencyNeverExceeded(`putaran ${rounds} setelah dispatch`)
-    // Semua cookies pool selalu terisi selama antrean berisi: sesudah
-    // dispatch, job aktif = min(jumlah lane, job yang belum terminal).
+    // Semua cookies pool selalu terisi selama masih ada job yang bisa
+    // di-dispatch: sesudah dispatch, job aktif = min(jumlah lane, job
+    // antre + job upstream berjalan). Job yang upstream-nya sudah
+    // selesai tapi masih difinalisasi di antrean terpisah tidak
+    // dihitung: lane-nya memang sudah bebas dan tidak ada job antre
+    // yang bisa mengisinya di ekor antrean.
     const aktif = (db.prepare(
       "SELECT COUNT(DISTINCT session_id) AS n FROM nexabot_global_job WHERE queue_status = 'PROCESSING' AND upstream_done_at IS NULL",
     ).get() as { n: number }).n
     const sisa = (db.prepare(
-      "SELECT COUNT(*) AS n FROM nexabot_global_job WHERE queue_status IN ('QUEUED','ASSIGNED','SUBMITTING','PROCESSING')",
+      `SELECT COUNT(*) AS n FROM nexabot_global_job
+       WHERE queue_status IN ('QUEUED','ASSIGNED','SUBMITTING')
+          OR (queue_status = 'PROCESSING' AND upstream_done_at IS NULL)`,
     ).get() as { n: number }).n
     const totalLane = (db.prepare('SELECT COUNT(*) AS n FROM nexabot_session').get() as { n: number }).n
     const laneSehat = opts.unhealthy || (opts.midRunUnhealthy && killed) ? totalLane - 1 : totalLane

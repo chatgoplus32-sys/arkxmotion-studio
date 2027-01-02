@@ -70,6 +70,9 @@ const PROVIDER_LABEL: Record<string, string> = {
   nexabot: 'ARKX Nxbot',
   posbot: 'ARKX PSbot',
   dirghi: 'ARKX Drghi',
+  universeai: 'ARKX Studio',
+  seavi: 'ARKX SV labs',
+  kie: 'Kie AI',
 }
 
 const FILTERS: { key: JobStatus | 'semua'; label: string }[] = [

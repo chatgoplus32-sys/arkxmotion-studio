@@ -7,7 +7,7 @@
 // Sweeper ini menutup celah itu dari sisi server, memakai jejak yang SUDAH ada:
 // `provider_charge_ticket` mencatat `last_job_id` untuk tiap usage (`noteChargeTicketJob`),
 // jadi tiket yang sudah dipakai untuk membuat job tapi usagenya masih `used`
-// setelah 24 jam bisa diperiksa status upstream-nya.
+// setelah 40 menit bisa diperiksa status upstream-nya.
 //
 // Aturan refund — sengaja konservatif, jangan pernah refund buta:
 //   - Hanya tiket 1-job (`max_jobs = 1`). Usage multi-job hanya menyimpan
@@ -18,8 +18,14 @@
 //     coba lagi di sweep berikutnya.
 //   - Refund lewat `autoRefundUsage` (idempoten, berbasis status) — aman
 //     dipanggil ulang dan tidak pernah menggandakan saldo.
-//   - Umur 24 jam jauh melewati timeout poll klien (1 jam) + TTL tiket (2 jam),
-//     jadi job yang masih hidup tidak mungkin tersapu.
+//   - Umur kandidat 40 menit (rentang 35–45): melewati timeout poll klien
+//     Seavi (±12,5 menit) dan durasi generate normal, tetapi refund tetap
+//     hanya atas bukti upstream FAILED/404 — job yang masih jalan atau
+//     sudah completed dilewati, jadi tab yang masih terbuka tidak
+//     terganggu dan tidak ada refund untuk hasil yang didapat member.
+//     Sweep berjalan tiap 45 menit (rentang 30–60) + sekali saat boot,
+//     menggantikan jadwal lama 2 jam/6 jam yang membuat member menunggu
+//     berjam-jam untuk kepastian saldo.
 //
 // TIDAK diubah di sini: logika pool, tiket, klasifikasi consuming, timeout poll.
 
@@ -34,10 +40,25 @@ import { kieTaskState } from './kieStatus.js'
 import { MuseApiError, museRequest } from './museAi.js'
 import { biayaAkhirTaskMuller, settleMullerUsage } from './mullerSettle.js'
 
-/** Umur minimum tiket sebelum diperiksa (2 jam = TTL tiket; generate normal sudah selesai). */
+/**
+ * Umur minimum tiket sebelum diperiksa: 40 menit (env hanya diterima di
+ * rentang 35–45 menit supaya konfigurasi lama tidak mengembalikan
+ * penantian berjam-jam). Aman dipercepat karena refund tetap mensyaratkan
+ * bukti upstream FAILED/404 — bukan sekadar umur.
+ */
 export const STUCK_CHARGE_MAX_AGE_MS = (() => {
   const n = Number(process.env.STUCK_CHARGE_MAX_AGE_MS)
-  return Number.isFinite(n) && n >= 60 * 60 * 1000 ? Math.floor(n) : 2 * 60 * 60 * 1000
+  return Number.isFinite(n) && n >= 35 * 60 * 1000 && n <= 45 * 60 * 1000
+    ? Math.floor(n)
+    : 40 * 60 * 1000
+})()
+
+/** Interval sweep: 45 menit (env hanya diterima di rentang 30–60 menit). */
+export const STUCK_CHARGE_SWEEP_INTERVAL_MS = (() => {
+  const n = Number(process.env.STUCK_CHARGE_SWEEP_INTERVAL_MS)
+  return Number.isFinite(n) && n >= 30 * 60 * 1000 && n <= 60 * 60 * 1000
+    ? Math.floor(n)
+    : 45 * 60 * 1000
 })()
 
 /**
@@ -104,7 +125,7 @@ type SweepDeps = {
 
 /**
  * Tiket yang sudah dipakai membuat job (`used_jobs > 0`, `last_job_id` terisi),
- * usagenya masih `used`, dan tidak disentuh lebih dari 24 jam.
+ * usagenya masih `used`, dan tidak disentuh lebih dari 40 menit.
  */
 export function findStuckChargeCandidates(now = Date.now()): StuckChargeCandidate[] {
   const batas = now - STUCK_CHARGE_MAX_AGE_MS
@@ -445,7 +466,7 @@ export async function sweepStuckCharges(deps: SweepDeps = {}): Promise<SweepSumm
   return summary
 }
 
-/** Jadwalkan sweeper: sekali saat boot + tiap 6 jam (seiring retention). */
+/** Jadwalkan sweeper: sekali saat boot + tiap 45 menit. */
 export function startStuckChargeSweeper(): void {
   const jalan = () => {
     sweepStuckCharges().catch((err) => {
@@ -453,5 +474,8 @@ export function startStuckChargeSweeper(): void {
     })
   }
   jalan()
-  setInterval(jalan, 6 * 60 * 60 * 1000).unref()
+  setInterval(jalan, STUCK_CHARGE_SWEEP_INTERVAL_MS).unref()
+  console.log(
+    `[stuck-charge] sweeper aktif — kandidat umur ≥${Math.round(STUCK_CHARGE_MAX_AGE_MS / 60000)} menit, sweep tiap ${Math.round(STUCK_CHARGE_SWEEP_INTERVAL_MS / 60000)} menit`,
+  )
 }

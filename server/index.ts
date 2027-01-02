@@ -170,11 +170,16 @@ const allowedOrigins = [
 // ke upstream, jadi tanpa batas siapa pun bisa membebani IP/bandwidth VPS.
 // Kunci IP memakai resolveArkxClientIp (entri XFF terakhir dari nginx lokal,
 // bukan entri pertama yang bisa dipalsukan). GET polling longgar, POST ketat.
-// Dikecualikan: webhook PayGateMe (HMAC, pembayaran; path legacy velianpay) dan aset watermark-engine.
+// Dikecualikan: webhook pembayaran bertanda tangan HMAC (PayGateMe path
+// legacy velianpay + QRISGate) dan aset watermark-engine. Webhook QRISGate
+// sebelumnya ikut kena batas tulis publik 120/menit per IP: retry gateway
+// dari IP yang sama bisa dijawab 429 dan pembayaran lunas tidak pernah
+// sampai — gerbang webhook adalah HMAC + throttle pencatatan di route-nya,
+// bukan rate-limit relay publik.
 // Saklar darurat: PUBLIC_RATE_LIMIT=off.
 app.use('/api/public', (req, res, next) => {
   if (process.env.PUBLIC_RATE_LIMIT === 'off') return next()
-  if (req.path.startsWith('/velianpay/webhook') || req.path.startsWith('/watermark-engine')) return next()
+  if (req.path.startsWith('/velianpay/webhook') || req.path.startsWith('/qrisgate/webhook') || req.path.startsWith('/watermark-engine')) return next()
   const ip = resolveArkxClientIp(req.socket.remoteAddress, req.headers['x-forwarded-for'])
   const isRead = req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS'
   const { ok, retryAfterSeconds } = checkArkxRateLimit(

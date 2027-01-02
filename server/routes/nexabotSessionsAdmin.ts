@@ -122,6 +122,10 @@ router.get('/health-summary', (_req, res: Response) => {
     // sehingga ringkasan kesehatan menyembunyikan status aslinya.
     health: session.healthStatus,
     healthStatus: session.healthStatus,
+    creditBalance: session.creditBalance,
+    creditCheckedAt: session.creditCheckedAt,
+    packageExpiresAt: session.packageExpiresAt,
+    unlimitedActive: session.unlimitedActive,
     lastErrorCode: session.lastErrorCode,
     lastErrorAt: session.lastErrorAt,
     lastSuccessAt: session.lastSuccessAt,
@@ -191,7 +195,7 @@ router.post('/:id/:action', async (req: AuthRequest, res: Response) => {
 
     switch (action) {
       case 'test': {
-        const result = await probeSession(id)
+        const result = await probeSession(id, { segar: true })
         return res.json({ ok: true, result })
       }
       case 'reauthenticate': {

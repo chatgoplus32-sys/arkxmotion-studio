@@ -451,6 +451,7 @@ export async function velianpayStatus(reference: string): Promise<any | null> {
 export function nominalLunasValid(
   m: { ref_table: string; ref_id: number; payable_amount: number; base_amount?: number },
   d: any,
+  source: 'velianpay' | 'qrisgate' = 'velianpay',
 ): number | null {
   const payable = Number(m.payable_amount) || 0
   const reported = Number(d?.pay_amount)
@@ -465,12 +466,12 @@ export function nominalLunasValid(
       ).get(m.ref_table, m.ref_id)
       if (!recent) {
         logPaymentVerify({
-          source: 'velianpay', refTable: m.ref_table, refId: m.ref_id,
+          source, refTable: m.ref_table, refId: m.ref_id,
           amount: reported, action: 'amount_mismatch',
           detail: `Gateway melaporkan lunas Rp ${reported.toLocaleString('id-ID')} di bawah harga dasar Rp ${base.toLocaleString('id-ID')} (tagihan Rp ${payable.toLocaleString('id-ID')}) — tidak di-approve otomatis, perlu rekonsiliasi admin`,
         })
         db.prepare("INSERT INTO notifications (title, message, type, target) VALUES (?, ?, 'warning', 'admins')").run(
-          'Pembayaran PayGateMe nominal tidak cocok',
+          `Pembayaran ${source === 'qrisgate' ? 'QRISGate' : 'PayGateMe'} nominal tidak cocok`,
           `${m.ref_table} #${m.ref_id}: gateway melaporkan Rp ${reported.toLocaleString('id-ID')}, harga dasar Rp ${base.toLocaleString('id-ID')}, tagihan Rp ${payable.toLocaleString('id-ID')}. Tidak di-approve otomatis — periksa mutasi lalu approve manual bila benar.`,
         )
       }
@@ -486,6 +487,93 @@ export interface VelianpayPollResult {
   checked: number
   paid: number
   closed: number
+}
+
+// ── Panel admin: webhook terakhir / poll terakhir / pending tertua ─────────
+// Admin harus bisa menjawab "gateway masih hidup?" tanpa membaca log server:
+// webhook QRISGate terakhir yang lolos HMAC (payment_verify_log
+// webhook_received), siklus poll terakhir (heartbeat app_settings, ditulis
+// ter-throttle supaya poll 3 detik tidak menghajar DB), dan checkout
+// pending tertua yang masih menunggu bayar.
+const POLL_HEARTBEAT_KEY = 'payment_gateway_poll_last'
+let pollHeartbeatTerakhirMs = 0
+
+/** Catat siklus poll yang benar-benar jalan (maks 1 tulis DB / 30 detik). */
+export function catatPollTerakhir(result: VelianpayPollResult, now = Date.now()): void {
+  if (now - pollHeartbeatTerakhirMs < 30_000) return
+  pollHeartbeatTerakhirMs = now
+  try {
+    db.prepare(
+      `INSERT INTO app_settings (key, value, updated_at) VALUES (?, ?, CURRENT_TIMESTAMP)
+       ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = CURRENT_TIMESTAMP`,
+    ).run(POLL_HEARTBEAT_KEY, JSON.stringify({ at: new Date(now).toISOString(), ...result }))
+  } catch (e) {
+    console.warn('[velianpay] heartbeat poll gagal:', e)
+  }
+}
+
+export interface InfoPanelPembayaran {
+  last_webhook_at: string | null
+  last_webhook_detail: string | null
+  last_signature_invalid_at: string | null
+  last_poll_at: string | null
+  last_poll_detail: string | null
+  oldest_pending: {
+    order_id: string
+    ref_table: string
+    ref_id: number
+    payable_amount: number
+    created_at: string
+    age_seconds: number
+  } | null
+  paid_late: number
+}
+
+/** Ringkasan kesehatan gateway untuk panel admin (GET /api/payments/status). */
+export function infoPanelPembayaran(): InfoPanelPembayaran {
+  const logTerakhir = (action: string) => {
+    try {
+      return db.prepare(
+        `SELECT detail, created_at FROM payment_verify_log
+          WHERE source = 'qrisgate' AND action = ? ORDER BY id DESC LIMIT 1`,
+      ).get(action) as { detail: string; created_at: string } | undefined
+    } catch { return undefined }
+  }
+  const webhook = logTerakhir('webhook_received')
+  const signatureInvalid = logTerakhir('webhook_signature_invalid')
+  let lastPollAt: string | null = null
+  let lastPollDetail: string | null = null
+  try {
+    const row = db.prepare('SELECT value FROM app_settings WHERE key = ?').get(POLL_HEARTBEAT_KEY) as { value: string } | undefined
+    const parsed = row ? JSON.parse(row.value) : null
+    if (parsed?.at) {
+      lastPollAt = String(parsed.at)
+      lastPollDetail = `${Number(parsed.checked) || 0} dicek · ${Number(parsed.paid) || 0} lunas · ${Number(parsed.closed) || 0} ditutup`
+    }
+  } catch { /* heartbeat belum ada / rusak: panel menampilkan belum ada poll */ }
+  let oldestPending: InfoPanelPembayaran['oldest_pending'] = null
+  let paidLate = 0
+  try {
+    const row = db.prepare(
+      `SELECT order_id, ref_table, ref_id, payable_amount, created_at,
+              CAST((julianday('now') - julianday(created_at)) * 86400 AS INTEGER) AS age_seconds
+         FROM velianpay_payment WHERE status = 'pending'
+        ORDER BY created_at ASC, id ASC LIMIT 1`,
+    ).get() as InfoPanelPembayaran['oldest_pending']
+    oldestPending = row ?? null
+    paidLate = (db.prepare(
+      "SELECT COUNT(*) AS n FROM velianpay_payment WHERE status = 'paid_late'",
+    ).get() as { n: number }).n
+  } catch { /* tabel belum ada saat boot awal */ }
+  return {
+    last_webhook_at: webhook?.created_at ?? null,
+    last_webhook_detail: webhook?.detail ?? null,
+    last_signature_invalid_at: signatureInvalid?.created_at ?? null,
+    last_poll_at: lastPollAt,
+    last_poll_detail: lastPollDetail,
+    oldest_pending: oldestPending,
+    paid_late: paidLate,
+  }
 }
 
 /** Sekali siklus: cek semua pembayaran PayGateMe yang masih pending. */
@@ -518,7 +606,7 @@ export async function pollVelianpayPayments(opts?: { orderId?: string }): Promis
     if (!st) continue
 
     if (isPaidStatus(d)) {
-      const nominal = m.paid_at ? (Number(m.payable_amount) || 0) : nominalLunasValid(m, d)
+      const nominal = m.paid_at ? (Number(m.payable_amount) || 0) : nominalLunasValid(m, d, m.order_id.startsWith(QRISGATE_ORDER_PREFIX) ? 'qrisgate' : 'velianpay')
       if (nominal === null) continue
       // Simpan bukti lunas sebelum kredit; kegagalan kredit tetap bisa direkonsiliasi tanpa memanggil provider lagi.
       db.prepare('UPDATE velianpay_payment SET paid_at = COALESCE(paid_at, CURRENT_TIMESTAMP) WHERE id = ?').run(m.id)
@@ -544,7 +632,7 @@ export async function pollVelianpayPayments(opts?: { orderId?: string }): Promis
           String(e?.stack || e?.message || e).slice(0, 600),
         )
         logPaymentVerify({
-          source: 'velianpay', refTable: m.ref_table, refId: m.ref_id,
+          source: m.order_id.startsWith(QRISGATE_ORDER_PREFIX) ? 'qrisgate' : 'velianpay', refTable: m.ref_table, refId: m.ref_id,
           amount: Number(m.payable_amount) || 0, action: 'approval_pending',
           detail: `Pembayaran lunas; kredit/aktivasi belum selesai (${String(e?.message || e).slice(0, 160)}). Periksa pengajuan; rekonsiliasi diulang otomatis.`,
         })
@@ -560,6 +648,9 @@ export async function pollVelianpayPayments(opts?: { orderId?: string }): Promis
   return result
   } finally {
     pollBerjalan--
+    // Heartbeat panel admin: siklus ini benar-benar jalan (bukan return
+    // awal karena gateway mati / tumpang tindih).
+    catatPollTerakhir(result)
   }
 }
 
@@ -602,12 +693,13 @@ export async function pollVelianpayLatePayments(): Promise<VelianpayLateResult> 
     result.checked++
     const d = await velianpayStatus(m.order_id)
     if (!isPaidStatus(d)) continue
-    const amount = nominalLunasValid(m, d)
+    const dariQrisgate = m.order_id.startsWith(QRISGATE_ORDER_PREFIX)
+    const amount = nominalLunasValid(m, d, dariQrisgate ? 'qrisgate' : 'velianpay')
     if (amount === null) continue
     result.late++
     const r = approveTopupRef(m.ref_table, m.ref_id, amount, {
-      source: 'velianpay',
-      from: 'velianpay-late',
+      source: dariQrisgate ? 'qrisgate' : 'velianpay',
+      from: dariQrisgate ? 'qrisgate-late' : 'velianpay-late',
       subject: m.order_id,
     })
     const ok = ['auto_approved', 'auto_activated', 'already_approved'].includes(r.action)
@@ -618,12 +710,12 @@ export async function pollVelianpayLatePayments(): Promise<VelianpayLateResult> 
     if (!ok) {
       try {
         db.prepare("INSERT INTO notifications (title, message, type, target) VALUES (?, ?, 'warning', 'admins')").run(
-          'Pembayaran PayGateMe lunas setelah checkout ditutup',
-          `Order ${m.order_id} (${m.ref_table} #${m.ref_id}, Rp ${amount.toLocaleString('id-ID')}) LUNAS di PayGateMe tetapi pengajuannya tidak lagi pending (${r.action}: ${r.detail}). Perlu rekonsiliasi manual.`,
+          `Pembayaran ${dariQrisgate ? 'QRISGate' : 'PayGateMe'} lunas setelah checkout ditutup`,
+          `Order ${m.order_id} (${m.ref_table} #${m.ref_id}, Rp ${amount.toLocaleString('id-ID')}) LUNAS di ${dariQrisgate ? 'QRISGate' : 'PayGateMe'} tetapi pengajuannya tidak lagi pending (${r.action}: ${r.detail}). Ditandai paid_late — perlu rekonsiliasi manual.`,
         )
       } catch { /* notifikasi gagal tidak boleh menggagalkan poller */ }
       logPaymentVerify({
-        source: 'velianpay', refTable: m.ref_table, refId: m.ref_id, amount,
+        source: dariQrisgate ? 'qrisgate' : 'velianpay', refTable: m.ref_table, refId: m.ref_id, amount,
         action: 'late_paid_unreconciled', detail: `${r.action}: ${r.detail}`,
       })
     }

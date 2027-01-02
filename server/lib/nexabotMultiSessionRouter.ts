@@ -1,5 +1,6 @@
-// Router multi-session Nexabot: memilih session sehat dengan slot terbesar,
-// round-robin saat kapasitas sama, lalu men-submit lewat adapter yang cocok.
+// Router multi-session Nexabot: memilih session sehat yang layak
+// (kredit tidak habis), akun paling dekat kedaluwarsa dulu, round-robin
+// sebagai penentu seri, lalu men-submit lewat adapter yang cocok.
 // Job yang sudah disubmit tidak pernah dipindah session di sini.
 import crypto from 'node:crypto'
 import db from '../db.js'
@@ -190,6 +191,16 @@ function advancePoolPointer(poolNumber: number): void {
   ).run(POOL_SETTING, String(poolNumber))
 }
 
+/**
+ * Unlimited terbaca aktif DAN masa berlakunya belum lewat. Flag lama
+ * dari probe sebelum paket kedaluwarsa tidak boleh membebaskan akun
+ * kredit 0 selamanya.
+ */
+export function unlimitedMasihAktif(session: SessionView, now = Date.now()): boolean {
+  return session.unlimitedActive === true
+    && (session.packageExpiresAt === null || session.packageExpiresAt > now)
+}
+
 function availableSlots(session: SessionView, now = Date.now()): number {
   return Math.max(0, session.verifiedConcurrencyLimit - activeLockCount(session.id, now))
 }
@@ -226,6 +237,14 @@ export function sessionSkipReasons(model: string, now = Date.now(), payload?: un
       alasan[session.id] = `health ${session.healthStatus}`
       continue
     }
+    // Kredit terbaca habis pada probe terakhir tanpa Unlimited aktif:
+    // tidak layak menerima job walau health-nya sempat VALID lagi
+    // (mis. sukses job lama). Probe berikutnya yang membaca kredit
+    // kembali ada akan membuka lagi akun ini.
+    if (session.creditBalance !== null && session.creditBalance <= 0 && !unlimitedMasihAktif(session, now)) {
+      alasan[session.id] = 'kredit habis (probe terakhir)'
+      continue
+    }
     const kind = session.authenticationType === 'api_key' ? 'api_key' : 'cookie'
     if (isOmniFlashEstafetPayload(payload) && kind !== 'cookie') {
       alasan[session.id] = 'Omni Flash 1.2 estafet hanya sesi cookie'
@@ -256,9 +275,18 @@ export function sessionSkipReasons(model: string, now = Date.now(), payload?: un
 }
 
 /**
- * Session IDLE dalam urutan rotasi ketat 1→2→3→4→1, dimulai dari pool
- * setelah `last_assigned_pool`. Pool yang penuh, dijeda, atau tidak sehat
- * dilewati; pool lain tetap jalan.
+ * Session IDLE yang layak, akun paling dekat kedaluwarsa dipakai dulu:
+ * masa berlaku paket yang sudah terbaca probe diurutkan menaik supaya
+ * kredit/paket yang akan hangus terpakai sebelum hilang, bukan akun
+ * yang masih panjang umurnya yang terus dikuras. Akun tanpa data masa
+ * berlaku (belum terbaca probe) antre sesudah yang diketahui, dan
+ * urutan rotasi 1→2→3→4→1 (mulai dari pool setelah
+ * `last_assigned_pool`) menjadi penentu seri — termasuk saat belum ada
+ * data expiry sama sekali, perilakunya persis rotasi lama. Pool yang
+ * penuh, dijeda, tidak sehat, atau kreditnya habis dilewati; pool lain
+ * tetap jalan. Lane yang sedang sibuk tetap dilewati lewat
+ * sessionSkipReasons, jadi job paralel berikutnya jatuh ke akun
+ * kedaluwarsa-terdekat berikutnya yang bebas.
  */
 export function candidateSessions(model: string, now = Date.now(), payload?: unknown): SessionView[] {
   const semua = listSessions()
@@ -274,7 +302,16 @@ export function candidateSessions(model: string, now = Date.now(), payload?: unk
     if (!session || dilewati[session.id]) continue
     hasil.push(session)
   }
-  return hasil
+  // Sort stabil: seri (termasuk sama-sama tanpa data expiry) menjaga
+  // urutan rotasi di atas.
+  return hasil.sort((a, b) => {
+    const ea = a.packageExpiresAt
+    const eb = b.packageExpiresAt
+    if (ea === null && eb === null) return 0
+    if (ea === null) return 1
+    if (eb === null) return -1
+    return ea - eb
+  })
 }
 
 /**
@@ -293,6 +330,7 @@ export function anySessionAvailable(now = Date.now(), model?: string, payload?: 
   return listSessions().some((session) => {
     if (!session.enabled || session.paused) return false
     if (!['VALID', 'DEGRADED'].includes(session.healthStatus)) return false
+    if (session.creditBalance !== null && session.creditBalance <= 0 && !unlimitedMasihAktif(session, now)) return false
     if (availableSlots(session, now) <= 0) return false
     const laneKey = laneKeyForSession(session)
     return !laneKey || !nexabotLaneBusy(laneKey, now).busy

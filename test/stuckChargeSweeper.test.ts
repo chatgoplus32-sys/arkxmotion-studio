@@ -190,9 +190,9 @@ test('multi-job FAILED → dilewati (last_job_id hanya job terakhir)', async () 
   assert.ok(hasil.skipped.some((s) => s.usageId === usageId && s.reason === 'multi-job'))
 })
 
-test('tiket muda (<24 jam) → bukan kandidat, TIDAK disentuh walau FAILED', async () => {
+test('tiket muda (<40 menit) → bukan kandidat, TIDAK disentuh walau FAILED', async () => {
   const usageId = seedUsage('runninghub', 5206)
-  seedTicket('runninghub', usageId, 5206, 'rh-muda-1', 1 * JAM)
+  seedTicket('runninghub', usageId, 5206, 'rh-muda-1', 30 * 60 * 1000)
   assert.equal(findStuckChargeCandidates().some((c) => c.usageId === usageId), false)
   const hasil = await sweepStuckCharges(stub({ 'rh-muda-1': 'failed' }))
   assert.equal(hasil.refunded, 0)

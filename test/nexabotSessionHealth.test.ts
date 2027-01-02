@@ -92,7 +92,9 @@ test('runHealthChecks memeriksa keempat session', async () => {
   stub(200, '{}')
   const results = await health.runHealthChecks()
   assert.equal(results.length, 4)
-  assert.equal(calls.length, 4)
+  // Empat probe kredit; sesi cookie tanpa sinyal paket di body credits
+  // juga membaca /api/auth/me untuk masa berlaku (cache per session).
+  assert.equal(calls.filter((c) => /\/api\/v1\/(credits|api\/credit)$/.test(c.url)).length, 4)
 })
 
 after(() => {

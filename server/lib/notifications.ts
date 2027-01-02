@@ -93,6 +93,8 @@ const LABEL_PROVIDER: Record<string, string> = {
   posbot: 'ARKX PSbot',
   dirghi: 'ARKX Drghi',
   universeai: 'ARKX Studio',
+  seavi: 'ARKX SV labs',
+  kie: 'Kie AI',
 }
 
 function labelProvider(provider: string): string {
