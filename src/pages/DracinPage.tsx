@@ -482,6 +482,11 @@ export default function DracinPage() {
     try { return localStorage.getItem('arkxHealthDracinStoryboard') === '1'; } catch { return false; }
   });
   const durasiPerVideoDracin = modeStoryboardDracin ? DRACIN_DURASI_SHOT : 15;
+  // Subtitle Indonesia terbakar, default nyala (ciri khas dracin);
+  // bisa dimatikan untuk yang mau edit subtitle sendiri.
+  const [subtitleDracin, setSubtitleDracin] = useState<boolean>(() => {
+    try { return localStorage.getItem('arkxHealthDracinSubtitle') !== '0'; } catch { return true; }
+  });
   // Finishing gabungan episode: 1080 tajam sesuai rasio (vertikal
   // 1080×1920, landscape 1920×1080), kompres CRF 19, audio native.
   const dimensiFinishingDracin = omniAspectRatio === '16:9'
@@ -1995,6 +2000,7 @@ export default function DracinPage() {
           },
           duration: durasiPerVideoDracin,
           format: modeStoryboardDracin ? 'storyboard' : 'scene',
+          subtitle: subtitleDracin,
           // Kontrak server: array pasangan, urutan array = urutan cast
           // scene (cast boleh c2,c1) supaya referensi tidak bergeser.
           mediaByScene: omniScenes.map((_, idx) => {
@@ -2439,7 +2445,23 @@ export default function DracinPage() {
                   </button>
                 ))}
               </div>
-              <p className="text-[11px] text-muted-foreground mt-1.5 leading-relaxed">{modeStoryboardDracin ? 'Storyboard: tiap shot digenerate sendiri lalu diedit, wajah & lip-sync lebih stabil. Biaya 18 video per episode.' : 'Scene: 1 generate berisi 6 frame hard-cut. Biaya 6 video per episode.'} Total tetap 90 detik, subtitle Indonesia terbakar.</p>
+              <p className="text-[11px] text-muted-foreground mt-1.5 leading-relaxed">{modeStoryboardDracin ? 'Storyboard: tiap shot digenerate sendiri lalu diedit, wajah & lip-sync lebih stabil. Biaya 18 video per episode.' : 'Scene: 1 generate berisi 6 frame hard-cut. Biaya 6 video per episode.'} Total tetap 90 detik{subtitleDracin ? ', subtitle Indonesia terbakar' : ', tanpa subtitle'}.</p>
+              <div className="flex items-center gap-2 mt-2.5" role="radiogroup" aria-label="Subtitle Drama Cina">
+                <span className="text-xs font-bold text-muted-foreground">Subtitle</span>
+                {([[true, 'Nyala'], [false, 'Mati']] as const).map(([nilai, label]) => (
+                  <button
+                    key={String(nilai)}
+                    type="button"
+                    role="radio"
+                    aria-checked={subtitleDracin === nilai}
+                    disabled={loadingDracin || loadingOmniBatch || mergingBatch}
+                    onClick={() => { setSubtitleDracin(nilai); try { localStorage.setItem('arkxHealthDracinSubtitle', nilai ? '1' : '0'); } catch {} }}
+                    className={`touch-manipulation rounded-lg border px-3 py-1.5 text-xs font-bold transition disabled:opacity-50 ${subtitleDracin === nilai ? 'border-indigo-500 bg-indigo-600 text-white' : 'border-border bg-surface text-foreground hover:bg-secondary'}`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
             </div>
           </div>
 

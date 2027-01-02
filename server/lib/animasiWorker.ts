@@ -2536,7 +2536,7 @@ async function gabungkanSceneDanSimpan(
       // subset, jadi cue dipetakan lewat idx scene aslinya.
       const epScenes = Array.isArray((input.episode as any)?.scenes) ? (input.episode as any).scenes : []
       const storyboard = input.format === 'storyboard'
-      const subtitlePerScene = scenes.map((row) => {
+      const subtitlePerScene = !input.subtitle ? scenes.map(() => []) : scenes.map((row) => {
         const ep = epScenes[storyboard ? Math.floor(row.idx / 3) : row.idx]
         if (!ep) return []
         // Storyboard: cue hanya yang mulai di jendela shot ini (5 detik),
