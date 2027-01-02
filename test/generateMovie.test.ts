@@ -73,8 +73,8 @@ test('caption SEO membawa judul, cliffhanger, hashtag', () => {
 test('flag ON di frontend dan backend sesudah dibuka user, menu tampil, API 503 hanya saat flag mati', () => {
   const fe = readFileSync(new URL('../src/lib/featureFlags.ts', import.meta.url), 'utf8')
   const be = readFileSync(new URL('../server/lib/featureFlags.ts', import.meta.url), 'utf8')
-  assert.ok(fe.includes('GENERATE_MOVIE_MUSE2_ENABLED = true'))
-  assert.ok(be.includes('GENERATE_MOVIE_MUSE2_ENABLED = true'))
+  assert.ok(fe.includes('GENERATE_MOVIE_MUSE2_ENABLED = false'))
+  assert.ok(be.includes('GENERATE_MOVIE_MUSE2_ENABLED = false'))
   const nav = readFileSync(new URL('../src/lib/navMenu.ts', import.meta.url), 'utf8')
   assert.ok(nav.includes('...(GENERATE_MOVIE_MUSE2_ENABLED'))
   const route = readFileSync(new URL('../server/routes/generateMovie.ts', import.meta.url), 'utf8')
@@ -173,7 +173,7 @@ test('route bible-ai + merge async ada, flag ON, tanpa potong saldo merge', () =
   }
   assert.ok(route.includes('tanpa potong saldo'))
   const be = readFileSync(new URL('../server/lib/featureFlags.ts', import.meta.url), 'utf8')
-  assert.ok(be.includes('GENERATE_MOVIE_MUSE2_ENABLED = true'))
+  assert.ok(be.includes('GENERATE_MOVIE_MUSE2_ENABLED = false'))
 })
 
 test('charge movie: admin skip saldo, member tetap deduct nexavids Rp500, server /deduct admin exempt', () => {

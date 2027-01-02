@@ -47,10 +47,15 @@ export const CREATEPULSE_ENABLED = false
  * Generate Movie Muse 2.0 (tools series storyboard → character sheet →
  * storyboard → master prompt → video part → full movie, mesin ARKXVids 2.0).
  * Dibangun lokal 2027-01-02, dibuka 2027-01-02 atas persetujuan user
- * ("Buka flag Generate Movie dan tes live project kecil sekarang"):
- * menu + rute tampil, API /api/generate-movie aktif (cermin flag di
- * server/lib/featureFlags.ts). Admin dan member Pro sama (fitur Pro
- * seperti Drama Cina, bukan admin-only). Harga Rp500/generate ARKXVids,
- * Rp1.000/part (storyboard+video), bible tanpa potong saldo, merge gratis.
+ * untuk tes live project kecil, lalu DISEMBUNYIKAN lagi 2027-01-02 atas
+ * keputusan user ("sepertinya fiturnya berat ini di hide aja lah"):
+ * menu hilang, rute menampilkan halaman "belum dibuka", API
+ * /api/generate-movie menjawab 503 sebelum auth/potong saldo (cermin flag
+ * di server/lib/featureFlags.ts). Kode, project tes, dan data movie TIDAK
+ * dihapus. Admin dan member Pro sama (fitur Pro seperti Drama Cina, bukan
+ * admin-only). Harga Rp500/generate ARKXVids, Rp1.000/part
+ * (storyboard+video), bible tanpa potong saldo, merge gratis.
+ * Hidupkan lagi: set true di sini DAN server/lib/featureFlags.ts, lalu
+ * deploy (perbaikan job yatim PR #325 sebaiknya di-merge dulu).
  */
-export const GENERATE_MOVIE_MUSE2_ENABLED = true
+export const GENERATE_MOVIE_MUSE2_ENABLED = false
