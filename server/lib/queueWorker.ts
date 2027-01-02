@@ -44,6 +44,7 @@ import { buatNotifikasiJob, pruneOldNotifications } from './notifications.js'
 import { fetchNexabotOmniDownloadSession, fetchNexabotVeoDownloadSession } from './arkxNexabot.js'
 import { cleanVideoIfVideo, type CleanVideoResult } from './watermarkCleaner.js'
 import { storeMedia, DISK_FILE_BASE } from './mediaStorage.js'
+import { pasangHasilMovieJob } from './movieJobAttach.js'
 import {
   CLAIM_TTL_MS,
   RESUME_MAX_AGE_MS,
@@ -112,6 +113,8 @@ export interface PollHasil {
   keadaan: PollKeadaan
   /** URL hasil kalau upstream memberikannya (ARKX PSbot). ARKX Nxbot: null — hasil disimpan klien. */
   resultUrl?: string | null
+  /** 'nexavids' bila job hidup di Premium Generator — finalisasi unduhnya beda jalur. */
+  sumber?: 'nexavids'
   error?: string
 }
 
@@ -367,12 +370,12 @@ export async function pollNexabotJob(
               const st = String(job?.status || '').toLowerCase()
               if (['done', 'completed', 'success', 'succeeded'].includes(st)) {
                 const url = String(job?.video_url || job?.image_url || '').trim()
-                return { keadaan: 'selesai', resultUrl: url || null }
+                return { keadaan: 'selesai', resultUrl: url || null, sumber: 'nexavids' }
               }
               if (['failed', 'error', 'cancelled', 'canceled'].includes(st)) {
-                return { keadaan: 'gagal', error: `ARKX Nxbot NexaVids: ${String(job?.error || 'status failed')}` }
+                return { keadaan: 'gagal', sumber: 'nexavids', error: `ARKX Nxbot NexaVids: ${String(job?.error || 'status failed')}` }
               }
-              return { keadaan: 'berjalan' }
+              return { keadaan: 'berjalan', sumber: 'nexavids' }
             }
             if (nv.status === 401 || nv.status === 403) continue
           } catch { /* jatuh ke hitungan miss di bawah */ }
@@ -477,6 +480,8 @@ export interface FinalizeDeps {
   unduhOmni: (jobId: string) => Promise<Response | null>
   /** Unduh hasil Veo 3.1 (session cookie); null bila upstream menolak. */
   unduhVeo: (jobId: string) => Promise<Response | null>
+  /** Unduh hasil NexaVids Premium (API key pool); null bila semua akun menolak. */
+  unduhNexavids: (jobId: string) => Promise<Response | null>
   bersihkan: (buf: Buffer, contentType: string, sumber: 'omni' | 'veo') => Promise<CleanVideoResult>
   simpan: (buf: Buffer, ext: string, mimeType: string) => Promise<string>
 }
@@ -514,6 +519,20 @@ export const finalizeDepsDefault: FinalizeDeps = {
   unduhVeo: (jobId) => fetchNexabotVeoDownloadSession(jobId, ''),
   // Hanya Omni Flash 1.2 yang ber-watermark: remover khusus Gemini.
   // Veo bersih dari upstream — simpan langsung tanpa pembersihan.
+  unduhNexavids: async (jobId) => {
+    for (const akun of serverAccounts()) {
+      if (!akun.apiKey) continue
+      try {
+        const res = await fetch(`${NEXABOT_BASE}/api/v1/premium/${encodeURIComponent(jobId)}/download`, {
+          method: 'GET',
+          headers: { 'x-api-key': akun.apiKey, Accept: '*/*' },
+          signal: AbortSignal.timeout(120_000),
+        })
+        if (res.ok) return res
+      } catch { /* coba akun pool berikut */ }
+    }
+    return null
+  },
   bersihkan: (buf, contentType, sumber) => sumber === 'omni'
     ? cleanVideoIfVideo(buf, contentType, 'mp4', { bergerak: true, geminiKhusus: true })
     : Promise.resolve({ buffer: buf, applied: false, via: 'none' as const, reason: 'tidak-perlu: model tanpa watermark' }),
@@ -549,6 +568,29 @@ export async function finalisasiHasilNexabot(
 }
 
 /**
+ * Finalisasi server hasil NexaVids Premium: unduh lewat API key pool ->
+ * simpan permanen TANPA pembersih watermark (hasil NexaVids bersih dari
+ * upstream; cleaner terkunci tidak disentuh). Null bila unduhan gagal —
+ * pemanggil memakai URL payload apa adanya / resume klien.
+ */
+export async function finalisasiHasilNexavids(
+  jobId: string,
+  deps: FinalizeDeps = finalizeDepsDefault,
+): Promise<string | null> {
+  const res = await deps.unduhNexavids(jobId)
+  if (!res) return null
+  const contentType = (res.headers.get('content-type') || 'video/mp4').split(';')[0].trim()
+  const buf = await bacaHasilTerbatas(res)
+  const ext = contentType.includes('png') ? 'png'
+    : contentType.includes('jpeg') || contentType.includes('jpg') ? 'jpg'
+    : contentType.includes('webp') ? 'webp'
+    : contentType.includes('webm') ? 'webm' : 'mp4'
+  const url = await deps.simpan(buf, ext, contentType || 'video/mp4')
+  console.log(`[queue-worker] ${jobId} hasil NexaVids difinalisasi server -> ${url.slice(0, 120)}`)
+  return url
+}
+
+/**
  * Terapkan transisi terminal + buat notifikasi dalam SATU transaksi:
  * klaim baris dulu (UPDATE dengan guard status), lalu klaim
  * `notified_at`, lalu insert notifikasi. Kalau ada langkah gagal,
@@ -571,6 +613,9 @@ function terapkanTerminal(
       )
       .run(status, resultUrl ?? job.result_url, error.slice(0, 300), now, job.id)
     if (ubah.changes === 0) return false
+    // Generate Movie: pasang hasil ke part/karakter pemilik jobId ini
+    // dalam transaksi yang sama — selesai di server walau tab sudah tutup.
+    pasangHasilMovieJob(job.job_id, status, resultUrl ?? job.result_url)
     // Hasil refund diperiksa sebelum pesan terminal mengklaim apa pun:
     // klaim "saldo dikembalikan" hanya ditambahkan/dibiarkan bila refund
     // terbukti (baru terjadi atau sudah terjadi sebelumnya).
@@ -679,6 +724,7 @@ export function beritahuTransisiKlien(): number {
           .prepare(`UPDATE generation_job SET notified_at = ? WHERE id = ? AND notified_at IS NULL`)
           .run(Date.now(), row.id)
         if (klaim.changes === 0) return
+        pasangHasilMovieJob(row.job_id, row.status as 'done' | 'failed', row.result_url)
         buatNotifikasiJob(row)
         dibuat += 1
       })()
@@ -779,7 +825,9 @@ export async function jalankanTickSekali(
         let urlFinal: string | null = hasil.resultUrl ?? null
         if (job.provider === 'nexabot') {
           try {
-            const urlTersimpan = await finalisasiHasilNexabot(job.job_id, finalizeDeps)
+            const urlTersimpan = hasil.sumber === 'nexavids'
+              ? await finalisasiHasilNexavids(job.job_id, finalizeDeps)
+              : await finalisasiHasilNexabot(job.job_id, finalizeDeps)
             if (urlTersimpan) urlFinal = urlTersimpan
           } catch (err) {
             console.warn(
