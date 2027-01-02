@@ -17,23 +17,33 @@ import {
   GAYA_SHOWCASE_DEFAULT,
   RASIO_SHOWCASE,
   RASIO_SHOWCASE_DEFAULT,
+  captionShowcase,
   estimasiBiayaShowcase,
   gayaShowcase,
+  namaFileShowcase,
   naskahShowcase,
+  overlayPromoShowcase,
+  parseTemplateShowcase,
   rasioShowcase,
+  serialisasiTemplateShowcase,
   susunSceneShowcase,
   teksPromoShowcase,
   validasiFormShowcase,
+  type FormShowcase,
+  type OverlayPromoShowcase,
   type DurasiShowcase,
 } from '@/lib/productShowcase'
-import { BAHASA_ANIMATION, BAHASA_ANIMATION_DEFAULT, bahasaAnimation, keadaanBatchAnimation } from '@/lib/animationGenerator'
-import { DEFAULT_NARASI_VOICE, pastikanKarakterKonsisten, potongVoiceoverOmni, susunPromptVideoNarasiBebas } from '@/lib/omniScript'
+import { keadaanBatchAnimation } from '@/lib/animationGenerator'
+import { DEFAULT_NARASI_VOICE, potongVoiceoverOmni, susunPromptVideoNarasiBebas } from '@/lib/omniScript'
+import { getFFmpeg } from '@/lib/ffmpeg-compress'
+import { fetchFile } from '@ffmpeg/util'
 import { uploadBlobToCdn } from '@/lib/cdn'
-import { NEXABOT_PRICE_FALLBACK } from '@/lib/nexabotWallet'
+import { NEXABOT_PRICE_FALLBACK, fetchNexabotWallet, nexabotFreeForModel } from '@/lib/nexabotWallet'
 import { useAuthStore } from '@/stores/authStore'
-import { AlertCircle, Download, ImagePlus, Loader2, PlayCircle, Rotate3d, Trash2, Upload, X } from 'lucide-react'
+import { AlertCircle, Copy, Download, ImagePlus, Loader2, PlayCircle, Rotate3d, Trash2, Upload, X } from 'lucide-react'
 
 const KUNCI_BATCH = 'arkx-product-showcase.batchId'
+const KUNCI_TEMPLATE = 'arkx-product-showcase.template'
 
 export default function ProductShowcasePage() {
   const authToken = useAuthStore((state) => state.token)
@@ -48,10 +58,13 @@ export default function ProductShowcasePage() {
   const [rasio, setRasio] = useState(RASIO_SHOWCASE_DEFAULT)
   const [durasi, setDurasi] = useState<DurasiShowcase>(DURASI_SHOWCASE_DEFAULT)
   const [voiceOn, setVoiceOn] = useState(true)
-  const [bahasa, setBahasa] = useState(BAHASA_ANIMATION_DEFAULT)
   const [musikOn, setMusikOn] = useState(true)
   const [musik, setMusik] = useState<File | null>(null)
   const [namaHasil, setNamaHasil] = useState('')
+  const [formHasil, setFormHasil] = useState<FormShowcase | null>(null)
+  const [wallet, setWallet] = useState<{ balance: number; price: number; gratis: boolean } | null>(null)
+  const [mengunduh, setMengunduh] = useState(false)
+  const [captionTersalin, setCaptionTersalin] = useState(false)
   const [rasioHasil, setRasioHasil] = useState(RASIO_SHOWCASE_DEFAULT)
   const [error, setError] = useState('')
   const [status, setStatus] = useState('')
@@ -90,6 +103,16 @@ export default function ProductShowcasePage() {
         const res = await fetch(`/api/animasi/batches/${batchId}`, { headers: { Authorization: `Bearer ${authToken}` } })
         const data = await res.json().catch(() => null)
         const batch = data?.batch
+        if (res.status === 401 || res.status === 403) {
+          if (pollRef.current) clearInterval(pollRef.current)
+          pollRef.current = null
+          setBerjalan(false)
+          setError(res.status === 401
+            ? 'Sesi login berakhir — login lagi untuk melihat hasil showcase.'
+            : 'Product Showcase hanya untuk member Pro / lisensi aktif.')
+          setStatus('')
+          return
+        }
         if (res.status === 404) {
           if (pollRef.current) clearInterval(pollRef.current)
           pollRef.current = null
@@ -102,24 +125,52 @@ export default function ProductShowcasePage() {
         if (!res.ok || !batch) throw new Error(data?.error || `HTTP ${res.status}`)
         const scenes = Array.isArray(batch.scenes) ? batch.scenes : []
         const { keadaan, selesai, total, gagal } = keadaanBatchAnimation(batch)
-        if (total) setProgres(Math.round((selesai / total) * 100))
+        // Progres tahap: generate video -> suara/subtitle/musik -> siap.
+        if (total) setProgres(selesai >= total ? 85 : Math.round(15 + (selesai / total) * 55))
         if (batch.input?.aspectRatio) setRasioHasil(rasioShowcase(batch.input.aspectRatio))
         setAdaGagal(gagal > 0)
-        setSemuaSelesai(total >= 2 && selesai === total)
-        // 15 detik = 1 scene: hasil langsung scene bersih, tanpa merge.
+        setSemuaSelesai(total >= 1 && selesai === total)
+        // 15 detik = 1 scene. Tanpa musik: hasil langsung scene bersih.
+        // Dengan musik: tunggu hasil gabungan (musik dipasang di sana).
         if (total === 1 && scenes[0]?.status === 'done' && scenes[0]?.final_url) {
-          if (pollRef.current) clearInterval(pollRef.current)
-          pollRef.current = null
-          setBerjalan(false)
-          setHasil({ url: scenes[0].final_url, durasi: 15 })
-          setProgres(100)
-          setError('')
-          setStatus('Showcase siap — 15 detik.')
+          const adaMusik = !!batch.input?.musicUrl
+          if (!adaMusik || batch.merged_url) {
+            if (pollRef.current) clearInterval(pollRef.current)
+            pollRef.current = null
+            setBerjalan(false)
+            setHasil({ url: batch.merged_url || scenes[0].final_url, durasi: 15 })
+            setProgres(100)
+            setError('')
+            setStatus('Showcase siap — 15 detik.')
+            return
+          }
+          if (keadaan === 'berjalan' || keadaan === 'menggabung') {
+            setBerjalan(true)
+            setStatus('Menambah suara, subtitle & musik… halaman boleh ditinggal.')
+            return
+          }
+          // Batch terminal tapi gabungan belum ada: antrekan merge 1 scene.
+          setBerjalan(true)
+          if (!mergeDimintaRef.current.has(batchId)) {
+            mergeDimintaRef.current.add(batchId)
+            if (!(await antreGabung(batchId))) {
+              if (pollRef.current) clearInterval(pollRef.current)
+              pollRef.current = null
+            }
+          } else if (batch.merge_status === 'done' || batch.merge_status === 'failed') {
+            if (pollRef.current) clearInterval(pollRef.current)
+            pollRef.current = null
+            setBerjalan(false)
+            setError(batch.merge_error || 'Showcase selesai dibuat, tetapi musik belum terpasang. Tekan Selesaikan Hasil untuk mencoba lagi.')
+            setStatus('')
+          } else {
+            setStatus('Menambah suara, subtitle & musik… halaman boleh ditinggal.')
+          }
           return
         }
         if (keadaan === 'menggabung' || keadaan === 'berjalan') {
           setBerjalan(true)
-          setStatus(batch.status === 'stopping' ? 'Menghentikan…' : keadaan === 'menggabung' ? 'Menyiapkan hasil akhir… halaman boleh ditinggal.' : `Membuat showcase… ${selesai}/${total} bagian selesai. Halaman boleh ditinggal, hasil tetap tersimpan.`)
+          setStatus(batch.status === 'stopping' ? 'Menghentikan…' : keadaan === 'menggabung' ? 'Menambah suara, subtitle & musik… halaman boleh ditinggal.' : selesai > 0 ? `Membuat video produk… ${selesai}/${total} bagian selesai. Halaman boleh ditinggal, hasil tetap tersimpan.` : 'Membuat video produk 360… halaman boleh ditinggal, hasil tetap tersimpan.')
           return
         }
         if (keadaan === 'antre-gabung') {
@@ -162,6 +213,30 @@ export default function ProductShowcasePage() {
     pollRef.current = setInterval(tick, 3000)
   }, [authToken, antreGabung])
 
+  // Template produk terakhir: form tidak kosong lagi saat kembali /
+  // Generate Lagi. Foto tidak bisa disimpan, unggah ulang sekali klik.
+  useEffect(() => {
+    try {
+      const t = parseTemplateShowcase(localStorage.getItem(KUNCI_TEMPLATE))
+      if (t) {
+        setNama(t.form.nama); setHargaCoret(t.form.hargaCoret); setHargaPromo(t.form.hargaPromo)
+        setKeunggulan([t.form.keunggulan[0] || '', t.form.keunggulan[1] || '', t.form.keunggulan[2] || ''])
+        setCta(t.form.cta); setGaya(t.gaya); setRasio(t.rasio); setDurasi(t.durasi)
+      }
+    } catch { /* template opsional */ }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  // Harga + saldo asli dari wallet server (fallback Rp150 bila gagal).
+  useEffect(() => {
+    if (!authToken) return
+    let hidup = true
+    void fetchNexabotWallet(authToken).then((w) => {
+      if (hidup && w) setWallet({ balance: w.balance, price: w.price || NEXABOT_PRICE_FALLBACK, gratis: nexabotFreeForModel(w, 'i2v') })
+    })
+    return () => { hidup = false }
+  }, [authToken])
+
   // Resume setelah reload, termasuk hasil yang sudah selesai.
   useEffect(() => {
     if (!authToken) return
@@ -174,6 +249,8 @@ export default function ProductShowcasePage() {
       if (meta && typeof meta === 'object') {
         id = Number(meta.batchId)
         if (typeof meta.nama === 'string') { setNama(meta.nama); setNamaHasil(meta.nama) }
+        const tMeta = parseTemplateShowcase(meta.template)
+        if (tMeta) setFormHasil(tMeta.form)
         if (meta.gaya) setGaya(gayaShowcase(meta.gaya).id)
         if (meta.durasi) setDurasi(meta.durasi === 30 ? 30 : 15)
         if (meta.rasio) { setRasio(rasioShowcase(meta.rasio)); setRasioHasil(rasioShowcase(meta.rasio)) }
@@ -218,7 +295,9 @@ export default function ProductShowcasePage() {
     setSemuaSelesai(false)
     setProgres(0)
     setNamaHasil(validasi.form.nama)
+    setFormHasil(validasi.form)
     setRasioHasil(rasio)
+    try { localStorage.setItem(KUNCI_TEMPLATE, serialisasiTemplateShowcase({ form: validasi.form, gaya, rasio, durasi })) } catch {}
     try {
       setStatus('Mengunggah foto produk…')
       const upFoto = await uploadBlobToCdn(foto, foto.name)
@@ -234,13 +313,16 @@ export default function ProductShowcasePage() {
         scene: s.scene,
         role: s.role,
         voiceover: voiceOn ? potongVoiceoverOmni(s.voiceover) : '',
-        video_prompt: pastikanKarakterKonsisten(susunPromptVideoNarasiBebas(s.video_prompt)),
+        // Prompt produk murni: TANPA instruksi konsistensi wajah/rambut/
+        // outfit orang — yang dikunci bentuk+logo+label produknya.
+        video_prompt: susunPromptVideoNarasiBebas(s.video_prompt),
       }))
       setStatus('Membuat showcase… halaman boleh ditinggal, hasil tetap tersimpan.')
       const res = await fetch('/api/animasi/batches', {
         method: 'POST',
         headers: { Authorization: `Bearer ${authToken}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          mode: 'showcase',
           scenes: scenesKirim,
           aspectRatio: rasio,
           model: 'omni_flash',
@@ -255,12 +337,16 @@ export default function ProductShowcasePage() {
           musicVolume: 0.15,
           karakterUrl: upFoto.url,
           duration: 15,
+          // Kontrak overlay promo untuk worker server: bakar badge
+          // diskon + harga coret/promo + CTA ke hasil akhir. Klien juga
+          // membakarnya saat unduh, jadi tampil walau server belum.
+          overlayPromo: overlayPromoShowcase(validasi.form),
         }),
       })
       const data = await res.json().catch(() => null)
       if (!res.ok || !data?.batch) throw new Error(data?.error || `Gagal membuat showcase (HTTP ${res.status})`)
       batchIdRef.current = data.batch.id
-      try { localStorage.setItem(KUNCI_BATCH, JSON.stringify({ batchId: data.batch.id, nama: validasi.form.nama, gaya, durasi, rasio })) } catch {}
+      try { localStorage.setItem(KUNCI_BATCH, JSON.stringify({ batchId: data.batch.id, nama: validasi.form.nama, gaya, durasi, rasio, template: serialisasiTemplateShowcase({ form: validasi.form, gaya, rasio, durasi }) })) } catch {}
       pantau(data.batch.id)
     } catch (e: any) {
       setError(e?.message || 'Gagal membuat showcase.')
@@ -311,15 +397,104 @@ export default function ProductShowcasePage() {
     if (await antreGabung(id)) pantau(id)
   }
 
-  // Generate Lagi = form baru: foto + nama/harga/keunggulan dikosongkan
-  // (gaya/rasio/durasi tetap), hasil sebelumnya tetap di server/Hasil Saya.
+  // Generate Lagi: template produk TETAP terisi (nama/harga/keunggulan/
+  // CTA/gaya), tinggal unggah foto lagi atau ganti seperlunya. Hasil
+  // sebelumnya tetap di server/Hasil Saya.
   const generateLagiFormBaru = () => {
     if (berjalan) return
     pilihFoto(null)
-    setNama(''); setHargaCoret(''); setHargaPromo(''); setKeunggulan(['', '', ''])
-    setCta(CTA_SHOWCASE_DEFAULT); setMusik(null); setError('')
+    setMusik(null); setError('')
     hapusHasil()
     window.scrollTo({ top: 0, behavior: 'smooth' })
+  }
+
+  const overlayHasil: OverlayPromoShowcase | null = formHasil ? overlayPromoShowcase(formHasil) : null
+  const captionHasil = formHasil ? captionShowcase(formHasil) : ''
+
+  const salinCaption = async () => {
+    try { await navigator.clipboard.writeText(captionHasil); setCaptionTersalin(true); setTimeout(() => setCaptionTersalin(false), 2000) }
+    catch { setError('Caption gagal disalin otomatis — blok teksnya lalu salin manual.') }
+  }
+
+  // Unduh dengan overlay harga/badge/CTA DIBAKAR ke video di browser:
+  // gambar overlay PNG via canvas, tempel ffmpeg.wasm, re-encode.
+  // Gagal di tengah jalan = unduh file asli + status jujur.
+  const unduhDenganOverlay = async () => {
+    if (!hasil || mengunduh) return
+    const namaFile = namaFileShowcase(namaHasil || formHasil?.nama || 'produk', hasil.durasi)
+    const unduhBlob = (blob: Blob) => {
+      const a = document.createElement('a')
+      a.href = URL.createObjectURL(blob); a.download = namaFile; a.click()
+      setTimeout(() => URL.revokeObjectURL(a.href), 4000)
+    }
+    if (!overlayHasil || (!overlayHasil.hargaPromo && !overlayHasil.badgeDiskon)) {
+      const blob = await (await fetch(hasil.url)).blob(); unduhBlob(blob); return
+    }
+    setMengunduh(true)
+    setStatus('Membakar overlay harga & CTA ke video…')
+    try {
+      const vertikal = rasioHasil !== '16:9'
+      const W = vertikal ? 1080 : 1920
+      const H = vertikal ? 1920 : 1080
+      const canvas = document.createElement('canvas'); canvas.width = W; canvas.height = H
+      const ctx = canvas.getContext('2d'); if (!ctx) throw new Error('canvas tidak tersedia')
+      const bulat = (x: number, y: number, w: number, h: number, r: number) => {
+        ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath()
+      }
+      ctx.textAlign = 'center'
+      if (overlayHasil.badgeDiskon) {
+        ctx.fillStyle = '#dc2626'; bulat(W - 330, 56, 274, 104, 52); ctx.fill()
+        ctx.fillStyle = '#fff'; ctx.font = '900 64px Arial, sans-serif'
+        ctx.fillText(overlayHasil.badgeDiskon, W - 193, 128)
+      }
+      const barH = vertikal ? 300 : 240
+      ctx.fillStyle = 'rgba(0,0,0,0.62)'; bulat(48, H - barH - 120, W - 96, barH, 36); ctx.fill()
+      if (overlayHasil.hargaCoret) {
+        ctx.fillStyle = '#fca5a5'; ctx.font = '700 54px Arial, sans-serif'
+        const teks = overlayHasil.hargaCoret
+        ctx.fillText(teks, W / 2, H - barH - 28)
+        const lebar = ctx.measureText(teks).width
+        ctx.strokeStyle = '#fca5a5'; ctx.lineWidth = 6
+        ctx.beginPath(); ctx.moveTo(W / 2 - lebar / 2, H - barH - 46); ctx.lineTo(W / 2 + lebar / 2, H - barH - 46); ctx.stroke()
+      }
+      if (overlayHasil.hargaPromo) {
+        ctx.fillStyle = '#facc15'; ctx.font = '900 104px Arial, sans-serif'
+        ctx.fillText(overlayHasil.hargaPromo, W / 2, H - barH + 96)
+      }
+      ctx.fillStyle = '#fff'; ctx.font = '800 50px Arial, sans-serif'
+      ctx.fillText(overlayHasil.cta.slice(0, 44), W / 2, H - 168)
+      const png = await new Promise<Blob | null>((res) => canvas.toBlob(res, 'image/png'))
+      if (!png) throw new Error('overlay gagal digambar')
+      const ffmpeg = await getFFmpeg()
+      const stamp = Date.now()
+      const namaVideo = `showcase_${stamp}.mp4`
+      const namaPng = `overlay_${stamp}.png`
+      const namaOut = `showcase_out_${stamp}.mp4`
+      const fileVideo = new File([await (await fetch(hasil.url)).blob()], namaVideo, { type: 'video/mp4' })
+      await ffmpeg.writeFile(namaVideo, await fetchFile(fileVideo))
+      await ffmpeg.writeFile(namaPng, new Uint8Array(await png.arrayBuffer()))
+      try {
+        const kode = await ffmpeg.exec([
+          '-i', namaVideo, '-i', namaPng,
+          '-filter_complex', `[0:v]scale=${W}:${H}:force_original_aspect_ratio=decrease,pad=${W}:${H}:(ow-iw)/2:(oh-ih)/2[base];[base][1:v]overlay=0:0[v]`,
+          '-map', '[v]', '-map', '0:a?', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20',
+          '-c:a', 'aac', '-b:a', '160k', '-movflags', '+faststart', namaOut,
+        ])
+        if (kode !== 0) throw new Error(`ffmpeg overlay gagal (kode ${kode})`)
+        const data = await ffmpeg.readFile(namaOut)
+        const bytes = typeof data === 'string' ? new TextEncoder().encode(data) : data
+        const buf = new ArrayBuffer(bytes.byteLength); new Uint8Array(buf).set(bytes)
+        unduhBlob(new Blob([buf], { type: 'video/mp4' }))
+        setStatus('Terunduh dengan overlay harga & CTA terbakar.')
+      } finally {
+        await ffmpeg.deleteFile(namaVideo).catch(() => {})
+        await ffmpeg.deleteFile(namaPng).catch(() => {})
+        await ffmpeg.deleteFile(namaOut).catch(() => {})
+      }
+    } catch (e: any) {
+      setStatus(`Overlay gagal dibakar (${e?.message || e}) — mengunduh video aslinya.`)
+      const blob = await (await fetch(hasil.url)).blob(); unduhBlob(blob)
+    } finally { setMengunduh(false) }
   }
 
   const hapusHasil = () => {
@@ -332,7 +507,8 @@ export default function ProductShowcasePage() {
     try { localStorage.removeItem(KUNCI_BATCH) } catch {}
   }
 
-  const estimasi = estimasiBiayaShowcase(durasi, NEXABOT_PRICE_FALLBACK)
+  const hargaPerScene = wallet?.price || NEXABOT_PRICE_FALLBACK
+  const estimasi = estimasiBiayaShowcase(durasi, hargaPerScene)
   const inputCls = 'w-full bg-background border border-border rounded-xl px-4 py-3.5 text-foreground font-medium placeholder:text-muted-foreground/70 focus:outline-none focus:ring-4 focus:ring-primary/20 focus:border-primary'
   const labelCls = 'block text-xs font-bold text-muted-foreground mb-2 uppercase tracking-wider'
 
@@ -359,6 +535,7 @@ export default function ProductShowcasePage() {
           )}
 
           <span className={labelCls}>Foto Produk</span>
+          <p className="mb-2 text-[11px] font-semibold text-muted-foreground leading-relaxed">Foto terbaik: produk besar memenuhi frame, latar polos terang, label/logo menghadap kamera dan terbaca, tanpa tangan dan tanpa produk lain. Foto buram/miring bikin logo di video ikut berubah.</p>
           {foto ? (
             <div className="flex items-center gap-3 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3">
               {fotoPreview && <img src={fotoPreview} alt="Foto produk" className="h-16 w-16 shrink-0 rounded-lg object-cover" />}
@@ -417,11 +594,11 @@ export default function ProductShowcasePage() {
                 {DURASI_SHOWCASE.map((d) => (
                   <button key={d} type="button" role="radio" aria-checked={durasi === d} onClick={() => setDurasi(d)} disabled={berjalan} className={`rounded-xl border px-3 py-3 text-center transition-all disabled:opacity-60 ${durasi === d ? 'border-primary bg-primary/10 text-primary ring-2 ring-primary/20' : 'border-border bg-background text-muted-foreground hover:border-primary/50'}`}>
                     <span className="block text-lg font-extrabold leading-none">{d}s</span>
-                    <span className={`mt-1 block text-[11px] font-bold ${durasi === d ? 'text-primary/80' : 'text-muted-foreground/70'}`}>estimasi Rp{estimasiBiayaShowcase(d, NEXABOT_PRICE_FALLBACK).total.toLocaleString('id-ID')}</span>
+                    <span className={`mt-1 block text-[11px] font-bold ${durasi === d ? 'text-primary/80' : 'text-muted-foreground/70'}`}>estimasi Rp{estimasiBiayaShowcase(d, hargaPerScene).total.toLocaleString('id-ID')}</span>
                   </button>
                 ))}
               </div>
-              <p className="text-[11px] text-muted-foreground/70 mt-1.5 leading-relaxed">Bagian yang gagal direfund otomatis. Paket Unlimited/admin gratis.</p>
+              <p className="text-[11px] text-muted-foreground/70 mt-1.5 leading-relaxed">Bagian yang gagal direfund otomatis. Paket Unlimited/admin gratis.{wallet ? (wallet.gratis ? ' Paketmu aktif — showcase ini gratis.' : ` Saldo kamu Rp${wallet.balance.toLocaleString('id-ID')}, harga Rp${wallet.price.toLocaleString('id-ID')}/bagian.`) : ''}</p>
             </div>
             <div>
               <span className={labelCls}>Aspect Ratio</span>
@@ -448,11 +625,7 @@ export default function ProductShowcasePage() {
                   <span className="block text-[11px] text-muted-foreground leading-relaxed mt-0.5">Gaya kreator affiliate santai, subtitle karaoke sinkron suara berisi keunggulan, harga, dan CTA.</span>
                 </span>
               </label>
-              <label htmlFor="showcase-bahasa" className={`${labelCls} mt-4`}>Language</label>
-              <select id="showcase-bahasa" value={bahasa} onChange={(e) => setBahasa(e.target.value)} disabled={!voiceOn || berjalan} className="w-full bg-background border border-border rounded-xl px-4 py-3.5 text-foreground font-bold focus:outline-none focus:ring-4 focus:ring-primary/20 focus:border-primary cursor-pointer disabled:opacity-50">
-                {BAHASA_ANIMATION.map((b) => <option key={b.id} value={b.id}>{b.label}</option>)}
-              </select>
-              {bahasa !== 'indonesian' && <p className="text-[11px] text-muted-foreground/70 mt-1.5">Naskah disusun Bahasa Indonesia; bahasa {bahasaAnimation(bahasa).label} mengikuti kemampuan suara dan belum teruji satu per satu.</p>}
+              <p className="text-[11px] text-muted-foreground/70 mt-2">Naskah voice-over Bahasa Indonesia gaya kreator affiliate.</p>
             </div>
             <div>
               <label className="flex items-start gap-3 rounded-xl border border-border bg-background px-4 py-3 cursor-pointer">
@@ -515,10 +688,31 @@ export default function ProductShowcasePage() {
             )}
             {hasil && (
               <div>
-                <video src={hasil.url} controls playsInline className={`mx-auto w-full rounded-xl bg-black ${rasioHasil === '9:16' ? 'aspect-[9/16] max-w-sm' : 'aspect-video'}`} />
+                <div className={`relative mx-auto w-full ${rasioHasil === '9:16' ? 'max-w-sm' : ''}`}>
+                  <video src={hasil.url} controls playsInline className={`w-full rounded-xl bg-black ${rasioHasil === '9:16' ? 'aspect-[9/16]' : 'aspect-video'}`} />
+                  {overlayHasil && (overlayHasil.badgeDiskon || overlayHasil.hargaPromo) && (
+                    <div className="pointer-events-none absolute inset-0">
+                      {overlayHasil.badgeDiskon && <span className="absolute right-3 top-3 rounded-full bg-red-600 px-3 py-1 text-sm font-black text-white shadow">{overlayHasil.badgeDiskon}</span>}
+                      <div className="absolute inset-x-3 bottom-14 rounded-2xl bg-black/60 px-4 py-2.5 text-center">
+                        {overlayHasil.hargaCoret && <span className="block text-sm font-bold text-red-300 line-through">{overlayHasil.hargaCoret}</span>}
+                        {overlayHasil.hargaPromo && <span className="block text-2xl font-black text-yellow-400">{overlayHasil.hargaPromo}</span>}
+                        <span className="block truncate text-xs font-extrabold text-white">{overlayHasil.cta}</span>
+                      </div>
+                    </div>
+                  )}
+                </div>
+                {captionHasil && (
+                  <div className="mt-3 rounded-xl border border-border bg-background px-4 py-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-xs font-extrabold uppercase tracking-wider text-muted-foreground">Caption siap posting</p>
+                      <button type="button" onClick={() => void salinCaption()} className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-indigo-700"><Copy className="h-3.5 w-3.5" /> {captionTersalin ? 'Tersalin!' : 'Salin Caption'}</button>
+                    </div>
+                    <pre className="mt-2 whitespace-pre-wrap text-sm font-medium text-foreground">{captionHasil}</pre>
+                  </div>
+                )}
                 <div className="mt-3 flex flex-wrap items-center gap-2">
                   <span className="inline-flex items-center gap-1.5 text-sm font-bold text-emerald-500"><PlayCircle className="h-5 w-5" /> Showcase siap — {hasil.durasi} detik · {rasioHasil}</span>
-                  <a href={hasil.url} download={`product-showcase-360-${hasil.durasi}detik.mp4`} className="ml-auto inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-bold text-white hover:bg-emerald-700"><Download className="h-4 w-4" /> DOWNLOAD</a>
+                  <button type="button" onClick={() => void unduhDenganOverlay()} disabled={mengunduh} className="ml-auto inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-xs font-bold text-white hover:bg-emerald-700 disabled:opacity-50">{mengunduh ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />} DOWNLOAD + OVERLAY</button>
                   <button type="button" onClick={generateLagiFormBaru} className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-xs font-bold text-white hover:bg-indigo-700"><Rotate3d className="h-4 w-4" /> Generate Lagi</button>
                   <button type="button" onClick={hapusHasil} className="inline-flex items-center gap-2 rounded-xl border border-border bg-card px-4 py-2.5 text-xs font-bold text-muted-foreground hover:bg-accent"><Trash2 className="h-4 w-4" /> Delete</button>
                 </div>
