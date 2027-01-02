@@ -33,6 +33,10 @@ import {
   DRACIN_JUMLAH_SCENE,
   DRACIN_TROPE_KATALOG,
   susunPromptVideoDracinBaru,
+  susunPromptShotDracin,
+  pecahSceneJadiShotDracin,
+  DRACIN_SHOT_PER_SCENE,
+  DRACIN_DURASI_SHOT,
   gantiPlaceholderTokoh,
   bersihkanPlaceholderDracin,
   validasiRencanaDracin,
@@ -472,6 +476,12 @@ export default function DracinPage() {
   const [omniAspectRatio, setOmniAspectRatio] = useState<'9:16' | '16:9'>(() => {
     try { return localStorage.getItem('arkxHealthDracinRatio') === '16:9' ? '16:9' : '9:16'; } catch { return '9:16'; }
   });
+  // Mode storyboard per shot: 18 shot x 5 detik (kualitas, biaya 3x)
+  // vs mode scene 6 x 15 detik (hemat). Pilihan persisten.
+  const [modeStoryboardDracin, setModeStoryboardDracin] = useState<boolean>(() => {
+    try { return localStorage.getItem('arkxHealthDracinStoryboard') === '1'; } catch { return false; }
+  });
+  const durasiPerVideoDracin = modeStoryboardDracin ? DRACIN_DURASI_SHOT : 15;
   // Finishing gabungan episode: 1080 tajam sesuai rasio (vertikal
   // 1080×1920, landscape 1920×1080), kompres CRF 19, audio native.
   const dimensiFinishingDracin = omniAspectRatio === '16:9'
@@ -1340,6 +1350,28 @@ export default function DracinPage() {
       scenes,
       omniKarakterFoto ? fotoManualPerTokohDracin(FOTO_MANUAL_PLACEHOLDER_DRACIN) : {},
     );
+    if (modeStoryboardDracin) {
+      setOmniScenes(scenes.flatMap((s, idx) => {
+        const lokasi = rencana.locations.find((l) => l.id === s.locationId);
+        return pecahSceneJadiShotDracin(s).map((shot) => {
+          const suaraUrut = [
+            ...shot.narasi.map((n) => ({ start: n.start, label: 'Narator', text: n.text })),
+            ...shot.lines.map((l) => {
+              const pembicara = dracinTokoh.find((t) => t.id === l.who);
+              return { start: l.start, label: pembicara ? pembicara.nama : l.who, text: l.text };
+            }),
+          ].sort((a, b) => a.start - b.start);
+          return {
+            scene: (s.no - 1) * DRACIN_SHOT_PER_SCENE + shot.shotKe + 1,
+            role: `Scene ${s.no} Shot ${shot.shotKe + 1}`,
+            voiceover: suaraUrut.map((x) => `${x.label}: "${gantiPlaceholderTokoh(x.text, dracinTokoh)}"`).join(' '),
+            visual: gantiPlaceholderTokoh(s.beat, dracinTokoh),
+            video_prompt: susunPromptShotDracin(s, lokasi, dracinTokoh, rasio, shot.shotKe, referensiTerkirimDracin(s.cast, mediaByScene[idx])),
+          };
+        });
+      }));
+      return;
+    }
     setOmniScenes(scenes.map((s, idx) => {
       const lokasi = rencana.locations.find((l) => l.id === s.locationId);
       // Urutan voiceover = urutan suara sebenarnya (jendela waktu),
@@ -1378,7 +1410,7 @@ export default function DracinPage() {
   useEffect(() => {
     if (dracinRencana && dracinScenes.length) petakanSceneDracinKeOmni(dracinScenes, dracinRencana);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dracinScenes, dracinRencana, dracinTokoh, dracinSheetImages, dracinReferensiNonaktif, omniKarakterFoto, omniKarakterFotoUntuk, omniAspectRatio]);
+  }, [dracinScenes, dracinRencana, dracinTokoh, dracinSheetImages, dracinReferensiNonaktif, omniKarakterFoto, omniKarakterFotoUntuk, omniAspectRatio, modeStoryboardDracin]);
 
   // Petakan jawaban rencana Gemini (bible + rantai masuk/info/keluar).
   // Satu jalur untuk episode pertama maupun lanjutan — dulu episode
@@ -1927,16 +1959,18 @@ export default function DracinPage() {
           scenes: omniScenes.map((scene, idx) => {
             // Prompt dibangun ulang tepat sebelum submit: blok REFERENCE
             // IMAGES hanya menyebut media yang benar-benar terkirim
-            // untuk scene ini, urutan cast scene.
-            const ds = dracinScenes.find((x) => x.no === scene.scene) || dracinScenes[idx];
-            const dsIdx = ds ? dracinScenes.indexOf(ds) : idx;
+            // untuk scene/shot ini, urutan cast scene.
+            const dsIdx = modeStoryboardDracin ? Math.floor(idx / DRACIN_SHOT_PER_SCENE) : idx;
+            const ds = dracinScenes[dsIdx] || dracinScenes.find((x) => x.no === scene.scene);
             const lokasi = ds ? dracinLokasi.find((l) => l.id === ds.locationId) : undefined;
             return {
               scene: scene.scene,
               role: scene.role,
               voiceover: scene.voiceover,
               video_prompt: ds
-                ? susunPromptVideoDracinBaru(ds, lokasi, dracinTokoh, omniAspectRatio, referensiTerkirimDracin(ds.cast, mediaByScene[dsIdx]))
+                ? (modeStoryboardDracin
+                  ? susunPromptShotDracin(ds, lokasi, dracinTokoh, omniAspectRatio, idx % DRACIN_SHOT_PER_SCENE, referensiTerkirimDracin(ds.cast, mediaByScene[dsIdx]))
+                  : susunPromptVideoDracinBaru(ds, lokasi, dracinTokoh, omniAspectRatio, referensiTerkirimDracin(ds.cast, mediaByScene[dsIdx])))
                 : scene.video_prompt,
             };
           }),
@@ -1959,13 +1993,18 @@ export default function DracinPage() {
             fotoPerTokoh,
             referensiWajah: petaReferensiWajahDracin(),
           },
-          duration: 15,
+          duration: durasiPerVideoDracin,
+          format: modeStoryboardDracin ? 'storyboard' : 'scene',
           // Kontrak server: array pasangan, urutan array = urutan cast
           // scene (cast boleh c2,c1) supaya referensi tidak bergeser.
-          mediaByScene: dracinScenes.map((ds, idx) =>
-            ds.cast
-              .filter((tokohId) => mediaByScene[idx]?.[tokohId])
-              .map((tokohId) => ({ tokohId, url: mediaByScene[idx][tokohId] }))),
+          mediaByScene: omniScenes.map((_, idx) => {
+            const dsIdx = modeStoryboardDracin ? Math.floor(idx / DRACIN_SHOT_PER_SCENE) : idx;
+            const ds = dracinScenes[dsIdx];
+            if (!ds) return [];
+            return ds.cast
+              .filter((tokohId) => mediaByScene[dsIdx]?.[tokohId])
+              .map((tokohId) => ({ tokohId, url: mediaByScene[dsIdx][tokohId] }));
+          }),
         }),
       });
       const data = await res.json().catch(() => null);
@@ -2384,9 +2423,23 @@ export default function DracinPage() {
               </div>
             </div>
             <div>
-              <span className="block text-xs font-bold text-muted-foreground mb-2 uppercase tracking-wider">Episode</span>
-              <p className="bg-surface border border-border rounded-xl px-4 py-3.5 text-foreground font-bold">6 scene × 15 detik = 90 detik per episode</p>
-              <p className="text-[11px] text-muted-foreground mt-1.5 leading-relaxed">Dialog + narasi voice over Bahasa Indonesia, musik dramatis lembut, satu pembicara dalam satu waktu.</p>
+              <span className="block text-xs font-bold text-muted-foreground mb-2 uppercase tracking-wider">Mode Generate</span>
+              <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Mode Generate Drama Cina">
+                {([[false, 'Scene · 6 × 15 detik · hemat'], [true, 'Storyboard · 18 shot × 5 detik · kualitas']] as const).map(([nilai, label]) => (
+                  <button
+                    key={String(nilai)}
+                    type="button"
+                    role="radio"
+                    aria-checked={modeStoryboardDracin === nilai}
+                    disabled={loadingDracin || loadingOmniBatch || mergingBatch}
+                    onClick={() => { setModeStoryboardDracin(nilai); try { localStorage.setItem('arkxHealthDracinStoryboard', nilai ? '1' : '0'); } catch {} }}
+                    className={`touch-manipulation rounded-xl border px-4 py-3 text-sm font-bold transition disabled:opacity-50 ${modeStoryboardDracin === nilai ? 'border-indigo-500 bg-indigo-600 text-white' : 'border-border bg-surface text-foreground hover:bg-secondary'}`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <p className="text-[11px] text-muted-foreground mt-1.5 leading-relaxed">{modeStoryboardDracin ? 'Storyboard: tiap shot digenerate sendiri lalu diedit, wajah & lip-sync lebih stabil. Biaya 18 video per episode.' : 'Scene: 1 generate berisi 6 frame hard-cut. Biaya 6 video per episode.'} Total tetap 90 detik, subtitle Indonesia terbakar.</p>
             </div>
           </div>
 
@@ -2882,8 +2935,8 @@ export default function DracinPage() {
         {omniConfirmOpen && <div className="fixed inset-0 z-50 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4" onClick={event => { if (event.target === event.currentTarget) setOmniConfirmOpen(false); }}>
           <section role="dialog" aria-modal="true" aria-labelledby="dracin-confirm-title" aria-describedby="dracin-confirm-note" className="w-full max-w-lg bg-card border border-border rounded-2xl shadow-2xl p-6 sm:p-8 anim-zoom-in max-h-[90vh] overflow-y-auto">
             <div className="flex items-start justify-between gap-4 mb-4"><h3 id="dracin-confirm-title" className="text-xl font-bold text-foreground">Konfirmasi generasi video</h3><button onClick={() => setOmniConfirmOpen(false)} aria-label="Tutup konfirmasi" className="p-1 rounded-lg text-muted-foreground hover:bg-secondary"><X className="w-5 h-5" /></button></div>
-            <p id="dracin-confirm-note" className="text-sm text-muted-foreground leading-relaxed mb-5">Anda akan membuat <strong>{omniScenes.length} video (1 video per scene, masing-masing 15 detik)</strong> lewat ARKX Nxbot, lalu menggabungkannya otomatis jadi <strong>satu video {omniScenes.length * 15} detik</strong> via ffmpeg. Biaya episode ini <strong>{gratisEpisodeDracin ? labelGratisDracin : `${omniScenes.length} × ${formatRupiahDracin(hargaSatuanDracin)} = ${formatRupiahDracin(totalEpisodeDracin)}`}</strong> dipotong dari <strong>saldo ARKX Nxbot</strong> Anda per scene dan dikembalikan otomatis untuk scene yang gagal. Audio & lip sync berasal dari model video (Omni Flash 1.2) — tanpa TTS terpisah dan tanpa kuota Google untuk suara.</p>
-            <dl className="bg-surface border border-border rounded-xl p-4 space-y-2 text-sm mb-5"><div className="flex justify-between gap-3"><dt className="text-muted-foreground">Model</dt><dd className="font-bold text-foreground text-xs">ARKX Nxbot · Omni Flash 1.2</dd></div><div className="flex justify-between gap-3"><dt className="text-muted-foreground">Output</dt><dd className="font-bold text-foreground">{omniScenes.length} video · {omniScenes.length * 15} detik (digabung jadi 1)</dd></div><div className="flex justify-between gap-3"><dt className="text-muted-foreground">Format</dt><dd className="font-bold text-foreground">{omniAspectRatio} · MP4 {labelFinishingDracin} kompres tajam</dd></div><div className="flex justify-between gap-3"><dt className="text-muted-foreground">Biaya episode</dt><dd className="font-bold text-foreground">{gratisEpisodeDracin ? labelGratisDracin : `${omniScenes.length} × ${formatRupiahDracin(hargaSatuanDracin)} = ${formatRupiahDracin(totalEpisodeDracin)}`}</dd></div><div className="flex justify-between gap-3"><dt className="text-muted-foreground">Saldo ARKX Nxbot Anda</dt><dd className="font-bold text-foreground">{dracinWallet ? formatRupiahDracin(dracinWallet.balance) : dracinWalletMemuat ? 'memuat…' : 'belum terbaca'}</dd></div>{saldoKurangDracin > 0 && <div className="flex justify-between gap-3"><dt className="font-bold text-rose-700">Kekurangan saldo</dt><dd className="font-bold text-rose-700">{formatRupiahDracin(saldoKurangDracin)}</dd></div>}</dl>
+            <p id="dracin-confirm-note" className="text-sm text-muted-foreground leading-relaxed mb-5">Anda akan membuat <strong>{omniScenes.length} video (masing-masing {durasiPerVideoDracin} detik{modeStoryboardDracin ? ', mode storyboard per shot' : ''})</strong> lewat ARKX Nxbot, lalu menggabungkannya otomatis jadi <strong>satu video {omniScenes.length * durasiPerVideoDracin} detik</strong> via ffmpeg. Biaya episode ini <strong>{gratisEpisodeDracin ? labelGratisDracin : `${omniScenes.length} × ${formatRupiahDracin(hargaSatuanDracin)} = ${formatRupiahDracin(totalEpisodeDracin)}`}</strong> dipotong dari <strong>saldo ARKX Nxbot</strong> Anda per scene dan dikembalikan otomatis untuk scene yang gagal. Audio & lip sync berasal dari model video (Omni Flash 1.2) — tanpa TTS terpisah dan tanpa kuota Google untuk suara.</p>
+            <dl className="bg-surface border border-border rounded-xl p-4 space-y-2 text-sm mb-5"><div className="flex justify-between gap-3"><dt className="text-muted-foreground">Model</dt><dd className="font-bold text-foreground text-xs">ARKX Nxbot · Omni Flash 1.2</dd></div><div className="flex justify-between gap-3"><dt className="text-muted-foreground">Output</dt><dd className="font-bold text-foreground">{omniScenes.length} video · {omniScenes.length * durasiPerVideoDracin} detik (digabung jadi 1)</dd></div><div className="flex justify-between gap-3"><dt className="text-muted-foreground">Format</dt><dd className="font-bold text-foreground">{omniAspectRatio} · MP4 {labelFinishingDracin} kompres tajam</dd></div><div className="flex justify-between gap-3"><dt className="text-muted-foreground">Biaya episode</dt><dd className="font-bold text-foreground">{gratisEpisodeDracin ? labelGratisDracin : `${omniScenes.length} × ${formatRupiahDracin(hargaSatuanDracin)} = ${formatRupiahDracin(totalEpisodeDracin)}`}</dd></div><div className="flex justify-between gap-3"><dt className="text-muted-foreground">Saldo ARKX Nxbot Anda</dt><dd className="font-bold text-foreground">{dracinWallet ? formatRupiahDracin(dracinWallet.balance) : dracinWalletMemuat ? 'memuat…' : 'belum terbaca'}</dd></div>{saldoKurangDracin > 0 && <div className="flex justify-between gap-3"><dt className="font-bold text-rose-700">Kekurangan saldo</dt><dd className="font-bold text-rose-700">{formatRupiahDracin(saldoKurangDracin)}</dd></div>}</dl>
             {sheetKurangDracin.length > 0 && (
               <p role="alert" className="text-xs font-bold text-rose-700 bg-rose-50 border border-rose-200 rounded-xl px-3 py-2.5 leading-relaxed mb-4">
                 ⚠️ Character sheet belum terpasang untuk: {sheetKurangDracin.join(', ')}. Tanpa sheet, wajah/busana tokoh bisa berubah tiap scene dan emosi konfrontasi melemah. Buat sheet-nya dulu di Langkah 5, atau lanjut tetap tanpa referensi untuk tokoh itu.
