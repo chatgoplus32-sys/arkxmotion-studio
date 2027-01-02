@@ -10,6 +10,7 @@ const APP = readFileSync(path.join(ROOT, 'src/App.tsx'), 'utf8')
 const ROUTE_META = readFileSync(path.join(ROOT, 'src/components/seo/RouteMeta.tsx'), 'utf8')
 const LANDING = readFileSync(path.join(ROOT, 'src/pages/LandingPage.tsx'), 'utf8')
 const SITEMAP = readFileSync(path.join(ROOT, 'public/sitemap.xml'), 'utf8')
+const NGINX = readFileSync(path.join(ROOT, 'nginx/arkxmotion-studio.conf'), 'utf8')
 
 /**
  * Landing khusus affiliator (/affiliator): guard source-level supaya
@@ -63,4 +64,16 @@ test('tidak mengklaim yang belum aktif dan tidak mengarang bukti sosial', () => 
 test('atribusi promosi diteruskan ke halaman daftar', () => {
   assert.ok(PAGE.includes("'ref'"), 'kode referral harus diteruskan ke /register')
   assert.ok(PAGE.includes('utm_source'), 'UTM harus diteruskan ke /register')
+})
+
+test('nginx: /affiliator dilayani 200, bukan 404 shell SPA', () => {
+  // Whitelist rute aplikasi memuat affiliator.
+  assert.ok(NGINX.includes('|affiliator|'), 'affiliator tidak ada di whitelist rute nginx')
+  // Dan ada location exact di dalam blok terkelola deploy (satu-satunya
+  // bagian conf yang disinkronkan ke vhost live tiap deploy).
+  const blokMulai = NGINX.indexOf('# >>> ARKX STUDIO')
+  const blokAkhir = NGINX.indexOf('# <<< ARKX STUDIO')
+  const lokasi = NGINX.indexOf('location = /affiliator')
+  assert.ok(blokMulai > 0 && blokAkhir > blokMulai, 'penanda blok nginx tidak ditemukan')
+  assert.ok(lokasi > blokMulai && lokasi < blokAkhir, 'location /affiliator harus di dalam blok terkelola deploy')
 })
