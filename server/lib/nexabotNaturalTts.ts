@@ -185,6 +185,69 @@ export interface DepsVoiceoverNexabot {
   antre?: ReturnType<typeof buatAntrePrioritasTts>
   /** Dicatat pemanggil (usage upstream pool) begitu job TTS lahir. */
   onJobDibuat?: (accountId: string) => void
+  /**
+   * Job/hasil TTS yang sudah tersimpan pemanggil (DB scene) dari
+   * percobaan sebelumnya: poll/unduh job yang SAMA, tanpa submit baru
+   * — retry finishing tidak membakar lane NexaBot lagi. Job yang
+   * terbukti mati (status failed / hasil 404-410) melempar error
+   * bertanda ttsJobMati supaya pemanggil membersihkan simpanan dan
+   * percobaan berikutnya submit segar, bukan mengulang job mati.
+   */
+  jobTersimpan?: { jobId: string; accountId: string; resultUrl?: string }
+  /** Dipanggil sinkron begitu job TTS lahir (simpan ke DB sebelum poll). */
+  onJobTersimpan?: (job: { jobId: string; accountId: string; resultUrl: string }) => void
+}
+
+/** Error job TTS tersimpan yang terbukti mati di upstream. */
+export function galatTtsJobMati(pesan: string): Error & { ttsJobMati: true } {
+  const e = new Error(pesan) as Error & { ttsJobMati: true }
+  e.ttsJobMati = true
+  return e
+}
+export function apakahTtsJobMati(e: unknown): boolean {
+  return !!(e as { ttsJobMati?: unknown } | null)?.ttsJobMati
+}
+
+/**
+ * Cache preview voice per voice (teks contoh tetap per voice):
+ * preview berulang voice yang sama tidak submit TTS baru. Panggilan
+ * bersamaan voice yang sama berbagi satu janji (satu submit), hasil
+ * gagal tidak di-cache, entri kedaluwarsa sesudah ttlMs. Kapasitas
+ * dibatasi jumlah voice katalog. Cache hidup di memori proses —
+ * restart mengosongkannya (preview berikutnya submit sekali lagi).
+ */
+export function buatCachePreviewVoice(ttlMs: number = 24 * 60 * 60 * 1000): {
+  ambil: (voice: string, buat: () => Promise<Buffer>) => Promise<{ wav: Buffer; dariCache: boolean }>
+  ukuran: () => number
+} {
+  const tersimpan = new Map<string, { wav: Buffer; padaMs: number }>()
+  const berjalan = new Map<string, Promise<Buffer>>()
+  return {
+    ambil: async (voice, buat) => {
+      const kunci = String(voice || '').trim()
+      const ada = tersimpan.get(kunci)
+      if (ada && Date.now() - ada.padaMs < ttlMs) return { wav: ada.wav, dariCache: true }
+      if (ada) tersimpan.delete(kunci)
+      const janjiAda = berjalan.get(kunci)
+      if (janjiAda) return { wav: await janjiAda, dariCache: true }
+      const janji = (async () => {
+        const wav = await buat()
+        if (tersimpan.size >= NEXABOT_TTS_VOICES.length) {
+          const tertua = tersimpan.keys().next().value
+          if (tertua !== undefined) tersimpan.delete(tertua)
+        }
+        tersimpan.set(kunci, { wav, padaMs: Date.now() })
+        return wav
+      })()
+      berjalan.set(kunci, janji)
+      try {
+        return { wav: await janji, dariCache: false }
+      } finally {
+        berjalan.delete(kunci)
+      }
+    },
+    ukuran: () => tersimpan.size,
+  }
 }
 
 /** Penolakan submit yang aman dicoba ulang: lane sibuk / gangguan sesaat
@@ -310,8 +373,24 @@ export async function buatVoiceoverNexabot(
     // NexaBot: {mode:'tts', prompt, voice}.
     let upayaNonBusy = 0
     let putaranBusy = 0
-    let hasilSubmit: NexabotSubmitResult
+    // Resume job TTS tersimpan (retry finishing): poll/unduh job yang
+    // sama, TANPA submit baru — lane NexaBot tidak dibakar lagi untuk
+    // voice-over yang sudah pernah dibuat. resultUrl tersimpan berarti
+    // job sudah selesai: langsung unduh.
+    const simpanan = deps.jobTersimpan
+    const dariSimpanan = !!(simpanan && (simpanan.jobId || simpanan.resultUrl))
+    let hasilSubmit: NexabotSubmitResult = dariSimpanan
+      ? {
+          ok: true,
+          upstreamTaskId: simpanan!.jobId || '',
+          accountId: simpanan!.accountId || '',
+          upstreamKind: 'job',
+          completed: !!simpanan!.resultUrl,
+          resultUrl: simpanan!.resultUrl || '',
+        }
+      : (undefined as unknown as NexabotSubmitResult)
     for (;;) {
+      if (dariSimpanan) break
       try {
         hasilSubmit = await panggilBerbatas(
           (opsi) => submit({ mode: 'tts', prompt: bersih, voice: suara }, opsi),
@@ -345,7 +424,16 @@ export async function buatVoiceoverNexabot(
         ? `Voice-over NexaBot Natural TTS: submit tidak jelas diterima upstream (${hasilSubmit.error}) — tekan Retry, jangan buat batch baru`
         : `Voice-over NexaBot Natural TTS gagal: ${hasilSubmit.error}`)
     }
-    deps.onJobDibuat?.(hasilSubmit.accountId)
+    if (!dariSimpanan) {
+      deps.onJobDibuat?.(hasilSubmit.accountId)
+      // Simpan job SEBELUM poll/unduh (sinkron di pemanggil): crash/
+      // gagal finishing sesudah titik ini me-resume job yang sama.
+      deps.onJobTersimpan?.({
+        jobId: hasilSubmit.upstreamTaskId || '',
+        accountId: hasilSubmit.accountId || '',
+        resultUrl: hasilSubmit.completed ? String(hasilSubmit.resultUrl || '') : '',
+      })
+    }
 
     // Job bisa langsung selesai di respons submit (completed + resultUrl).
     let resultUrl = hasilSubmit.completed ? String(hasilSubmit.resultUrl || '') : ''
@@ -368,10 +456,19 @@ export async function buatVoiceoverNexabot(
         }
         if (st.state === 'success') {
           resultUrl = st.resultUrl || ''
+          // Perbarui simpanan dengan URL hasil: retry berikutnya
+          // langsung unduh tanpa poll/submit lagi.
+          if (resultUrl) {
+            deps.onJobTersimpan?.({ jobId: hasilSubmit.upstreamTaskId, accountId: hasilSubmit.accountId, resultUrl })
+          }
           break
         }
         if (st.state === 'failed') {
-          throw new Error(`Voice-over NexaBot Natural TTS gagal di upstream: ${st.error || 'job gagal'}`)
+          const pesan = `Voice-over NexaBot Natural TTS gagal di upstream: ${st.error || 'job gagal'}`
+          // Job tersimpan yang gagal terminal tidak akan hidup lagi:
+          // tandai mati supaya pemanggil membersihkan simpanan dan
+          // retry berikutnya submit segar (bukan loop job mati).
+          throw dariSimpanan ? galatTtsJobMati(pesan) : new Error(pesan)
         }
         // processing/unknown: gangguan baca status sesaat bukan vonis gagal.
         await tidurAbortable(Math.min(jedaPoll, Math.max(0, sisaMs())), signal, tidurFn)
@@ -404,7 +501,10 @@ export async function buatVoiceoverNexabot(
       }
     }
     if (!audio?.length) {
-      throw new Error(`Voice-over NexaBot Natural TTS selesai tetapi audio gagal diunduh${sebabUnduh ? ` (${sebabUnduh})` : ''} — tekan Retry`)
+      const pesan = `Voice-over NexaBot Natural TTS selesai tetapi audio gagal diunduh${sebabUnduh ? ` (${sebabUnduh})` : ''} — tekan Retry`
+      // Hasil tersimpan yang sudah 404/410 (kedaluwarsa ±30 menit)
+      // tidak akan kembali: tandai mati, retry berikut submit segar.
+      throw dariSimpanan && /HTTP (404|410)\b/.test(sebabUnduh) ? galatTtsJobMati(pesan) : new Error(pesan)
     }
     return await panggilBerbatas((opsi) => konversi(audio!, opsi), 60_000)
   } finally {

@@ -229,6 +229,9 @@ const HealthAnimTool = () => {
   const [mergingBatch, setMergingBatch] = useState(false);
   const [omniBatchStatus, setOmniBatchStatus] = useState('');
   const [omniMerged, setOmniMerged] = useState<{ url: string; scenes: number } | null>(null);
+  // Merge gagal karena musik: tampilkan jalan keluar (gabung tanpa
+  // musik / ganti musik) tanpa membayar ulang scene selesai.
+  const [mergeMusikGagal, setMergeMusikGagal] = useState('');
   const mergedVideoUrlRef = useRef('');
   // Voice dikunci saat batch Narasi Bebas dimulai. Retry scene gagal memakai
   // voice yang sama walaupun pilihan di UI sempat diganti setelah batch jalan.
@@ -669,7 +672,7 @@ const HealthAnimTool = () => {
     setOmniConfirmOpen(true);
   };
 
-  const mergeBatchVideos = async (urls: string[]) => {
+  const mergeBatchVideos = async (urls: string[], opsiMerge: { tanpaMusik?: boolean; musicUrl?: string } = {}) => {
     if (urls.length < 2) return;
     const batchId = animasiBatchIdRef.current;
     if (batchId && authToken) {
@@ -678,10 +681,20 @@ const HealthAnimTool = () => {
       setOmniBatchStatus('Menggabungkan scene di server (background)… tab boleh ditinggal.');
       try {
         const res = await fetch(`/api/animasi/batches/${batchId}/merge`, {
-          method: 'POST', headers: { Authorization: `Bearer ${authToken}` },
+          method: 'POST',
+          headers: { Authorization: `Bearer ${authToken}`, 'Content-Type': 'application/json' },
+          body: JSON.stringify(opsiMerge),
         });
         const data = await res.json().catch(() => null);
-        if (!res.ok) throw new Error(data?.error || 'Gagal mengantrekan gabungan di server');
+        if (!res.ok) {
+          // Musik gagal: scene tetap selesai, tawarkan gabung tanpa
+          // musik / ganti musik — bukan jalan buntu, bukan bayar ulang.
+          if (data?.code === 'musik_gagal' || /musik/i.test(String(data?.error || data?.message || ''))) {
+            setMergeMusikGagal(data?.message || data?.error || 'Musik latar tidak bisa dipakai lagi.');
+          }
+          throw new Error(data?.message || data?.error || 'Gagal mengantrekan gabungan di server');
+        }
+        setMergeMusikGagal('');
         pantauBatchServer(batchId);
       } catch (e: any) {
         setMergingBatch(false);
@@ -709,6 +722,28 @@ const HealthAnimTool = () => {
       setOmniBatchStatus('');
     } finally {
       setMergingBatch(false);
+    }
+  };
+
+  /** Ganti musik batch yang merge-nya gagal karena musik, lalu gabung
+   *  lagi — scene selesai tidak dibayar ulang. */
+  const gantiMusikLaluGabung = async (file: File | null) => {
+    if (!file) return;
+    if (!file.type.startsWith('audio/')) { setAppError('Musik pengganti harus berupa file audio (mp3/wav/m4a).'); return; }
+    if (file.size > 20 * 1024 * 1024) { setAppError('Musik pengganti maksimal 20MB.'); return; }
+    setMergingBatch(true);
+    setAppError('');
+    setOmniBatchStatus('Mengunggah musik pengganti…');
+    try {
+      const up = await uploadBlobToCdn(file, file.name);
+      if (!up.ok || !up.url) throw new Error(up.error || 'Musik pengganti gagal diunggah.');
+      await mergeBatchVideos(
+        omniBatch.filter(b => b.status === 'done' && b.url).map(b => b.url as string),
+        { musicUrl: up.url },
+      );
+    } catch (e: any) {
+      setMergingBatch(false);
+      setAppError(`Gagal mengganti musik: ${e?.message || e}`);
     }
   };
 
@@ -873,12 +908,16 @@ Aturan:
         animasiPollRef.current = null;
         setLoadingOmniBatch(false);
         if (batch.merged_url) {
+          setMergeMusikGagal('');
           setOmniMerged({ url: batch.merged_url, scenes: selesai });
           setOmniBatchStatus(`Gabungan ${selesai} scene selesai di server — ${batch.scenes.length * 15} detik.`);
           try { localStorage.removeItem('arkx-animasi.batchId'); } catch {}
         } else if (batch.status === 'stopped') {
           setOmniBatchStatus('Batch dihentikan. Scene yang belum jalan tidak ditagih; yang sudah jalan dibatalkan dari server.');
         } else {
+          if (/musik/i.test(String(batch.merge_error || batch.error || '')) && selesai >= 2) {
+            setMergeMusikGagal(batch.merge_error || batch.error);
+          }
           setAppError(batch.error || 'Batch selesai dengan kegagalan. Lihat scene yang error untuk mengulang.');
           setOmniBatchStatus(`${selesai}/${batch.scenes.length} scene berhasil.`);
         }
@@ -932,6 +971,9 @@ Aturan:
           pantauBatchServer(id);
         } else if (batch.status === 'done' && batch.merged_url) {
           setOmniMerged({ url: batch.merged_url, scenes: batch.scenes.length });
+        } else if (/musik/i.test(String(batch.merge_error || batch.error || ''))) {
+          // Reload sesudah merge gagal musik: jalan keluar tetap tampil.
+          setMergeMusikGagal(batch.merge_error || batch.error);
         }
       } catch { /* resume gagal tidak boleh menghalangi halaman */ }
     })();
@@ -2106,6 +2148,25 @@ ATURAN MUTLAK:
                       Gabungkan {omniBatch.filter(b => b.status === 'done' && b.url).length} Scene Jadi 1 Video ({omniBatch.filter(b => b.status === 'done' && b.url).length * 15} dtk)
                     </button>
                   </div>
+                  {mergeMusikGagal && !omniMerged && (
+                    <div className="mt-3 rounded-xl border border-amber-500/40 bg-amber-500/10 p-4">
+                      <p className="text-sm font-bold text-foreground">Gabungan gagal karena musik latar</p>
+                      <p className="text-xs text-muted-foreground mt-1 break-words">{mergeMusikGagal}</p>
+                      <p className="text-xs text-muted-foreground mt-1">Scene yang selesai tetap aman dan tidak perlu dibayar ulang. Pilih jalan keluarnya:</p>
+                      <div className="flex flex-wrap gap-2 mt-3">
+                        <button type="button" disabled={mergingBatch || loadingOmniBatch}
+                          onClick={() => void mergeBatchVideos(omniBatch.filter(b => b.status === 'done' && b.url).map(b => b.url as string), { tanpaMusik: true })}
+                          className="inline-flex items-center gap-2 px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-bold rounded-xl transition-colors">
+                          Gabungkan tanpa musik
+                        </button>
+                        <label className="inline-flex items-center gap-2 px-4 py-2.5 border border-border bg-background hover:bg-muted text-foreground text-xs font-bold rounded-xl cursor-pointer transition-colors">
+                          Ganti musik &amp; gabungkan
+                          <input type="file" accept="audio/*" className="hidden" disabled={mergingBatch || loadingOmniBatch}
+                            onChange={(e) => { void gantiMusikLaluGabung(e.target.files?.[0] || null); e.target.value = ''; }} />
+                        </label>
+                      </div>
+                    </div>
+                  )}
                   {omniMerged && (
                     <div className="mt-5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-4">
                       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-3">

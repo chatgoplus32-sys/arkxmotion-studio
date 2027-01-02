@@ -78,7 +78,7 @@ router.all('/', async (req: Request, res: Response) => {
     }
     // Job kunci server yang dipoll dan ternyata GAGAL final di upstream
     // (mis. GENERATION_FAILED): kembalikan token member SEKARANG, jangan
-    // menunggu sweeper 2 jam+ dan jangan mengandalkan /refund klien (gate
+    // menunggu watcher/sweeper server dan jangan mengandalkan /refund klien (gate
     // P0-10 memang menolak refund klien untuk job yang sudah dibuat).
     // Idempoten — poll berikutnya / sweeper / /refund klien jadi no-op.
     // Admin tidak punya usage (tidak dipotong), jadi ini no-op untuknya;

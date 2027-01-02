@@ -18,6 +18,9 @@ import { cleanVideoIfVideo } from './watermarkCleaner.js'
 import { DISK_FILE_BASE, storeMedia } from './mediaStorage.js'
 import { NEXABOT_ADAPTER_TIMEOUTS, NexabotAdapterError, type JobStatus, type NexabotAdapter } from '../../shared/nexabotEndpointAuth.js'
 import { isNexabotStockEmptyText } from './nexabotStock.js'
+import { antreanFinalisasiNexabot, bacaBufferTerbatas, MAX_RESULT_BYTES } from './nexabotFinalizeQueue.js'
+
+export { MAX_RESULT_BYTES, bacaBufferTerbatas }
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
@@ -204,7 +207,6 @@ export function expireStaleQueuedJobs(now = Date.now()): number {
   return rows.length
 }
 
-const MAX_RESULT_BYTES = 200 * 1024 * 1024
 /** Percobaan finalisasi per job di proses ini (unduh/bersihkan/simpan). */
 const finalizeAttempts = new Map<number, number>()
 const MAX_FINALIZE_ATTEMPTS = 3
@@ -282,7 +284,7 @@ async function finalizeCompletedJobDalam(
       const response = await fetch(sourceUrl, { signal: AbortSignal.timeout(45_000) })
       if (!response.ok) throw new NexabotAdapterError(`Unduh hasil HTTP ${response.status}`, { status: response.status })
       mimeType = (response.headers.get('content-type') || '').split(';')[0].trim().toLowerCase() || 'video/mp4'
-      buffer = Buffer.from(await response.arrayBuffer())
+      buffer = await bacaBufferTerbatas(response)
       // Jangan terima buffer non-kosong apa pun: unduhan terpotong/bukan
       // MP4 harus jatuh ke sumber berikutnya (URL hasil <-> endpoint
       // sesi), bukan meledak di ffprobe cleaner (insiden job #2361).
@@ -383,17 +385,134 @@ function lepasLaneLaluDispatch(jobId: number, providerJobId?: string | null): vo
   void dispatchTick().catch((e) => console.error('[nexabot-orchestrator] dispatch seketika:', e))
 }
 
+/** Jeda antar percobaan finalisasi di dalam antrean (bukan di poll). */
+const FINALIZE_RETRY_DELAY_MS = 5_000
+
+/**
+ * Satu tugas finalisasi utuh untuk antrean terpisah: unduh/bersihkan/
+ * simpan dengan retry terbatas di dalam tugas ini sendiri. Dulu retry
+ * bergantung pada poll berikutnya mendeteksi ulang job yang sama —
+ * itu yang memaksa finalisasi tinggal di dalam loop poll. Sekarang
+ * poll bebas; job yang sedang difinalisasi tidak dipoll lagi
+ * (upstream_done_at terisi) dan kegagalan sesaat diulang di sini.
+ */
+async function tugasFinalisasi(
+  row: any,
+  session: { id: string },
+  adapter: NexabotAdapter,
+  status: JobStatus,
+  upstreamDoneAt: number,
+): Promise<void> {
+  for (;;) {
+    try {
+      const url = await finalizeCompletedJob(row, session, adapter, status)
+      finalizeAttempts.delete(row.id)
+      markState(row.id, 'COMPLETED', { resultUrl: url })
+      notify(Number(row.user_id), 'success', 'Generate selesai — jangan generate ulang', `Job #${row.id} (${row.model}) sudah selesai dan hasilnya tersimpan, siap diunduh. Generate ulang job yang sama akan memotong saldo/kredit lagi.`)
+      // Notifikasi Telegram "GENERATE BERHASIL" — jalur yang sama dengan
+      // relay save lama. Gagal di sini tidak boleh menggagalkan hasil.
+      try {
+        const u = row.charge_usage_id
+          ? db.prepare('SELECT id, cost FROM nexabot_usage WHERE id = ?').get(row.charge_usage_id) as { id: number; cost: number } | undefined
+          : undefined
+        alertGenerateBerhasil({
+          userId: Number(row.user_id),
+          trxId: u ? `AM-${u.id}` : `AM-${String(row.provider_job_id).slice(0, 8).toUpperCase()}`,
+          model: /veo/i.test(row.model) ? 'Veo (ARKX Nxbot)' : 'Omni Flash (ARKX Nxbot)',
+          hargaLabel: u ? (u.cost > 0 ? `Rp ${u.cost.toLocaleString('id-ID')}` : 'Paket Unlimited (Rp0)') : 'Sesuai saldo/paket',
+        })
+      } catch { /* notifikasi tidak boleh menggagalkan hasil */ }
+      return
+    } catch (e: any) {
+      // Gagal unduh/bersihkan/simpan: ulangi di dalam antrean ini,
+      // jangan kehilangan hasil. Setelah beberapa percobaan atau
+      // jendela retry lewat, laporkan gagal terminal yang jujur.
+      const attempt = (finalizeAttempts.get(row.id) || 0) + 1
+      finalizeAttempts.set(row.id, attempt)
+      const umurFinalisasiMs = Date.now() - upstreamDoneAt
+      if (attempt >= MAX_FINALIZE_ATTEMPTS || umurFinalisasiMs > FINALIZE_RETRY_WINDOW_MS) {
+        finalizeAttempts.delete(row.id)
+        markState(row.id, 'FAILED', { errorMessage: `Hasil gagal disimpan (${String(e?.message || e).slice(0, 120)})` })
+        notifyAdmin('Hasil Nexabot gagal disimpan', `Job #${row.id} selesai di upstream tapi gagal diunduh/disimpan ${attempt}×.`)
+        notify(
+          Number(row.user_id),
+          'warning',
+          'Hasil generate belum bisa disimpan — jangan generate ulang',
+          `Job #${row.id} (${row.model}) sebenarnya sudah selesai diproses, tapi hasilnya gagal diunduh/disimpan server. ` +
+            'Jangan generate ulang (saldo/kredit akan terpotong lagi) — hubungi admin untuk mengambilkan hasil job ini.',
+        )
+        return
+      }
+      console.warn(`[nexabot-orchestrator] finalisasi job #${row.id} gagal (percobaan ${attempt}), ulangi di antrean:`, e?.message || e)
+      await new Promise((resolve) => setTimeout(resolve, FINALIZE_RETRY_DELAY_MS * attempt))
+    }
+  }
+}
+
+/**
+ * Titipkan finalisasi job yang baru terdeteksi selesai ke antrean
+ * terpisah (semaphore global maks 3). Poll tidak menunggu ini.
+ * Mengembalikan false bila job yang sama sudah antre/berjalan.
+ */
+export function titipFinalisasi(
+  row: any,
+  session: { id: string },
+  adapter: NexabotAdapter,
+  status: JobStatus,
+  upstreamDoneAt: number,
+): boolean {
+  return antreanFinalisasiNexabot.titip(row.id, () => tugasFinalisasi(row, session, adapter, status, upstreamDoneAt))
+}
+
+/**
+ * Pulihkan finalisasi tertinggal: job PROCESSING yang upstream-nya
+ * sudah selesai (upstream_done_at terisi) tapi tidak ada di antrean
+ * proses ini — sisa worker yang restart di tengah finalisasi. Tanpa
+ * ini job seperti itu tidak pernah dipoll lagi (poll melewati
+ * upstream_done_at) dan menggantung selamanya. Hasil diambil lewat
+ * endpoint sesi (adapter.downloadResult), sama seperti fallback unduh
+ * biasa. Job yang sudah antre/berjalan dilewati antrean (dedupe).
+ */
+export function pulihkanFinalisasiTertinggal(): number {
+  const rows = db.prepare(
+    `SELECT * FROM nexabot_global_job
+     WHERE queue_status = 'PROCESSING' AND upstream_done_at IS NOT NULL
+     ORDER BY id ASC LIMIT ?`,
+  ).all(MAX_POLL_PER_TICK) as any[]
+  let dititip = 0
+  for (const row of rows) {
+    if (antreanFinalisasiNexabot.punya(row.id)) continue
+    const session = row.session_id ? getSession(row.session_id) : null
+    if (!session) continue // session hilang: jangan tebak jalur unduh
+    const adapter = session.authenticationType === 'cookie' ? browserAdapter : apiAdapter
+    const status: JobStatus = { state: 'completed' }
+    if (titipFinalisasi(row, session, adapter, status, Number(row.upstream_done_at))) dititip++
+  }
+  if (dititip > 0) console.warn(`[nexabot-orchestrator] ${dititip} finalisasi tertinggal dititipkan ulang ke antrean`)
+  return dititip
+}
+
+export { antreanFinalisasiNexabot }
+
 async function doPollInFlightJobs(): Promise<number> {
+  // Job yang upstream-nya sudah selesai (upstream_done_at terisi) TIDAK
+  // dipoll lagi: finalisasinya hidup di antrean terpisah
+  // (nexabotFinalizeQueue). Dulu job seperti itu tetap masuk daftar
+  // poll dan finalisasinya di-await di sini, sehingga satu finalisasi
+  // 2-10 menit menahan deteksi terminal semua lane lain (rantai
+  // pollInFlight) dan menghabiskan slot LIMIT poll.
   const rows = db.prepare(
     `SELECT * FROM nexabot_global_job
      WHERE queue_status IN ('SUBMITTING', 'PROCESSING')
+       AND upstream_done_at IS NULL
      ORDER BY id ASC LIMIT ?`,
   ).all(MAX_POLL_PER_TICK) as any[]
 
   let finished = 0
-  // Poll tiap lane paralel: poll/finalisasi satu job yang lambat (timeout
-  // 25s, unduh+watermark menit-an) tidak boleh menahan deteksi terminal
-  // lane lain — itu yang membuat lane selesai tapi job berikutnya idle.
+  // Poll tiap lane paralel: poll satu job yang lambat (timeout 25s)
+  // tidak boleh menahan deteksi terminal lane lain — itu yang membuat
+  // lane selesai tapi job berikutnya idle. Finalisasi tidak lagi
+  // dikerjakan di loop ini sama sekali.
   await Promise.all(rows.map(async (row) => {
     // Submit yang terputus tanpa provider_job_id: jangan submit ulang buta.
     if (row.queue_status === 'SUBMITTING' && !row.provider_job_id) {
@@ -444,7 +563,8 @@ async function doPollInFlightJobs(): Promise<number> {
         // (unduh/watermark menit-an) sebagai job upstream yang berjalan,
         // apalagi lane-nya sudah diisi job berikutnya (activeJobs 2-3
         // per session adalah gejala counter ini, bukan render dobel).
-        if (!row.upstream_done_at) markState(row.id, 'PROCESSING', { upstreamDoneAt: Date.now() })
+        const upstreamDoneAt = Number(row.upstream_done_at) || Date.now()
+        if (!row.upstream_done_at) markState(row.id, 'PROCESSING', { upstreamDoneAt })
         // Sukses upstream tercatat di session: kartu admin tidak lagi
         // menampilkan error lama sebagai keadaan sekarang.
         try { markSessionSuccess(session.id) } catch { /* observability tidak boleh menggagalkan hasil */ }
@@ -453,53 +573,12 @@ async function doPollInFlightJobs(): Promise<number> {
         // hasil job ini tetap bisa diunduh lewat session yang sama walau
         // session itu sudah menjalankan job berikutnya.
         lepasLaneLaluDispatch(row.id, row.provider_job_id)
-        try {
-          const url = await finalizeCompletedJob(row, session, adapter, status)
-          finalizeAttempts.delete(row.id)
-          markState(row.id, 'COMPLETED', { resultUrl: url })
-          notify(Number(row.user_id), 'success', 'Generate selesai — jangan generate ulang', `Job #${row.id} (${row.model}) sudah selesai dan hasilnya tersimpan, siap diunduh. Generate ulang job yang sama akan memotong saldo/kredit lagi.`)
-          // Notifikasi Telegram "GENERATE BERHASIL" — jalur yang sama dengan
-          // relay save lama. Gagal di sini tidak boleh menggagalkan hasil.
-          try {
-            const u = row.charge_usage_id
-              ? db.prepare('SELECT id, cost FROM nexabot_usage WHERE id = ?').get(row.charge_usage_id) as { id: number; cost: number } | undefined
-              : undefined
-            alertGenerateBerhasil({
-              userId: Number(row.user_id),
-              trxId: u ? `AM-${u.id}` : `AM-${String(row.provider_job_id).slice(0, 8).toUpperCase()}`,
-              model: /veo/i.test(row.model) ? 'Veo (ARKX Nxbot)' : 'Omni Flash (ARKX Nxbot)',
-              hargaLabel: u ? (u.cost > 0 ? `Rp ${u.cost.toLocaleString('id-ID')}` : 'Paket Unlimited (Rp0)') : 'Sesuai saldo/paket',
-            })
-          } catch { /* notifikasi tidak boleh menggagalkan hasil */ }
-          finished++
-        } catch (e: any) {
-          // Gagal unduh/bersihkan/simpan: coba lagi tick berikutnya, jangan
-          // kehilangan hasil. Setelah beberapa percobaan, laporkan gagal.
-          const attempt = (finalizeAttempts.get(row.id) || 0) + 1
-          finalizeAttempts.set(row.id, attempt)
-          // Total finalisasi dari upstream selesai dibatasi 60 detik:
-          // percobaan ulang hanya di dalam jendela itu. Job lama sesudah
-          // restart tetap dapat satu percobaan terbatas (retry finishing
-          // tanpa potong baru), lalu terminal jujur.
-          const umurFinalisasiMs = Date.now() - Number(row.upstream_done_at || Date.now())
-          // Jendela retry 3x deadline: dua kegagalan sesaat (mis. ffprobe
-          // timeout) tidak boleh menghabiskan kesempatan sebelum
-          // percobaan ketiga; hasil yang sudah dibayar jangan hilang.
-          if (attempt >= MAX_FINALIZE_ATTEMPTS || umurFinalisasiMs > FINALIZE_RETRY_WINDOW_MS) {
-            finalizeAttempts.delete(row.id)
-            markState(row.id, 'FAILED', { errorMessage: `Hasil gagal disimpan (${String(e?.message || e).slice(0, 120)})` })
-            notifyAdmin('Hasil Nexabot gagal disimpan', `Job #${row.id} selesai di upstream tapi gagal diunduh/disimpan ${attempt}×.`)
-            notify(
-              Number(row.user_id),
-              'warning',
-              'Hasil generate belum bisa disimpan — jangan generate ulang',
-              `Job #${row.id} (${row.model}) sebenarnya sudah selesai diproses, tapi hasilnya gagal diunduh/disimpan server. ` +
-                'Jangan generate ulang (saldo/kredit akan terpotong lagi) — hubungi admin untuk mengambilkan hasil job ini.',
-            )
-          } else {
-            console.warn(`[nexabot-orchestrator] finalisasi job #${row.id} gagal (percobaan ${attempt}):`, e?.message || e)
-          }
-        }
+        // Finalisasi dititipkan ke antrean terpisah (semaphore global
+        // maks 3) dan TIDAK di-await di sini: poll tick ini selesai
+        // sekarang, tick berikutnya bebas mendeteksi job lane lain
+        // yang terminal walau finalisasi ini berjalan menit-menitan.
+        titipFinalisasi(row, session, adapter, status, upstreamDoneAt)
+        finished++
       } else if (status.state === 'failed') {
         // Kuota session ini habis: tandai supaya job berikutnya langsung
         // pindah lane sehat, bukan menembak session kosong yang sama.
@@ -586,6 +665,9 @@ export async function drainTick(deps = { pollInFlightJobs }): Promise<number> {
 export function startNexabotOrchestrator(): () => void {
   // Pulihkan sisa worker sebelumnya sebelum menerima job baru.
   try { recoverOrphanedJobs() } catch (e) { console.error('[nexabot-orchestrator] recovery:', e) }
+  // Finalisasi yang terputus restart dititipkan ulang ke antrean
+  // terpisah; poll tidak lagi menyentuh job upstream_done_at.
+  try { pulihkanFinalisasiTertinggal() } catch (e) { console.error('[nexabot-orchestrator] recovery finalisasi:', e) }
 
   let dispatching = false
   const dispatchTimer = setInterval(async () => {
@@ -610,6 +692,9 @@ export function startNexabotOrchestrator(): () => void {
   const healthTimer = setInterval(() => {
     if (!orchestratorEnabled()) return
     try { recoverOrphanedJobs() } catch (e) { console.error('[nexabot-orchestrator] recovery:', e) }
+    // Jaring pengaman finalisasi tertinggal (mis. tugas antrean hilang
+    // karena restart sebagian): dedupe antrean membuat ini idempoten.
+    try { pulihkanFinalisasiTertinggal() } catch (e) { console.error('[nexabot-orchestrator] recovery finalisasi:', e) }
     void runHealthChecks().catch((e) => console.error('[nexabot-orchestrator] health:', e))
   }, 60_000)
 

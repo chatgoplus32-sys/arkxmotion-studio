@@ -199,6 +199,21 @@ db.exec('CREATE INDEX IF NOT EXISTS idx_nexabot_global_user ON nexabot_global_jo
 db.exec('CREATE INDEX IF NOT EXISTS idx_nexabot_global_session ON nexabot_global_job(session_id)')
 // Kolom payload ditambahkan belakangan: DB produksi yang sudah berisi antrean
 // tidak perlu dibuat ulang.
+// Hasil probe kredit/paket terakhir per session Nexabot: routing memakai
+// akun paling dekat kedaluwarsa dulu dan melewati akun kredit habis, jadi
+// saldo + masa berlaku dari body probe harus tersimpan, bukan hanya
+// status HTTP-nya. NULL = belum pernah terbaca (bukan nol).
+const nexabotSessionColumns = db.prepare('PRAGMA table_info(nexabot_session)').all() as { name: string }[]
+for (const [colName, colType] of [
+  ['credit_balance', 'REAL'],
+  ['credit_checked_at', 'INTEGER'],
+  ['package_expires_at', 'INTEGER'],
+  ['unlimited_active', 'INTEGER'],
+] as const) {
+  if (!nexabotSessionColumns.some((c) => c.name === colName)) {
+    db.exec(`ALTER TABLE nexabot_session ADD COLUMN ${colName} ${colType}`)
+  }
+}
 const globalJobColumns = db.prepare('PRAGMA table_info(nexabot_global_job)').all() as { name: string }[]
 if (!globalJobColumns.some((c) => c.name === 'payload_json')) {
   db.exec("ALTER TABLE nexabot_global_job ADD COLUMN payload_json TEXT NOT NULL DEFAULT ''")
@@ -1550,7 +1565,7 @@ db.exec(`
     unique_code INTEGER NOT NULL DEFAULT 0,
     payable_amount INTEGER NOT NULL,
     checkout_url TEXT NOT NULL DEFAULT '',
-    status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending', 'paid', 'expired', 'failed', 'cancelled', 'canceled')),
+    status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending', 'paid', 'paid_late', 'expired', 'failed', 'cancelled', 'canceled')),
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     paid_at DATETIME,
     updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
@@ -1562,6 +1577,55 @@ db.exec(`
   const cols = db.prepare("PRAGMA table_info(velianpay_payment)").all() as { name: string }[]
   if (!cols.some((c) => c.name === 'qris_image')) {
     db.exec("ALTER TABLE velianpay_payment ADD COLUMN qris_image TEXT NOT NULL DEFAULT ''")
+  }
+}
+// `paid_late` = gateway menyatakan lunas SETELAH checkout ditutup dan
+// pengajuannya tidak lagi pending (rekonsiliasi manual admin). Status ini
+// ditulis poller/webhook sejak lama, tetapi CHECK lama tidak memuatnya:
+// UPDATE-nya selalu melempar constraint error, sehingga barisnya tidak
+// pernah tertandai dan notifikasi/log sesudahnya tidak pernah jalan —
+// uang masuk tanpa jejak. SQLite tidak bisa mengubah CHECK di tempat,
+// jadi tabel lama dibangun ulang sekali (data + kolom qris_image utuh).
+{
+  const definisi = db.prepare(
+    "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'velianpay_payment'",
+  ).get() as { sql: string } | undefined
+  if (definisi && !definisi.sql.includes("'paid_late'")) {
+    const kolomLama = (db.prepare('PRAGMA table_info(velianpay_payment)').all() as { name: string }[])
+      .map((c) => c.name)
+    const kolomBaru = [
+      'id', 'order_id', 'payment_id', 'ref_table', 'ref_id', 'user_id',
+      'base_amount', 'unique_code', 'payable_amount', 'checkout_url',
+      'status', 'created_at', 'paid_at', 'updated_at', 'qris_image',
+    ]
+    const kolomSama = kolomBaru.filter((k) => kolomLama.includes(k))
+    db.transaction(() => {
+      db.exec(`
+        CREATE TABLE velianpay_payment_baru (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          order_id TEXT NOT NULL UNIQUE,
+          payment_id TEXT NOT NULL DEFAULT '',
+          ref_table TEXT NOT NULL,
+          ref_id INTEGER NOT NULL,
+          user_id INTEGER NOT NULL,
+          base_amount INTEGER NOT NULL,
+          unique_code INTEGER NOT NULL DEFAULT 0,
+          payable_amount INTEGER NOT NULL,
+          checkout_url TEXT NOT NULL DEFAULT '',
+          status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending', 'paid', 'paid_late', 'expired', 'failed', 'cancelled', 'canceled')),
+          created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+          paid_at DATETIME,
+          updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+          qris_image TEXT NOT NULL DEFAULT ''
+        )
+      `)
+      db.exec(
+        `INSERT INTO velianpay_payment_baru (${kolomSama.join(', ')})
+         SELECT ${kolomSama.join(', ')} FROM velianpay_payment`,
+      )
+      db.exec('DROP TABLE velianpay_payment')
+      db.exec('ALTER TABLE velianpay_payment_baru RENAME TO velianpay_payment')
+    })()
   }
 }
 db.exec('CREATE INDEX IF NOT EXISTS idx_velianpay_payment_status ON velianpay_payment(status, created_at)')

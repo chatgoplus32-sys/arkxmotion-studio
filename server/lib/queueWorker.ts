@@ -39,6 +39,10 @@ import { alertGenerateBerhasil } from './alerts.js'
 import { serverAccounts, type ServerAccount } from './nexabotAccounts.js'
 import { masterKey } from './providerMasterKey.js'
 import { autoRefundUsage } from './autoRefund.js'
+import { refundProviderJobOwnerUsage } from './providerChargeTicket.js'
+import { kieBodyCode, kiePoolCandidates, kiePoolTokenById, kieTaskTokenId } from './kiePool.js'
+import { kieUpstreamFetch } from './kieTransport.js'
+import { kieTaskState } from './kieStatus.js'
 import { refundNexabotUsageId } from './nexabotPremium.js'
 import { buatNotifikasiJob, pruneOldNotifications } from './notifications.js'
 import { fetchNexabotOmniDownloadSession, fetchNexabotVeoDownloadSession } from './arkxNexabot.js'
@@ -57,6 +61,7 @@ const NEXABOT_BASE = (process.env.NEXABOT_BASE || 'https://nexabot.id').replace(
 const POSBOT_BASE = (process.env.POSBOT_BASE || 'https://api.posbot.web.id/api/v1').replace(/\/+$/, '')
 const DIRGHI_BASE = (process.env.DIRGHI_BASE || 'https://dirghi-studio.web.id').replace(/\/+$/, '')
 const UNIVERSEAI_BASE = (process.env.UNIVERSEAI_BASE || 'https://api.universeai.id/v1').replace(/\/+$/, '')
+const SEAVI_BASE = (process.env.SEAVI_BASE || 'https://api.seavilabs.site/v1').replace(/\/+$/, '')
 
 /** User-Agent yang dipakai relay untuk sesi cookie ARKX Nxbot (salin dari server/routes/nexabot.ts). */
 const NEXABOT_BROWSER_UA =
@@ -435,11 +440,136 @@ export async function pollPosbotJob(
   }
 }
 
+/**
+ * Petakan respons status ARKX SV labs ke keadaan worker. Bentuk mengikuti
+ * src/lib/seavi.ts: `{ status, result: { url }, error: { code, message } }`.
+ * Completed tanpa URL hasil = sementara (jangan tandai done tanpa hasil —
+ * hasil akan hilang dari Antrean), status asing = sementara (bukan vonis).
+ */
+export function petakanStatusSeavi(data: unknown): PollHasil {
+  if (!data || typeof data !== 'object') return { keadaan: 'sementara' }
+  const j = data as { status?: unknown; result?: { url?: unknown }; error?: { code?: unknown; message?: unknown } }
+  const status = typeof j.status === 'string' ? j.status.trim().toLowerCase() : ''
+  if (status === 'completed') {
+    const url = typeof j.result?.url === 'string' && j.result.url.trim() ? j.result.url : null
+    return url ? { keadaan: 'selesai', resultUrl: url } : { keadaan: 'sementara' }
+  }
+  if (status === 'failed' || status === 'cancelled') {
+    const pesan = [j.error?.code, j.error?.message]
+      .map((x) => (typeof x === 'string' ? x.trim() : ''))
+      .filter(Boolean)
+      .join(' — ')
+    return { keadaan: 'gagal', error: `ARKX SV labs: ${pesan || `job ${status}`}` }
+  }
+  if (['queued', 'running', 'pending', 'processing', 'starting'].includes(status)) return { keadaan: 'berjalan' }
+  return { keadaan: 'sementara' }
+}
+
+/**
+ * Poll satu job ARKX SV labs dengan kunci induk server (watcher generik:
+ * barisnya disemai providerJobWatcher dari provider_job_owner, jadi tab
+ * member boleh sudah ditutup). Read-only — tidak mengganggu polling
+ * browser yang masih terbuka untuk job yang sama.
+ */
+export async function pollSeaviJob(jobId: string, fetchFn: typeof fetch = fetch): Promise<PollHasil> {
+  const kunci = masterKey('seavi')
+  if (!kunci) return { keadaan: 'tidak-tersedia' }
+  try {
+    const res = await fetchFn(`${SEAVI_BASE}/generate/${encodeURIComponent(jobId)}/status`, {
+      method: 'GET',
+      headers: { Authorization: `Bearer ${kunci}`, Accept: 'application/json' },
+      signal: AbortSignal.timeout(POLL_TIMEOUT_POSBOT_MS),
+    })
+    if (res.status === 404) return { keadaan: 'tidak-ditemukan' }
+    if (res.status === 401 || res.status === 403) {
+      console.error('[queue-worker] kunci server ARKX SV labs ditolak upstream (HTTP ' + res.status + ') — periksa panel admin')
+      return { keadaan: 'tidak-tersedia' }
+    }
+    if (res.status === 429 || res.status >= 500) return { keadaan: 'sementara' }
+    if (!res.ok) return { keadaan: 'sementara' }
+    return petakanStatusSeavi(await res.json().catch(() => null))
+  } catch {
+    return { keadaan: 'sementara' }
+  }
+}
+
+/**
+ * Petakan respons recordInfo Kie AI ke keadaan worker + URL hasil.
+ * Ekstraksi URL mengikuti klien (src/lib/emixKie.ts pollEmixKieTask):
+ * resultJson.resultUrls[0] dengan cadangan field URL lain. Sukses tanpa
+ * URL = sementara; status asing = sementara (tidak pernah dasar refund).
+ */
+export function petakanStatusKie(data: unknown): PollHasil {
+  const payload = (data as { data?: unknown } | null)?.data ?? data
+  const d = ((payload as { recordInfo?: unknown } | null)?.recordInfo ?? payload) as {
+    state?: unknown; status?: unknown; resultJson?: unknown; resultUrls?: unknown
+    videoUrl?: unknown; video_url?: unknown; output?: { video_url?: unknown }
+    failMsg?: unknown; error?: unknown; msg?: unknown
+  } | null
+  if (!d || typeof d !== 'object') return { keadaan: 'sementara' }
+  const keadaan = kieTaskState(data)
+  if (keadaan === 'completed') {
+    let url = ''
+    if (d.resultJson) {
+      try {
+        const parsed = typeof d.resultJson === 'string' ? JSON.parse(d.resultJson) : d.resultJson
+        url = String((parsed as any)?.resultUrls?.[0] || (parsed as any)?.video_url || (parsed as any)?.url || '')
+      } catch { /* resultJson rusak: coba field cadangan di bawah */ }
+    }
+    if (!url) {
+      url = String(
+        (Array.isArray(d.resultUrls) ? d.resultUrls[0] : '') || d.videoUrl || d.video_url || d.output?.video_url || '',
+      )
+    }
+    return url ? { keadaan: 'selesai', resultUrl: url } : { keadaan: 'sementara' }
+  }
+  if (keadaan === 'failed') {
+    const pesan = [d.failMsg, d.error, d.msg]
+      .map((x) => (typeof x === 'string' ? x.trim() : ''))
+      .filter(Boolean)[0]
+    return { keadaan: 'gagal', error: `Kie AI: ${pesan || 'job gagal'}` }
+  }
+  if (keadaan === 'running') return { keadaan: 'berjalan' }
+  return { keadaan: 'sementara' }
+}
+
+/**
+ * Poll satu task Kie AI lewat token pool pembuat task (afinitas DB, pola
+ * checkKieTask sweeper) — token lain tidak mengenal task ini. Tanpa
+ * kandidat token = tidak-tersedia (bukan vonis gagal, tidak ada refund).
+ */
+export async function pollKieJob(jobId: string, fetchFn: typeof fetch = fetch): Promise<PollHasil> {
+  const tokenId = kieTaskTokenId(jobId)
+  const cand = (tokenId !== null ? kiePoolTokenById(tokenId, { allowUnusable: true }) : null)
+    ?? kiePoolCandidates()[0] ?? null
+  if (!cand) return { keadaan: 'tidak-tersedia' }
+  try {
+    const res = await kieUpstreamFetch(cand.kind, cand.token, 'status', {
+      taskId: jobId,
+      fetchImpl: fetchFn,
+      signal: AbortSignal.timeout(POLL_TIMEOUT_POSBOT_MS),
+    })
+    if (res.status === 404) return { keadaan: 'tidak-ditemukan' }
+    if (res.status === 401 || res.status === 403) return { keadaan: 'tidak-tersedia' }
+    if (res.status === 429 || res.status >= 500) return { keadaan: 'sementara' }
+    if (!res.ok) return { keadaan: 'sementara' }
+    const data: any = await res.json().catch(() => null)
+    const code = kieBodyCode(data)
+    if (code === 404) return { keadaan: 'tidak-ditemukan' }
+    if (code !== null && code !== 200) return { keadaan: 'sementara' }
+    return petakanStatusKie(data)
+  } catch {
+    return { keadaan: 'sementara' }
+  }
+}
+
 async function pollUpstream(job: GenerationJobRow, fetchFn: typeof fetch): Promise<PollHasil> {
   if (job.provider === 'nexabot') return pollNexabotJob(job.job_id, fetchFn)
   if (job.provider === 'posbot') return pollPosbotJob(job.job_id, fetchFn)
   if (job.provider === 'dirghi') return pollDirghiJob(job.job_id, fetchFn)
   if (job.provider === 'universeai') return pollUniverseAiJobKandidat(job, fetchFn)
+  if (job.provider === 'seavi') return pollSeaviJob(job.job_id, fetchFn)
+  if (job.provider === 'kie') return pollKieJob(job.job_id, fetchFn)
   return { keadaan: 'sementara' }
 }
 
@@ -459,7 +589,7 @@ export function pilihJobUntukPoll(now = Date.now()): GenerationJobRow[] {
        WHERE status IN ('pending', 'processing')
          AND credential_source = 'server'
          AND server_poll = 1
-         AND provider IN ('nexabot', 'posbot', 'dirghi', 'universeai')
+         AND provider IN ('nexabot', 'posbot', 'dirghi', 'universeai', 'seavi', 'kie')
          AND updated_at > ?
          AND (
            (status = 'pending' AND updated_at <= ?)
@@ -611,6 +741,17 @@ function terapkanTerminal(
       const ticket = db.prepare("SELECT usage_id FROM provider_charge_ticket WHERE provider = 'posbot' AND last_job_id = ?").get(job.job_id) as { usage_id?: number } | undefined
       const hasil = autoRefundUsage('posbot_usage', 'posbot_balance', ticket?.usage_id)
       refundTerbukti = hasil.status === 'refunded' || hasil.status === 'already_refunded'
+    }
+    // Watcher generik Seavi/Kie: pasangan usage↔job dari provider_job_owner
+    // (ditulis relay saat submit diterima). Refund idempoten dengan jalur
+    // browser/sweeper — yang pertama menang, sisanya already_refunded.
+    // Job admin tanpa usage_id: refundTerbukti tetap null (tidak ada
+    // potongan, pesan terminal tidak mengklaim apa pun soal saldo).
+    if ((job.provider === 'seavi' || job.provider === 'kie') && status === 'failed') {
+      const { usageId, hasil } = refundProviderJobOwnerUsage(job.provider, job.job_id)
+      if (usageId != null || hasil) {
+        refundTerbukti = hasil?.status === 'refunded' || hasil?.status === 'already_refunded'
+      }
     }
     let errorAkhir = error
     if (status === 'failed' && refundTerbukti !== null) {
@@ -806,6 +947,28 @@ export async function jalankanTickSekali(
               if (usage) trxId = `AM-${usage.id}`
               modelLabel = notifRow?.model || 'ARKX Studio'
               if (usage) hargaLabel = usage.cost > 0 ? `Rp ${usage.cost.toLocaleString('id-ID')}` : 'Sesuai saldo/paket'
+            }
+            if (job.provider === 'seavi' || job.provider === 'kie') {
+              // Watcher generik: trx + harga dari usage pemilik job.
+              // Seavi ditagih token, Kie Rupiah — labelnya mengikuti satuan.
+              const owner = db.prepare('SELECT usage_id FROM provider_job_owner WHERE provider = ? AND job_id = ?').get(job.provider, job.job_id) as { usage_id?: number | null } | undefined
+              const tabelUsage = job.provider === 'seavi' ? 'seavi_usage' : 'kie_usage'
+              const usage = owner?.usage_id != null
+                ? db.prepare(`SELECT id, cost, model FROM ${tabelUsage} WHERE id = ?`).get(owner.usage_id) as { id: number; cost: number; model?: string } | undefined
+                : undefined
+              if (usage) {
+                trxId = `AM-${usage.id}`
+                if (usage.model) modelLabel = usage.model
+                hargaLabel = usage.cost > 0
+                  ? job.provider === 'seavi'
+                    ? `${usage.cost.toLocaleString('id-ID')} token`
+                    : `Rp ${usage.cost.toLocaleString('id-ID')}`
+                  : 'Sesuai saldo/paket'
+              } else {
+                modelLabel = job.model && job.model !== job.provider
+                  ? job.model
+                  : job.provider === 'seavi' ? 'ARKX SV labs' : 'Kie AI'
+              }
             }
             alertGenerateBerhasil({
               userId: job.user_id,

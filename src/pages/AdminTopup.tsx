@@ -60,6 +60,20 @@ interface PaymentStatus {
     pending: number
     paid_24h: number
     last_created_at: string | null
+    last_webhook_at?: string | null
+    last_webhook_detail?: string | null
+    last_signature_invalid_at?: string | null
+    last_poll_at?: string | null
+    last_poll_detail?: string | null
+    oldest_pending?: {
+      order_id: string
+      ref_table: string
+      ref_id: number
+      payable_amount: number
+      created_at: string
+      age_seconds: number
+    } | null
+    paid_late?: number
   }
   queues: PaymentVerifyQueue[]
   unmatched_24h: number
@@ -409,6 +423,19 @@ export default function AdminTopupPage() {
   }
 
   const formatRp = (n: number) => `Rp ${n.toLocaleString('id-ID')}`
+  // Waktu panel gateway: SQLite CURRENT_TIMESTAMP (UTC, tanpa zona) dan ISO
+  // heartbeat poll — keduanya ditampilkan WIB.
+  const formatWaktuPanel = (v?: string | null) => {
+    if (!v) return 'belum ada'
+    const iso = v.includes('T') ? v : `${v.replace(' ', 'T')}Z`
+    const d = new Date(iso)
+    return Number.isNaN(d.getTime()) ? v : d.toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' })
+  }
+  const formatUmur = (detik: number) => {
+    if (detik < 3600) return `${Math.max(0, Math.floor(detik / 60))} mnt`
+    if (detik < 86400) return `${Math.floor(detik / 3600)} jam ${Math.floor((detik % 3600) / 60)} mnt`
+    return `${Math.floor(detik / 86400)} hari ${Math.floor((detik % 86400) / 3600)} jam`
+  }
 
   useEffect(() => {
     fetch('/api/admin/users', { headers })
@@ -655,6 +682,38 @@ export default function AdminTopupPage() {
                   ⚠️ Gateway pembayaran utama nonaktif — set <code>QRISGATE_API_KEY</code> (utama) atau <code>PAYGATEME_API_KEY</code> di .env server lalu restart. Tanpa itu checkout QRIS otomatis tidak dibuat (fallback QRIS manual/pencocok nominal). VelianPay sudah mati, jangan dipakai lagi.
                 </span>
               )}
+            </div>
+            <div className="text-[11px] space-y-1">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <span className="text-muted-foreground">
+                  Webhook terakhir: <b className="text-foreground">{formatWaktuPanel(payStatus.velianpay?.last_webhook_at)}</b>
+                  {payStatus.velianpay?.last_webhook_detail ? ` · ${payStatus.velianpay.last_webhook_detail}` : ''}
+                </span>
+                {payStatus.velianpay?.last_signature_invalid_at && (
+                  <span className="text-amber-400">
+                    Signature invalid terakhir: {formatWaktuPanel(payStatus.velianpay.last_signature_invalid_at)}
+                  </span>
+                )}
+              </div>
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                <span className="text-muted-foreground">
+                  Poll terakhir: <b className="text-foreground">{formatWaktuPanel(payStatus.velianpay?.last_poll_at)}</b>
+                  {payStatus.velianpay?.last_poll_detail ? ` · ${payStatus.velianpay.last_poll_detail}` : ''}
+                </span>
+                <span className="text-muted-foreground">
+                  Pending tertua:{' '}
+                  {payStatus.velianpay?.oldest_pending ? (
+                    <b className="text-foreground">
+                      {payStatus.velianpay.oldest_pending.ref_table} #{payStatus.velianpay.oldest_pending.ref_id} · {formatRp(payStatus.velianpay.oldest_pending.payable_amount)} · umur {formatUmur(payStatus.velianpay.oldest_pending.age_seconds)} (sejak {formatWaktuPanel(payStatus.velianpay.oldest_pending.created_at)})
+                    </b>
+                  ) : 'tidak ada'}
+                </span>
+                {(payStatus.velianpay?.paid_late ?? 0) > 0 && (
+                  <span className="text-red-400 font-semibold">
+                    ⚠️ {payStatus.velianpay?.paid_late} paid_late menunggu rekonsiliasi manual
+                  </span>
+                )}
+              </div>
             </div>
             <div className="text-[11px] flex flex-wrap items-center gap-x-3 gap-y-1">
               {payStatus.ready ? (
