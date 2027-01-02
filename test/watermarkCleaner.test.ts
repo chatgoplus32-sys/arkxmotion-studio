@@ -37,6 +37,8 @@ import {
   pilihPlanFrameWatermark,
   inpaintOutlineSiluetPadaFrame,
   biayaOutlineBandWatermark,
+  biayaBayangWatermark,
+  skorResiduOutlineWatermark,
   regionBlurSparkleWatermark,
   AMBANG_OUTLIER_STRUKTUR_WATERMARK,
   AMBANG_SKOR_TEMPLATE_WATERMARK,
@@ -1336,7 +1338,7 @@ test('meja kayu bertekstur: simulasi frame mematikan poles yang menggambar patch
     const terpilih = pilihPlanFrameWatermark(mentah, W, plan)
     const hasil = new Uint8Array(mentah)
     applyReverseAlphaToFrame(hasil, W, terpilih)
-    if (terpilih.polesOutline !== false) inpaintOutlineSiluetPadaFrame(hasil, W, terpilih)
+    if (terpilih.polesOutline !== false) inpaintOutlineSiluetPadaFrame(hasil, W, terpilih, terpilih.polesKuat)
     repairContourPadaFrame(hasil, W, terpilih)
     // Cara lama: alpha katalog + blur residual + inpaint selalu.
     const lama = new Uint8Array(mentah)
@@ -1348,8 +1350,13 @@ test('meja kayu bertekstur: simulasi frame mematikan poles yang menggambar patch
     repairContourPadaFrame(lama, W, planLama)
     assert.ok(maeRoi(hasil, asli) < maeRoi(lama, asli) * 0.8,
       `kayu encodeLembut=${encodeLembut}: MAE pilihan ${maeRoi(hasil, asli)} < 80% cara lama ${maeRoi(lama, asli)}`)
-    assert.equal(terpilih.polesOutline, false,
-      `kayu encodeLembut=${encodeLembut}: inpaint outline mati di tekstur kayu`)
+    // Sejak perbaikan bayang 2 Jan 2027 malam inpaint boleh menang
+    // di kayu bila simulasi membuktikan outline-nya lebih kecil
+    // tanpa mengoles tekstur; yang dikunci hasil akhirnya: residu
+    // tepi outline kecil, bukan lagi mode poles-nya.
+    const residuKayu = skorResiduOutlineWatermark(hasil, W, H, plan)
+    assert.ok(Math.abs(residuKayu.tepi) <= 2,
+      `kayu encodeLembut=${encodeLembut}: residu tepi ${residuKayu.tepi}`)
     assert.equal(terpilih.blurResidual, false,
       `kayu encodeLembut=${encodeLembut}: blur residual mati di tekstur kayu`)
   }
@@ -1405,6 +1412,180 @@ test('geminiKhusus: video meja kayu bersih exact, bukan patch diamond', { skip: 
     // pilihan simulasi menurunkannya ke ~2,74 pita ~2,17.
     assert.ok(j / n < 3.2, `MAE ROI hasil vs asli ${j / n}`)
     assert.ok(bandJ / bandN < 3, `MAE pita outline hasil vs asli ${bandJ / bandN}`)
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+// ── Insiden bayang outline kulit/daun 2 Jan 2027 malam ─────────────
+// Video pangeran Jawa di candi: outline diamond gelap jelas di
+// lengan kulit mulus mulai ~7,2 dtk (residu tepi -3,5..-7,9) lolos
+// gerbang verifikasi lama |tepi|<=8; kucing ilmuwan/robot bayang
+// sama di kayu/daun. Penyebab: simulasi PR #311 melarang poles di
+// tekstur luar tinggi dan biayanya tidak menghukum residu tepi
+// bertanda, contour jalan tanpa simulasi. Sekarang semua mode
+// disimulasikan persis seperti diterapkan (inpaint kuat + contour
+// ikut) dengan biaya bayang |residu tepi| + penalti tekstur, sampel
+// verifikasi diperapat (fraksi 0,2..0,8) dan gerbang |tepi|<=6.
+function frameKulitDaunSintetis(W: number, H: number): Uint8Array {
+  const f = new Uint8Array(W * H * 4)
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const i = (y * W + x) * 4
+      let r = 0, g = 0, b = 0
+      if (x > 540 && x < 690) {
+        const v = 150 - (x - 540) * 0.18 + Math.sin(y * 0.01) * 6
+        r = v * 1.12; g = v * 0.78; b = v * 0.58
+      } else {
+        const v = 42 + Math.sin(x * 0.23 + y * 0.31) * 14 + Math.sin(x * 0.05 - y * 0.11) * 10
+        r = v * 0.7; g = v * 1.25; b = v * 0.65
+      }
+      f[i] = Math.max(0, Math.min(255, r))
+      f[i + 1] = Math.max(0, Math.min(255, g))
+      f[i + 2] = Math.max(0, Math.min(255, b))
+      f[i + 3] = 255
+    }
+  }
+  return f
+}
+
+function frameDaunGelapSintetis(W: number, H: number): Uint8Array {
+  const f = new Uint8Array(W * H * 4)
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const i = (y * W + x) * 4
+      const v = 38 + Math.sin(x * 0.31 + y * 0.17) * 16
+        + Math.sin(x * 0.07 - y * 0.23) * 12 + ((x * 11 + y * 7) % 13 - 6)
+      f[i] = Math.max(0, Math.min(255, v * 0.72))
+      f[i + 1] = Math.max(0, Math.min(255, v * 1.3))
+      f[i + 2] = Math.max(0, Math.min(255, v * 0.66))
+      f[i + 3] = 255
+    }
+  }
+  return f
+}
+
+/** Alpha encode menyusut 0,94x (geometri sparkle ter-encode sedikit
+ *  lebih kecil dari katalog — kelas mismatch yang menggambar
+ *  outline gelap bila reverse memakai alpha katalog apa adanya). */
+function alphaMenyusut(map: Float32Array, size: number, skala: number): Float32Array {
+  const out = new Float32Array(size * size)
+  const c = size / 2
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const sx = c + (x - c) / skala
+      const sy = c + (y - c) / skala
+      const x0 = Math.floor(sx)
+      const y0 = Math.floor(sy)
+      const fx = sx - x0
+      const fy = sy - y0
+      const at = (qx: number, qy: number) =>
+        qx < 0 || qy < 0 || qx >= size || qy >= size ? 0 : map[qy * size + qx]
+      out[y * size + x] = at(x0, y0) * (1 - fx) * (1 - fy)
+        + at(x0 + 1, y0) * fx * (1 - fy)
+        + at(x0, y0 + 1) * (1 - fx) * fy
+        + at(x0 + 1, y0 + 1) * fx * fy
+    }
+  }
+  return out
+}
+
+test('bayang outline kulit/daun/kayu: residu tepi kecil sesudah pilihan simulasi bayang', async () => {
+  const W = 720
+  const H = 1280
+  const plan = planGeometriOmniWatermark(W, H, await buatPlanKatalogGemini(W, H))
+  assert.ok(plan)
+  for (const [nama, buatLatar] of [
+    ['kulit+daun', frameKulitDaunSintetis],
+    ['daun gelap', frameDaunGelapSintetis],
+    ['kayu', frameKayuSintetis],
+  ] as const) {
+    for (const [encNama, mapEncode] of [
+      ['tajam', plan.alphaMap],
+      ['antara', alphaMapCampuranWatermark(plan.alphaMap, plan.width, 0.5)],
+      ['lembut', alphaMapLembutWatermark(plan.alphaMap, plan.width)],
+      ['menyusut94', alphaMenyusut(plan.alphaMap, plan.width, 0.94)],
+    ] as const) {
+      const asli = buatLatar(W, H)
+      const mentah = new Uint8Array(asli)
+      tempelSparkle(mentah, W, plan, mapEncode, 0.6)
+      const analisis = analisisGainRobustWatermark(mentah, W, plan)
+      const struktur = !!analisis && analisis.outlierPositif > AMBANG_OUTLIER_STRUKTUR_WATERMARK
+      let terpilih = {
+        ...plan,
+        alphaGain: analisis ? Math.min(1.15, Math.max(0.05, analisis.gain)) : plan.alphaGain,
+      }
+      terpilih = struktur
+        ? pilihPlanStrukturWatermark(mentah, W, terpilih)
+        : pilihPlanFrameWatermark(mentah, W, terpilih)
+      const hasil = new Uint8Array(mentah)
+      applyReverseAlphaToFrame(hasil, W, terpilih)
+      for (let putaran = 0; putaran < (terpilih.polesPutaran ?? 1); putaran++) {
+        if (terpilih.polesOutline !== false && (!struktur || terpilih.polesOutline === true)) {
+          inpaintOutlineSiluetPadaFrame(hasil, W, terpilih, terpilih.polesKuat)
+        }
+        if (terpilih.polesContour !== false && (!struktur || terpilih.polesContour === true)) {
+          repairContourPadaFrame(hasil, W, terpilih)
+        }
+      }
+      const residu = skorResiduOutlineWatermark(hasil, W, H, plan)
+      assert.ok(Math.abs(residu.tepi) <= 3.5,
+        `${nama} ${encNama}: residu tepi ${residu.tepi.toFixed(2)} (cara lama kayu/daun -6..-12)`)
+      assert.ok(Math.abs(residu.inti) <= 4,
+        `${nama} ${encNama}: residu inti ${residu.inti.toFixed(2)}`)
+      // Biaya bayang hasil pilihan wajib di bawah hasil cara lama
+      // tanpa poles di tekstur (kelas yang menyisakan outline).
+      const lama = new Uint8Array(mentah)
+      const planLama = {
+        ...plan, blurResidual: false,
+        alphaMap: alphaMapLembutWatermark(plan.alphaMap, plan.width),
+        alphaGain: terpilih.alphaGain,
+      }
+      applyReverseAlphaToFrame(lama, W, planLama)
+      assert.ok(
+        biayaBayangWatermark(hasil, W, H, terpilih, plan.alphaMap)
+          <= biayaBayangWatermark(lama, W, H, planLama, plan.alphaMap) + 2,
+        `${nama} ${encNama}: biaya bayang pilihan tidak lebih buruk dari cara lama`,
+      )
+    }
+  }
+})
+
+test('geminiKhusus: video kulit+daun gelap bersih exact, outline tidak lolos verifikasi rapat', { skip: !ADA_FFMPEG }, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'arkx-wm-kulit-'))
+  try {
+    const W = 720
+    const H = 1280
+    const plan = planGeometriOmniWatermark(W, H, await buatPlanKatalogGemini(W, H))
+    assert.ok(plan)
+    const markedFile = path.join(dir, 'kulit-marked.mp4')
+    const enc = spawn('ffmpeg', [
+      '-v', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'rgba', '-s', `${W}x${H}`, '-r', '12', '-i', 'pipe:0',
+      '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '14', '-pix_fmt', 'yuv420p', markedFile,
+    ])
+    const mapEncode = alphaMenyusut(plan.alphaMap, plan.width, 0.94)
+    for (let n = 0; n < 60; n++) {
+      const f = frameKulitDaunSintetis(W, H)
+      tempelSparkle(f, W, plan, mapEncode, 0.6)
+      if (!enc.stdin.write(f)) await new Promise<void>((r) => enc.stdin.once('drain', () => r()))
+    }
+    enc.stdin.end()
+    await new Promise<void>((r) => enc.on('close', () => r()))
+    const hasil = await cleanVideoWatermark(fs.readFileSync(markedFile), { bergerak: true, geminiKhusus: true })
+    assert.equal(hasil.applied, true)
+    assert.equal(hasil.via, 'gemini-exact', `exact, bukan seam blur: ${hasil.reason}`)
+    assert.equal(hasil.terverifikasi, true, `terverifikasi: ${hasil.reason}`)
+    const outFile = path.join(dir, 'kulit-hasil.mp4')
+    fs.writeFileSync(outFile, hasil.buffer)
+    for (const t of [1, 2.5, 4]) {
+      const frameHasil = new Uint8Array(execFileSync('ffmpeg', [
+        '-v', 'error', '-ss', String(t), '-i', outFile,
+        '-frames:v', '1', '-f', 'rawvideo', '-pix_fmt', 'rgba', 'pipe:1',
+      ], { maxBuffer: 50 * 1024 * 1024 }))
+      const residu = skorResiduOutlineWatermark(frameHasil, W, H, plan)
+      assert.ok(Math.abs(residu.tepi) <= 3.5,
+        `t=${t} residu tepi hasil ${residu.tepi.toFixed(2)}`)
+    }
   } finally {
     fs.rmSync(dir, { recursive: true, force: true })
   }
