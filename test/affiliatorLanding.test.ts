@@ -52,13 +52,34 @@ test('harga jujur: lisensi + token terpisah, tarif dari server', () => {
   assert.ok(PAGE.includes('direfund otomatis'), 'refund bagian gagal harus disebut')
 })
 
-test('tidak mengklaim yang belum aktif dan tidak mengarang bukti sosial', () => {
-  // Bonus token/demo gratis/referral 30% belum aktif di sistem.
-  assert.ok(!/bonus token/i.test(PAGE.replace(/Bonus token\/demo gratis\/referral TIDAK diklaim[^\n]*/, '')), 'klaim bonus token tidak boleh tampil')
-  assert.ok(!/demo gratis|gratis 1x|trial gratis/i.test(PAGE.replace(/Bonus token\/demo gratis\/referral TIDAK diklaim[^\n]*/, '')), 'klaim demo/trial gratis tidak boleh tampil')
+test('klaim bonus + referral sesuai sistem, tanpa demo gratis/bukti sosial karangan', () => {
+  // Bonus member baru + referral 25% tunai sudah aktif; angkanya dari server.
+  assert.ok(PAGE.includes('bonus saldo'), 'klaim bonus saldo member baru harus tampil')
+  assert.ok(PAGE.includes('video pertamamu'), 'bonus harus dikaitkan ke video pertama')
+  assert.ok(PAGE.includes('newMemberBonus'), 'angka bonus harus diambil dari config server')
+  assert.ok(PAGE.includes('bonusAktif'), 'klaim bonus harus bisa disembunyikan kill switch')
+  assert.ok(PAGE.includes('Komisi referral'), 'klaim komisi referral harus tampil')
+  assert.ok(PAGE.includes('ditarik tunai'), 'referral tunai harus disebut')
+  assert.ok(PAGE.includes('transaksi') && PAGE.includes('teman berikutnya'), 'komisi berulang harus disebut')
+  assert.ok(PAGE.includes('DEFAULT_NEW_MEMBER_BONUS'), 'fallback bonus dari konstanta bersama')
+  assert.ok(PAGE.includes('DEFAULT_REFERRAL_RATE'), 'fallback rate referral dari konstanta bersama')
+  // Yang tetap tidak boleh: demo/trial gratis, referral 30%, testimoni karangan.
+  assert.ok(!/demo gratis|gratis 1x|trial gratis/i.test(PAGE.replace(/Tidak ada\s*\n?\s*\*? demo gratis[^\n]*/, '')), 'klaim demo/trial gratis tidak boleh tampil')
   assert.ok(!/komisi 30%|referral 30%/i.test(PAGE), 'klaim referral 30% tidak boleh tampil')
-  assert.ok(!/testimoni/i.test(PAGE.replace(/Tidak ada testimoni[^\n]*/, '')), 'testimoni karangan tidak boleh tampil')
+  assert.ok(!/testimoni/i.test(PAGE.replace(/testimoni, jumlah member[^\n]*/, '')), 'testimoni karangan tidak boleh tampil')
   assert.ok(!PAGE.includes('Video Produk Massal'), 'tools yang sudah dihapus tidak boleh disebut')
+})
+
+test('konstanta klien bonus/referral sama dengan server', () => {
+  const client = readFileSync(path.join(ROOT, 'src/lib/license.ts'), 'utf8')
+  const serverLicense = readFileSync(path.join(ROOT, 'server/lib/license.ts'), 'utf8')
+  const serverAffiliate = readFileSync(path.join(ROOT, 'server/lib/affiliate.ts'), 'utf8')
+  assert.match(serverLicense, /NEW_MEMBER_BONUS_DEFAULT = 3000/)
+  assert.match(client, /DEFAULT_NEW_MEMBER_BONUS = 3000/)
+  assert.match(serverAffiliate, /AFFILIATE_RATE = 25/)
+  assert.match(client, /DEFAULT_REFERRAL_RATE = 25/)
+  assert.match(serverAffiliate, /MIN_WITHDRAWAL = 50000/)
+  assert.match(client, /DEFAULT_REFERRAL_MIN_WITHDRAWAL = 50000/)
 })
 
 test('atribusi promosi diteruskan ke halaman daftar', () => {

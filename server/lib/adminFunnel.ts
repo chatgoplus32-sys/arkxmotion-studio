@@ -102,7 +102,7 @@ function topupEventsSql(): string {
     const proofFilter =
       table === 'provider_topup_request'
         ? ''
-        : "AND COALESCE(proof_note, '') NOT IN ('[inject]', '[migrasi-runninghub]')"
+        : "AND COALESCE(proof_note, '') NOT IN ('[inject]', '[migrasi-runninghub]', '[bonus-member-baru]')"
     const affiliateFilter =
       table === 'nexabot_topup' && tableExists('affiliate_package_purchases')
         ? 'AND id NOT IN (SELECT topup_id FROM affiliate_package_purchases WHERE topup_id IS NOT NULL)'

@@ -11,8 +11,9 @@
  *    MONTHLY_LICENSE (lihat classifyNewUser, dipanggil auth.ts setelah
  *    INSERT user berhasil, dalam try/catch terpisah).
  *  - Pembayaran lisensi (tabel license_payments) terpisah tegas dari top up:
- *    approve di sini TIDAK menyentuh saldo wallet provider mana pun, dan
- *    top up existing TIDAK PERNAH memperpanjang lisensi.
+ *    approve di sini tidak mengkredit saldo dari nominal lisensi, dan top up
+ *    existing TIDAK PERNAH memperpanjang lisensi. Satu-satunya sentuhan saldo
+ *    adalah bonus member baru sekali seumur akun (grantNewMemberBonus...).
  *  - Aktivasi otomatis saat pembayaran terverifikasi (VelianPay poll/webhook
  *    existing lewat approveTopupRef, atau pencocokan nominal email/paste),
  *    sesuai keputusan owner "auto approve". Approve/reject manual admin di
@@ -21,6 +22,7 @@
 import db from '../db.js'
 import { sendEmail, appUrl } from '../mailer.js'
 import { creditCommissionForLicensePayment, creditRecurringCommission } from './affiliate.js'
+import { walletUserIdFor } from './effectiveWallet.js'
 
 export const LICENSE_PERIOD_DAYS = 30
 export const LICENSE_FEE_DEFAULT = 75000
@@ -78,6 +80,126 @@ export function setLicenseGuardEnabled(enabled: boolean): void {
   db.prepare(
     "INSERT INTO app_settings (key, value, updated_at) VALUES ('license_guard_enabled', ?, CURRENT_TIMESTAMP) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = CURRENT_TIMESTAMP",
   ).run(enabled ? '1' : '0')
+}
+
+// ── Bonus saldo member baru ─────────────────────────────────────────────────
+// Sekali seumur akun, saat lisensi PERTAMA member baru aktif. Saldo masuk ke
+// nexabot_balance (saldo yang dipotong Product Showcase). Nominal default
+// Rp3.000 = 10 video showcase 15 detik pada tarif saat fitur dibuat; admin
+// bisa mengubah nominal / mematikan program via app_settings (Admin Lisensi)
+// tanpa deploy ulang.
+
+export const NEW_MEMBER_BONUS_DEFAULT = 3000
+export const NEW_MEMBER_BONUS_REASON = 'Bonus member baru'
+
+export function getNewMemberBonusAmount(): number {
+  try {
+    const row = db.prepare("SELECT value FROM app_settings WHERE key = 'new_member_bonus_amount'").get() as { value: string } | undefined
+    if (!row) return NEW_MEMBER_BONUS_DEFAULT
+    const amount = Number(row.value)
+    return Number.isFinite(amount) && amount >= 0 ? Math.round(amount) : NEW_MEMBER_BONUS_DEFAULT
+  } catch {
+    return NEW_MEMBER_BONUS_DEFAULT
+  }
+}
+
+export function setNewMemberBonusAmount(amount: number): void {
+  db.prepare(
+    "INSERT INTO app_settings (key, value, updated_at) VALUES ('new_member_bonus_amount', ?, CURRENT_TIMESTAMP) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = CURRENT_TIMESTAMP",
+  ).run(String(Math.max(0, Math.round(amount))))
+}
+
+/** Kill switch bonus. Default aktif; '0' = pemberian baru berhenti. */
+export function isNewMemberBonusEnabled(): boolean {
+  try {
+    const row = db.prepare("SELECT value FROM app_settings WHERE key = 'new_member_bonus_enabled'").get() as { value: string } | undefined
+    if (!row) return true
+    return String(row.value).trim().toLowerCase() !== '0'
+  } catch {
+    return false
+  }
+}
+
+export function setNewMemberBonusEnabled(enabled: boolean): void {
+  db.prepare(
+    "INSERT INTO app_settings (key, value, updated_at) VALUES ('new_member_bonus_enabled', ?, CURRENT_TIMESTAMP) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = CURRENT_TIMESTAMP",
+  ).run(enabled ? '1' : '0')
+}
+
+export interface NewMemberBonusConfig {
+  enabled: boolean
+  amount: number
+}
+
+export function getNewMemberBonusConfig(): NewMemberBonusConfig {
+  return { enabled: isNewMemberBonusEnabled(), amount: getNewMemberBonusAmount() }
+}
+
+/**
+ * Beri bonus member baru bila pembayaran lisensi ini adalah lisensi pertama
+ * akun terklasifikasi MONTHLY_LICENSE. WAJIB dipanggil di dalam transaksi
+ * approveLicensePaymentRow, SEBELUM upsert license_memberships (upsert itu
+ * mengubah kind menjadi MONTHLY_LICENSE untuk siapa pun, jadi kelayakan
+ * harus dinilai dari klasifikasi sebelum aktivasi ini).
+ *
+ * Batas anti-retroaktif: akun tanpa baris klasifikasi = member existing,
+ * tidak pernah dapat bonus. Akun yang sudah punya pembayaran lisensi
+ * approved lain (lisensi pertama sebelum fitur ini ada, lalu perpanjangan)
+ * juga tidak dapat. Idempotensi keras di PRIMARY KEY grant per user +
+ * UNIQUE license_payment_id: replay webhook, approve ganda, dan race antar
+ * proses tidak bisa menggandakan saldo.
+ *
+ * Mengembalikan nominal yang benar-benar dikredit (0 = tidak diberi).
+ */
+export function grantNewMemberBonusForLicensePayment(paymentId: number, userId: number): number {
+  const config = getNewMemberBonusConfig()
+  if (!config.enabled || config.amount <= 0) return 0
+
+  // Pembayaran pemicu wajib milik user ini dan sudah approved (di dalam
+  // transaksi approve statusnya baru saja diklaim menjadi approved).
+  const payment = db.prepare('SELECT status FROM license_payments WHERE id = ? AND user_id = ?').get(paymentId, userId) as
+    | { status: string }
+    | undefined
+  if (!payment || payment.status !== 'approved') return 0
+
+  const membership = db.prepare('SELECT kind FROM license_memberships WHERE user_id = ?').get(userId) as
+    | { kind: string }
+    | undefined
+  if (!membership || membership.kind !== 'MONTHLY_LICENSE') return 0
+
+  const user = db.prepare('SELECT role FROM users WHERE id = ?').get(userId) as { role: string } | undefined
+  if (!user || user.role === 'admin') return 0
+
+  // Lisensi pertama = belum ada pembayaran lisensi approved LAIN. Pembayaran
+  // ini sendiri sudah berstatus approved di dalam transaksi approve.
+  const prior = db.prepare(
+    "SELECT COUNT(*) AS n FROM license_payments WHERE user_id = ? AND status = 'approved' AND id <> ?",
+  ).get(userId, paymentId) as { n: number }
+  if (prior.n > 0) return 0
+
+  const walletUserId = walletUserIdFor(userId)
+  // Klaim grant dulu: baris unik per user adalah gerbang sekali-seumur-akun.
+  const claim = db.prepare(
+    'INSERT INTO new_member_bonus_grants (user_id, wallet_user_id, license_payment_id, amount, reason) VALUES (?, ?, ?, ?, ?) ON CONFLICT(user_id) DO NOTHING',
+  ).run(userId, walletUserId, paymentId, config.amount, NEW_MEMBER_BONUS_REASON)
+  if (claim.changes === 0) return 0
+
+  // Riwayat saldo member: baris topup approved pola admin inject, dengan
+  // penanda proof_note khusus supaya funnel admin tidak menghitungnya
+  // sebagai pembayaran member (lihat adminFunnel).
+  const topup = db.prepare(
+    "INSERT INTO nexabot_topup (user_id, amount, kind, status, proof_note, admin_note) VALUES (?, ?, 'balance', 'approved', '[bonus-member-baru]', ?)",
+  ).run(walletUserId, config.amount, `${NEW_MEMBER_BONUS_REASON} — saldo untuk video Product Showcase pertamamu`)
+  const topupId = Number(topup.lastInsertRowid)
+
+  db.prepare(
+    `INSERT INTO nexabot_balance (user_id, balance) VALUES (?, ?)
+     ON CONFLICT(user_id) DO UPDATE SET balance = balance + excluded.balance, updated_at = CURRENT_TIMESTAMP`,
+  ).run(walletUserId, config.amount)
+  const after = db.prepare('SELECT balance FROM nexabot_balance WHERE user_id = ?').get(walletUserId) as { balance: number }
+  db.prepare('UPDATE new_member_bonus_grants SET topup_id = ?, balance_after = ? WHERE user_id = ?')
+    .run(topupId, after.balance, userId)
+  return config.amount
 }
 
 // ── Tanggal DB ──────────────────────────────────────────────────────────────
@@ -188,6 +310,8 @@ export interface LicenseActivationResult {
   name?: string
   userId?: number
   periodEnd?: string
+  /** Bonus saldo member baru yang dikredit pada aktivasi ini (0/tidak ada = tidak diberi). */
+  bonusAmount?: number
 }
 
 /**
@@ -231,10 +355,29 @@ export function approveLicensePaymentRow(id: number | string, source = 'manual',
   const startText = formatDbDate(periodStart)
   const endText = formatDbDate(periodEnd)
 
+  let bonusAmount = 0
+  let alreadyClaimed = false
   db.transaction(() => {
-    db.prepare(
+    // Klaim pending -> approved adalah gerbang idempotensi aktivasi: proses
+    // lain yang memenangkan race membuat update ini 0 baris, dan seluruh
+    // efek samping (periode, komisi, bonus) dilewati.
+    const claimed = db.prepare(
       "UPDATE license_payments SET status = 'approved', paid_amount = ?, paid_at = CURRENT_TIMESTAMP, period_start = ?, period_end = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND status = 'pending'",
     ).run(paid || null, startText, endText, pid)
+    if (claimed.changes === 0) {
+      alreadyClaimed = true
+      return
+    }
+    // Bonus member baru dinilai SEBELUM upsert membership di bawah mengubah
+    // kind menjadi MONTHLY_LICENSE. Transaksi bersarang = savepoint:
+    // kegagalan bonus tidak membatalkan aktivasi lisensi, dan tidak
+    // meninggalkan grant setengah jadi. Komisi referral tidak berubah.
+    try {
+      bonusAmount = db.transaction(() => grantNewMemberBonusForLicensePayment(pid, payment.user_id))()
+    } catch (e) {
+      console.warn('[license] bonus member baru gagal:', e)
+      bonusAmount = 0
+    }
     db.prepare(
       `INSERT INTO license_memberships (user_id, kind, status, period_start, period_end, updated_at)
        VALUES (?, 'MONTHLY_LICENSE', 'ACTIVE', ?, ?, CURRENT_TIMESTAMP)
@@ -267,20 +410,26 @@ export function approveLicensePaymentRow(id: number | string, source = 'manual',
     }
   })()
 
+  if (alreadyClaimed) return { ok: false, reason: 'sudah_approve' }
+
   const endLabel = periodEnd.toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })
+  const bonusLabel = bonusAmount > 0 ? ` Bonus saldo member baru Rp ${bonusAmount.toLocaleString('id-ID')} juga sudah masuk ke saldo ARKX Nxbot kamu.` : ''
 
   void sendEmail({
     to: payment.email,
     subject: 'Lisensi Bulanan Aktif — ARKXMotion Studio ✅',
-    text: `Halo ${payment.name},\n\nPembayaran lisensi bulanan kamu telah diterima dan lisensi aktif sampai ${endLabel}. Semua fitur generate sudah terbuka.\n\nBuka: ${appUrl()}/license\n— ARKXMotion Studio`,
-    html: `<p>Halo <b>${payment.name}</b>,</p><p>Pembayaran <b>lisensi bulanan</b> kamu diterima. Lisensi aktif sampai <b>${endLabel}</b> dan semua fitur generate sudah terbuka.</p><p><a href="${appUrl()}/license" style="background:#d4a017;color:#000;padding:10px 18px;border-radius:8px;text-decoration:none;font-weight:700">Buka Lisensi Saya</a></p>`,
+    text: `Halo ${payment.name},\n\nPembayaran lisensi bulanan kamu telah diterima dan lisensi aktif sampai ${endLabel}. Semua fitur generate sudah terbuka.${bonusLabel}\n\nBuka: ${appUrl()}/license\n— ARKXMotion Studio`,
+    html: `<p>Halo <b>${payment.name}</b>,</p><p>Pembayaran <b>lisensi bulanan</b> kamu diterima. Lisensi aktif sampai <b>${endLabel}</b> dan semua fitur generate sudah terbuka.${bonusLabel}</p><p><a href="${appUrl()}/license" style="background:#d4a017;color:#000;padding:10px 18px;border-radius:8px;text-decoration:none;font-weight:700">Buka Lisensi Saya</a></p>`,
   }).catch((e) => console.warn('[license] email gagal:', e?.message || e))
 
-  notifyUsers('Lisensi Bulanan Aktif ✅', `Pembayaran lisensi kamu disetujui — lisensi aktif sampai ${endLabel}.`, 'success', payment.user_id)
+  notifyUsers('Lisensi Bulanan Aktif ✅', `Pembayaran lisensi kamu disetujui — lisensi aktif sampai ${endLabel}.${bonusLabel}`, 'success', payment.user_id)
+  if (bonusAmount > 0) {
+    notifyUsers('Bonus Member Baru 🎁', `Saldo ARKX Nxbot kamu bertambah Rp ${bonusAmount.toLocaleString('id-ID')} — cukup untuk video Product Showcase pertamamu. Lihat riwayatnya di halaman saldo ARKX Nxbot.`, 'success', payment.user_id)
+  }
   notifyUsers('Lisensi Bulanan Masuk (auto)', `Member ${payment.name} (${payment.email}) — license_payments #${pid} aktif sampai ${endText} (${source}).`, 'success', null)
 
   logLicenseVerify({ source, refId: pid, amount: paid, action: 'auto_activated', detail: `Lisensi aktif sampai ${endText}` })
-  return { ok: true, email: payment.email, name: payment.name, userId: payment.user_id, periodEnd: endText }
+  return { ok: true, email: payment.email, name: payment.name, userId: payment.user_id, periodEnd: endText, bonusAmount }
 }
 
 export interface LifetimeUpgradeResult {

@@ -29,13 +29,17 @@ import {
   getLifetimeFee,
   getLicenseFee,
   getLicenseState,
+  getNewMemberBonusConfig,
   isLicenseGuardEnabled,
   listLifetimeCandidates,
   rejectLicensePaymentRow,
   setLifetimeFee,
   setLicenseFee,
   setLicenseGuardEnabled,
+  setNewMemberBonusAmount,
+  setNewMemberBonusEnabled,
 } from '../lib/license.js'
+import { AFFILIATE_RATE, MIN_WITHDRAWAL } from '../lib/affiliate.js'
 import {
   getPaygatemeStaticQris,
   getSidecarPayment,
@@ -108,6 +112,8 @@ function statusPayload(userId: number, role: string) {
     periodEnd: state.periodEnd,
     fee: getLicenseFee(),
     lifetimeFee: getLifetimeFee(),
+    newMemberBonus: getNewMemberBonusConfig(),
+    referral: { rate: AFFILIATE_RATE, minWithdrawal: MIN_WITHDRAWAL },
     gatewaySuspendedUntil: paygatemeSuspendedUntil(),
     periodDays: LICENSE_PERIOD_DAYS,
     guardEnabled: isLicenseGuardEnabled(),
@@ -152,6 +158,10 @@ router.get('/config', (_req, res: Response) => {
     fee: getLicenseFee(),
     periodDays: LICENSE_PERIOD_DAYS,
     guardEnabled: isLicenseGuardEnabled(),
+    // Bonus member baru + referral untuk copy landing: angka dari server
+    // supaya klaim promosi tidak basi saat admin mengubah config.
+    newMemberBonus: getNewMemberBonusConfig(),
+    referral: { rate: AFFILIATE_RATE, minWithdrawal: MIN_WITHDRAWAL },
     paygateme: paygatemeAvailability(),
     // Terisi ISO saat gateway utama PayGateMe sedang ditangguhkan gateway
     // (circuit breaker anti-spam) — panel bayar member menampilkannya terus
@@ -392,6 +402,7 @@ router.get('/admin/payments', authenticateToken, requireAdmin, (_req: AuthReques
       ok: true,
       fee: getLicenseFee(),
       guardEnabled: isLicenseGuardEnabled(),
+      newMemberBonus: getNewMemberBonusConfig(),
       paygateme: paygatemeAvailability(),
       lifetimeFee: getLifetimeFee(),
       paygatemeEnabledSetting: isPaygatemeEnabledSetting(),
@@ -472,7 +483,7 @@ router.post('/admin/lifetime/approve', authenticateToken, requireAdmin, (req: Au
 
 router.post('/admin/settings', authenticateToken, requireAdmin, (req: AuthRequest, res: Response) => {
   try {
-    const body = (req.body || {}) as { fee?: unknown; lifetimeFee?: unknown; guardEnabled?: unknown; paygatemeEnabled?: unknown; paygatemeStaticQris?: unknown }
+    const body = (req.body || {}) as { fee?: unknown; lifetimeFee?: unknown; guardEnabled?: unknown; newMemberBonusAmount?: unknown; newMemberBonusEnabled?: unknown; paygatemeEnabled?: unknown; paygatemeStaticQris?: unknown }
     if (body.fee !== undefined) {
       const fee = Number(body.fee)
       if (!Number.isFinite(fee) || fee <= 0 || fee > 10000000) return res.status(400).json({ error: 'Harga lisensi tidak valid' })
@@ -485,6 +496,14 @@ router.post('/admin/settings', authenticateToken, requireAdmin, (req: AuthReques
     }
     if (body.guardEnabled !== undefined) {
       setLicenseGuardEnabled(body.guardEnabled === true || body.guardEnabled === '1')
+    }
+    if (body.newMemberBonusAmount !== undefined) {
+      const amount = Number(body.newMemberBonusAmount)
+      if (!Number.isFinite(amount) || amount < 0 || amount > 1000000) return res.status(400).json({ error: 'Nominal bonus member baru tidak valid' })
+      setNewMemberBonusAmount(amount)
+    }
+    if (body.newMemberBonusEnabled !== undefined) {
+      setNewMemberBonusEnabled(body.newMemberBonusEnabled === true || body.newMemberBonusEnabled === '1')
     }
     if (body.paygatemeStaticQris !== undefined) {
       const staticQris = String(body.paygatemeStaticQris || '').trim()
@@ -502,6 +521,7 @@ router.post('/admin/settings', authenticateToken, requireAdmin, (req: AuthReques
       fee: getLicenseFee(),
       lifetimeFee: getLifetimeFee(),
       guardEnabled: isLicenseGuardEnabled(),
+      newMemberBonus: getNewMemberBonusConfig(),
       paygateme: paygatemeAvailability(),
       paygatemeEnabledSetting: isPaygatemeEnabledSetting(),
       paygatemeStaticConfigured: !!getPaygatemeStaticQris(),

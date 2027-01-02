@@ -3,9 +3,9 @@ import { Link, useSearchParams } from 'react-router-dom'
 import {
   Rocket, User, Play, ShoppingCart, Tag, Mic, FileText, Image as ImageIcon,
   Clock, ShieldCheck, TrendingUp, Wrench, Shirt, Clapperboard, Check,
-  Upload, Sparkles, Download, Wallet,
+  Upload, Sparkles, Download, Wallet, Gift, Users,
 } from 'lucide-react'
-import { DEFAULT_LICENSE_FEE } from '@/lib/license'
+import { DEFAULT_LICENSE_FEE, DEFAULT_NEW_MEMBER_BONUS, DEFAULT_REFERRAL_MIN_WITHDRAWAL, DEFAULT_REFERRAL_RATE } from '@/lib/license'
 import { WA_NUMBER } from '@/lib/membership'
 
 /**
@@ -15,9 +15,10 @@ import { WA_NUMBER } from '@/lib/membership'
  * jualan 15 detik), bukan "23 provider all-in-one". Harga lisensi dan
  * tarif showcase diambil live dari server (/api/license/config dan
  * /api/public/pricing) supaya tidak pernah basi; fallback-nya angka
- * default di kode. Bonus token/demo gratis/referral TIDAK diklaim di
- * sini karena belum aktif di sistem. Tidak ada testimoni, jumlah
- * member, atau janji penjualan yang dikarang.
+ * default di kode. Bonus saldo member baru dan komisi referral 25%
+ * sudah aktif di sistem; angkanya diambil dari /api/license/config
+ * dan klaim bonus disembunyikan bila admin mematikannya. Tidak ada
+ * demo gratis, testimoni, jumlah member, atau janji penjualan karangan.
  */
 
 const rp = (n: number) => `Rp ${n.toLocaleString('id-ID')}`
@@ -30,6 +31,7 @@ const NAV = [
   { id: 'cara-kerja', label: 'Cara Kerja' },
   { id: 'fitur', label: 'Fitur' },
   { id: 'tools', label: 'Tools Affiliator' },
+  { id: 'bonus-referral', label: 'Bonus & Referral' },
   { id: 'harga', label: 'Harga' },
   { id: 'faq', label: 'FAQ' },
 ]
@@ -118,6 +120,8 @@ export default function AffiliatorLandingPage() {
   // Tarif showcase per bagian 15 detik dari server; null = belum termuat,
   // tampilkan kisaran jujur (default kode Rp150, tarif live bisa diubah admin).
   const [tarifShowcase, setTarifShowcase] = useState<number | null>(null)
+  const [bonus, setBonus] = useState({ enabled: true, amount: DEFAULT_NEW_MEMBER_BONUS })
+  const [referral, setReferral] = useState({ rate: DEFAULT_REFERRAL_RATE, minWithdrawal: DEFAULT_REFERRAL_MIN_WITHDRAWAL })
 
   // Teruskan kode referral & UTM dari link promosi ke halaman daftar,
   // supaya atribusi channel/kreator tidak putus di landing ini.
@@ -133,8 +137,18 @@ export default function AffiliatorLandingPage() {
     fetch('/api/license/config')
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
+        if (!alive) return
         const fee = Number(d?.fee)
-        if (alive && Number.isFinite(fee) && fee > 0) setLicenseFee(fee)
+        if (Number.isFinite(fee) && fee > 0) setLicenseFee(fee)
+        const bonusAmount = Number(d?.newMemberBonus?.amount)
+        if (Number.isFinite(bonusAmount) && bonusAmount >= 0) {
+          setBonus({ enabled: d.newMemberBonus.enabled !== false, amount: bonusAmount })
+        }
+        const rate = Number(d?.referral?.rate)
+        const minWithdrawal = Number(d?.referral?.minWithdrawal)
+        if (Number.isFinite(rate) && rate > 0) {
+          setReferral({ rate, minWithdrawal: Number.isFinite(minWithdrawal) && minWithdrawal > 0 ? minWithdrawal : DEFAULT_REFERRAL_MIN_WITHDRAWAL })
+        }
       })
       .catch(() => { /* pakai harga default */ })
     fetch('/api/public/pricing')
@@ -148,6 +162,11 @@ export default function AffiliatorLandingPage() {
   }, [])
 
   const tarifLabel = tarifShowcase != null ? rp(tarifShowcase) : 'sekitar Rp 150–300'
+  const bonusAktif = bonus.enabled && bonus.amount > 0
+  const bonusVideo = tarifShowcase != null && tarifShowcase > 0
+    ? Math.floor(bonus.amount / tarifShowcase)
+    : Math.round(bonus.amount / 300)
+  const bonusKlaim = `bonus saldo ${rp(bonus.amount)} untuk ${bonusVideo} video pertamamu`
 
   const faqs = [
     {
@@ -156,7 +175,7 @@ export default function AffiliatorLandingPage() {
     },
     {
       q: 'Berapa total biaya buat mulai?',
-      a: `Member baru mengaktifkan akun dengan lisensi ${rp(licenseFee)} per 30 hari untuk membuka semua fitur AI. Token generate dibayar terpisah sesuai pemakaian: satu video Product Showcase 15 detik biayanya ${tarifLabel}. Jadi kamu bisa hitung sendiri biaya per video sebelum posting, dan tarif persisnya selalu tampil di dashboard sebelum generate.`,
+      a: `Member baru mengaktifkan akun dengan lisensi ${rp(licenseFee)} per 30 hari untuk membuka semua fitur AI.${bonusAktif ? ` Lisensi pertamamu langsung dapat ${bonusKlaim}, jadi video-video awalmu tidak perlu top up dulu.` : ''} Token generate berikutnya dibayar terpisah sesuai pemakaian: satu video Product Showcase 15 detik biayanya ${tarifLabel}. Jadi kamu bisa hitung sendiri biaya per video sebelum posting, dan tarif persisnya selalu tampil di dashboard sebelum generate.`,
     },
     {
       q: 'Hasil videonya ada watermark nggak?',
@@ -173,6 +192,14 @@ export default function AffiliatorLandingPage() {
     {
       q: 'Selain Product Showcase, affiliator dapat tools apa lagi?',
       a: 'Dalam lisensi yang sama kamu dapat Riset TikTok Shop untuk mencari produk yang sedang naik, Alat Afiliasi, Virtual Try-On untuk jualan fashion tanpa model, Video Pendek, plus semua tools AI lain di studio (motion control, image-to-video, musik, voice over, dan lainnya).',
+    },
+    ...(bonusAktif ? [{
+      q: 'Bonus saldo member barunya bagaimana cara dapatnya?',
+      a: `Otomatis. Begitu lisensi pertamamu aktif, saldo ARKX Nxbot kamu bertambah ${rp(bonus.amount)} — cukup untuk ${bonusVideo} video Product Showcase 15 detik pertamamu pada tarif saat ini. Bonus ini sekali seumur akun, tercatat di riwayat saldo, dan tidak hangus.`,
+    }] : []),
+    {
+      q: 'Komisi referral-nya benar bisa ditarik tunai?',
+      a: `Benar. Setiap member punya kode dan link referral sendiri di menu Alat Afiliasi. Kamu dapat komisi ${referral.rate}% dari lisensi pertama teman yang join lewat link-mu, plus ${referral.rate}% berulang dari perpanjangan dan transaksi berbayar teman itu berikutnya. Komisi bisa ditarik tunai mulai ${rp(referral.minWithdrawal)} atau ditukar jadi saldo generate.`,
     },
     {
       q: 'Bayarnya bagaimana?',
@@ -198,7 +225,7 @@ export default function AffiliatorLandingPage() {
     return () => { script.remove() }
     // faqs berubah hanya kalau harga selesai dimuat.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [licenseFee, tarifShowcase])
+  }, [licenseFee, tarifShowcase, bonus, referral])
 
   const glass = 'border-cyan-400/20 bg-slate-900/60 backdrop-blur-md sm:backdrop-blur-xl shadow-[0_0_30px_rgba(0,240,255,0.08)]'
   const ctaUtama = 'group inline-flex items-center justify-center gap-2 rounded-full bg-gradient-to-r from-[#0066FF] via-[#00C6FF] to-[#8B5CF6] px-6 py-3 text-[14px] sm:text-[15px] font-bold text-white shadow-[0_0_28px_rgba(0,102,255,0.45)] transition-all hover:shadow-[0_0_44px_rgba(0,198,255,0.6)] hover:-translate-y-0.5 active:translate-y-0'
@@ -268,6 +295,9 @@ export default function AffiliatorLandingPage() {
                 <li className="inline-flex items-center gap-1.5"><ShieldCheck className="h-4 w-4 text-cyan-300" /> Tanpa watermark</li>
                 <li className="inline-flex items-center gap-1.5"><Wallet className="h-4 w-4 text-cyan-300" /> Bagian gagal direfund</li>
                 <li className="inline-flex items-center gap-1.5"><Check className="h-4 w-4 text-cyan-300" /> Bayar QRIS, aktif otomatis</li>
+                {bonusAktif && (
+                  <li className="inline-flex items-center gap-1.5"><Gift className="h-4 w-4 text-amber-300" /> Bonus saldo {rp(bonus.amount)} untuk {bonusVideo} video pertamamu</li>
+                )}
               </ul>
             </div>
 
@@ -396,6 +426,38 @@ export default function AffiliatorLandingPage() {
           </div>
         </section>
 
+        {/* ===================== BONUS & REFERRAL ===================== */}
+        <section id="bonus-referral" className="scroll-mt-24 px-5 py-12 sm:px-6 sm:py-16">
+          <div className="mx-auto max-w-[1240px]">
+            <h2 className="text-center text-[24px] font-black italic tracking-tight sm:text-[32px]">
+              Mulai dengan Bonus, Tumbuh dengan Referral
+            </h2>
+            <div className={`mt-9 grid gap-4 ${bonusAktif ? 'md:grid-cols-2' : 'mx-auto max-w-[640px]'}`}>
+              {bonusAktif && (
+                <div className="relative overflow-hidden rounded-3xl border border-amber-400/35 bg-gradient-to-br from-[#171106] via-[#141021] to-[#0A1128] p-7 shadow-[0_0_44px_rgba(245,158,11,0.16)]">
+                  <Gift className="h-7 w-7 text-amber-300" />
+                  <h3 className="mt-4 text-lg font-bold">Bonus saldo {rp(bonus.amount)} untuk {bonusVideo} video pertamamu</h3>
+                  <p className="mt-2 text-sm leading-relaxed text-white/65">
+                    Begitu lisensi pertamamu aktif, bonus saldo ARKX Nxbot masuk otomatis —
+                    langsung bisa dipakai bikin video Product Showcase tanpa top up dulu.
+                    Sekali seumur akun, tercatat di riwayat saldo, dan tidak hangus.
+                  </p>
+                </div>
+              )}
+              <div className={`rounded-3xl border p-7 ${glass}`}>
+                <Users className="h-7 w-7 text-cyan-300" />
+                <h3 className="mt-4 text-lg font-bold">Komisi referral {referral.rate}% yang bisa ditarik tunai</h3>
+                <p className="mt-2 text-sm leading-relaxed text-white/65">
+                  Ajak teman join lewat link referral-mu di menu Alat Afiliasi dan dapatkan
+                  komisi {referral.rate}% dari lisensi pertamanya — termasuk dari transaksi
+                  teman berikutnya, bukan cuma sekali. Komisi bisa ditarik tunai mulai{' '}
+                  {rp(referral.minWithdrawal)} atau ditukar jadi saldo generate.
+                </p>
+              </div>
+            </div>
+          </div>
+        </section>
+
         {/* ===================== HARGA ===================== */}
         <section id="harga" className="scroll-mt-24 px-5 py-12 sm:px-6 sm:py-16">
           <div className="mx-auto max-w-[980px]">
@@ -423,6 +485,12 @@ export default function AffiliatorLandingPage() {
                       <Check className="mt-0.5 h-4 w-4 shrink-0 text-cyan-300" /> {item}
                     </li>
                   ))}
+                  {bonusAktif && (
+                    <li className="flex items-start gap-2 font-semibold text-amber-200">
+                      <Gift className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" />
+                      Bonus saldo {rp(bonus.amount)} untuk {bonusVideo} video pertamamu
+                    </li>
+                  )}
                 </ul>
                 <Link to={registerTo} className={`${ctaUtama} mt-6 w-full`}>
                   <Rocket className="h-[18px] w-[18px]" /> Daftar & Aktifkan

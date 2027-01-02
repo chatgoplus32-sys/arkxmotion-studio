@@ -52,6 +52,10 @@ export default function AdminLicensePage() {
   const [fee, setFee] = useState(75000)
   const [feeInput, setFeeInput] = useState('')
   const [guardEnabled, setGuardEnabled] = useState(true)
+  const [bonusAmount, setBonusAmount] = useState(3000)
+  const [bonusAmountInput, setBonusAmountInput] = useState('3000')
+  const [bonusEnabled, setBonusEnabled] = useState(true)
+  const [bonusSaving, setBonusSaving] = useState(false)
   const [loading, setLoading] = useState(true)
   const [actionId, setActionId] = useState<number | null>(null)
   const [saving, setSaving] = useState(false)
@@ -80,6 +84,11 @@ export default function AdminLicensePage() {
         setLifetimeFeeInput(String(data.lifetimeFee))
       }
       setGuardEnabled(data.guardEnabled)
+      if (data.newMemberBonus) {
+        setBonusAmount(data.newMemberBonus.amount)
+        setBonusAmountInput(String(data.newMemberBonus.amount))
+        setBonusEnabled(data.newMemberBonus.enabled)
+      }
       setPgmEnabled(!!data.paygatemeEnabledSetting)
       setPgmStaticConfigured(!!data.paygatemeStaticConfigured)
       setPgmMode(data.paygateme?.mode || null)
@@ -153,6 +162,29 @@ export default function AdminLicensePage() {
       addToast('Harga upgrade lifetime disimpan', 'success')
     } catch (e: any) {
       addToast(e?.message || 'Gagal menyimpan harga lifetime', 'error')
+    }
+  }
+
+  const handleSaveBonus = async () => {
+    if (!token) return
+    const nextAmount = Number(bonusAmountInput)
+    if (!Number.isFinite(nextAmount) || nextAmount < 0 || nextAmount > 1000000) {
+      addToast('Nominal bonus member baru tidak valid', 'error')
+      return
+    }
+    setBonusSaving(true)
+    try {
+      const saved = await adminUpdateLicenseSettings(token, { newMemberBonusAmount: nextAmount, newMemberBonusEnabled: bonusEnabled })
+      if (saved.newMemberBonus) {
+        setBonusAmount(saved.newMemberBonus.amount)
+        setBonusAmountInput(String(saved.newMemberBonus.amount))
+        setBonusEnabled(saved.newMemberBonus.enabled)
+      }
+      addToast('Pengaturan bonus member baru disimpan', 'success')
+    } catch (e: any) {
+      addToast(e?.message || 'Gagal menyimpan bonus member baru', 'error')
+    } finally {
+      setBonusSaving(false)
     }
   }
 
@@ -259,6 +291,32 @@ export default function AdminLicensePage() {
           </div>
           <p className="text-[11px] text-muted-foreground mt-3">
             Mematikan guard membuat semua member baru bisa generate lagi (lisensi tercatat tapi tidak memblokir) — jalur rollback darurat tanpa menyentuh gateway/provider existing.
+          </p>
+        </Section>
+
+        <Section title="🎁 Bonus Member Baru" sub="Saldo ARKX Nxbot sekali seumur akun saat lisensi pertama member baru aktif. Member lama dan perpanjangan tidak dapat bonus ini.">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 items-end">
+            <div>
+              <label htmlFor="new-member-bonus" className="block text-xs text-muted-foreground mb-1">Nominal bonus (Rp) — saat ini {formatRp(bonusAmount)}</label>
+              <input
+                id="new-member-bonus"
+                type="number"
+                min={0}
+                value={bonusAmountInput}
+                onChange={(e) => setBonusAmountInput(e.target.value)}
+                className="w-full px-3 py-2 bg-secondary border border-border rounded-lg text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary/50 focus:border-primary"
+              />
+            </div>
+            <label className="flex items-center gap-2 text-sm pb-2">
+              <input type="checkbox" checked={bonusEnabled} onChange={(e) => setBonusEnabled(e.target.checked)} className="h-4 w-4" />
+              Bonus member baru aktif
+            </label>
+            <Button onClick={handleSaveBonus} loading={bonusSaving}>
+              <Save className="h-4 w-4" /> Simpan Bonus
+            </Button>
+          </div>
+          <p className="text-[11px] text-muted-foreground mt-3">
+            Default Rp3.000 = 10 video Product Showcase 15 detik pada tarif Rp300. Mematikan saklar menghentikan pemberian baru; bonus yang sudah masuk tidak ditarik. Landing affiliator mengikuti angka ini otomatis.
           </p>
         </Section>
 

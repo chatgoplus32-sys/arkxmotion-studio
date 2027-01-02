@@ -2894,6 +2894,35 @@ const licenseGuardRow = db.prepare("SELECT value FROM app_settings WHERE key = '
 if (!licenseGuardRow) {
   db.prepare("INSERT INTO app_settings (key, value) VALUES ('license_guard_enabled', '1')").run()
 }
+// Bonus saldo member baru: sekali seumur akun saat lisensi PERTAMA aktif
+// (approveLicensePaymentRow). Baris grant unik per user adalah kunci
+// idempotensinya — replay webhook/approve ganda tidak bisa menggandakan.
+// Nominal + saklar di app_settings supaya admin bisa mengubah/mematikan
+// tanpa deploy ulang. Default Rp3.000 = 10 video Product Showcase 15 detik
+// pada tarif saat fitur ini dibuat; saldo masuk ke nexabot_balance.
+db.exec(`
+  CREATE TABLE IF NOT EXISTS new_member_bonus_grants (
+    user_id INTEGER PRIMARY KEY,
+    wallet_user_id INTEGER NOT NULL,
+    license_payment_id INTEGER NOT NULL UNIQUE,
+    topup_id INTEGER,
+    amount INTEGER NOT NULL,
+    balance_after INTEGER,
+    reason TEXT NOT NULL DEFAULT 'Bonus member baru',
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+    FOREIGN KEY (user_id) REFERENCES users(id),
+    FOREIGN KEY (wallet_user_id) REFERENCES users(id),
+    FOREIGN KEY (license_payment_id) REFERENCES license_payments(id)
+  )
+`)
+const newMemberBonusAmountRow = db.prepare("SELECT value FROM app_settings WHERE key = 'new_member_bonus_amount'").get() as { value: string } | undefined
+if (!newMemberBonusAmountRow) {
+  db.prepare("INSERT INTO app_settings (key, value) VALUES ('new_member_bonus_amount', '3000')").run()
+}
+const newMemberBonusEnabledRow = db.prepare("SELECT value FROM app_settings WHERE key = 'new_member_bonus_enabled'").get() as { value: string } | undefined
+if (!newMemberBonusEnabledRow) {
+  db.prepare("INSERT INTO app_settings (key, value) VALUES ('new_member_bonus_enabled', '1')").run()
+}
 // PayGateMe (channel lisensi terpisah): default MATI sampai owner mengisi
 // QRIS statis merchant sendiri / menjalankan sidecar. Static QRIS sendiri
 // bukan rahasia (memang dicetak sebagai QR), tapi disimpan di settings

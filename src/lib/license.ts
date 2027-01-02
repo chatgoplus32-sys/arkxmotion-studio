@@ -5,6 +5,21 @@ export { formatRp }
 /** Harga lisensi bulanan (Rp) — fallback sebelum config server termuat. */
 export const DEFAULT_LICENSE_FEE = 75000
 export const LICENSE_PERIOD_DAYS = 30
+/** Bonus saldo member baru (Rp) — fallback sebelum config server termuat. */
+export const DEFAULT_NEW_MEMBER_BONUS = 3000
+/** Komisi referral (%) — fallback; angka live dari /api/license/config. */
+export const DEFAULT_REFERRAL_RATE = 25
+export const DEFAULT_REFERRAL_MIN_WITHDRAWAL = 50000
+
+export interface NewMemberBonusConfig {
+  enabled: boolean
+  amount: number
+}
+
+export interface ReferralConfig {
+  rate: number
+  minWithdrawal: number
+}
 
 export interface LicensePayment {
   id: number
@@ -37,6 +52,8 @@ export interface LicenseStatus {
   fee: number
   periodDays: number
   guardEnabled: boolean
+  newMemberBonus?: NewMemberBonusConfig
+  referral?: ReferralConfig
   /** ISO sampai kapan gateway utama PayGateMe ditangguhkan (null = normal). */
   gatewaySuspendedUntil?: string | null
   paygateme?: { available: boolean; mode: 'sidecar' | 'native' | null; sidecarConfigured: boolean; staticConfigured: boolean }
@@ -44,12 +61,12 @@ export interface LicenseStatus {
   payment: LicensePayment | null
 }
 
-export async function fetchLicenseConfig(): Promise<{ fee: number; periodDays: number; guardEnabled: boolean; gatewaySuspendedUntil?: string | null; paygateme?: LicenseStatus['paygateme'] }> {
+export async function fetchLicenseConfig(): Promise<{ fee: number; periodDays: number; guardEnabled: boolean; newMemberBonus?: NewMemberBonusConfig; referral?: ReferralConfig; gatewaySuspendedUntil?: string | null; paygateme?: LicenseStatus['paygateme'] }> {
   try {
     const res = await fetch('/api/license/config', { signal: AbortSignal.timeout(8000) })
     const data = await res.json()
     const fee = Number(data?.fee)
-    if (Number.isFinite(fee) && fee > 0) return { fee, periodDays: Number(data.periodDays) || LICENSE_PERIOD_DAYS, guardEnabled: data.guardEnabled !== false, gatewaySuspendedUntil: typeof data?.gatewaySuspendedUntil === 'string' ? data.gatewaySuspendedUntil : null, paygateme: data.paygateme }
+    if (Number.isFinite(fee) && fee > 0) return { fee, periodDays: Number(data.periodDays) || LICENSE_PERIOD_DAYS, guardEnabled: data.guardEnabled !== false, newMemberBonus: data.newMemberBonus, referral: data.referral, gatewaySuspendedUntil: typeof data?.gatewaySuspendedUntil === 'string' ? data.gatewaySuspendedUntil : null, paygateme: data.paygateme }
   } catch (e) {
     console.warn('[license] Failed to fetch license config:', e)
   }
@@ -90,14 +107,14 @@ export interface AdminLicensePayment extends LicensePayment {
   plan: string
 }
 
-export async function fetchAdminLicensePayments(token: string): Promise<{ fee: number; lifetimeFee?: number; guardEnabled: boolean; paygateme?: LicenseStatus['paygateme']; paygatemeEnabledSetting?: boolean; paygatemeStaticConfigured?: boolean; payments: AdminLicensePayment[] }> {
+export async function fetchAdminLicensePayments(token: string): Promise<{ fee: number; lifetimeFee?: number; guardEnabled: boolean; newMemberBonus?: NewMemberBonusConfig; paygateme?: LicenseStatus['paygateme']; paygatemeEnabledSetting?: boolean; paygatemeStaticConfigured?: boolean; payments: AdminLicensePayment[] }> {
   const res = await fetch('/api/license/admin/payments', {
     headers: { Authorization: `Bearer ${token}` },
     signal: AbortSignal.timeout(8000),
   })
   const data = await res.json().catch(() => ({}))
   if (!res.ok) throw new Error(data.error || 'Gagal memuat pembayaran lisensi')
-  return data as { fee: number; lifetimeFee?: number; guardEnabled: boolean; paygateme?: LicenseStatus['paygateme']; paygatemeEnabledSetting?: boolean; paygatemeStaticConfigured?: boolean; payments: AdminLicensePayment[] }
+  return data as { fee: number; lifetimeFee?: number; guardEnabled: boolean; newMemberBonus?: NewMemberBonusConfig; paygateme?: LicenseStatus['paygateme']; paygatemeEnabledSetting?: boolean; paygatemeStaticConfigured?: boolean; payments: AdminLicensePayment[] }
 }
 
 export interface LifetimeCandidate {
@@ -153,7 +170,7 @@ export async function adminRejectLicense(token: string, id: number, note: string
   if (!res.ok) throw new Error(data.error || 'Gagal menolak lisensi')
 }
 
-export async function adminUpdateLicenseSettings(token: string, patch: { fee?: number; lifetimeFee?: number; guardEnabled?: boolean; paygatemeEnabled?: boolean; paygatemeStaticQris?: string }): Promise<{ fee: number; lifetimeFee?: number; guardEnabled: boolean; paygateme?: LicenseStatus['paygateme'] }> {
+export async function adminUpdateLicenseSettings(token: string, patch: { fee?: number; lifetimeFee?: number; guardEnabled?: boolean; newMemberBonusAmount?: number; newMemberBonusEnabled?: boolean; paygatemeEnabled?: boolean; paygatemeStaticQris?: string }): Promise<{ fee: number; lifetimeFee?: number; guardEnabled: boolean; newMemberBonus?: NewMemberBonusConfig; paygateme?: LicenseStatus['paygateme'] }> {
   const res = await fetch('/api/license/admin/settings', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
@@ -161,5 +178,5 @@ export async function adminUpdateLicenseSettings(token: string, patch: { fee?: n
   })
   const data = await res.json().catch(() => ({}))
   if (!res.ok) throw new Error(data.error || 'Gagal menyimpan pengaturan lisensi')
-  return data as { fee: number; lifetimeFee?: number; guardEnabled: boolean }
+  return data as { fee: number; lifetimeFee?: number; guardEnabled: boolean; newMemberBonus?: NewMemberBonusConfig }
 }

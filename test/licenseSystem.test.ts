@@ -161,7 +161,7 @@ test('license_guard_enabled=0 meloloskan member baru pending (rollback)', () => 
 
 // ── Pembayaran lunas: aktif otomatis, existing tidak tersentuh ─────────────
 
-test('PayGateMe lunas -> lisensi aktif 30 hari; plan & saldo wallet TIDAK berubah', async () => {
+test('PayGateMe lunas -> lisensi aktif 30 hari; plan utuh, saldo hanya bertambah bonus member baru', async () => {
   // Saldo wallet existing member baru (dari top up lama) harus utuh.
   db.prepare('INSERT INTO nexabot_balance (user_id, balance) VALUES (?, 5000)').run(910003)
   const planBefore = (db.prepare('SELECT plan, approved FROM users WHERE id = 910003').get() as any)
@@ -181,7 +181,7 @@ test('PayGateMe lunas -> lisensi aktif 30 hari; plan & saldo wallet TIDAK beruba
   const planAfter = (db.prepare('SELECT plan, approved FROM users WHERE id = 910003').get() as any)
   assert.deepEqual(planAfter, planBefore, 'users.plan/approved tidak boleh berubah oleh lisensi')
   const bal = db.prepare('SELECT balance FROM nexabot_balance WHERE user_id = 910003').get() as any
-  assert.equal(bal.balance, 5000, 'saldo wallet TIDAK boleh bertambah dari bayar lisensi')
+  assert.equal(bal.balance, 5000 + 3000, 'saldo hanya bertambah bonus member baru Rp3.000, bukan nominal lisensi')
   const joinRows = db.prepare('SELECT COUNT(*) AS n FROM membership_payments WHERE user_id = 910003').get() as any
   assert.equal(joinRows.n, 0, 'tidak ada transaksi join yang dibuat lisensi')
 
@@ -218,7 +218,7 @@ test('top up wallet lunas: saldo naik, masa lisensi TIDAK berubah', async () => 
   const topup = db.prepare('SELECT status FROM nexabot_topup WHERE id = ?').get(topupId) as any
   assert.equal(topup.status, 'approved', 'top up existing tetap auto-approve')
   const bal = db.prepare('SELECT balance FROM nexabot_balance WHERE user_id = 910003').get() as any
-  assert.equal(bal.balance, 5000 + total, 'saldo bertambah persis seperti sistem existing')
+  assert.equal(bal.balance, 5000 + 3000 + total, 'saldo bertambah persis seperti sistem existing (termasuk bonus member baru sebelumnya)')
   const licAfter = getLicenseState(910003)
   assert.equal(licAfter.periodEnd, licBefore.periodEnd, 'top up TIDAK boleh memperpanjang lisensi')
 })
